@@ -446,10 +446,12 @@ msgstr "Das Organisationsteam sieht ihn zusammen mit Deiner Anfrage."
 msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wähl weniger Sprachen aus (höchstens %(limit)s Zeichen)."
 
+# agent-translated
 #: core/mail/texts.py
 msgid "We received your volunteer application - ${tournament_name}"
 msgstr "Deine Bewerbung als Volunteer ist angekommen - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
@@ -459,10 +461,12 @@ msgstr ""
 "<strong>${tournament_name}</strong> beworben hast. Wir melden uns, sobald darüber entschieden "
 "ist.</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "A volunteer application waits for your confirmation - ${tournament_name}"
 msgstr "Eine Bewerbung wartet auf Deine Bestätigung - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi,</p><p>${first_name} ${last_name} was approved to volunteer at "
@@ -473,10 +477,12 @@ msgstr ""
 "<strong>${tournament_name}</strong> angenommen. Die Zusage gilt erst, wenn jemand von der "
 "anderen Seite sie bestätigt.</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "You are a volunteer at ${tournament_name}"
 msgstr "Du bist Volunteer bei ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>Your application to volunteer at <strong>${tournament_name}</strong> "
@@ -487,10 +493,12 @@ msgstr ""
 "<strong>${tournament_name}</strong> wurde angenommen.</p><p>Auf Deiner Volunteer-Seite siehst "
 "und änderst Du Deine Angaben: ${my_page_url}</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "You have a role at ${tournament_name}"
 msgstr "Du hast eine Rolle bei ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>You were given a role at <strong>${tournament_name}</strong>: "
@@ -500,10 +508,12 @@ msgstr ""
 "bekommen: ${role_names}.</p><p>Melde Dich mit dieser E-Mail-Adresse an und öffne "
 "${my_page_url}</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "Your volunteer application - ${tournament_name}"
 msgstr "Deine Bewerbung als Volunteer - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
@@ -513,10 +523,12 @@ msgstr ""
 "<strong>${tournament_name}</strong> beworben hast. Dieses Mal können wir Dich leider nicht "
 "aufnehmen.</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "Applications waiting for your decision - ${tournament_name}"
 msgstr "Bewerbungen warten auf Deine Entscheidung - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi,</p><p>${waiting}</p><p>You decide on the dashboard of "
@@ -525,10 +537,12 @@ msgstr ""
 "<p>Hallo,</p><p>${waiting}</p><p>Du entscheidest auf der Übersicht von "
 "<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "New comment on an application - ${tournament_name}"
 msgstr "Neuer Kommentar zu einer Bewerbung - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi,</p><p>A new comment was added to the application from ${first_name} ${last_name} in "
@@ -537,10 +551,12 @@ msgstr ""
 "<p>Hallo,</p><p>zur Bewerbung von ${first_name} ${last_name} bei "
 "<strong>${tournament_name}</strong> gibt es einen neuen Kommentar.</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "Finish your volunteer application - ${tournament_name}"
 msgstr "Schick Deine Bewerbung als Volunteer ab - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>You started an application to volunteer at "
@@ -549,10 +565,12 @@ msgstr ""
 "<p>Hallo ${first_name},</p><p>Du hast eine Bewerbung als Volunteer für "
 "<strong>${tournament_name}</strong> angefangen, aber noch nicht abgeschickt.</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "The privacy notice of ${tournament_name} changed"
 msgstr "Der Datenschutzhinweis von ${tournament_name} hat sich geändert"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>The privacy notice of <strong>${tournament_name}</strong> changed "
@@ -563,10 +581,12 @@ msgstr ""
 " sich geändert, seit Du ihn bestätigt hast. Lies den neuen Text und bestätige ihn auf Deiner "
 "Seite „Deine Daten“: ${my_page_url}</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "You are registered for RoboCup - ${tournament_name}"
 msgstr "Du bist für den RoboCup angemeldet - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup registration system, as a "
@@ -575,10 +595,12 @@ msgstr ""
 "<p>Hallo ${first_name},</p><p>Du bist in Cvent, dem Anmeldesystem des RoboCup, als Volunteer für"
 " <strong>${tournament_name}</strong> angemeldet.</p><p>Deine Volunteer-Seite: ${my_page_url}</p>"
 
+# agent-translated
 #: core/mail/texts.py
 msgid "Your bed is confirmed - ${tournament_name}"
 msgstr "Dein Bett ist bestätigt - ${tournament_name}"
 
+# agent-translated
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>Your bed at <strong>${tournament_name}</strong> is confirmed for "
@@ -588,18 +610,22 @@ msgstr ""
 "für ${nights}.</p><p>Hinweise des Organisationsteams stehen auf Deiner Seite zur Unterkunft: "
 "${my_page_url}</p>"
 
+# agent-translated
 #: core/mail/volunteer_texts.py
 msgid "and"
 msgstr "und"
 
+# agent-translated
 #: core/mail/volunteer_texts.py
 msgid "Organizer"
 msgstr "Organisationsteam"
 
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid "Ready to archive %(tournament)s?"
 msgstr "%(tournament)s jetzt archivieren?"
 
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid ""
 "Your tournament ended 30 days ago. If the results are final, you can make the tournament read-"
@@ -608,44 +634,54 @@ msgstr ""
 "Dein Turnier ist seit 30 Tagen vorbei. Wenn die Ergebnisse endgültig sind, kannst Du es "
 "schreibgeschützt machen."
 
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid "You can download a copy from Settings. Nothing changes until you confirm the archive."
 msgstr ""
 "Unter Settings kannst Du eine Kopie herunterladen. Es ändert sich nichts, bis Du das Archivieren"
 " bestätigst."
 
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid "Review archive options"
 msgstr "Archivieren ansehen"
 
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid "you host this tournament"
 msgstr "Du dieses Turnier ausrichtest"
 
+# agent-translated
 #: core/notifications/items.py
 msgid "to be decided"
 msgstr "noch offen"
 
+# agent-translated
 #: core/notifications/items.py
 msgid "Soccer match against {opponent}"
 msgstr "Soccer-Spiel gegen {opponent}"
 
+# agent-translated
 #: core/notifications/items.py
 msgid "Refereeing {home} vs {away}"
 msgstr "Spielleitung: {home} gegen {away}"
 
+# agent-translated
 #: core/notifications/items.py
 msgid "Opponent to be decided"
 msgstr "Gegner noch offen"
 
+# agent-translated
 #: core/notifications/items.py soccer/fixtures/labels.py
 msgid "TBD"
 msgstr "noch offen"
 
+# agent-translated
 #: core/notifications/items.py
 msgid "Rescue run"
 msgstr "Rescue-Lauf"
 
+# agent-translated
 #: core/notifications/optin.py
 msgid ""
 "You will get reminders and change notices about your matches by email, because you asked for "
@@ -654,6 +690,7 @@ msgstr ""
 "Du bekommst Erinnerungen und Änderungen zu Deinen Spielen per E-Mail, weil Du darum gebeten "
 "hast."
 
+# agent-translated
 #: core/notifications/optin.py
 msgid ""
 "You will get reminders and change notices about your matches by email, because an organizer "
@@ -662,14 +699,17 @@ msgstr ""
 "Du bekommst Erinnerungen und Änderungen zu Deinen Spielen per E-Mail, weil das Organisationsteam"
 " Deine Zustimmung eingetragen hat."
 
+# agent-translated
 #: core/notifications/optin.py
 msgid "You can stop them at any time with the link below; it needs no sign-in."
 msgstr "Über den Link unten kannst Du sie jederzeit abbestellen, ohne Dich anzumelden."
 
+# agent-translated
 #: core/notifications/optin.py
 msgid "Change or stop these emails"
 msgstr "Diese E-Mails ändern oder abbestellen"
 
+# agent-translated
 #: core/notifications/optin.py
 msgid ""
 "To see your own schedule, sign in with this email address: you get a sign-in link by email, "
@@ -678,182 +718,225 @@ msgstr ""
 "Um Deinen eigenen Zeitplan zu sehen, melde Dich mit dieser E-Mail-Adresse an: Du bekommst einen "
 "Anmeldelink per E-Mail, ein Passwort gibt es nicht."
 
+# agent-translated
 #: core/notifications/optin.py
 msgid "Sign in to see your schedule"
 msgstr "Anmelden und Zeitplan ansehen"
 
+# agent-translated
 #: core/notifications/optin.py
 msgid "Schedule emails for %(tournament)s"
 msgstr "E-Mails zum Zeitplan von %(tournament)s"
 
+# agent-translated
 #: core/notifications/outbox.py
 msgid "your address is opted in to schedule emails"
 msgstr "Deine Adresse für E-Mails zum Zeitplan eingetragen ist"
 
+# agent-translated
 #: core/notifications/planner.py
 msgid "Open your schedule"
 msgstr "Deinen Zeitplan öffnen"
 
+# agent-translated
 #: core/notifications/render.py
 msgid "Open the schedule"
 msgstr "Zeitplan öffnen"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Interview"
 msgstr "Interview"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Technical challenge"
 msgstr "Technical Challenge"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Presentation"
 msgstr "Präsentation"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Recap"
 msgstr "Rückblick"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Award ceremony"
 msgstr "Siegerehrung"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Ceremony"
 msgstr "Zeremonie"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Briefing"
 msgstr "Briefing"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Other"
 msgstr "Sonstiges"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "no time yet"
 msgstr "noch ohne Uhrzeit"
 
+# agent-translated
 #: core/notifications/wording.py
 msgctxt "date format"
 msgid "D j M H:i T"
 msgstr "D j. M H:i T"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Reminder: %(item)s at %(when)s"
 msgstr "Erinnerung: %(item)s, %(when)s"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "%(kind)s in %(minutes)s minute"
 msgid_plural "%(kind)s in %(minutes)s minutes"
 msgstr[0] "%(kind)s in %(minutes)s Minute"
 msgstr[1] "%(kind)s in %(minutes)s Minuten"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Reminder: %(what)s"
 msgstr "Erinnerung: %(what)s"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Coming up at %(when)s"
 msgstr "Als Nächstes: %(when)s"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Schedule change for %(tournament)s"
 msgid_plural "Schedule changes for %(tournament)s"
 msgstr[0] "Änderung im Zeitplan von %(tournament)s"
 msgstr[1] "Änderungen im Zeitplan von %(tournament)s"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Your schedule changed"
 msgstr "Dein Zeitplan hat sich geändert"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Changed since your last notice"
 msgstr "Geändert seit der letzten Nachricht"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "you follow a team"
 msgstr "Du einem Team folgst"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "an organizer added your address to the schedule emails"
 msgstr "das Organisationsteam Deine Adresse für E-Mails zum Zeitplan eingetragen hat"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "No longer on your schedule: %(item)s (was %(when)s)."
 msgstr "Nicht mehr in Deinem Zeitplan: %(item)s (vorher %(when)s)."
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "New: %(item)s."
 msgstr "Neu: %(item)s."
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Cancelled: %(item)s (%(when)s)."
 msgstr "Abgesagt: %(item)s (%(when)s)."
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "none yet"
 msgstr "noch offen"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Time"
 msgstr "Uhrzeit"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Ends"
 msgstr "Ende"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Location"
 msgstr "Ort"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Field"
 msgstr "Feld"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Opponent"
 msgstr "Gegner"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Your role"
 msgstr "Deine Rolle"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Round"
 msgstr "Runde"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "%(item)s: details changed."
 msgstr "%(item)s: Details geändert."
 
+# agent-translated
 #: core/notifications/wording.py
 msgctxt "referee role"
 msgid "main"
 msgstr "Hauptschiedsrichter*in"
 
+# agent-translated
 #: core/notifications/wording.py
 msgctxt "referee role"
 msgid "assistant"
 msgstr "Assistenz"
 
+# agent-translated
 #: core/notifications/wording.py
 msgctxt "referee role"
 msgid "reserve"
 msgstr "Reserve"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Confirm: follow %(team)s"
 msgstr "Bitte bestätigen: %(team)s folgen"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Follow %(team)s?"
 msgstr "%(team)s folgen?"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Someone asked to follow %(team)s at %(tournament)s by email."
 msgstr "Jemand möchte %(team)s bei %(tournament)s per E-Mail folgen."
 
+# agent-translated
 #: core/notifications/wording.py
 msgid ""
 "If that was you, confirm below and you will get reminders and change notices about the team's "
@@ -862,10 +945,12 @@ msgstr ""
 "Wenn Du das warst, bestätige es unten. Du bekommst dann Erinnerungen und Änderungen zum Zeitplan"
 " des Teams. Wenn nicht, ignoriere diese Nachricht."
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "Confirm following"
 msgstr "Folgen bestätigen"
 
+# agent-translated
 #: core/notifications/wording.py
 msgid "this address was entered on the team's public schedule page"
 msgstr "diese Adresse auf der öffentlichen Zeitplanseite des Teams eingegeben wurde"
@@ -876,6 +961,7 @@ msgctxt "date format"
 msgid "D j"
 msgstr "D j."
 
+# agent-translated
 #: core/people/accommodation.py
 msgid "%(count)s night: %(nights)s"
 msgid_plural "%(count)s nights: %(nights)s"
@@ -901,6 +987,7 @@ msgstr ""
 msgid "%(day)s: has a window past midnight, which only the organizers change"
 msgstr "%(day)s: hat ein Zeitfenster über Mitternacht, das nur das Organisationsteam ändern kann"
 
+# agent-translated
 #: core/people/approvers.py
 msgid "%(count)s application is waiting for your approval. It has waited %(waited)s."
 msgid_plural ""
@@ -909,6 +996,7 @@ msgstr[0] "%(count)s Bewerbung wartet auf Deine Entscheidung. Sie wartet seit %(
 msgstr[1] ""
 "%(count)s Bewerbungen warten auf Deine Entscheidung. Die älteste wartet seit %(waited)s."
 
+# agent-translated
 #: core/people/approvers.py
 msgctxt "waited"
 msgid "%(count)s day"
@@ -916,6 +1004,7 @@ msgid_plural "%(count)s days"
 msgstr[0] "%(count)s Tag"
 msgstr[1] "%(count)s Tagen"
 
+# agent-translated
 #: core/people/approvers.py
 msgctxt "waited"
 msgid "%(count)s hour"
@@ -923,6 +1012,7 @@ msgid_plural "%(count)s hours"
 msgstr[0] "%(count)s Stunde"
 msgstr[1] "%(count)s Stunden"
 
+# agent-translated
 #: core/people/approvers.py
 msgctxt "waited"
 msgid "less than an hour"
@@ -1660,14 +1750,17 @@ msgid_plural "%(count)s documents you review changed: %(tournament)s"
 msgstr[0] "%(count)s Dokument, das Du prüfst, wurde geändert: %(tournament)s"
 msgstr[1] "%(count)s Dokumente, die Du prüfst, wurden geändert: %(tournament)s"
 
+# agent-translated
 #: documents/review_digest.py
 msgid "Newer versions handed in up to %(when)s"
 msgstr "Neue Versionen, abgegeben bis %(when)s"
 
+# agent-translated
 #: documents/review_digest.py
 msgid "Open My reviews"
 msgstr "My reviews öffnen"
 
+# agent-translated
 #: documents/review_digest.py
 msgid "you review documents in this tournament"
 msgstr "Du bei diesem Turnier Dokumente prüfst"
@@ -1678,10 +1771,12 @@ msgid "As a Document reviewer, enter how many documents you can review: at least
 msgstr ""
 "Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens 5."
 
+# agent-translated
 #: soccer/fixtures/labels.py
 msgid "Winner %(match)s"
 msgstr "Sieger %(match)s"
 
+# agent-translated
 #: soccer/fixtures/labels.py
 msgid "Loser %(match)s"
 msgstr "Verlierer %(match)s"
@@ -2165,18 +2260,22 @@ msgstr ""
 "Bei %(tournament)s kann niemand über einen Beitrittslink oder Code beitreten. Frag das "
 "Organisationsteam, wo Du Dich anmelden kannst."
 
+# agent-translated
 #: templates/notifications/email/message.html templates/notifications/email/message.txt
 msgid "You get this because %(why)s (%(tournament)s)."
 msgstr "Du bekommst diese E-Mail, weil %(why)s (%(tournament)s)."
 
+# agent-translated
 #: templates/notifications/email/message.html
 msgid "Stop following %(team)s."
 msgstr "%(team)s nicht mehr folgen."
 
+# agent-translated
 #: templates/notifications/email/message.html
 msgid "Change what you get, or stop these emails."
 msgstr "Auswahl ändern oder diese E-Mails abbestellen."
 
+# agent-translated
 #: templates/notifications/email/message.html templates/notifications/email/message.txt
 msgid ""
 "We record when this message is sent and whether it was opened, so the organizers can tell that "
@@ -2186,10 +2285,12 @@ msgstr ""
 "Organisationsteam sieht, dass Du informiert wurdest. Ob sie geöffnet wurde, lässt sich nicht "
 "sicher feststellen."
 
+# agent-translated
 #: templates/notifications/email/message.txt
 msgid "Stop following %(team)s"
 msgstr "%(team)s nicht mehr folgen"
 
+# agent-translated
 #: templates/notifications/email/message.txt
 msgid "Change what you get, or stop these emails"
 msgstr "Auswahl ändern oder diese E-Mails abbestellen"
