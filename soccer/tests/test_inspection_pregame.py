@@ -168,13 +168,10 @@ class TestPregame:
         tournament = stage.league.tournament
         tz = tournament_tz(tournament)
         day = tournament_today(tournament) + dt.timedelta(days=2)
-        MatchFactory(
-            stage=stage,
-            home_team=team,
-            scheduled_start=dt.datetime.combine(day, dt.time(9), tzinfo=tz),
-        )
+        start = dt.datetime.combine(day, dt.time(9), tzinfo=tz)
+        MatchFactory(stage=stage, home_team=team, scheduled_start=start)
         page = inspector_client.get(robot_url(team)).content.decode()
-        assert f"at 09:00 on {day:%a} {day.day} {day:%b}" in page
+        assert f"at {start:%H:%M %Z} on {day:%a} {day.day} {day:%b}" in page
 
     def facet_registering_ahead_for_a_later_match_is_a_deliberate_choice(
         self, inspector_client, stage, team

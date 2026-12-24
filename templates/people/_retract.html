@@ -4,7 +4,7 @@
   {% if retract_person.retraction_requested_at %}
     {% timezone tournament.timezone %}
     <div class="alert alert-info mb-0" role="status">
-      You asked the organizers on {{ retract_person.retraction_requested_at|date:"Y-m-d" }} to retract your application. They delete it; until then it stays as it is.
+      You asked the organizers on {{ retract_person.retraction_requested_at|date:"j M Y" }} to retract your application. They delete it; until then it stays as it is.
       <form method="post" action="{% url 'tournament:volunteer_retract' slug=tournament.slug %}" class="d-inline">
         {% csrf_token %}
         <button type="submit" name="cancel" value="1" class="btn btn-outline-secondary btn-sm ms-2">Cancel the request</button>

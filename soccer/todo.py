@@ -739,7 +739,7 @@ def _rest_prediction_items(league, stages, ctx, data) -> list[TodoItem]:
                 title=f"{match.code} {registry.get(registry.TEAM_REST).only_fits}",
                 hint=(
                     f"Not scheduled yet. Between {prediction.after.astimezone(ctx.tz):%a %H:%M} "
-                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M} there is room for the "
+                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M %Z} there is room for the "
                     f"match, but not for {minutes} minutes of rest before and after it. {how}"
                 ),
                 url=url,

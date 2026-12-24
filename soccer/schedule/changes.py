@@ -323,7 +323,7 @@ def _apply_changes(
                 local
             ):
                 grid_confirmed.setdefault(
-                    placement.match.pk, f"{local:%H:%M:%S} is not on the 5-minute grid"
+                    placement.match.pk, f"{local:%H:%M:%S %Z} is not on the 5-minute grid"
                 )
 
     # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
