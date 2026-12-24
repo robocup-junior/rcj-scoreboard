@@ -217,6 +217,7 @@ from core.people.models import (  # noqa: E402
     VolunteerEvent,
 )
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
+from core.people.profile import VolunteerProfile  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
     PersonQualification,
     Qualification,
@@ -382,7 +383,13 @@ audit_register(
     mask_fields=["email", "reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (contact address, gender, age, country, English level, languages,
+# A volunteer's profile belongs to their account, so its entries have no tournament.
+audit_register_site(
+    VolunteerProfile,
+    mask_fields=["gender", "region", "age", "english_proficiency", "languages", "tshirt_size"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+# A person's personal data (contact address, gender, region, age, country, English level, languages,
 # T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
 # worked at) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
@@ -400,6 +407,7 @@ audit_register(
         "gender",
         "age",
         "country",
+        "region",
         "english_proficiency",
         "notes",
         "preferences",

@@ -347,69 +347,8 @@ msgstr "Ich brauche ein Einladungsschreiben für mein Visum"
 
 # agent-translated
 #: core/forms/join.py
-msgid "Not at all"
-msgstr "Gar nicht"
-
-# agent-translated
-#: core/forms/join.py
-msgid "I understand but I am not comfortable speaking"
-msgstr "Ich verstehe es, spreche es aber nicht gern"
-
-# agent-translated
-#: core/forms/join.py
-msgid "I can hold a basic conversation"
-msgstr "Ich kann einfache Gespräche führen"
-
-# agent-translated
-#: core/forms/join.py
-msgid "I speak English very well"
-msgstr "Ich spreche sehr gut Englisch"
-
-# agent-translated
-#: core/forms/join.py
-msgid "I am a native speaker"
-msgstr "Englisch ist meine Muttersprache"
-
-# agent-translated
-#: core/forms/join.py
 msgid "This application changed since you opened it."
 msgstr "Diese Bewerbung hat sich geändert, seit Du sie geöffnet hast."
-
-# agent-translated
-#: core/forms/join.py
-msgid "First name"
-msgstr "Vorname"
-
-# agent-translated
-#: core/forms/join.py
-msgid "Enter your first name."
-msgstr "Gib Deinen Vornamen ein."
-
-# agent-translated
-#: core/forms/join.py
-msgid "Last name"
-msgstr "Nachname"
-
-# agent-translated
-#: core/forms/join.py
-msgid "Enter your last name."
-msgstr "Gib Deinen Nachnamen ein."
-
-# agent-translated
-#: core/forms/join.py
-msgid "Gender"
-msgstr "Geschlecht"
-
-# agent-translated
-#: core/forms/join.py
-msgctxt "a person's age"
-msgid "Age"
-msgstr "Alter"
-
-# agent-translated
-#: core/forms/join.py
-msgid "How well do you speak English?"
-msgstr "Wie gut sprichst Du Englisch?"
 
 # agent-translated
 #: core/forms/join.py
@@ -430,27 +369,6 @@ msgstr "Rollen, die Du gern übernehmen würdest"
 #: core/forms/join.py
 msgid "Add the roles you'd like, best first."
 msgstr "Füg die Rollen hinzu, die Du gern übernehmen würdest, die liebste zuerst."
-
-# agent-translated
-#: core/forms/join.py core/people/checklist.py
-msgid "T-shirt size"
-msgstr "T-Shirt-Größe"
-
-# agent-translated
-#: core/forms/join.py
-msgid "What other languages do you speak?"
-msgstr "Welche anderen Sprachen sprichst Du?"
-
-# agent-translated
-#: core/forms/join.py
-msgctxt "after a number"
-msgid "languages selected"
-msgstr "Sprachen ausgewählt"
-
-# agent-translated
-#: core/forms/join.py
-msgid "Every language you speak besides English."
-msgstr "Alle Sprachen, die Du außer Englisch sprichst."
 
 # agent-translated
 #: core/forms/join.py
@@ -527,6 +445,98 @@ msgstr "Die Bestätigung der Unterkunft dauert oft länger als die Zusage als Vo
 #: core/forms/join.py
 msgid "Enter the name of the team."
 msgstr "Gib den Namen des Teams ein."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Not at all"
+msgstr "Gar nicht"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I understand but I am not comfortable speaking"
+msgstr "Ich verstehe es, spreche es aber nicht gern"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I can hold a basic conversation"
+msgstr "Ich kann einfache Gespräche führen"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I speak English very well"
+msgstr "Ich spreche sehr gut Englisch"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I am a native speaker"
+msgstr "Englisch ist meine Muttersprache"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "First name"
+msgstr "Vorname"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Enter your first name."
+msgstr "Gib Deinen Vornamen ein."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Last name"
+msgstr "Nachname"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Enter your last name."
+msgstr "Gib Deinen Nachnamen ein."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Gender"
+msgstr "Geschlecht"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Region"
+msgstr "Region"
+
+# agent-translated
+#: core/forms/profile.py
+msgctxt "a person's age"
+msgid "Age"
+msgstr "Alter"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "How well do you speak English?"
+msgstr "Wie gut sprichst Du Englisch?"
+
+# agent-translated
+#: core/forms/profile.py core/people/checklist.py
+msgid "T-shirt size"
+msgstr "T-Shirt-Größe"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "What other languages do you speak?"
+msgstr "Welche anderen Sprachen sprichst Du?"
+
+# agent-translated
+#: core/forms/profile.py
+msgctxt "after a number"
+msgid "languages selected"
+msgstr "Sprachen ausgewählt"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Every language you speak besides English."
+msgstr "Alle Sprachen, die Du außer Englisch sprichst."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Each application asks you to check it for the first day of that tournament."
+msgstr "Jede Bewerbung bittet Dich, es für den ersten Tag des Turniers zu prüfen."
 
 # agent-translated
 #: core/forms/qualification_fields.py
@@ -1974,6 +1984,16 @@ msgid "These days were left as they were: %(days)s. Ask the organizers to change
 msgstr "Diese Tage sind unverändert: %(days)s. Bitte das Organisationsteam, sie zu ändern."
 
 # agent-translated
+#: core/views/profile.py
+msgid "Your profile answers are deleted."
+msgstr "Die Antworten in Deinem Profil sind gelöscht."
+
+# agent-translated
+#: core/views/profile.py
+msgid "Your profile is saved."
+msgstr "Dein Profil ist gespeichert."
+
+# agent-translated
 #: core/views/volunteer_data.py
 msgid ""
 "%(tournament)s is archived: you can withdraw a choice, but not make a new one or confirm the "
@@ -2225,7 +2245,8 @@ msgstr "Verlierer %(match)s"
 # agent-translated
 #: templates/_crumbs.html templates/_sidebar.html templates/enquiries/contact.html
 #: templates/join/form.html templates/join/invalid.html templates/join/requested.html
-#: templates/join/slot_manager.html templates/people/volunteer_list.html
+#: templates/join/slot_manager.html templates/people/profile.html
+#: templates/people/volunteer_list.html
 msgid "Home"
 msgstr "Startseite"
 
@@ -2240,12 +2261,12 @@ msgid "Continue"
 msgstr "Weiter"
 
 # agent-translated
-#: templates/_error_summary.html
+#: templates/_error_summary.html templates/people/profile.html
 msgid "Not saved"
 msgstr "Nicht gespeichert"
 
 # agent-translated
-#: templates/_error_summary.html
+#: templates/_error_summary.html templates/people/profile.html
 msgid "Fix the problems below and save again."
 msgstr "Behebe die Probleme unten und speichere noch einmal."
 
@@ -2311,7 +2332,7 @@ msgid "My interviews"
 msgstr "Meine Interviews"
 
 # agent-translated
-#: templates/_sidebar.html templates/people/volunteer_data.html
+#: templates/_sidebar.html templates/people/_data_section.html
 #: templates/people/volunteer_form.html
 msgid "Your application"
 msgstr "Deine Bewerbung"
@@ -2332,7 +2353,7 @@ msgid "Your tournaments"
 msgstr "Deine Turniere"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/people/profile.html
 msgid "Account"
 msgstr "Konto"
 
@@ -2409,10 +2430,9 @@ msgid "Close"
 msgstr "Schließen"
 
 # agent-translated
-#: templates/accounts/_account_row.html templates/people/_application_cards.html
-#: templates/people/volunteer_data.html templates/people/volunteer_form.html
-msgid "Your data"
-msgstr "Deine Daten"
+#: templates/accounts/_account_row.html
+msgid "Profile"
+msgstr "Profil"
 
 # agent-translated
 #: templates/accounts/_auth_page.html
@@ -2883,7 +2903,7 @@ msgstr "Löschen"
 
 # agent-translated
 #: templates/people/_accommodation_section.html templates/people/_application_cards.html
-#: templates/people/volunteer_data.html
+#: templates/people/_data_section.html templates/people/profile.html
 msgctxt "button"
 msgid "Save"
 msgstr "Speichern"
@@ -2908,9 +2928,16 @@ msgid "T-shirt"
 msgstr "T-Shirt"
 
 # agent-translated
-#: templates/people/_application_cards.html
+#: templates/people/_application_cards.html templates/people/profile.html
 msgid "About you"
 msgstr "Über Dich"
+
+# agent-translated
+#: templates/people/_application_cards.html
+msgid ""
+"Filled in from your profile. Check your age. What you change here also changes your profile."
+msgstr ""
+"Aus Deinem Profil übernommen. Prüfe Dein Alter. Was Du hier änderst, ändert auch Dein Profil."
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -2926,6 +2953,12 @@ msgstr "Registrierung und Visum"
 #: templates/people/_application_cards.html
 msgid "Anything else"
 msgstr "Sonst noch etwas"
+
+# agent-translated
+#: templates/people/_application_cards.html templates/people/profile.html
+#: templates/people/volunteer_form.html
+msgid "Your data"
+msgstr "Deine Daten"
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -3133,6 +3166,62 @@ msgid "no"
 msgstr "nein"
 
 # agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid ""
+"%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
+"the notice."
+msgstr ""
+"%(tournament)s ist archiviert: Du kannst hier eine Zustimmung widerrufen, aber keine neue geben "
+"und den Hinweis nicht mehr bestätigen."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
+msgstr ""
+"Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Du kannst ihn hier bestätigen."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "You have not confirmed this notice. Nothing depends on it."
+msgstr "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "What is recorded"
+msgstr "Was erfasst ist"
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "Without \"Retain my data\", your personal details are blanked when the tournament is archived."
+msgstr ""
+"Ohne „Meine Daten aufbewahren“ werden Deine persönlichen Angaben gelöscht, wenn das Turnier "
+"archiviert wird."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid ""
+"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
+"href=\"%(retract_url)s\">ask them to delete your whole application</a>."
+msgstr ""
+"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
+"Organisationsteam</a> oder <a href=\"%(retract_url)s\">bitte es, Deine ganze Bewerbung zu "
+"löschen</a>."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
+msgstr ""
+"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
+"Organisationsteam</a>."
+
+# agent-translated
 #: templates/people/_marker_notice.txt
 msgctxt "consent"
 msgid ""
@@ -3263,93 +3352,50 @@ msgid "You cannot request a bed, because you stay with your team."
 msgstr "Du kannst kein Bett anfragen, weil Du bei Deinem Team übernachtest."
 
 # agent-translated
-#: templates/people/volunteer_data.html
-msgid "You have no volunteer application at %(tournament)s, so there is nothing to change here."
+#: templates/people/profile.html
+msgid "Your profile"
+msgstr "Dein Profil"
+
+# agent-translated
+#: templates/people/profile.html
+msgid "New applications start with these answers."
+msgstr "Neue Bewerbungen beginnen mit diesen Antworten."
+
+# agent-translated
+#: templates/people/profile.html
+msgid "E-mail address"
+msgstr "E-Mail-Adresse"
+
+# agent-translated
+#: templates/people/profile.html
+msgid "Applications you already sent keep their own answers."
+msgstr "Schon gesendete Bewerbungen behalten ihre eigenen Antworten."
+
+# agent-translated
+#: templates/people/profile.html
+msgid "A new application with “Retain my data” ticked saves its answers here."
+msgstr "Eine neue Bewerbung mit angekreuztem „Retain my data“ speichert ihre Antworten hier."
+
+# agent-translated
+#: templates/people/profile.html
+msgid "Delete the answers on your profile? Your name and your applications stay as they are."
 msgstr ""
-"Du hast bei %(tournament)s keine Bewerbung als Volunteer, deshalb gibt es hier nichts zu ändern."
+"Die Antworten in Deinem Profil löschen? Dein Name und Deine Bewerbungen bleiben, wie sie sind."
 
 # agent-translated
-#: templates/people/volunteer_data.html templates/people/volunteer_form.html
-msgid "Apply to volunteer"
-msgstr "Als Volunteer bewerben"
+#: templates/people/profile.html
+msgid "Delete these answers"
+msgstr "Diese Antworten löschen"
 
 # agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "The privacy notice of %(tournament)s and your two choices."
-msgstr "Der Datenschutzhinweis von %(tournament)s und Deine beiden Entscheidungen."
+#: templates/people/profile.html
+msgid "The privacy notice of each tournament and your choices there."
+msgstr "Der Datenschutzhinweis jedes Turniers und was Du dort gewählt hast."
 
 # agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid ""
-"What you entered when you applied is on <a href=\"%(nav_my_application_url)s\">your "
-"application</a>."
-msgstr ""
-"Was Du bei der Bewerbung angegeben hast, steht in <a href=\"%(nav_my_application_url)s\">Deiner "
-"Bewerbung</a>."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid ""
-"%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
-"the notice."
-msgstr ""
-"%(tournament)s ist archiviert: Du kannst hier eine Zustimmung widerrufen, aber keine neue geben "
-"und den Hinweis nicht mehr bestätigen."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "Privacy notice and your choices"
-msgstr "Datenschutzhinweis und Deine Entscheidungen"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
-msgstr ""
-"Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Du kannst ihn hier bestätigen."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "You have not confirmed this notice. Nothing depends on it."
-msgstr "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "What is recorded"
-msgstr "Was erfasst ist"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "Without \"Retain my data\", your personal details are blanked when the tournament is archived."
-msgstr ""
-"Ohne „Meine Daten aufbewahren“ werden Deine persönlichen Angaben gelöscht, wenn das Turnier "
-"archiviert wird."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid ""
-"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
-"href=\"%(retract_url)s\">ask them to delete your whole application</a>."
-msgstr ""
-"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
-"Organisationsteam</a> oder <a href=\"%(retract_url)s\">bitte es, Deine ganze Bewerbung zu "
-"löschen</a>."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
-msgstr ""
-"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
-"Organisationsteam</a>."
+#: templates/people/profile.html
+msgid "You have not applied at any tournament yet."
+msgstr "Du hast Dich noch bei keinem Turnier beworben."
 
 # agent-translated
 #: templates/people/volunteer_form.html templates/people/volunteer_list.html
@@ -3362,6 +3408,11 @@ msgstr "Volunteer"
 msgctxt "volunteer application"
 msgid "Application"
 msgstr "Bewerbung"
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid "Apply to volunteer"
+msgstr "Als Volunteer bewerben"
 
 # agent-translated
 #: templates/people/volunteer_form.html

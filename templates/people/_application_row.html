@@ -3,6 +3,7 @@
   <td class="stack-title">
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
+    {% if person.region %}<div><small class="text-muted">Region: {{ person.get_region_display }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
     {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
     {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {{ person.application_changed_at|date:"j M" }}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}

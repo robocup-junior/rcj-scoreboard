@@ -86,6 +86,7 @@ def person_page_data(person, card=None, **fields) -> dict:
         "gender": person.gender,
         "age": "" if person.age is None else person.age,
         "country": person.country.code if person.country else "",
+        "region": person.region,
         "english_proficiency": person.english_proficiency,
         "tshirt_size": person.tshirt_size,
         "languages": split_languages(person.languages),

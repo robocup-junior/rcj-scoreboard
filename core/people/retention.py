@@ -3,7 +3,7 @@ my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.ret
 Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
+region, English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
 copies a decider last saw), the past tournaments they worked at, when they can help, their custom
 qualifications, the warnings recorded with their decisions (they quote those values), and the
@@ -49,6 +49,7 @@ BLANK = {
     "gender": "",
     "age": None,
     "country": "",
+    "region": "",
     "english_proficiency": "",
     "notes": "",
     "preferences": "",

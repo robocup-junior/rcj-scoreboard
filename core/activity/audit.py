@@ -65,6 +65,7 @@ SITE_MODELS = frozenset(
     {
         "core.User",
         "core.RegionAdmin",
+        "core.VolunteerProfile",
         "core.OrganizerRequest",
         "core.ShortLink",
         "core.SiteSettings",

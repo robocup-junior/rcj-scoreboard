@@ -681,6 +681,11 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for the profile release (#848, migration core 0034)
+
+- **Going back:** the migration that reverts this one deletes every volunteer profile and the
+  region of every application. The applications keep their other answers.
+
 ## Notes for the contact page release (#847, migration core 0033)
 
 - **Going back:** the old code shows questions without a tournament nowhere, and leaves them

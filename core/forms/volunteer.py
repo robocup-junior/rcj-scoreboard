@@ -427,6 +427,7 @@ class VolunteerForm(
             "email",
             "gender",
             "age",
+            "region",
             "country",
             "english_proficiency",
             "tshirt_size",
@@ -440,6 +441,7 @@ class VolunteerForm(
             "notes": forms.Textarea(attrs={"rows": 3}),
             "preferences": forms.Textarea(attrs={"rows": 3}),
             "gender": PickList(single=True, label="Gender"),
+            "region": PickList(single=True, rows=8, label="Region"),
             "country": PickList(single=True, rows=8, label="Country"),
             "english_proficiency": PickList(single=True, label="English proficiency"),
             "tshirt_size": PickList(single=True, label="T-shirt size"),
@@ -489,7 +491,7 @@ class VolunteerForm(
             # stored size (the size list shows that one ticked), never as a blank one.
             self.data = self.data.copy()
             self.data[size] = self.instance.tshirt_size
-        for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+        for name in ("gender", "region", "country", "english_proficiency", "tshirt_size"):
             if name not in self.fields:
                 continue
             # An empty single pick names its none row, never Django's "---------".

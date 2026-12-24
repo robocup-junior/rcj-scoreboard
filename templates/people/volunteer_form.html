@@ -13,7 +13,7 @@
 <div class="page" style="max-width:720px">
   <h2 class="h4 mb-3">{% if folds %}{% translate "Your application" %}{% else %}{% translate "Apply to volunteer" %}{% endif %}</h2>
   {% if user.is_authenticated and not slot_manager %}
-    <p class="small"><a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">{% translate "Your data" %}</a> · <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">{% translate "Contact" %}</a></p>
+    <p class="small"><a href="{% url 'core:profile' %}#data-{{ tournament.slug }}">{% translate "Your data" %}</a> · <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">{% translate "Contact" %}</a></p>
   {% else %}
     {% url 'core:contact' as contact_page %}
     {% with contact_url=contact_page|add:'?tournament='|add:tournament.slug %}
