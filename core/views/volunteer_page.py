@@ -36,6 +36,7 @@ FIELD_SECTIONS = {
             "languages",
             "dietary",
             "dietary_note",
+            "other_limitations",
         ),
         "about-you",
     ),

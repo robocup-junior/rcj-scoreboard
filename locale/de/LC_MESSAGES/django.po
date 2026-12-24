@@ -229,13 +229,38 @@ msgstr ""
 
 # agent-translated
 #: core/forms/dietary.py
-msgid "Other dietary requirements"
-msgstr "Weitere Angaben zur Ernährung"
+msgid "Your dietary requirements"
+msgstr "Deine Ernährungswünsche"
 
 # agent-translated
 #: core/forms/dietary.py
-msgid "Anything else the kitchen should know."
-msgstr "Was die Küche sonst noch wissen sollte."
+msgid ""
+"What you pick above appears here. Add anything that is not in the list, separated by commas. "
+"While we try our best, we cannot guarantee that every dietary restriction can be met."
+msgstr ""
+"Was Du oben auswählst, erscheint hier. Ergänze alles, was nicht in der Liste steht, mit Kommas "
+"getrennt. Wir geben unser Bestes, können aber nicht garantieren, dass jede "
+"Ernährungseinschränkung berücksichtigt werden kann."
+
+# agent-translated
+#: core/forms/dietary.py
+msgid "Other limitations"
+msgstr "Andere Einschränkungen"
+
+# agent-translated
+#: core/forms/dietary.py
+msgid ""
+"Let us know if you have any other limitations, like mobility, hearing, vision or anything else "
+"we should be aware of. Only the organizers and those who manage the volunteers see it."
+msgstr ""
+"Sag uns, ob Du andere Einschränkungen hast, zum Beispiel beim Gehen, Hören oder Sehen, oder ob "
+"es sonst etwas gibt, das wir wissen sollten. Nur das Organisationsteam und die Personen, die die"
+" Volunteers betreuen, sehen es."
+
+# agent-translated
+#: core/forms/dietary.py
+msgid "Your own entries may have at most %(limit)d characters."
+msgstr "Deine eigenen Einträge dürfen höchstens %(limit)d Zeichen lang sein."
 
 # agent-translated
 #: core/forms/join.py
@@ -1472,7 +1497,7 @@ msgctxt "consent"
 msgid ""
 "This tournament stores what you enter on this form to organise its volunteers: your name and e-mail address, your answers, the roles you ask for and are given, and what is decided about your application.\n"
 "\n"
-"Who sees it: the organizers of this tournament and the people who help them decide applications and plan the volunteers, such as the committee of a league you want to help in. If the tournament asks for dietary requirements, only its organizers and the people managing all its volunteers see what you state; the caterer gets counts without names.\n"
+"Who sees it: the organizers of this tournament and the people who help them decide applications and plan the volunteers, such as the committee of a league you want to help in. If the tournament asks for dietary requirements and other limitations, only its organizers and the people managing all its volunteers see what you state; the caterer gets counts of the dietary requirements without names.\n"
 "\n"
 "How long it is kept: until an organizer deletes it, or until the tournament is archived if you do not tick \"Retain my data\" below; then your personal details are blanked, and your name and the roles you had stay in the tournament's records. You can ask to retract your application on its page, and you can ask the organizers to correct or delete your data.\n"
 "\n"
@@ -1480,7 +1505,7 @@ msgid ""
 msgstr ""
 "Dieses Turnier speichert, was Du in dieses Formular einträgst, um seine Volunteers zu organisieren: Deinen Namen und Deine E-Mail-Adresse, Deine Antworten, die Rollen, die Du Dir wünschst und die Du bekommst, und was über Deine Bewerbung entschieden wird.\n"
 "\n"
-"Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen möchtest. Falls das Turnier nach Deiner Ernährung fragt, sehen nur das Organisationsteam und die Personen, die alle Volunteers des Turniers betreuen, was Du angibst. Das Catering bekommt Zahlen ohne Namen.\n"
+"Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen möchtest. Falls das Turnier nach Deiner Ernährung und anderen Einschränkungen fragt, sehen nur das Organisationsteam und die Personen, die alle Volunteers des Turniers betreuen, was Du angibst. Das Catering bekommt nur Zahlen zur Ernährung, ohne Namen.\n"
 "\n"
 "Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder, wenn Du unten „Meine Daten aufbewahren“ nicht ankreuzt, bis das Turnier archiviert wird. Dann werden Deine persönlichen Angaben gelöscht. Dein Name und die Rollen, die Du hattest, bleiben in den Unterlagen des Turniers. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
 "\n"

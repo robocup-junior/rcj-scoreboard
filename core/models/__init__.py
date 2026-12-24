@@ -381,7 +381,7 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 # A person's personal data (contact address, gender, age, country, English level, languages,
-# T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
+# T-shirt size, dietary requirements, other limitations, the ID in the source system, the past tournaments they
 # worked at) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
 # the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
@@ -410,6 +410,7 @@ audit_register(
         "retraction_reason",
         "dietary",
         "dietary_note",
+        "other_limitations",
         "symposium_attending",
         "availability_note",
         "travelling_with_team",

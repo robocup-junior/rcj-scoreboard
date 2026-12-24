@@ -53,7 +53,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, English level, T-shirt size, notes, preferences, languages, dietary
-  requirements, the symposium answer, the wishes, the application note, the note about their days, the team they
+  requirements, other limitations, the symposium answer, the wishes, the application note, the note about their days, the team they
   travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
@@ -251,7 +251,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
     Blanked: the contact address, the id from an imported CSV, gender, age, country, English
-    level, languages, T-shirt size, dietary requirements, the symposium answer, notes,
+    level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, notes,
     preferences, the application
     note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
     tournaments they worked at, their availability, their custom qualifications and the warnings kept with their decisions
@@ -341,14 +341,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     who manage all volunteers (`tournament.volunteers.manage`) record and see them on the On site
     desk. A check-in or a voucher counts as having helped: the application can no longer be
     deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
-  - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, up to
-    200 characters) are asked on the volunteer and join-link forms only while the tournament asks
+  - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, the
+    volunteer's own entries, up to 200 characters) *and other limitations* (`other_limitations`, up
+    to 500 characters: mobility, hearing, vision and the like, so health data) are asked on the volunteer and join-link forms only while the tournament asks
     for them. Only organizers and those who manage all volunteers see them, on the person's
     edit form; no other page lists them with a name. The On site catering page gives the counts
-    per choice and the free-text notes, without names, for the caterer. They are masked in the
+    per choice and per own entry, without names, for the caterer; it never shows the other
+    limitations. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application. The built-in privacy notice says who sees them; a site that kept the earlier
-    draft shows that sentence once its admin saves the notice (see "Who writes the notice").
+    draft (before the other limitations were asked, 2026-12-24) shows the present sentence once its admin saves the notice (see "Who writes the notice").
 
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
   international tournament asks, on the volunteer form: "I need help with RoboCup registration",

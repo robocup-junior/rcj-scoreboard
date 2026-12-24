@@ -406,7 +406,21 @@ class Person(models.Model):
         help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+        "Own dietary entries",
+        max_length=200,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="What they added to the list, separated by commas.",
+    )
+    # Health details: seen like the dietary answers, but never handed to the caterer.
+    other_limitations = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="Limitations besides food (mobility, hearing, vision), asked with the diet.",
     )
     # db_default: code that doesn't know these columns (the previous release) can still add
     # people (docs/deploy.md).
@@ -423,8 +437,8 @@ class Person(models.Model):
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
-    # The database trigger core_archive_application (migration 0029) clears these nine when a
-    # tournament is archived, like the dietary answers.
+    # The database trigger core_archive_application (migration 0038) clears these nine and
+    # other_limitations when a tournament is archived, like the dietary answers.
     availability_note = models.TextField(
         blank=True,
         default="",
