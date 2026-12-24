@@ -1,40 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load static ui %}
+{# A stage with no rule set of its own to show: the rule graph page's frame, with the dialog to choose one. #}
 {% block page_title %}{{ stage.name }} · Rules · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Rules</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }} &middot; Rules{% endblock %}
 
 {% block tournament_content %}
-{% if active_rule_set %}
-{% if judge_todos and judge_todos.count %}
-<div class="alert alert-warning" role="status"><strong>Judge screen:</strong> {{ judge_todos.sentence }} &rarr; <a class="alert-link" href="{% url 'rescue:stage_judge_screen' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">open Judge screen</a></div>
-{% endif %}
-{% if stale %}
-<div class="alert alert-warning" role="alert">
-  <strong>{{ stale }} run{{ stale|pluralize }} {{ stale|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale|pluralize:"it,them" }} to use the current rules.
+<link rel="stylesheet" href="{% static 'css/rule_graph.css' %}">
+<div class="panel rules-strip">
+  <strong>No rule set yet</strong>
+  <span class="muted small">{{ stage.name }} cannot score runs until it has rules.</span>
+  <button type="button" class="btn btn-sm btn-primary ms-auto" data-open-dialog="rules-dialog">{% if archived %}Rule sets{% else %}Choose rule set{% endif %}&hellip;</button>
 </div>
-{% endif %}
-{% card title="In use" %}
-  <p class="mb-2"><strong>{{ active_rule_set.name }}</strong>{% if active_rule_set.source_id %} <span class="muted">({% if active_rule_set.source.name == active_rule_set.name %}copy from the library{% else %}copy of {{ active_rule_set.source.name }}{% endif %})</span>{% else %} <span class="muted">(not a library copy)</span>{% endif %}{% if version %} <span class="pill">Version {{ version.number }}</span>{% endif %}</p>
-  <p>{{ inputs|length }} judge input{{ inputs|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
-  <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
-    {% if stale %}<a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score {{ stale }} run{{ stale|pluralize }}</a>{% endif %}
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?judged=1">Re-score judged runs</a>
-  </div>
-{% endcard %}
-{% card title="Judge inputs" count=inputs|length flush=True %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Judge inputs">
-      <thead><tr><th>Name</th><th>Kind</th></tr></thead>
-      <tbody>{% for n in inputs %}<tr><td>{{ n.label }}</td><td>{{ n.kind }}</td></tr>{% endfor %}</tbody>
-    </table>
-  </div>
-{% endcard %}
-{% elif old_format_rule_set %}
-{% card title="In use" %}<p class="mb-0">This stage has no scoring rules yet: {{ old_format_rule_set.name }} is in an old format this site no longer scores with. Choose another rule set below.</p>{% endcard %}
-{% else %}
-{% card title="In use" %}<p class="mb-0">This stage has no rule set yet. Choose one below.</p>{% endcard %}
-{% endif %}
-{% include "rescue/_rule_set_list.html" %}
+{% card title="Rules" %}{% card_empty "No rules yet." %}{% endcard %}
+{% include "rescue/_rules_dialog.html" %}
 {% endblock %}

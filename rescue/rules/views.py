@@ -1,5 +1,5 @@
-"""Pages of the rule sets: the tournament's rule set list, the site library, the editor, and a
-stage's rules (choose another rule set, re-score).
+"""Pages of the rule sets: the site library, the editor, and a stage's rules (the editor of the
+rule set it uses, with the dialog to choose another one, and re-scoring).
 
 Library and copies share one list template and one editor, as in the other template libraries
 (docs/DESIGN.md, "Template library tab")."""
@@ -24,11 +24,10 @@ from core.concurrency import Stale, token_matches
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.rule_graph import model as graph_model
-from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.editor_views import EditorMixin
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
-from core.web.nav import append_next
+from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -70,8 +69,8 @@ def posted_pk(request) -> int:
 
 
 class RuleSetListMixin:
-    """The rule set list (this tournament's copies and the library, shaped like the
-    Checklists tab) and of the site library page (``tournament_scope`` None)."""
+    """The rule set lists: of a stage's "Change rule set" dialog (this tournament's copies and the
+    library) and of the site library page (``tournament_scope`` None)."""
 
     template_name = "rescue/rule_sets.html"
     tournament_scope = None
@@ -80,7 +79,7 @@ class RuleSetListMixin:
 
     def used_by(self, rows):
         """``{rule set pk: [{"name", "url", "here"}]}``: the stages that score with each of
-        ``rows``, each linked to its Rules page (``here``: the page's own stage)."""
+        ``rows``, each linked to its rules (``here``: the page's own stage)."""
         links = RescueStageRules.objects.filter(rule_set__in=rows).select_related("stage__league")
         used: dict[int, list[dict]] = {}
         for link in links:
@@ -122,13 +121,12 @@ class RuleSetListMixin:
             .values_list("rule_version__rule_set_id", flat=True)
             .distinct()
         )
-        here = self.request.get_full_path()
         return {
             "scored_reason": SCORED_RUNS_REASON,
             "rows": [
                 {
                     "rule_set": r,
-                    "url": append_next(self.edit_url(r), here),
+                    "url": self.edit_url(r),
                     "users": used.get(r.pk, []),
                     "scored_runs": r.pk in scored,
                 }
@@ -138,9 +136,7 @@ class RuleSetListMixin:
                 {
                     "rule_set": r,
                     "copy": copies.get(r.pk),
-                    "copy_url": append_next(self.edit_url(copies[r.pk]), here)
-                    if r.pk in copies
-                    else "",
+                    "copy_url": self.edit_url(copies[r.pk]) if r.pk in copies else "",
                     "original_url": self.library_edit_url(r),
                 }
                 for r in library
@@ -184,19 +180,19 @@ class RuleSetListMixin:
             return {**base, **self.site_context()}
         return {**base, **self.tournament_context(), "archived": self.tournament_scope.is_archived}
 
-    def apply_action(self, request, back):
+    def apply_action(self, request):
         """A posted action of the tournament's rule set list (create, copy_library, copy, update,
-        delete); ``back`` is the response that shows the list again."""
+        delete)."""
         action = request.POST.get("action", "create")
         pk = posted_pk(request)
         if action == "create":
             self.create_rule_set(request, self.tournament)
-            return back
+            return
         if action == "copy_library":
             site = get_object_or_404(library_rows().filter(**self.fixed), pk=pk)
             copy = library.copy_to_tournament([site], self.tournament)[0]
             messages.success(request, f"Copied {site.name} as {copy.name}.")
-            return back
+            return
         # Only a rule set this page lists: the stage's league type, variant and kind.
         row = get_object_or_404(
             RescueRuleSet, pk=pk, tournament=self.tournament, archived=False, **self.fixed
@@ -231,7 +227,6 @@ class RuleSetListMixin:
                 messages.success(request, "Rule set deleted.")
         else:
             raise Http404
-        return back
 
     def create_rule_set(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())[:120]
@@ -323,14 +318,60 @@ class RescueEditorMixin(EditorMixin):
         return "Saved. Runs already scored keep the rules they were scored with."
 
 
+class StageRulesMixin(RuleSetListMixin):
+    """A run stage's rules: the rule sets that fit it, listed in the "Change rule set" dialog."""
+
+    @property
+    def tournament_scope(self):
+        return self.tournament
+
+    @property
+    def fixed(self):
+        """The rule sets that fit this stage: its league type and variant, main competition."""
+        stage = self._stage()
+        return {
+            "league_type": stage.stage_type,
+            "variant": wanted_variant(stage),
+            "kind": RescueRuleSet.Kind.STANDARD,
+        }
+
+    def _stage(self):
+        return _require_run_stage(_require_rescue_stage(self.stage))
+
+    def stage_url(self, name, **kwargs):
+        stage = self._stage()
+        kwargs.update(slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk)
+        return reverse(name, kwargs=kwargs)
+
+    def page_url(self):
+        return self.stage_url("rescue:stage_rules")
+
+    def edit_url(self, row):
+        return self.stage_url("rescue:rule_set_edit", rule_set=row.pk)
+
+    def dialog_context(self):
+        try:
+            current = rule_set_for(self._stage())
+        except NoRuleSet:
+            current = None
+        return {
+            **self.list_context(),
+            "active_rule_set": current,
+            "rules_url": self.page_url(),
+            "change_open": "change" in self.request.GET,
+            "is_site_admin": self.request.user.is_superuser,
+        }
+
+
 class RuleSetEditView(
     TournamentLockedPostMixin,
     RescueEditorMixin,
+    StageRulesMixin,
     CapabilityRequiredMixin,
     StageScopedMixin,
     TemplateView,
 ):
-    """A tournament's rule set, opened from a stage's Rules page."""
+    """A tournament's rule set as a graph, on a stage: the page its Rules tile opens."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -339,9 +380,6 @@ class RuleSetEditView(
         if request.POST.get("action") in ("save", "try"):
             return super().post(request, *args, **kwargs)
         return RescueEditorMixin.post(self, request, *args, **kwargs)
-
-    def _stage(self):
-        return _require_run_stage(_require_rescue_stage(self.stage))
 
     def rule_set(self):
         return get_object_or_404(
@@ -356,24 +394,38 @@ class RuleSetEditView(
     def can_try(self):
         return bool(preview.stages_of(self.rule_set()))
 
-    def rules_url(self):
-        stage = self._stage()
-        return reverse(
-            "rescue:stage_rules",
-            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        )
-
     def list_url(self):
-        return self.rules_url()
+        return self.stage_url("rescue:stage")
+
+    def strip_context(self, rule_set, current):
+        """What the strip above the graph and its warnings say about ``rule_set`` on this stage
+        (``current``: the rules the stage scores with, None when it has none it can read)."""
+        stage = self._stage()
+        ctx = {
+            "mine": RescueStageRules.objects.filter(stage=stage, rule_set=rule_set).exists(),
+            "fits": all(getattr(rule_set, name) == value for name, value in self.fixed.items()),
+        }
+        if self.stored_graph(rule_set) is not None:
+            ctx["version"] = rule_set.versions.filter(
+                content_hash=version_hash(rule_set.definition, rule_set.layout)
+            ).first()
+        if current and ctx["mine"]:
+            stale = rescore.stale_count(stage)
+            ctx["stale_runs"] = stale
+            ctx["kept_runs"] = rescore.older_counts(stage) - stale
+            if _is_map_stage(stage):
+                ctx["judge_todos"] = judge_screen.todos_for(stage)
+        return ctx
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.update(
+            self.dialog_context(),
             tournament=self.tournament,
             stage=self._stage(),
-            rules_url=self.rules_url(),
             base_template="tournament/_base_tournament.html",
         )
+        ctx.update(self.strip_context(ctx["rule_set"], ctx["active_rule_set"]))
         return ctx
 
 
@@ -441,97 +493,66 @@ class LibraryEditView(SiteAdminRequiredMixin, RescueEditorMixin, TemplateView):
 
 class StageRulesView(
     TournamentLockedPostMixin,
-    RuleSetListMixin,
+    StageRulesMixin,
     CapabilityRequiredMixin,
     StageScopedMixin,
     TemplateView,
 ):
-    """A run stage's rules on one page, three cards: In use (the active rule set, its inputs, Edit,
-    Re-score), From this tournament (its rule sets that fit, with "Use for this stage") and From
-    the library. An old ``?tab=`` is ignored."""
+    """A stage's rules address. With a rule set it leads to its editor; without one it shows the
+    page's frame with the "Change rule set" dialog open. Posts are the dialog's and the strip's
+    actions."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
     with_lists = True  # the re-score page needs no rule set lists
 
-    @property
-    def tournament_scope(self):
-        return self.tournament
-
-    @property
-    def fixed(self):
-        """The rule sets that fit this stage: its league type and variant, main competition."""
+    def get(self, request, *args, **kwargs):
         stage = self._stage()
-        return {
-            "league_type": stage.stage_type,
-            "variant": wanted_variant(stage),
-            "kind": RescueRuleSet.Kind.STANDARD,
-        }
-
-    def _stage(self):
-        return _require_run_stage(_require_rescue_stage(self.stage))
-
-    def page_url(self):
-        stage = self._stage()
-        return reverse(
-            "rescue:stage_rules",
-            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        link = (
+            RescueStageRules.objects.select_related("rule_set")
+            .filter(
+                stage=stage,
+                rule_set__tournament=self.tournament,
+                rule_set__league_type=stage.stage_type,
+                rule_set__archived=False,
+            )
+            .first()
         )
-
-    def edit_url(self, row):
-        stage = self._stage()
-        return reverse(
-            "rescue:rule_set_edit",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "rule_set": row.pk,
-            },
-        )
+        if link is None:
+            return super().get(request, *args, **kwargs)
+        url = self.edit_url(link.rule_set)
+        # an old-format rule set cannot score: the dialog opens with it
+        if "change" in request.GET or EditorMixin.stored_graph(link.rule_set) is None:
+            url += "?change=1"
+        return redirect(url)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = self._stage()
-        try:
-            current = rule_set_for(stage)
-        except NoRuleSet:
-            current = None
-        link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
-        ctx.update(
-            old_format_rule_set=link.rule_set if link and current is None else None,
-            tournament=self.tournament,
-            league=stage.league,
-            stage=stage,
-            active_rule_set=current,
-            is_site_admin=self.request.user.is_superuser,
-        )
+        ctx.update(tournament=self.tournament, league=stage.league, stage=stage)
         if self.with_lists:
-            if current and _is_map_stage(stage):
-                ctx["judge_todos"] = judge_screen.todos_for(stage)
-            ctx.update(
-                self.list_context(),
-                tournament_title="From this tournament",
-                library_title="From the library",
-                usable_type=stage.stage_type,
-            )
-        if current:
-            stale = rescore.stale_count(stage)
-            ctx.update(
-                version=current.versions.filter(
-                    content_hash=version_hash(current.definition, current.layout)
-                ).first(),
-                stale=stale,
-                kept=rescore.older_counts(stage) - stale,
-                inputs=judge_inputs(graph_model.read(current.definition)),
-                edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
-            )
+            ctx.update(self.dialog_context(), change_open=True)
+        else:
+            try:
+                ctx["active_rule_set"] = rule_set_for(stage)
+            except NoRuleSet:
+                ctx["active_rule_set"] = None
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
-        if request.POST.get("action") != "use":
-            return self.apply_action(request, redirect(self.page_url()))
+        action = request.POST.get("action")
+        back = safe_next_url(request) or self.page_url()
+        if action != "use":
+            self.apply_action(request)
+            pk = posted_pk(request)
+            if (
+                action == "delete"
+                and back == self.stage_url("rescue:rule_set_edit", rule_set=pk)
+                and not RescueRuleSet.objects.filter(pk=pk).exists()
+            ):
+                back = self.page_url()
+            return redirect(f"{back}?change=1" if "change" in request.POST else back)
         row = get_object_or_404(
             RescueRuleSet,
             pk=posted_pk(request),
@@ -544,7 +565,7 @@ class StageRulesView(
                 request,
                 f"{row.name} cannot score runs yet: {reason}. Open it in the editor and fix it first.",
             )
-            return redirect(self.page_url())
+            return redirect(back)
         RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": row})
         messages.success(
             request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."
@@ -559,6 +580,7 @@ class StageRescoreView(StageRulesView):
 
     template_name = "rescue/stage_rescore.html"
     with_lists = False
+    get = TemplateView.get
 
     def _data(self):
         return self.request.POST if self.request.method == "POST" else self.request.GET
@@ -648,28 +670,21 @@ class StageRescoreView(StageRulesView):
         )
 
 
-def judge_inputs(graph: dict) -> list[dict]:
-    """The judge inputs of a rule graph, in the order they are stored: each node's name and the
-    catalogue label of its type."""
-    return [
-        {"label": n.get("label", ""), "kind": NODE_TYPES[n["type"]].label}
-        for n in graph["nodes"]
-        if NODE_TYPES.get(n.get("type"), None) and NODE_TYPES[n["type"]].kind == "input"
-    ]
-
-
 def rules_card(stage, caps) -> dict | None:
     """The Rules card of a run stage's page, for staff who can configure the league (None for
-    everyone else); its ``rule_set`` is None for a stage without readable rules, so staff can still
-    reach the Rules page."""
+    everyone else): ``url`` is the editor of the stage's rule set. Without readable rules its
+    ``rule_set`` is None and ``url`` the stage's rules address, where staff choose one."""
     if "league.configure" not in caps:
         return None
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return {"rule_set": None, "stale_runs": 0, "can_configure": True}
+        url = reverse("rescue:stage_rules", kwargs=kwargs)
+        return {"rule_set": None, "stale_runs": 0, "url": url, "can_configure": True}
     return {
         "rule_set": rule_set,
         "stale_runs": rescore.stale_count(stage),
+        "url": reverse("rescue:rule_set_edit", kwargs={**kwargs, "rule_set": rule_set.pk}),
         "can_configure": True,
     }

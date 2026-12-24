@@ -1,8 +1,8 @@
 {% extends base_template %}
 {% load static ui picklist_tags %}
-{# The rule graph editor's page shell (a page extends it and fills editor_intro, and may add cards after the canvas in editor_extra). The script (rule_graph_*.js) fills #rg-palette, #rg-canvas and #rg-problems from the hidden graph field and #rg-data, and keeps the hidden field current; the server draws everything else. Needs: rule_set, graph_text, rg_data, problems, changes, old_format, back_url, used_by, copies, can_try; a stage's editor also stage and rules_url. #}
+{# The rule graph editor's page shell (a page extends it and fills editor_intro, and may add cards after the canvas in editor_extra). The script (rule_graph_*.js) fills #rg-palette, #rg-canvas and #rg-problems from the hidden graph field and #rg-data, and keeps the hidden field current; the server draws everything else. Needs: rule_set, graph_text, rg_data, problems, changes, old_format, back_url, used_by, copies, can_try; a stage's editor also stage. #}
 {% block page_title %}{{ rule_set.name }} · {% endblock %}
-{% block topbar_crumbs_extra %}{% if rules_url %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a>{% endif %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
 
 {% block tournament_content %}

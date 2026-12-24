@@ -81,7 +81,7 @@ def test_a_rule_set_in_an_old_format_never_500s(client):
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING
 
-        rules = client.get(stage_url("rescue:stage_rules", stage))
+        rules = client.get(stage_url("rescue:stage_rules", stage), follow=True)
         assert rules.status_code == 200 and b"old format" in rules.content
         assert client.get(stage_url("rescue:stage", stage)).status_code == 200
         assert client.get(stage_url("rescue:stage_rescore", stage)).status_code == 200

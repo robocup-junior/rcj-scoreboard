@@ -1,17 +1,5 @@
-{% load ui picklist_tags %}{# The rule set list: a New card, the saved filter bar, this tournament's rule sets and the library (scope is the tournament), or the site library (scope None). On a stage's Rules page usable_type adds "Use for this stage". #}
-{% if scope %}
-{% if not archived %}
-{% card title="New rule set" %}
-<form method="post" class="d-flex flex-wrap gap-3 align-items-end" aria-label="New rule set">{% csrf_token %}
-  <input type="hidden" name="action" value="create">
-  <div><label class="form-label" for="new-rule-set-name">Name</label>
-    <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
-  <div><span class="form-label d-block">For</span><div class="form-control-plaintext">{{ fixed_label }}, as this stage</div></div>
-  <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
-</form>
-{% endcard %}
-{% endif %}
-{% else %}
+{% load ui picklist_tags %}{# The rule set list: this tournament's rule sets, the library and New rule set (scope is the tournament: the "Change rule set" dialog of a stage's rules), or the site library with its tools and saved filter bar (scope None). #}
+{% if not scope %}
 {% card title="Library tools" %}
   <div class="d-flex flex-wrap gap-4 align-items-end">
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New rule set">{% csrf_token %}
@@ -35,7 +23,7 @@
 {% if not scope %}{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}{% endif %}
 
 {% if scope %}
-{% card title=tournament_title|default:"This tournament's rule sets" count=rows|length flush=True %}
+{% card title="From this tournament" count=rows|length flush=True %}
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Rule sets">
@@ -50,21 +38,21 @@
           <td>{{ r.year }}</td>
           <td>{% if row.users %}{% for u in row.users %}{% if u.here %}{{ u.name }}{% else %}<a href="{{ u.url }}">{{ u.name }}</a>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<span class="muted">no stage</span>{% endif %}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center">
-            {% if usable_type and r.pk != active_rule_set.pk and not archived %}
-              <form method="post" class="d-inline">{% csrf_token %}
+            {% if r.pk != active_rule_set.pk and not archived %}
+              <form method="post" action="{{ rules_url }}" class="d-inline">{% include "rescue/_rules_post.html" %}
                 <input type="hidden" name="action" value="use"><input type="hidden" name="rule_set" value="{{ r.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Use for this stage</button>
               </form>
             {% endif %}
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% if r.pk != rule_set.pk %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Open</a>{% endif %}
             {% if not archived %}
             {% if r.source_id %}
-              <form method="post" class="d-inline" data-confirm="Replace every rule of {{ r.name }} with the library's current rules? Scores already given are not changed." data-confirm-label="Update from library">{% csrf_token %}
+              <form method="post" action="{{ rules_url }}" class="d-inline" data-confirm="Replace every rule of {{ r.name }} with the library's current rules? Scores already given are not changed." data-confirm-label="Update from library">{% include "rescue/_rules_post.html" with change=1 %}
                 <input type="hidden" name="action" value="update"><input type="hidden" name="rule_set" value="{{ r.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
               </form>
             {% endif %}
-            <form method="post" class="d-inline">{% csrf_token %}
+            <form method="post" action="{{ rules_url }}" class="d-inline">{% include "rescue/_rules_post.html" with change=1 %}
               <input type="hidden" name="action" value="copy"><input type="hidden" name="rule_set" value="{{ r.pk }}">
               <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
             </form>
@@ -75,7 +63,7 @@
               <span title="{{ r.name }} {{ scored_reason }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ r.name }} (scored runs)">Delete</button></span>
               <span class="muted small">This rule set {{ scored_reason }}</span>
             {% else %}
-              <form method="post" class="d-inline" data-confirm="Delete {{ r.name }}?" data-confirm-label="Delete the rule set" data-confirm-danger>{% csrf_token %}
+              <form method="post" action="{{ rules_url }}" class="d-inline" data-confirm="Delete {{ r.name }}?" data-confirm-label="Delete the rule set" data-confirm-danger>{% include "rescue/_rules_post.html" with change=1 %}
                 <input type="hidden" name="action" value="delete"><input type="hidden" name="rule_set" value="{{ r.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
@@ -91,9 +79,9 @@
   {% else %}{% card_empty "No rule sets match." %}{% endif %}
 {% endcard %}
 
-{% card title=library_title|default:"Library" count=library|length flush=True %}
+{% card title="From the library" count=library|length flush=True %}
   {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_rules:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
-  <p class="card-intro">Library rule sets are starting points, one per league, kind and year. Copy one to this tournament, edit the copy, and choose it on a stage's Rules page. Nothing changes by itself: editing a library rule set never changes a copy, and editing a copy never changes a score already given. Use "Update from library" on a copy to pull the new rules in.</p>
+  <p class="card-intro">Library rule sets are starting points, one per league, kind and year. Copy one to this tournament, edit the copy, and use it for the stage. Nothing changes by itself: editing a library rule set never changes a copy, and editing a copy never changes a score already given. Use "Update from library" on a copy to pull the new rules in.</p>
   {% if library %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Rule set library">
@@ -110,7 +98,7 @@
             {% if row.copy %}
               <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
             {% elif not archived %}
-              <form method="post" class="d-inline">{% csrf_token %}
+              <form method="post" action="{{ rules_url }}" class="d-inline">{% include "rescue/_rules_post.html" with change=1 %}
                 <input type="hidden" name="action" value="copy_library"><input type="hidden" name="rule_set" value="{{ t.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
               </form>
@@ -125,6 +113,17 @@
   </div>
   {% else %}{% card_empty "No library rule sets match." %}{% endif %}
 {% endcard %}
+{% if not archived %}
+{% card title="New rule set" %}
+<form method="post" action="{{ rules_url }}" class="d-flex flex-wrap gap-3 align-items-end" aria-label="New rule set">{% include "rescue/_rules_post.html" with change=1 %}
+  <input type="hidden" name="action" value="create">
+  <div><label class="form-label" for="new-rule-set-name">Name</label>
+    <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
+  <div><span class="form-label d-block">For</span><div class="form-control-plaintext">{{ fixed_label }}, as this stage</div></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
+</form>
+{% endcard %}
+{% endif %}
 {% else %}
 {% card title="Site library" count=site_rows|length flush=True %}
   <p class="card-intro">The site library (site admins only). Organizers copy rule sets into their tournament and edit the copies; editing a rule set here never changes a copy or a score already given.</p>

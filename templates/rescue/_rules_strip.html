@@ -1,0 +1,43 @@
+{# The strip above a stage's rule graph and its warnings: which rule set, its version, where it was copied from, which stages use it, and what the stage still has to do about it. #}
+<div class="panel rules-strip">
+  <strong>{{ rule_set.name }}</strong>
+  {% if version %}<span class="pill">Version {{ version.number }}</span>{% endif %}
+  <span class="muted small">{% if rule_set.source_id %}{% if rule_set.source.name == rule_set.name %}copy from the library{% else %}copy of {{ rule_set.source.name }}{% endif %}{% else %}not a library copy{% endif %} &middot; {% if used_by %}used by {{ used_by|join:", " }}{% else %}used by no stage{% endif %}</span>
+  <span class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+    {% if mine %}
+      {% if active_rule_set and not stale_runs %}<a class="btn btn-sm btn-link" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=stage.league.abbrev pk=stage.pk %}?judged=1">Re-score judged runs</a>{% endif %}
+    {% else %}
+      <span class="pill warn">{{ stage.name }} does not use it</span>
+      {% if fits and not archived %}
+      <form method="post" action="{{ rules_url }}" class="d-inline">{% include "rescue/_rules_post.html" %}
+        <input type="hidden" name="action" value="use"><input type="hidden" name="rule_set" value="{{ rule_set.pk }}">
+        <button type="submit" class="btn btn-sm btn-primary">Use for this stage</button>
+      </form>
+      {% endif %}
+    {% endif %}
+    {% if rule_set.source_id and fits and not archived %}
+    <form method="post" action="{{ rules_url }}" class="d-inline" data-confirm="Replace every rule of {{ rule_set.name }} with the library's current rules? Scores already given are not changed." data-confirm-label="Update from library">{% include "rescue/_rules_post.html" %}
+      <input type="hidden" name="action" value="update"><input type="hidden" name="rule_set" value="{{ rule_set.pk }}">
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="rules-dialog">Change rule set&hellip;</button>
+  </span>
+</div>
+{% if judge_todos and judge_todos.count %}
+<div class="alert alert-warning" role="status"><strong>Judge screen:</strong> {{ judge_todos.sentence }} &rarr; <a class="alert-link" href="{% url 'rescue:stage_judge_screen' slug=tournament.slug abbrev=stage.league.abbrev pk=stage.pk %}">open Judge screen</a></div>
+{% endif %}
+{% if stale_runs %}
+<div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center" role="status">
+  <span><strong>{{ stale_runs }} run{{ stale_runs|pluralize }} {{ stale_runs|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale_runs|pluralize:"it,them" }} to use the current rules.{% if kept_runs > 0 %} {{ kept_runs }} more {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).{% endif %}</span>
+  <div class="btn-group ms-auto">
+    <a class="btn btn-sm btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=stage.league.abbrev pk=stage.pk %}">Re-score {{ stale_runs }} run{{ stale_runs|pluralize }}</a>
+    <button type="button" class="btn btn-sm btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false"><span class="visually-hidden">More re-score options</span></button>
+    <ul class="dropdown-menu dropdown-menu-end">
+      <li><a class="dropdown-item" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=stage.league.abbrev pk=stage.pk %}?judged=1">Re-score judged runs</a></li>
+    </ul>
+  </div>
+</div>
+{% elif kept_runs > 0 %}
+<p class="muted">{{ kept_runs }} scored run{{ kept_runs|pluralize }} still {{ kept_runs|pluralize:"uses,use" }} older rules and {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).</p>
+{% endif %}

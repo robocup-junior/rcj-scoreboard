@@ -570,7 +570,7 @@ class RescueRunsView(
 
     def rescore(self, request, stage):
         """Open the confirm page of re-scoring for the ticked runs (it asks for a reason and
-        applies nothing). Needs the right to configure the league, as the Rules page does."""
+        applies nothing). Needs the right to configure the league, as the stage's rules do."""
         if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
             raise PermissionDenied
         ids = self.selected(request, stage).values_list("pk", flat=True)

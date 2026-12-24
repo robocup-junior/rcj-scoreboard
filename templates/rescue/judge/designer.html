@@ -11,7 +11,7 @@
 <p class="mb-3"><a class="link-secondary" href="{{ list_url }}">&larr; Judge screen templates</a></p>
 <div class="alert alert-warning" role="status">The site has no scoring rules for {{ template.get_league_type_display }}{% if template.variant %} ({{ template.variant }}){% endif %} yet, so this template cannot be drawn. Add a default rule set for it in the rule library first.</div>
 {% else %}
-<div class="alert alert-warning" role="status">This stage has no scoring rules yet, so it has no judge screen. <a class="alert-link" href="{{ rules_url }}">Choose a rule set on the Rules page</a> first.</div>
+<div class="alert alert-warning" role="status">This stage has no scoring rules yet, so it has no judge screen. <a class="alert-link" href="{{ rules_url }}">Choose a rule set</a> first.</div>
 {% endif %}
 {% else %}
 <link rel="stylesheet" href="{% static 'css/rescue-judge.css' %}">
