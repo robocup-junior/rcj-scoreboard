@@ -136,6 +136,23 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:inspection:hub.q": "team-name search in the Inspections filter bar (user OK 2026-11-15), like the other team-name searches",
 }
 
+# #850: about sixty past tournaments, each with what the volunteer was there; a pick list has one
+# answer for all of them. The search box shortens the rows, like team_access_filter.js.
+_PAST = "a role per row of the past tournaments list, with a search over the rows (the approved mockup of #850)"
+_PAST_ROUTES = ("tournament:person_create", "tournament:person_edit", "tournament:volunteer_form")
+ALLOWED_TEXT.update(
+    {
+        "tpl:templates/widgets/past_tournaments.html:{{ id }}_search": _PAST,
+        "tpl:templates/widgets/past_tournaments.html:{{ widget.name }}": _PAST,
+        "tpl:templates/widgets/past_tournaments.html:{{ widget.name }}_role": _PAST,
+        **{
+            f"route:{route}.{name}": _PAST
+            for route in _PAST_ROUTES
+            for name in ("id_past_tournaments_search", "past_tournaments", "past_tournaments_role")
+        },
+    }
+)
+
 ALLOWED_ROW_TICKS: dict[str, str] = {
     f"{key}": f"{_D} D-10: ticks on the rows of a result table (mail the selected teams), not a chooser"
     for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
@@ -157,6 +174,7 @@ ALLOWED_ROW_TICKS.update(
 ALLOWED_JS: dict[str, str] = {
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
+    "js:past_tournaments.js": _PAST,
 }
 
 

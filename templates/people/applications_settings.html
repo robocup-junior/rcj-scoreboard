@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags %}
-{# Volunteer applications, Settings tab (organizers): the rules, the privacy notice, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
+{# Volunteer applications, Settings tab (organizers): the rules, the privacy notice, who may approve, and the draft reminder. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -162,31 +162,5 @@
 {% card title="Draft reminders" id="applications-drafts" %}
   <p class="card-intro">Volunteers who saved a draft of their application and have not sent it get the text Draft reminder. Edit it under Messages, Templates. The days until the reminder are in the rules above.</p>
   <p class="mb-0">{{ draft_count }} draft{{ draft_count|pluralize }} saved. <a href="{% url 'tournament:applications_drafts' slug=tournament.slug %}">Open Drafts</a> to see who was reminded, or to remind them now.</p>
-{% endcard %}
-
-{% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}
-  {% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:past_event_create' slug=tournament.slug %}">Create past tournament</a>{% endcard_actions %}
-  <p class="card-intro">Earlier tournaments a volunteer can say they worked at.</p>
-  {% if volunteer_events %}
-    <table class="table table-sm table-borderless mb-0 align-middle stack">
-      <thead><tr><th scope="col">Past tournament</th><th scope="col">Year</th><th scope="col" class="text-end">Actions</th></tr></thead>
-      <tbody>
-        {% for event in volunteer_events %}
-          <tr>
-            <td data-label="Past tournament">{{ event.name }}</td>
-            <td data-label="Year">{{ event.year }}</td>
-            <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
-              </span>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    {% card_empty "No past tournaments yet." %}
-  {% endif %}
 {% endcard %}
 {% endblock %}

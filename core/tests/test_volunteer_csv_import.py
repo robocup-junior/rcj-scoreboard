@@ -3,6 +3,7 @@ import io
 
 import pytest
 
+from core.models import PastTournament
 from core.people.csv_import import (
     COLUMN_ORDER,
     _name_key,
@@ -11,10 +12,11 @@ from core.people.csv_import import (
 )
 from core.tests.factories import (
     LeagueFactory,
+    PastTournamentFactory,
     PersonFactory,
     RoleFactory,
     UserFactory,
-    VolunteerEventFactory,
+    past_entry,
     volunteer_csv,
 )
 from tests.facets import facet, run_facets
@@ -259,13 +261,18 @@ def facet_unknown_roles_are_queued_for_creation_once_not_rejected(tournament, vo
     assert parsed.summary["new_roles"] == 2, "'Runner' in two rows is one role"
 
 
-def facet_event_matches_with_and_without_the_year(tournament, vocabulary):
-    parsed = _parse(
-        tournament,
-        {**PERSON, "experience": "RoboCup Bordeaux (2023)"},
-        {"first_name": "C", "last_name": "D", "experience": "robocup bordeaux"},
-    )
-    assert [r.data["experience_pks"] for r in parsed.rows] == [[vocabulary["event"].pk]] * 2
+def facet_past_tournaments_match_the_site_list_or_keep_their_own_name(tournament):
+    PastTournamentFactory(name="RoboCup Sampletown", year=2023)
+    cells = {
+        "RoboCup Sampletown (2023)": [past_entry("RoboCup Sampletown", 2023)],
+        "robocup sampletown": [past_entry("RoboCup Sampletown", 2023)],
+        "Own Cup (1999); Sample Open 2024": [
+            past_entry("Sample Open 2024", 2024),
+            past_entry("Own Cup", 1999),
+        ],
+    }
+    parsed = _parse(tournament, *({**PERSON, "email": "", "experience": cell} for cell in cells))
+    assert [r.data["past_tournaments"] for r in parsed.rows] == list(cells.values())
 
 
 def facet_bad_values_error_but_keep_the_row_renderable(tournament):
@@ -276,7 +283,9 @@ def facet_bad_values_error_but_keep_the_row_renderable(tournament):
         ("country", "XX"),
         ("email", "not-an-email"),
         ("first_name", ""),
-        ("experience", "RoboCup Nowhere (1999)"),
+        ("experience", "RoboCup Nowhere"),
+        ("experience", "RoboCup Nowhere (1899)"),
+        ("experience", "Own Cup (1999); Own Cup (1999)"),
         ("preferences", "x" * 1001),
     ]:
         parsed = _parse(tournament, {**PERSON, column: value})
@@ -344,7 +353,7 @@ def vocabulary(tournament):
         "line": RoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
         "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
         "desk": RoleFactory(tournament=tournament, league=None, name="Desk"),
-        "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
+        "event": past_entry("RoboCup Bordeaux", 2023),
     }
 
 
@@ -388,26 +397,10 @@ def facet_row_cap_is_enforced(tournament, monkeypatch):
     assert "Too many rows (3)" in parsed.file_errors[0]
 
 
-def facet_unknown_event_points_at_the_setup_page(tournament, vocabulary):
-    parsed = parse_volunteers_csv(
-        _csv(
-            {
-                "first_name": "A",
-                "last_name": "B",
-                "experience": "RoboCup Nowhere (1999)",
-            }
-        ),
-        tournament,
-    )
-    errors = parsed.rows[0].errors
-    assert parsed.rows[0].action == "error"
-    assert "Unknown past tournament" in errors["experience"]
-    assert "Setup" in errors["experience"]
-
-
 def facet_the_template_makes_host_typed_names_spreadsheet_safe(tournament):
     LeagueFactory(tournament=tournament, name="=HYPERLINK(1)", abbrev="X", order=1)
-    VolunteerEventFactory(tournament=tournament, name="@SUM(1)", year=2024)
+    PastTournament.objects.all().delete()
+    PastTournamentFactory(name="@SUM(1)", year=2024)
     header, example = csv.reader(io.StringIO(csv_template(tournament)))
     cells = dict(zip(header, example, strict=True))
     assert cells["assigned_roles"] == "'=HYPERLINK(1) · Maze Judge"
@@ -419,7 +412,8 @@ def facet_the_template_with_formula_like_names_parses_back_to_the_same_league_an
 ):
     league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
     role = RoleFactory(tournament=tournament, league=league, name="Maze Judge")
-    event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
+    PastTournament.objects.all().delete()
+    PastTournamentFactory(name="@Cup", year=2024)
     template = csv_template(tournament)
     assert "'-Line" in template  # still guarded for spreadsheets
 
@@ -427,7 +421,7 @@ def facet_the_template_with_formula_like_names_parses_back_to_the_same_league_an
     assert parsed.file_errors == []
     assert parsed.rows[0].errors == {}
     assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [role.pk]
-    assert parsed.rows[0].data["experience_pks"] == [event.pk]
+    assert parsed.rows[0].data["past_tournaments"] == [past_entry("@Cup", 2024)]
 
 
 def facet_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
@@ -453,8 +447,7 @@ def test_the_import_file_resolves_roles_and_events_of_the_tournament(
         facet_every_accepted_role_spelling_resolves,
         facet_an_exact_general_role_name_is_never_split_or_read_as_a_league_label,
         facet_unknown_roles_are_queued_for_creation_once_not_rejected,
-        facet_event_matches_with_and_without_the_year,
-        facet_unknown_event_points_at_the_setup_page,
+        facet_past_tournaments_match_the_site_list_or_keep_their_own_name,
         facet_a_league_qualified_referee_name_is_a_row_error,
     )
 

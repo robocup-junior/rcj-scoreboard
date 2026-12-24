@@ -516,6 +516,7 @@ DETAILS = (
     "english_proficiency",
     "tshirt_size",
     "languages",
+    "past_tournaments",
     "dietary",
     "dietary_note",
     "registration_support",

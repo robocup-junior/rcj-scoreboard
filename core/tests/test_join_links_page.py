@@ -250,7 +250,7 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
     dashboard = _url("dashboard", tournament)
     settings_url = _url("applications_settings", tournament)
     assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
-    html = host_client.get(_url("past_event_create", tournament)).content.decode()
+    html = host_client.get(_url("applications_settings", tournament)).content.decode()
     assert re.search(rf'active"\s+href="{applications}"', html)
     assert not re.search(rf'active"\s+href="{_url("roles", tournament)}"', html)
     html = host_client.get(_url("edit", tournament)).content.decode()
@@ -273,7 +273,7 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
         response = host_client.get(_url(name, tournament))
         assert response.status_code == 200
         assert b"Volunteers apply in the" in response.content
-    html = host_client.get(_url("past_event_create", tournament)).content.decode()
+    html = host_client.get(_url("applications_settings", tournament)).content.decode()
     assert re.search(rf'active"\s+href="{settings_url}"', html)
     # The volunteer form points to the slot manager.
     client.force_login(UserFactory())

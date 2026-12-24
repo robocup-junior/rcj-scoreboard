@@ -433,9 +433,6 @@ LOCKED = frozenset(
         "tournament:qualification_create",
         "tournament:qualification_edit",
         "tournament:qualification_delete",
-        "tournament:past_event_create",
-        "tournament:past_event_edit",
-        "tournament:past_event_delete",
         "tournament:calendar_paint",
         "tournament:calendar_move",
         "tournament:calendar_swap",
@@ -541,6 +538,10 @@ ROOT = {
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "core:shortlink_qr": R_NONE,
+    "core:past_tournament_list": R_NONE,  # the site list, not tournament rows
+    "core:past_tournament_create": R_NONE,
+    "core:past_tournament_edit": R_NONE,
+    "core:past_tournament_delete": R_NONE,
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,

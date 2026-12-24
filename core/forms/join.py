@@ -257,6 +257,7 @@ class VolunteerForm(
         "age",
         "english_proficiency",
         "languages",
+        "past_tournaments",
         "dietary",
         "dietary_note",
         "wish_roles",

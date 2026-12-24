@@ -6,7 +6,6 @@ import smtplib
 import pytest
 from django.core import mail
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
@@ -15,6 +14,7 @@ from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import UserFactory, make_applicant
+from core.tests.migration_helpers import earlier_release
 
 pytestmark = pytest.mark.django_db
 
@@ -36,8 +36,7 @@ def enquiry(tournament):
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="PostgreSQL rollout")
 def test_previous_release_deletes_without_knowing_the_enquiry_tables(tournament, enquiry):
     """Load the previous release's models so Django only collects the relations it knew."""
-    loader = MigrationExecutor(connection).loader
-    old = loader.project_state([("core", "0007_application_flow")]).apps
+    old = earlier_release("0007_application_flow")
     person = make_applicant(tournament=tournament, referee=False)
     question = service.open_enquiry(
         tournament,

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Past tournaments · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">Home</a>
+  <span class="sep">/</span>
+  <span class="cur">Past tournaments</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+    <div>
+      <h1>Past tournaments</h1>
+      <p class="text-muted">The RoboCup tournaments volunteers choose from when they say where they have been. They can add one that is missing for themselves; add it here so that everybody can choose it. A tournament with a later year appears when that year starts.</p>
+    </div>
+    <div class="main-head-actions">
+      <a class="btn btn-primary" href="{% url 'core:past_tournament_create' %}">Add past tournament</a>
+    </div>
+</div>
+
+<div class="page">
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Tournaments <span class="muted">&middot; {{ past_tournaments|length }}</span></div>
+    </div>
+    {% if past_tournaments %}
+      <div class="table-wrap">
+        <table class="table table-sm table-borderless stack" aria-label="Past tournaments">
+          <thead><tr><th>Name</th><th>Year</th><th class="text-end">Actions</th></tr></thead>
+          <tbody>
+            {% for past in past_tournaments %}
+              <tr>
+                <td class="stack-title">{{ past.name }}</td>
+                <td data-label="Year">{{ past.year }}</td>
+                <td class="stack-actions text-end">
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'core:past_tournament_edit' pk=past.pk %}">Edit</a>
+                  <form method="post" action="{% url 'core:past_tournament_delete' pk=past.pk %}" class="d-inline" data-confirm="Delete {{ past }} from the list? Volunteers who chose it keep it in their answers." data-confirm-label="Delete the past tournament" data-confirm-danger>
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="panel-empty">No past tournaments yet.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

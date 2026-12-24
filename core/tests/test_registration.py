@@ -10,7 +10,6 @@ import pytest
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
@@ -33,6 +32,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.join_link_discipline_boundary_helpers import setup_link
+from core.tests.migration_helpers import earlier_release
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
@@ -439,7 +439,7 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
     """Use the pre-registration collector. It knows neither the case nor its staff links."""
-    old = MigrationExecutor(connection).loader.project_state([("core", "0010_onsite")]).apps
+    old = earlier_release("0010_onsite")
     staff = UserFactory()
     leaving = _accepted(tour)
     staying = _accepted(tour, registration_support=True, symposium_attending=True)

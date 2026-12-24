@@ -67,6 +67,7 @@ PYTHON = (
     "core/forms/consent.py",
     "core/forms/dietary.py",
     "core/forms/join.py",
+    "core/forms/past_tournaments.py",
     "core/forms/profile.py",
     "core/forms/qualification_fields.py",
     "core/forms/referee.py::ConflictTeamsField",

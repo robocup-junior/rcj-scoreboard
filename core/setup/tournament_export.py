@@ -235,7 +235,6 @@ _LEFT_OUT = {
     "core.TeamFollow": "follower e-mail address and unsubscribe token",
     "core.TodoDismissal": UI_STATE,
     "core.TournamentMembership": ACCOUNT,
-    "core.VolunteerEvent": "volunteer sign-up choices, not a competition record",
     "documents.CabinetFile": UPLOAD,
     "documents.Document.linked_files": "Cabinet files the description links to; the copy leaves out the Cabinet",
     "documents.Document.type": "template the document was copied from; only Update from template reads it",

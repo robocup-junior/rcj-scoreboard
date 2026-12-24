@@ -23,7 +23,7 @@ from core.tests.factories import (
     RoleAssignmentFactory,
     RoleFactory,
     UserFactory,
-    VolunteerEventFactory,
+    past_entry,
 )
 from soccer.models import Match, MatchReferee
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
@@ -342,23 +342,16 @@ def _many_to_many_fields_show_their_full_membership(tournament):
 
 
 def _a_volunteers_past_tournaments_are_masked(tournament):
-    # #692: the log says that the list changed, never which tournaments are on it; the record
-    # columns leave the field out (its entries name no member to replay).
-    event = VolunteerEventFactory(tournament=tournament)
+    # #692: the log says that the answer changed, never which tournaments are in it.
+    past = past_entry("RoboCup Nowhere")
     volunteer = PersonFactory(tournament=tournament)
-    volunteer.experience.add(event)
-    volunteer.first_name = "Renamed"
-    volunteer.save()
-    volunteer.experience.remove(event)
-    _, added, renamed, removed = (_strip_record(e) for e in entries_for(volunteer))
-    for entry, operation in ((added, "add"), (removed, "delete")):
-        link = entry.changes_dict["experience"]
-        assert (link["operation"], link["objects"]) == (operation, ["[redacted]"])
-    for entry in (added, renamed, removed):
-        before, after, _, _ = states(entry)
-        assert "experience" not in before and "experience" not in after
-        assert event.name not in json.dumps([before, after])
-    assert states(renamed)[2] == {"first name"}
+    for entries in ([past], []):
+        volunteer.past_tournaments = entries
+        volunteer.save()
+    _, added, removed = (_strip_record(e) for e in entries_for(volunteer))
+    for entry in (added, removed):
+        assert list(entry.changes_dict) == ["past_tournaments"]
+        assert past["name"] not in json.dumps([entry.changes_dict, *states(entry)[:2]])
 
 
 def _membership_changed_from_the_other_side_reads_unknown(tournament):

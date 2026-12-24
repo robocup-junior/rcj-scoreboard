@@ -106,7 +106,7 @@ def facet_import_creates_and_updates_in_one_pass(host_client, tournament, vocabu
     grace = Person.objects.get(email="grace@example.org")
     assert grace.preferences == "Anything outdoors"
     assert [a.role for a in grace.assignments.all()] == [vocabulary["maze"]]
-    assert list(grace.experience.all()) == [vocabulary["event"]]
+    assert grace.past_tournaments == [vocabulary["event"]]
 
     existing.refresh_from_db()
     assert existing.english_proficiency == "basic", "a filled cell updates"

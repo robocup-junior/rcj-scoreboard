@@ -59,7 +59,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, region, English level, T-shirt size, notes, preferences, languages, dietary
   requirements, the symposium answer, the wishes, the application note, the note about their days, the team they
-  travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
+  travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the RoboCup tournaments they have been to and what they were there, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
   application's marker. From the release of #692 on, that covers everything archiving blanks; a

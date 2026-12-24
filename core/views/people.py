@@ -16,7 +16,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -249,9 +249,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         if self.layout == "onsite":  # it lists its own rows
             return Person.objects.none()
         filters = self.filters
-        qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
-            experience_count=Count("experience", distinct=True)
-        )
+        qs = self.tournament.people.filter(status=Person.Status.APPROVED)
         if filters["q"]:
             query = filters["q"]
             qs = qs.filter(
@@ -809,7 +807,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         warning = (
-            "Their roles, preferences and ticked experience go with them, and with their "
+            "Their roles, preferences and past tournaments go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
         loss = None if self._refusal else referee_delete_loss(self.object)

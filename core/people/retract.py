@@ -40,7 +40,6 @@ from core.people.models import ApplicationMarker, Person
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
-        "core.Person_experience",
         "core.RoleAssignment",
         "core.PersonAvailability",
         "core.ApplicationDecision",
