@@ -42,13 +42,13 @@
     var nominal = num(b.nominal);
     if (measured !== null) {
       var tolerance = num(b.tolerance);
-      if (tolerance !== null) return measured <= limit * (1 + tolerance / 100);
-      if (!cell) return null;
+      if (tolerance !== null) return limit === null || measured <= limit * (1 + tolerance / 100);
+      if (!cell || limit === null) return null; // without a limit the server asks for the tolerance
       var packs = Math.floor(limit / cell[0] + 1e-9); // 11.1 / 3.7 is 3 cells, not 2.99...
       return measured <= (packs ? cell[1] * packs : limit);
     }
-    if (cells !== null && cell) return cells * cell[0] <= limit + 1e-9; // 3 x 3.7 is 11.100000000000001
-    if (nominal !== null) return nominal <= limit;
+    if (cells !== null && cell) return limit === null || cells * cell[0] <= limit + 1e-9; // 3 x 3.7 is 11.100000000000001
+    if (nominal !== null) return limit === null || nominal <= limit;
     return null;
   }
 
@@ -56,7 +56,7 @@
   function itemPass(item) {
     if (item.kind === "bool") return item.answer === "pass" ? true : item.answer === "fail" ? false : null;
     if (item.kind === "choice") return item.value ? item.passing.indexOf(item.value) >= 0 : null;
-    if (item.kind === "battery") return item.limit === null ? null : batteryPass(item);
+    if (item.kind === "battery") return batteryPass(item);
     var value = num(item.value);
     if (value === null) return null;
     return item.limit === null ? true : value <= item.limit;

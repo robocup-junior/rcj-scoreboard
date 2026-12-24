@@ -45,8 +45,8 @@ def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
 def team_inspection_statuses(pairs, profile_by_team) -> dict:
     """Batch ``(team_id, date) -> "ok" | "conditional" | "pregame" | "failed" | "missing"``.
 
-    Thin wrapper over ``inspection.rules.day_clearances``'s rules for one release:
-    the team's status is its worst fielded robot's (no setup: "missing").
+    The team's status is its worst fielded robot's under the rules of ``inspection.rules``
+    (no setup: "missing").
     """
     from core.models import Team
     from inspection.rules import resolve_days

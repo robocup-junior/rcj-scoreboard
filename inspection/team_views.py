@@ -22,6 +22,7 @@ from django.utils.formats import date_format
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, posted_token_matches, snapshot_token
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import Team, tournament_tz
@@ -41,7 +42,13 @@ from inspection.nav import HUB_SPORTS, team_url
 from inspection.photo_slots import league_plan, missing_required, plan_of
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
-from inspection.rules import Need, attach_occasion_starts, day_clearances, worst_status
+from inspection.rules import (
+    NEWEST_FIRST,
+    Need,
+    attach_occasion_starts,
+    day_clearances,
+    worst_status,
+)
 from inspection.service import (
     clear_if_all_met,
     clear_open_conditional,
@@ -88,6 +95,11 @@ def scoped_robot(tournament, team, profile, raw) -> Robot:
         return get_object_or_404(Robot, team=team, number=number)
     robot, _ = Robot.objects.get_or_create(team=team, number=number)
     return robot
+
+
+def name_token(robot) -> str:
+    """The conflict token of the Rename form: the name the page showed."""
+    return snapshot_token(robot, robot.name)
 
 
 def _wants_json(request) -> bool:
@@ -391,7 +403,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         shows the robot's photos and recorded inspections, and nothing to do."""
         history = list(
             robot.inspections.select_related("point", "inspected_by", "checklist_version").order_by(
-                "-inspection_date", "-pk"
+                *NEWEST_FIRST
             )
         )
         attach_occasion_starts(history, {self.league.league_type})
@@ -421,10 +433,15 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         if open_block is not None:
             past = past.exclude(inspection=open_block.inspection, replaced_at__isnull=True)
         past_conditions = past.select_related("met_by", "inspection__robot__team__league").order_by(
-            "-inspection__inspection_date", "-inspection_id", "position", "id"
+            "-inspection__inspection_date",
+            "-inspection__created_at",
+            "-inspection_id",
+            "position",
+            "id",
         )
         return {
             "robot": robot,
+            "name_token": name_token(robot),
             "anchor": f"robot-{robot.number}",
             "words": self.robot_words(robot),
             "heading": "The robot"
@@ -596,9 +613,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             defaults["checklist_version"] = point.checklist.current_version()
             defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
-            # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
-            # new inspection with the same values as the old one would leave no entry.
-            defaults["updated_at"] = timezone.now()
+            # A new inspection on the old one's row: the rules order by when it was recorded, and
+            # one with the same values as the old still leaves an audit entry.
+            defaults["created_at"] = timezone.now()
             if key:  # one full inspection per robot and occasion
                 inspection, _ = Inspection.objects.update_or_create(
                     robot=robot,
@@ -679,6 +696,17 @@ class RobotRenameView(TournamentLockedPostMixin, _TeamMixin, View):
     def locked_post(self, request, *args, **kwargs):
         robot = self.posted_robot()
         name = " ".join((request.POST.get("name") or "").split())
+        if not posted_token_matches(name_token(robot), request.POST):
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": Stale(robot),
+                    "settings": {"Robot name": name},
+                    "latest_url": team_url(self.tournament.slug, self.team, robot.number),
+                },
+                status=409,
+            )
         if len(name) > Robot._meta.get_field("name").max_length:
             messages.error(request, "That name is too long.")
         else:
@@ -740,7 +768,7 @@ class PhotoUploadView(_TeamMixin, View):
                     point_id=point, inspection_date=today, occasion=""
                 ).first()
             else:
-                recorded = inspections.filter(inspection_date=today).order_by("-pk").first()
+                recorded = inspections.filter(inspection_date=today).order_by(*NEWEST_FIRST).first()
             asked_plan = plan_of(recorded, self.plan)
             asked = asked_plan.keys
             is_other = photo.slot == Photo.SLOT_OTHER

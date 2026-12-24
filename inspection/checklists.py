@@ -9,7 +9,7 @@ recorded before still match. A version row is written only when the content chan
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+import math
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -219,11 +219,13 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
 
 
 def copy_name(tournament, original: ChecklistTemplate) -> str:
-    """ "<name without ' checklist'> (copy)", numbered when that is taken."""
+    """ "<name without ' checklist'> (copy)", numbered when that is taken, with the original's
+    name cut to fit the column."""
     base = original.name.removesuffix(" checklist")
-    name, n = f"{base} (copy)", 2
-    while _name_taken(tournament, name):
-        name, n = f"{base} (copy {n})", n + 1
+    room = ChecklistTemplate._meta.get_field("name").max_length
+    suffix, n = " (copy)", 2
+    while _name_taken(tournament, name := base[: room - len(suffix)].rstrip() + suffix):
+        suffix, n = f" (copy {n})", n + 1
     return name
 
 
@@ -286,9 +288,12 @@ def parse_limit(raw) -> float | None:
     if not raw:
         return None
     try:
-        return float(Decimal(raw))
-    except InvalidOperation:
-        raise ValueError("A limit is a number.") from None
+        limit = float(raw)
+    except ValueError:
+        limit = math.nan
+    if not math.isfinite(limit):  # "nan" and "1e999" are floats, but no JSON a version can store
+        raise ValueError("A limit is a number.")
+    return limit
 
 
 def configures(staff, sport: str) -> bool:
@@ -296,17 +301,26 @@ def configures(staff, sport: str) -> bool:
     return bool(sports_holding(staff, (Cap.LEAGUE_CONFIGURE,), [sport]))
 
 
-def can_change(checklist: ChecklistTemplate, staff) -> bool:
-    """Changing or deleting a checklist needs the capability in its own sport and, once leagues
-    use it, in every attached league too.
+def changeable(checklists, staff) -> set[int]:
+    """The ids of those of ``checklists`` that ``staff`` may change, in one query. Changing or
+    deleting a checklist needs the capability in its own sport and, once leagues use it, in every
+    attached league too.
 
     Inactive points count too: archiving switches those points along with active ones.
     A Soccer point may use a Rescue checklist; Soccer rights alone still do not change it.
     """
-    if not configures(staff, checklist.sport):
-        return False
-    leagues = League.objects.filter(inspection_points__checklist=checklist).distinct()
-    return all(Cap.LEAGUE_CONFIGURE in staff.caps(league) for league in leagues)
+    refused = {
+        point.checklist_id
+        for point in InspectionPoint.objects.filter(checklist__in=checklists).select_related(
+            "league"
+        )
+        if Cap.LEAGUE_CONFIGURE not in staff.caps(point.league)
+    }
+    return {c.pk for c in checklists if c.pk not in refused and configures(staff, c.sport)}
+
+
+def can_change(checklist: ChecklistTemplate, staff) -> bool:
+    return checklist.pk in changeable([checklist], staff)
 
 
 def used_by(checklist: ChecklistTemplate) -> list[str]:

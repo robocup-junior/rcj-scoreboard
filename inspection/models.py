@@ -470,6 +470,8 @@ class Inspection(models.Model):
     )
     cleared_how = models.CharField(max_length=16, choices=ClearedHow.choices, blank=True)
     clear_note = models.TextField(blank=True)
+    # When it was recorded. Inspecting again for the same point and day (or occasion) reuses the
+    # row and sets this anew; clearing does not (``inspection.rules.NEWEST_FIRST`` orders by it).
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

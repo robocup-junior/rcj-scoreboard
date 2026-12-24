@@ -5,9 +5,10 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import TournamentFactory
-from inspection.checklists import seed_checklist
+from inspection.checklists import copy_name, create_checklist, parse_limit, seed_checklist
 from inspection.models import ChecklistTemplate, ChecklistVersion
-from inspection.tests.factories import criteria_for
+from inspection.templates_lib import copy_to_tournament
+from inspection.tests.factories import ChecklistTemplateFactory, criteria_for
 
 pytestmark = pytest.mark.django_db
 
@@ -34,6 +35,21 @@ def test_a_name_is_used_once_per_tournament(tournament):
         seed_checklist(tournament, "vision")
     # Another tournament may use the name.
     assert seed_checklist(TournamentFactory(), "vision").name == "Soccer Vision"
+
+
+def test_the_name_of_a_copy_is_cut_to_fit(tournament):
+    long = ChecklistTemplateFactory(tournament=tournament, name="x" * 97)
+    first = create_checklist(tournament, name=copy_name(tournament, long), sport="", copy_of=long)
+    assert first.name == "x" * 93 + " (copy)"
+    site = ChecklistTemplateFactory(tournament=None, name=long.name)
+    [second] = copy_to_tournament([site], tournament)
+    assert second.name == "x" * 91 + " (copy 2)"
+
+
+@pytest.mark.parametrize("raw", ["heavy", "nan", "inf", "1e999"])
+def test_a_limit_is_a_finite_number(raw):
+    with pytest.raises(ValueError, match="A limit is a number"):
+        parse_limit(raw)
 
 
 @pytest.mark.sweep

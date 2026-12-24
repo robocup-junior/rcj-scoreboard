@@ -36,15 +36,17 @@
   {% with league=block.league %}
   {% card title=league.abbrev subtitle=league.name id=block.anchor %}
       {% if block.profile %}
+      {% include "_error_summary.html" with summary_errors=block.settings.conflict stale=True latest_url=page_url %}
       <form method="post" class="d-flex flex-wrap gap-3 align-items-center mb-3" data-auto-submit data-robots-form="{{ league.abbrev }}" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="save_robots">
+        <input type="hidden" name="token__{{ league.abbrev }}" value="{{ block.settings.token }}">
         <label class="mb-0">Robots per team
-          <input class="form-control form-control-sm d-inline-block" style="width:4.5rem" type="number" min="1" max="10" name="robots__{{ league.abbrev }}" value="{{ block.profile.robots_per_team }}" aria-label="Robots per team in {{ league.name }}"{% if block.robots_fixed %} readonly{% else %} data-submit-on-change{% endif %}>
+          <input class="form-control form-control-sm d-inline-block" style="width:4.5rem" type="number" min="1" max="10" name="robots__{{ league.abbrev }}" value="{{ block.settings.robots_per_team }}" aria-label="Robots per team in {{ league.name }}"{% if block.robots_fixed %} readonly{% else %} data-submit-on-change{% endif %}>
         </label>
         <span>Missing inspection
           <span role="radiogroup" aria-label="When a robot is not inspected in {{ league.name }}">
-            {% for value, label in on_missing_choices %}<label class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="on_missing__{{ league.abbrev }}" value="{{ value }}"{% if value == block.profile.on_missing %} checked{% endif %}> <span class="form-check-label">{{ label }}</span></label>{% endfor %}
+            {% for value, label in on_missing_choices %}<label class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="on_missing__{{ league.abbrev }}" value="{{ value }}"{% if value == block.settings.on_missing %} checked{% endif %}> <span class="form-check-label">{{ label }}</span></label>{% endfor %}
           </span>
         </span>
         <span class="text-muted small">Lowering robots per team never deletes robots.</span>

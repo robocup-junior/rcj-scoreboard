@@ -30,7 +30,7 @@ from inspection.editor import ChecklistEditor
 from inspection.hub import InspectionScopeMixin, InspectionTabMixin
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.nav import CHECKLISTS_LIST, HUB_SPORTS
-from inspection.points import PointError
+from inspection.points import PointError, users_of
 from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
 
 
@@ -121,18 +121,23 @@ class ChecklistListView(_Base, InspectionTabMixin):
             )
             shown = shown.filter(pk__in=used)
             library = library.filter(sport__in={league.league_type for league in chosen})
+        shown = list(
+            shown.select_related("source")
+            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
+            .order_by("sport", "name")
+        )
+        changeable = lists.changeable(shown, self.staff)
+        users = users_of([checklist.pk for checklist in shown], self.tournament)
         rows = [
             {
                 "checklist": checklist,
                 "url": self.edit_url(checklist.pk),
-                "can_change": lists.can_change(checklist, self.staff),
+                "can_change": checklist.pk in changeable,
                 "item_count": checklist.item_count,
                 "latest": checklist.latest,
-                "users": lists.used_by(checklist),
+                "users": users.get(checklist.pk, []),
             }
-            for checklist in shown.select_related("source")
-            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
-            .order_by("sport", "name")
+            for checklist in shown
         ]
         copies = {c.source_id: c for c in everything if c.source_id}
         library_rows_ = [

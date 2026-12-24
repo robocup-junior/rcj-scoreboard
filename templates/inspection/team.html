@@ -89,6 +89,7 @@
       <form method="post" class="photo-upload-row" action="{% url 'inspection:robot_rename' slug=tournament.slug team_pk=team.pk %}">
         {% csrf_token %}
         <input type="hidden" name="robot" value="{{ s.robot.number }}">
+        <input type="hidden" name="token" value="{{ s.name_token }}">
         <input type="text" name="name" value="{{ s.robot.name }}" maxlength="100" class="form-control"
                placeholder="Robot name (optional)" aria-label="Robot {{ s.robot.number }} name">
         <button type="submit" class="btn btn-outline-secondary">Rename</button>

@@ -29,6 +29,7 @@ from inspection.models import Inspection, InspectionPoint, LeagueInspection, Rob
 from inspection.nav import team_url
 from inspection.rules import (
     NEED_TEXT,
+    NEWEST_FIRST,
     Need,
     attach_occasion_starts,
     blocking_record,
@@ -219,7 +220,7 @@ def rows(
         inspections = list(
             Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=upto)
             .select_related("point")
-            .order_by("robot_id", "-inspection_date", "-pk")
+            .order_by("robot_id", *NEWEST_FIRST)
         )
         attach_occasion_starts(inspections, {league.league_type})
         for inspection in inspections:

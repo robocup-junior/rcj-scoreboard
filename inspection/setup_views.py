@@ -18,6 +18,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, field_tokens, page_submitted, token_matches
 from core.ids import parse_pk
 from core.web.widgets import league_label
 from inspection import points
@@ -32,6 +33,14 @@ from inspection.models import (
 from inspection.sports import defaults_for, hooks_for
 
 
+def _settings_tokens(profile) -> dict[str, str]:
+    """A conflict token per league setting. One each, not one for both: the form saves itself on
+    every change, so its second save may leave before the page of the first one is back."""
+    return field_tokens(
+        profile, {"robots_per_team": profile.robots_per_team, "on_missing": profile.on_missing}
+    )
+
+
 class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, TemplateView):
     template_name = "inspection/setup.html"
     active_tab = "setup"
@@ -41,7 +50,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
     def _league(self, abbrev):
         return next((lg for lg in self.leagues() if lg.abbrev == abbrev), None)
 
-    def _blocks(self, *, confirm=None, add=None):
+    def _blocks(self, *, confirm=None, add=None, stale=()):
         leagues = self.leagues()
         all_points = list(
             InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
@@ -84,6 +93,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "default_checklist": points.default_checklist(self.tournament, league),
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
+                    "settings": self._settings(league, profile, stale) if profile else None,
                     "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
                     "options": points.checklist_menu(self.tournament, league),
@@ -92,6 +102,30 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 }
             )
         return blocks
+
+    def _settings(self, league, profile, stale):
+        """What the league's settings form shows: the saved values or, when a save was refused
+        because the settings of the ``stale`` profiles changed meanwhile, what was posted with the
+        token it came with."""
+        post = self.request.POST if stale else {}
+        return {
+            "robots_per_team": post.get(f"robots__{league.abbrev}", profile.robots_per_team),
+            "on_missing": post.get(f"on_missing__{league.abbrev}", profile.on_missing),
+            "token": post.get(
+                f"token__{league.abbrev}", "|".join(_settings_tokens(profile).values())
+            ),
+            "conflict": [str(Stale(profile))] if profile in stale else [],
+        }
+
+    @staticmethod
+    def _overwrites(post, profile, field) -> bool:
+        """Whether saving ``field`` would replace a value the posted page did not show."""
+        name = f"token__{profile.league.abbrev}"
+        if not page_submitted(post, name):
+            return False
+        current = _settings_tokens(profile)
+        seen = dict(zip(current, post.get(name, "").split("|"), strict=False))
+        return not token_matches(current[field], seen.get(field))
 
     def _surplus_url(self, league, profile):
         """The sport's page for deleting robots above the league's robots per team."""
@@ -347,6 +381,14 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 + "). Nothing else was changed.",
             )
             return redirect(self._page_url())
+        writes = [(p, "on_missing") for p, _ in missing] + [
+            (p, "robots_per_team") for p, _ in changes
+        ]
+        stale = {p for p, field in writes if self._overwrites(request.POST, p, field)}
+        if stale:
+            return self.render_to_response(
+                self.get_context_data(blocks=self._blocks(stale=stale)), status=409
+            )
         for profile, value in missing:
             profile.on_missing = value
             profile.save(update_fields=["on_missing"])

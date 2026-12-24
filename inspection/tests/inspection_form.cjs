@@ -35,6 +35,13 @@ out.itemPass = {
   batteryMeasuredOver: form.itemPass({kind: 'battery', limit: 11.1, cellType: 'lipo', measured: '12.7'}),
   batteryTolerance: form.itemPass({kind: 'battery', limit: 10, tolerance: '5', measured: '10.4'}),
   batteryNothing: form.itemPass({kind: 'battery', limit: 12}),
+  batteryNoLimit: [
+    {nominal: '7.4'},
+    {cellType: 'lipo', cells: '2'},
+    {measured: '8.4', tolerance: '5'},
+    {cellType: 'lipo', measured: '8.4'},
+    {},
+  ].map(entered => form.itemPass({kind: 'battery', limit: null, ...entered})),
 };
 
 out.suggest = {

@@ -125,6 +125,28 @@ def _the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world
     assert [r.point.name for r in status.select(rows, status="passed")] == ["Check-in"]
 
 
+def _inspecting_again_the_same_day_is_the_latest_inspection(client, tournament, world):
+    """The second inspection of a point and day reuses the first one's row, older than the other
+    point's: its open Conditional still blocks, and its Pass still replaces an open Conditional."""
+    league, team, _robot, once, daily = world
+    inspector = staff_client(client, tournament, "soccer.inspector")
+    day = datetime.datetime.now(tournament_tz(tournament)).date()
+
+    def record(point, key, **answers):
+        data = {"robot": 1, "occasion": "", "point": point.pk, key: "true", **answers}
+        assert inspector.post(team_url(tournament.slug, team), data).status_code == 302
+        robot = day_clearances([team], league.inspection_setup, day)[team.pk].robots[0]
+        hub = [row.status for row in status.rows(tournament, [league])]
+        return robot.needs, [c.text for c in robot.open_conditions], hub
+
+    record(once, "crit_weight_ok", result="pass")
+    assert record(daily, "crit_battery_ok", result="pass") == ((), [], ["ok", "ok"])
+    blocked = record(once, "crit_weight_ok", result="conditional", conditions="Tape it")
+    assert blocked == ((Need.CONDITIONS,), ["Tape it"], ["conditional", "conditional"])
+    record(daily, "crit_battery_ok", result="conditional", conditions="Charge it")
+    assert record(once, "crit_weight_ok", result="pass") == ((), [], ["ok", "ok"])
+
+
 def _the_gate_blocks_only_for_the_missing_point(tournament, world):
     league, team, robot, once, daily = world
     day = datetime.datetime.now(tournament_tz(tournament)).date()
@@ -182,6 +204,7 @@ def test_the_points_of_a_league_record_separately(client, tournament, world, set
         _a_once_and_a_daily_point_record_separately_with_their_own_checklists,
         _with_several_points_the_form_needs_the_point_chosen,
         _the_tab_has_a_row_per_team_and_point_with_the_points_name,
+        _inspecting_again_the_same_day_is_the_latest_inspection,
         _the_gate_blocks_only_for_the_missing_point,
         _a_photo_taken_for_a_point_joins_that_points_inspection,
     )

@@ -46,6 +46,16 @@ NEED_TEXT = {
     Need.PREGAME_INSPECTION: "needs an inspection before this {noun}",
 }
 
+# The order inspections were recorded in, newest first; ``recorded_key`` is its twin in Python. An
+# inspection of the same point and day (or occasion) records the row again and stamps
+# ``created_at`` anew, so the pk alone does not say which one is the latest.
+NEWEST_FIRST = ("-inspection_date", "-created_at", "-pk")
+
+
+def recorded_key(inspection) -> tuple:
+    return (inspection.inspection_date, inspection.created_at, inspection.pk)
+
+
 # Worst first, for the team rollup.
 STATUS_RANK = ("missing", "failed", "conditional", "pregame", "ok")
 
@@ -230,7 +240,7 @@ def occasion_clearances(requests) -> dict:
         for inspection in (
             Inspection.objects.filter(robot__team_id__in=team_ids, inspection_date__lte=max_date)
             .select_related("point", "checklist_version__checklist")
-            .order_by("robot_id", "-inspection_date", "-pk")
+            .order_by("robot_id", *NEWEST_FIRST)
         ):
             by_robot.setdefault(inspection.robot_id, []).append(inspection)
             if inspection.is_open_conditional:
@@ -329,7 +339,7 @@ def _newer(inspection, other) -> bool:
     """Whether ``inspection`` was recorded after ``other`` (None: nothing to compare with)."""
     if other is None:
         return True
-    return (inspection.inspection_date, inspection.pk) > (other.inspection_date, other.pk)
+    return recorded_key(inspection) > recorded_key(other)
 
 
 def blocking_record(history, date, occasion="", occasion_start=None, recorded=None):
@@ -481,7 +491,7 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
         counted = [j.counted if j.counted is not None else j.latest for j in judgments]
         shown = max(
             (i for i in counted if i is not None),
-            key=lambda i: (i.inspection_date, i.pk),
+            key=recorded_key,
             default=None,
         )
         open_conditions = ()

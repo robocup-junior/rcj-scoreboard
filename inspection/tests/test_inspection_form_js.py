@@ -44,6 +44,9 @@ def test_a_battery_passes_by_nominal_cells_or_measured_voltage(seen):
     assert got["batteryMeasuredOver"] is False
     assert got["batteryTolerance"] is True
     assert got["batteryNothing"] is None
+    # Without a limit any voltage passes, as on the server, which wants a tolerance with a
+    # measured one.
+    assert got["batteryNoLimit"] == [True, True, True, None, None]
 
 
 def test_the_result_is_prefilled_from_the_items(seen):

@@ -149,6 +149,11 @@ def test_the_site_library_loads_edits_and_deletes_for_a_site_admin_only(
     )
     assert site_rows().filter(name="Shared").count() == 2
     assert "already has" not in response.content.decode()
+    mine = site_rows().get(name="Mine")
+    edit_mine = reverse("inspection:library_edit", kwargs={"pk": mine.pk})
+    assert client.post(edit_mine, editor_data(mine, name="Soccer Infrared")).status_code == 302
+    mine.refresh_from_db()
+    assert client.post(edit_mine, editor_data(mine, name="Mine")).status_code == 302
 
     # Delete never reaches a tournament checklist and is post-only.
     [mine] = copy_to_tournament([site_rows().get(name="Mine")], tournament)
