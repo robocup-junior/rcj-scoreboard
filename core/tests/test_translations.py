@@ -207,3 +207,49 @@ def test_german_dates():
         assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
         assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
         assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"
+
+
+def _reviewed(english, forms, context=None):
+    return {"domain": "django", "context": context, "english": english, "forms": forms}
+
+
+def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda language: tmp_path)
+    nights = _entry(
+        "%(n)s night",
+        msgid_plural="%(n)s nights",
+        msgstr_plural={0: "", 1: ""},
+        msgctxt="bed",
+        tcomment=catalogs.AGENT_MARK,
+    )
+    saved = _entry("Saved {date}", "Alt {date}", flags=["fuzzy"], previous_msgid="Saved")
+    saved.tcomment = f"Checked twice\n{catalogs.AGENT_MARK}"
+    kept = _entry("Hello %(name)s", "Hallo %(name)s", tcomment=catalogs.AGENT_MARK)
+    _catalog(nights, saved, kept).save(str(tmp_path / "django.po"))
+    _catalog().save(str(tmp_path / "djangojs.po"))
+
+    taken, refused = catalogs.apply(
+        {
+            "de": [
+                _reviewed(["%(n)s night", "%(n)s nights"], ["Eine Nacht", "%(n)s Nächte"], "bed"),
+                _reviewed(["Saved {date}"], ["Gespeichert {date}"]),
+                _reviewed(["Hello %(name)s"], ["Hallo"]),
+                _reviewed(["Hello there"], ["Hallo Du"]),
+                _reviewed(["%(n)s night"], ["Nacht"], "bed"),
+            ],
+            "xx": [],
+        }
+    )
+
+    nights, saved, kept = catalogs.load(tmp_path / "django.po")
+    assert nights.msgstr_plural == {0: "Eine Nacht", 1: "%(n)s Nächte"}
+    assert (saved.msgstr, saved.fuzzy, saved.previous_msgid) == ("Gespeichert {date}", False, None)
+    assert (nights.tcomment, saved.tcomment) == ("", "Checked twice")
+    assert kept.msgstr == "Hallo %(name)s" and catalogs.is_agent_made(kept)
+    assert taken == 2
+    assert [line.split(": ")[1] for line in refused] == [
+        "placeholders or tags differ",
+        "the English changed since",
+        "a form is missing",
+        "not a language of the scoreboard",
+    ]

@@ -51,6 +51,10 @@ coverage.xml
 logs/
 *.log
 
+# scripts/translation_page
+.translation-page/
+/translations.html
+
 # Docker
 .docker/
 
