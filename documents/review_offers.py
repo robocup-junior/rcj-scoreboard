@@ -14,6 +14,7 @@ manager names them) its league.
 
 from django import forms
 from django.db.models import Exists, F, OuterRef
+from django.utils.translation import gettext_noop
 
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 from documents.models import (
@@ -24,16 +25,16 @@ from documents.models import (
     reviewer_league_ids,
 )
 
-#: The least a person wishing a Document reviewer role offers to review, over all documents.
+#: The least a person wishing a Document reviewer role offers to review, over all documents
+#: (:data:`TOO_FEW` says the number too).
 MIN_TOTAL = 5
 
 #: A role name holding this (case aside) is a Document reviewer role of its league.
 REVIEWER_WISH = "document reviewer"
 
 #: The error when the numbers add up to less than :data:`MIN_TOTAL`.
-TOO_FEW = (
-    f"As a Document reviewer, enter how many documents you can review: at least {MIN_TOTAL} "
-    "in total."
+TOO_FEW = gettext_noop(
+    "As a Document reviewer, enter how many documents you can review: at least 5 in total."
 )
 
 

@@ -724,17 +724,17 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
             f"wish_roles_{runner.pk}": "3",
             f"wish_roles_{judge.pk}": "1",
             f"wish_roles_{referee_role(public_tournament).pk}": "2",
-            "languages": ["German", "English"],
+            "languages": ["en", "de"],
         },
     )
     assert response.status_code == 302
     person = Person.objects.get(user=applicant)
     assert [wish["role_name"] for wish in person.preferred_roles] == ["Judge", "Referee", "Runner"]
-    assert person.languages == "English, German"  # the list's order, comma-separated as before
+    assert person.languages == "de, en"  # codes, in one fixed order
     row = host_client.get(_url("applications", public_tournament)).content.decode()
     row = row.split('data-label="Wishes"', 1)[1]
     assert row.index("Judge") < row.index("Referee") < row.index("Runner")
-    assert "English, German" in row
+    assert "German, English" in row
 
 
 def _settings_tab_lists_past_tournaments_for_organizers_only(host_client, tournament):

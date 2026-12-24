@@ -50,6 +50,7 @@ _FUNCTIONS = {
     "ngettext_lazy": (2, False),
     "pgettext": (2, True),
     "pgettext_lazy": (2, True),
+    "pgettext_noop": (2, True),
     "npgettext": (3, True),
     "npgettext_lazy": (3, True),
 }
@@ -84,11 +85,11 @@ def collect(text, where, *, script=False):
             position = tail.end()
         if len(values) < count:
             line_end = text.find("\n", call.start())
-            rest = text[call.end() : line_end if line_end >= 0 else None]
+            rest = text[position : line_end if line_end >= position else None]
             # A plain name looks up a text that is marked where it is written; anything else
             # would be looked up but never collected.
             if (
-                not values
+                len(values) == int(has_context and bool(values))
                 and not parts
                 and re.match(r"\s*(?:[a-zA-Z_][\w.]*\s*[,):=]|$|\w+: )", rest)
             ):

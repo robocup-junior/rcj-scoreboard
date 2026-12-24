@@ -33,3 +33,16 @@ Pages that are not listed there are shown in English as a whole, dates included.
 ## German
 
 Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay as they are.
+
+| English | German |
+|---|---|
+| organizers | Organisationsteam |
+| volunteer | Volunteer |
+| referee (person, activity) | Schiedsrichter*in, pfeifen |
+| judge, committee | Jury, Komitee |
+| Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
+| application | Bewerbung |
+| request | Anfrage |
+| join link, join code | Beitrittslink, Beitrittscode |
+| proof of travel | Reisenachweis |
+| privacy notice | Datenschutzhinweis |

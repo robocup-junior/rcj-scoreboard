@@ -95,3 +95,36 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     picks = day_picks(person)
     assert picks[start] is None
     assert picks[start + datetime.timedelta(days=1)] == (datetime.time(10), datetime.time(12, 30))
+
+
+def test_switching_the_language_asks_before_it_drops_what_was_entered(applicant_page):
+    page = applicant_page
+    note = page.locator('[name="note"], [name="application_note"]').first
+    menu = page.locator(".language-menu")
+    answers, asked = [False, True], []
+
+    def answer(dialog):
+        asked.append(dialog.message)
+        if answers.pop(0):
+            dialog.accept()
+        else:
+            dialog.dismiss()
+
+    page.on("dialog", answer)
+    note.fill("I bring a whistle.")
+    menu.locator("summary").click()
+    menu.get_by_role("button", name="Deutsch (Du)").click()
+    expect(note).to_have_value("I bring a whistle.")
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+
+    if not menu.get_by_role("button", name="Deutsch (Du)").is_visible():
+        menu.locator("summary").click()
+    menu.get_by_role("button", name="Deutsch (Du)").click()
+    expect(page.locator("html")).to_have_attribute("lang", "de")
+    expect(page.get_by_role("button", name="Anfrage abschicken", exact=True)).to_be_visible()
+
+    # Nothing entered: no question.
+    menu.locator("summary").click()
+    menu.get_by_role("button", name="English").click()
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    assert len(asked) == 2

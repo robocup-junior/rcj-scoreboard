@@ -5,6 +5,7 @@
 (function (root) {
   "use strict";
   if (root.rcj && root.rcj.ready) return; // idempotent: a second include changes nothing
+  if (typeof module !== "undefined" && module.exports) require("./i18n.js");
 
   var rcj = { ready: true };
   var doc = typeof document !== "undefined" ? document : null;
@@ -92,10 +93,18 @@
       .then(function (response) {
         return response.json().then(
           function (body) { return classify(response.status, body); },
-          function () { return classify(response.status, { error: "The server answered " + response.status + "." }); }
+          function () {
+            return classify(response.status, {
+              error: interpolate(
+                gettext("The server answered %(status)s."), { status: response.status }, true
+              ),
+            });
+          }
         );
       }, function () {
-        return classify(0, { error: "Could not reach the server. Nothing was changed; try again." });
+        return classify(0, {
+          error: gettext("Could not reach the server. Nothing was changed; try again."),
+        });
       })
       .then(function (answer) {
         answer.seq = seq;
@@ -150,12 +159,15 @@
     if (answer.ok || answer.cancelled || answer.needsConfirm) return answer;
     answer.handled = true;
     if (!rcj.dialog || !rcj.dialog.info) return answer;
-    var body = answer.message || (answer.archived ? "This tournament has been archived, so nothing can be changed." : "Nothing was changed.");
+    var body = answer.message || (answer.archived
+      ? gettext("This tournament has been archived, so nothing can be changed.")
+      : gettext("Nothing was changed."));
     return rcj.dialog.info({
-      title: answer.stale ? "Changed meanwhile" : answer.archived ? "Archived" : "That did not work",
+      title: answer.stale ? gettext("Changed meanwhile")
+        : answer.archived ? pgettext("dialog title", "Archived") : gettext("That did not work"),
       body: body,
       latest: answer.stale,
-      action: answer.stale ? "Close" : "OK",
+      action: answer.stale ? pgettext("button", "Close") : gettext("OK"),
     }).then(function () { return answer; });
   }
   rcj.command = function (url, body, options) {
@@ -164,7 +176,9 @@
     var confirm = {};
     function round(n) {
       if (n >= rounds) {
-        return Promise.resolve(classify(409, { error: "That kept asking for confirmation. Nothing was changed." }));
+        return Promise.resolve(classify(409, {
+          error: gettext("That kept asking for confirmation. Nothing was changed."),
+        }));
       }
       var payload = Object.assign({}, body);
       var token = typeof options.token === "function" ? options.token(options.store ? options.store.data : undefined) : options.token;
@@ -306,7 +320,7 @@
     var data = new FormData(form);
     if (submitter && submitter.name) data.append(submitter.name, submitter.value);
     var label = submitter && submitter.textContent;
-    if (submitter) { submitter.disabled = true; submitter.textContent = "Saving…"; }
+    if (submitter) { submitter.disabled = true; submitter.textContent = gettext("Saving…"); }
     var answer;
     try {
       var init = { method: (form.method || "post").toUpperCase(), credentials: "same-origin",
@@ -320,10 +334,19 @@
         var question = await answer.json();
         if (!question.needs_confirm) { await rcj.dialog.info({ body: question.message || question.error }); return; }
         var accepted = await rcj.dialog.onWarn({ body: question, warnings: question.warnings || [] },
-          { title: question.title, action: question.action || "Save", danger: !!question.danger });
+          {
+            title: question.title,
+            action: question.action || pgettext("button", "Save"),
+            danger: !!question.danger,
+          });
         if (!accepted.ok) return;
         data.set("confirm", JSON.stringify(confirmFrom(question)));
-        if (round === 5) { await rcj.dialog.info({ body: "That kept asking for confirmation. Nothing was changed." }); return; }
+        if (round === 5) {
+          await rcj.dialog.info({
+            body: gettext("That kept asking for confirmation. Nothing was changed."),
+          });
+          return;
+        }
       }
     } catch (e) {
       // Only transport failures fall back to a normal post; parsing/render failures never resubmit.
@@ -351,7 +374,12 @@
     }
     var parsed = new DOMParser().parseFromString(await answer.text(), "text/html");
     var replacement = selector ? parsed.querySelector(selector) : target.id ? parsed.getElementById(target.id) : null;
-    if (!replacement) { await rcj.dialog.info({ body: "The saved page could not be displayed. Reload to see it." }); return; }
+    if (!replacement) {
+      await rcj.dialog.info({
+        body: gettext("The saved page could not be displayed. Reload to see it."),
+      });
+      return;
+    }
     parsed.querySelectorAll(".messages-wrap .alert").forEach(function (message) {
       var classes = message.classList;
       // A warning stays until clicked, like a success; only an error opens a dialog.
@@ -445,7 +473,9 @@
     options = options || {};
     var level = LEVELS[options.level] || LEVELS.info;
     if (level === "danger" && rcj.dialog && rcj.dialog.info) {
-      rcj.dialog.info({ title: "That did not work", body: String(message), action: "OK" });
+      rcj.dialog.info({
+        title: gettext("That did not work"), body: String(message), action: gettext("OK"),
+      });
       return null;
     }
     var node = doc.createElement("div");
@@ -455,7 +485,7 @@
       var button = doc.createElement("button");
       button.type = "button";
       button.className = "btn btn-sm btn-link p-0 ms-2 toast-undo";
-      button.textContent = "Undo";
+      button.textContent = pgettext("button", "Undo");
       button.addEventListener("click", function (event) {
         event.stopPropagation();
         dismiss(node);
@@ -542,7 +572,7 @@
     var body = $("body");
     [].concat(opts.body || []).forEach(function (p) { body.appendChild(el("p", "rcj-dialog-p", p)); });
     if (opts.latest) {
-      var latest = el("a", "alert-link", "Open latest version in a new tab");
+      var latest = el("a", "alert-link", gettext("Open latest version in a new tab"));
       latest.href = window.location.href;
       latest.target = "_blank";
       latest.rel = "noopener";
@@ -559,7 +589,8 @@
     var muteBoxes = []; // [kind, checkbox]
     if (warnings.length) {
       var head = el("p", "rcj-dialog-head",
-        warnings.length + (warnings.length === 1 ? " warning" : " warnings") + " (red: cannot both happen; amber: check it)");
+        warnings.length + (warnings.length === 1 ? " warning" : " warnings") // not translated
+          + " (red: cannot both happen; amber: check it)"); // not translated
       box.insertBefore(head, box.firstChild);
       var wl = $("warnings");
       var seen = {};
@@ -574,7 +605,8 @@
           var cb = el("input", "form-check-input");
           cb.type = "checkbox";
           label.appendChild(cb);
-          label.appendChild(doc.createTextNode(" Don't warn about this for 5 minutes"));
+          var mute = " Don't warn about this for 5 minutes"; // not translated
+          label.appendChild(doc.createTextNode(mute));
           li.appendChild(label);
           muteBoxes.push([w.kind, cb]);
         }
@@ -628,9 +660,10 @@
     }
 
     var action = $("action"), cancel = $("cancel");
-    action.textContent = opts.action || (opts.single ? "OK" : "Continue");
+    action.textContent = opts.action
+      || (opts.single ? gettext("OK") : pgettext("button", "Continue"));
     action.className = "btn " + (danger ? "btn-danger" : "btn-primary");
-    cancel.textContent = opts.cancel || "Cancel";
+    cancel.textContent = opts.cancel || pgettext("button", "Cancel");
     if (opts.single) cancel.hidden = true;
     if (opts.actionDisabled) action.disabled = true; // set before focus; accept() refuses it
     node.classList.toggle("rcj-danger", danger);
@@ -726,13 +759,16 @@
   };
   // One list of warnings; resolves {ok, suppress}. The action text comes from the caller.
   dialog.warn = function (opts) {
-    opts = Object.assign({ action: "Schedule it anyway" }, opts);
-    if (!opts.title) opts.title = opts.warnings && opts.warnings.length === 1 ? "1 warning" : (opts.warnings || []).length + " warnings";
+    opts = Object.assign({ action: "Schedule it anyway" }, opts); // not translated
+    if (!opts.title) {
+      var n = (opts.warnings || []).length;
+      opts.title = n + (n === 1 ? " warning" : " warnings"); // not translated
+    }
     return dialog.ask(opts).then(function (r) { return { ok: r.ok, suppress: r.suppress, ticks: r.ticks }; });
   };
   // For a 400/403 message, a stale answer or an error: one button, never a toast.
   dialog.info = function (opts) {
-    return dialog.ask(Object.assign({ single: true, action: "OK", tone: "info" }, opts)).then(function () {});
+    return dialog.ask(Object.assign({ single: true, tone: "info" }, opts)).then(function () {});
   };
   // The default asker of rcj.command: confirm at once when every kind is muted amber, else ask.
   dialog.onWarn = function (answer, options) {

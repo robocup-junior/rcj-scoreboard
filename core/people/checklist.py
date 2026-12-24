@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.utils.formats import date_format
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.models import tournament_tz
 from core.people.accommodation import has_proof, request_of
@@ -31,7 +33,12 @@ WAITING = "waiting"
 CLOSED = "closed"
 
 #: The words and the pill of each state.
-STATE_LABELS = {DONE: "done", TODO: "to do", WAITING: "waiting", CLOSED: "not accepted"}
+STATE_LABELS = {
+    DONE: pgettext_lazy("checklist step", "done"),
+    TODO: pgettext_lazy("checklist step", "to do"),
+    WAITING: pgettext_lazy("checklist step", "waiting"),
+    CLOSED: pgettext_lazy("checklist step", "not accepted"),
+}
 STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger"}
 
 BedState = AccommodationRequest.State
@@ -63,115 +70,130 @@ class Step:
 
 
 def _day(tournament, moment) -> str:
-    return date_format(moment.astimezone(tournament_tz(tournament)), "j M Y")
+    return date_format(moment.astimezone(tournament_tz(tournament)), "SHORT_DATE_FORMAT")
 
 
 def _application(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", "Open the volunteer form")
+    form = ("tournament:volunteer_form", _("Open the volunteer form"))
     if person is not None:
-        sent = f"Sent on {_day(tournament, person.applied_at)}." if person.applied_at else "Sent."
-        return State(DONE, sent, ("tournament:volunteer_form", "See your application"))
+        sent = (
+            _("Sent on %(day)s.") % {"day": _day(tournament, person.applied_at)}
+            if person.applied_at
+            else _("Sent.")
+        )
+        return State(DONE, sent, ("tournament:volunteer_form", _("See your application")))
     if draft_for(tournament, user) is not None:
-        return State(TODO, "You have a draft that is not sent yet.", form)
-    return State(TODO, "Say how you would like to help.", form)
+        return State(TODO, _("You have a draft that is not sent yet."), form)
+    return State(TODO, _("Say how you would like to help."), form)
 
 
 def _privacy(tournament, user, person) -> State:
     if person is None:
-        form = ("tournament:volunteer_form", "Open the volunteer form")
-        return State(TODO, "You confirm it when you send the volunteer form.", form)
+        form = ("tournament:volunteer_form", _("Open the volunteer form"))
+        return State(TODO, _("You confirm it when you send the volunteer form."), form)
     if confirmed_current(person, current_notice(tournament)):
-        confirmed = f"Confirmed on {_day(tournament, person.privacy_notice_at)}."
-        return State(DONE, confirmed, ("tournament:volunteer_data", "See your data"))
-    confirm = ("tournament:volunteer_data", "Read and confirm")
+        day = _day(tournament, person.privacy_notice_at)
+        confirmed = _("Confirmed on %(day)s.") % {"day": day}
+        return State(DONE, confirmed, ("tournament:volunteer_data", _("See your data")))
+    confirm = ("tournament:volunteer_data", _("Read and confirm"))
     if person.privacy_notice_id is None:
-        return State(TODO, "You have not confirmed it yet.", confirm)
-    changed = f"It changed since you confirmed it on {_day(tournament, person.privacy_notice_at)}."
+        return State(TODO, _("You have not confirmed it yet."), confirm)
+    day = _day(tournament, person.privacy_notice_at)
+    changed = _("It changed since you confirmed it on %(day)s.") % {"day": day}
     return State(TODO, changed, confirm)
 
 
 def _accepted(tournament, user, person) -> State:
     if person is None:
-        return State(WAITING, "Send your application first.")
+        return State(WAITING, _("Send your application first."))
     if person.status == Person.Status.APPROVED:
-        on = f" on {_day(tournament, person.decided_at)}" if person.decided_at else ""
-        return State(DONE, f"Accepted{on}.")
+        if not person.decided_at:
+            return State(DONE, _("Accepted."))
+        day = _day(tournament, person.decided_at)
+        return State(DONE, _("Accepted on %(day)s.") % {"day": day})
     if person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
-    return State(WAITING, "The organizers have not decided yet.")
+        return State(CLOSED, _("Your application was not accepted."))
+    return State(WAITING, _("The organizers have not decided yet."))
 
 
 def _cvent(tournament, user, person) -> State:
     if person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
+        return State(CLOSED, _("Your application was not accepted."))
     if person.status != Person.Status.APPROVED:
-        return State(WAITING, "Once you are accepted, the organizers register you in Cvent.")
+        return State(WAITING, _("Once you are accepted, the organizers register you in Cvent."))
     if state_of(person) == RegistrationCase.State.REGISTERED:
         at = person.registration.registered_at
-        return State(DONE, f"Registered on {_day(tournament, at)}." if at else "Registered.")
-    return State(WAITING, "The organizers register you in Cvent.")
+        if not at:
+            return State(DONE, _("Registered."))
+        return State(DONE, _("Registered on %(day)s.") % {"day": _day(tournament, at)})
+    return State(WAITING, _("The organizers register you in Cvent."))
 
 
 def _accommodation(tournament, user, person) -> State:
     page = "tournament:volunteer_accommodation"
     if person is not None and person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
+        return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        return State(WAITING, "Once you are accepted, you can ask for a bed.")
+        return State(WAITING, _("Once you are accepted, you can ask for a bed."))
     request = request_of(person)
     if request is None:
-        return State(TODO, "Ask for a bed if you need one.", (page, "Ask for a bed"))
+        return State(TODO, _("Ask for a bed if you need one."), (page, _("Ask for a bed")))
     if request.state == BedState.DECLINED:
-        return State(CLOSED, request.decision_note or "Your request for a bed was declined.")
+        return State(CLOSED, request.decision_note or _("Your request for a bed was declined."))
     if request.state == BedState.CONFIRMED:
-        return State(DONE, "Your bed is confirmed.")
+        return State(DONE, _("Your bed is confirmed."))
     if request.state == BedState.REWORK:
-        sent_back = request.decision_note or "The organizers sent your request back."
-        return State(TODO, sent_back, (page, "Change your request"))
+        sent_back = request.decision_note or _("The organizers sent your request back.")
+        return State(TODO, sent_back, (page, _("Change your request")))
     if not has_proof(request):
-        return State(TODO, "Your proof of travel is missing.", (page, "Add your proof"))
-    return State(WAITING, "The organizers confirm your bed.")
+        return State(TODO, _("Your proof of travel is missing."), (page, _("Add your proof")))
+    return State(WAITING, _("The organizers confirm your bed."))
 
 
 def _tshirt(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", "Choose your size")
+    form = ("tournament:volunteer_form", _("Choose your size"))
     if person is None:
-        return State(TODO, "You choose your size on the volunteer form.", form)
+        return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:
-        return State(DONE, f"Size {person.get_tshirt_size_display()}.")
-    return State(TODO, "Choose your size on the volunteer form.", form)
+        return State(DONE, _("Size %(size)s.") % {"size": person.get_tshirt_size_display()})
+    return State(TODO, _("Choose your size on the volunteer form."), form)
 
 
 STEPS: tuple[Step, ...] = (
-    Step("application", "Send your application", "The organizers can decide.", _application),
+    Step(
+        "application",
+        _("Send your application"),
+        _("The organizers can decide."),
+        _application,
+    ),
     Step(
         "privacy",
-        "Privacy notice",
-        "You know how your data is used. Nothing else depends on it.",
+        _("Privacy notice"),
+        _("You know how your data is used. Nothing else depends on it."),
         _privacy,
         applies=lambda tournament: current_notice(tournament) is not None,
     ),
-    Step("accepted", "Get accepted", "All further steps.", _accepted),
+    Step("accepted", _("Get accepted"), _("All further steps."), _accepted),
     Step(
         "cvent",
-        "Cvent system registration",
-        "Your RoboCup registration, which may be free for accepted volunteers.",
+        _("Cvent system registration"),
+        _("Your RoboCup registration, which may be free for accepted volunteers."),
         _cvent,
         applies=offered,
         shown=lambda person: person is not None and asked_or_added(person),
     ),
     Step(
         "accommodation",
-        "Accommodation",
-        "A bed on the nights you need one.",
+        _("Accommodation"),
+        _("A bed on the nights you need one."),
         _accommodation,
         required=False,
         applies=lambda tournament: tournament.accommodation_enabled,
     ),
     Step(
         "tshirt",
-        "T-shirt size",
-        "A T-shirt in your size.",
+        _("T-shirt size"),
+        _("A T-shirt in your size."),
         _tshirt,
         applies=lambda tournament: tournament.tshirts_enabled,
     ),
@@ -185,7 +207,7 @@ def steps_for(tournament) -> list[Step]:
 
 def step_label(tournament, key: str) -> str:
     """The label of the step ``key``; "" for a key that is no step of ``tournament``."""
-    return next((step.label for step in steps_for(tournament) if step.key == key), "")
+    return next((str(step.label) for step in steps_for(tournament) if step.key == key), "")
 
 
 def checklist(tournament, user) -> list[dict]:

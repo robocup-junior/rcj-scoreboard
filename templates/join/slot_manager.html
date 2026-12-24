@@ -1,23 +1,26 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Join {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with tournament=join_tournament.name %}Join {{ tournament }}{% endblocktranslate %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join {{ join_tournament.name }}</span>
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% blocktranslate with tournament=join_tournament.name %}Join {{ tournament }}{% endblocktranslate %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">Join</div>
+    <div class="eyebrow">{% translate "Join" context "above the page heading" %}</div>
     <h1>{{ join_tournament.name }}</h1>
-    <div class="sub">This join link does not work: the tournament takes its people from the slot manager.</div>
+    <div class="sub">{% translate "This join link does not work: the tournament takes its people from the slot manager." %}</div>
   </div>
 </div>
 
 <div class="page" style="max-width:720px">
   {% include "people/_slot_manager_line.html" %}
-  <p class="text-muted mt-2">Nobody joins {{ join_tournament.name }} through a join link or a code. Ask your organizer where to sign up.</p>
-  <a href="/" class="btn btn-outline-secondary">Home</a>
+  <p class="text-muted mt-2">{% blocktranslate trimmed with tournament=join_tournament.name %}
+    Nobody joins {{ tournament }} through a join link or a code. Ask your organizer where to sign up.
+  {% endblocktranslate %}</p>
+  <a href="/" class="btn btn-outline-secondary">{% translate "Home" %}</a>
 </div>
 {% endblock %}

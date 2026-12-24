@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import translation
 
 from core import site_address
 from core.models import OutboundEmail
@@ -49,6 +50,8 @@ class Rendered:
     headers: dict = field(default_factory=dict)
 
 
+# Mails are English whatever language the page that causes them is shown in.
+@translation.override("en")
 def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) -> Rendered:
     """Subject, bodies, tracking links and mail headers for ``delivery``."""
     token = tracking_token or secrets.token_urlsafe(32)

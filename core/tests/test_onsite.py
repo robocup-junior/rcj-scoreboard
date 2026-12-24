@@ -272,13 +272,13 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     volunteer.save(update_fields=["dietary", "dietary_note"])
     tour.asks_dietary = False
     tour.save(update_fields=["asks_dietary"])
-    page = opened_page(host, tour, volunteer, languages="German")
+    page = opened_page(host, tour, volunteer, languages=["de"])
     tour.asks_dietary = True
     tour.save(update_fields=["asks_dietary"])
     assert host.post(person_url(tour, volunteer), page).status_code == 302
     volunteer.refresh_from_db()
     assert (volunteer.languages, volunteer.dietary, volunteer.dietary_note) == (
-        "German",
+        "de",
         ["vegan"],
         "No nuts",
     )
@@ -291,7 +291,7 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     volunteer.dietary, volunteer.dietary_note = ["vegan"], "No nuts"
     volunteer.save(update_fields=["dietary", "dietary_note"])
     send = {"first_name": volunteer.first_name, "last_name": volunteer.last_name}
-    record_application(tour, volunteer.user, details={"languages": "German"}, **send)
+    record_application(tour, volunteer.user, details={"languages": "de"}, **send)
     volunteer.refresh_from_db()
     assert (volunteer.dietary, volunteer.dietary_note) == (["vegan"], "No nuts")  # section omitted
     record_application(tour, volunteer.user, details={"dietary": [], "dietary_note": ""}, **send)

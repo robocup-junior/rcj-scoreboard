@@ -4,6 +4,7 @@ who manage the volunteers see what was stated; the caterer page counts them with
 (``core.people.onsite.catering_counts``)."""
 
 from django import forms
+from django.utils.translation import gettext as _
 
 from core.people.models import Person
 from core.web.widgets import PickList
@@ -24,16 +25,21 @@ def dietary_fields(*, own: bool) -> dict:
         "dietary": forms.MultipleChoiceField(
             required=False,
             choices=Person.Diet.choices,
-            label="Dietary requirements",
-            widget=PickList(noun="selected", rows=8),
+            label=_("Dietary requirements"),
+            widget=PickList(rows=8),
             help_text=(
-                "Pick every one that applies, so the catering can plan. Only the organizers and "
-                "those who manage the volunteers see it; the caterer gets counts without names."
+                _(
+                    "Pick every one that applies, so the catering can plan. Only the organizers "
+                    "and those who manage the volunteers see it; the caterer gets counts without "
+                    "names."
+                )
                 if own
-                else "Only the organizers and those who manage the volunteers see these."
+                else "Only the organizers and those who manage "  # not translated
+                "the volunteers see these."
             ),
         ),
         "dietary_note": Person._meta.get_field("dietary_note").formfield(
-            help_text="Anything else the kitchen should know." if own else "",
+            label=_("Other dietary requirements"),
+            help_text=_("Anything else the kitchen should know.") if own else "",
         ),
     }

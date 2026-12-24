@@ -5,6 +5,7 @@ fields, which those forms have already; only the custom qualifications get a fie
 """
 
 from django import forms
+from django.utils.translation import gettext
 
 from core.people.qualifications import MAX_NUMBER, YES, Qualification
 from core.web.widgets import PickList
@@ -30,7 +31,10 @@ def value_field(qualification: Qualification) -> forms.Field:
     return forms.ChoiceField(
         required=False,
         label=name,
-        choices=[("", "Not given"), *((level, level) for level in qualification.levels)],
+        choices=[
+            ("", gettext("Not given")),
+            *((level, level) for level in qualification.levels),
+        ],
         widget=PickList(single=True, label=name),
     )
 

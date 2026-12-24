@@ -34,7 +34,7 @@ def value_of(qualification: Qualification, person) -> str:
         return "" if person.age is None else str(person.age)
     if field == Qualification.PersonField.ENGLISH:
         level = person.english_proficiency
-        return EnglishLevel(level).label if level else ""
+        return EnglishLevel(level).stored_name if level else ""
     return _custom_values(person).get(qualification.pk, "")
 
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load tz wizard_extras nav_extras %}
+{% load i18n tz wizard_extras nav_extras %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
@@ -18,8 +18,8 @@
   {% block tournament_head %}<div class="main-head">
     <div>
       <div class="eyebrow">
-        tournament · {{ tournament.slug }}
-        {% if tournament.is_public %}· public{% else %}· private{% endif %}
+        {% translate "tournament" context "above the page heading" %} · {{ tournament.slug }}
+        {% if tournament.is_public %}· {% translate "public" context "tournament" %}{% else %}· {% translate "private" context "tournament" %}{% endif %}
       </div>
       <h1>{% block tournament_heading %}{{ tournament.name }}{% endblock %}</h1>
     </div>
@@ -31,11 +31,13 @@
   <div class="page">
     {% if tournament.is_archived %}
       <div id="archived-banner" class="alert alert-secondary" role="status">
-        <strong>Archived</strong>
-        {% timezone tournament.timezone %}on {{ tournament.archived_at|date:"Y-m-d" }}{% endtimezone %}
-        — this tournament is read-only.
+        {% timezone tournament.timezone %}
+        {% blocktranslate trimmed with date=tournament.archived_at|date:"Y-m-d" %}
+        <strong>Archived</strong> on {{ date }} — this tournament is read-only.
+        {% endblocktranslate %}
+        {% endtimezone %}
         {% if "tournament.settings" in caps %}
-          <a href="{% url 'tournament:archive' slug=tournament.slug %}">Unarchive</a> to make changes.
+          <span translate="no"><a href="{% url 'tournament:archive' slug=tournament.slug %}">Unarchive</a> to make changes.</span>
         {% endif %}
       </div>
     {% endif %}

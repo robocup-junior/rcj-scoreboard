@@ -1,10 +1,10 @@
-{% load form_extras %}{% comment %} The days someone can help (core.forms.availability), one row per tournament day: a tick, and
+{% load form_extras i18n %}{% comment %} The days someone can help (core.forms.availability), one row per tournament day: a tick, and
   once ticked "Whole day" / "From-to", and the two times only for From-to. static/js/availability.js
   does that; without it every row shows its tick and both times. The server ignores the times of an
   unticked day and reads an empty pair as the whole day. Used by the volunteer form and the person
   form. Needs ``form``. {% endcomment %}
 <div class="availability" data-availability>
-  <p class="form-text mt-0 mb-2">{{ form.available_days.help_text }}<span class="avail-nojs"> Leave the times empty for the whole day.</span></p>
+  <p class="form-text mt-0 mb-2">{{ form.available_days.help_text }}<span class="avail-nojs"> {% translate "Leave the times empty for the whole day." %}</span></p>
   {% include "people/_field_errors.html" with field=form.available_days extra="mb-2" %}
   <ul class="availability-times-list" id="{{ form.available_days.auto_id }}" tabindex="-1">
     {% for row in form.availability_rows %}
@@ -14,8 +14,8 @@
         <label class="form-check-label" for="{{ row.box.id_for_label }}">{{ row.label }}</label>
       </span>
       <span class="avail-span" data-avail-span hidden>
-        <label class="avail-radio"><input type="radio" class="form-check-input" data-avail-whole> Whole day</label>
-        <label class="avail-radio"><input type="radio" class="form-check-input" data-avail-from-to> From–to</label>
+        <label class="avail-radio"><input type="radio" class="form-check-input" data-avail-whole> {% translate "Whole day" %}</label>
+        <label class="avail-radio"><input type="radio" class="form-check-input" data-avail-from-to> {% translate "From–to" context "times of a day" %}</label>
       </span>
       <span class="avail-times" data-avail-times-box>
         <label class="visually-hidden" for="{{ row.start.id_for_label }}">{{ row.start.label }}</label>{{ row.start|render_with_error_aria }}

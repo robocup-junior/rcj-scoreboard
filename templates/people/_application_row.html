@@ -27,7 +27,7 @@
   <td data-label="Days available">
     <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}</div>
   </td>
-  <td data-label="Languages">{{ person.languages|default:"—" }}</td>
+  <td data-label="Languages">{{ person.language_names|default:"—" }}</td>
   <td data-label="Warnings"><div class="stack-cell" data-role-warnings>
     {% for text in person.role_warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}<span class="text-muted">—</span>{% endfor %}
   </div></td>

@@ -1,23 +1,32 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Request Sent · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Request Sent" %} · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join {{ join_tournament.name }}</span>
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% blocktranslate with tournament=join_tournament.name %}Join {{ tournament }}{% endblocktranslate %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">join request</div>
+    <div class="eyebrow">{% translate "join request" context "above the page heading" %}</div>
     <h1>{{ join_tournament.name }}</h1>
   </div>
 </div>
 <div class="page" style="max-width:720px">
   <p>
-    Your request{% if link.label %} through the link <strong>{{ link.label }}</strong>{% endif %}
-    is on the wait list. You get an email as soon as it is decided.
+    {% if link.label %}
+      {% blocktranslate trimmed with link=link.label %}
+      Your request through the link <strong>{{ link }}</strong> is on the wait list.
+      You get an email as soon as it is decided.
+      {% endblocktranslate %}
+    {% else %}
+      {% blocktranslate trimmed %}
+      Your request is on the wait list. You get an email as soon as it is decided.
+      {% endblocktranslate %}
+    {% endif %}
   </p>
-  <a href="/" class="btn btn-outline-secondary">Back to the start page</a>
+  <a href="/" class="btn btn-outline-secondary">{% translate "Back to the start page" %}</a>
 </div>
 {% endblock %}

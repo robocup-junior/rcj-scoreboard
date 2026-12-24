@@ -14,6 +14,7 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
@@ -40,6 +41,7 @@ from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
+from core.people.names import shown_role_name
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
@@ -138,7 +140,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             # VA-03: someone who holds a role without a person here (a host or admin seat) has
             # no use for "Request to volunteer" (the button is hidden for them), so a typed or
             # bookmarked URL says so too.
-            messages.info(self.request, "You already have a role in this tournament.")
+            messages.info(self.request, _("You already have a role in this tournament."))
             return redirect("tournament:dashboard", slug=tournament.slug)
         return None
 
@@ -180,7 +182,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         if saved:
-            messages.success(request, "Draft saved.")
+            messages.success(request, _("Draft saved."))
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
 
     def get_initial(self):
@@ -287,7 +289,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 if person.status in WAITING:
                     notify_hosts(
                         tournament,
-                        f"{person.full_name} asked to volunteer at {tournament.name}.",
+                        f"{person.full_name} asked to volunteer "  # not translated
+                        f"at {tournament.name}.",
                         exclude=user,
                     )
         except Rejected as exc:
@@ -306,13 +309,17 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             # on their page (Rulings G and AE).
             messages.info(
                 self.request,
-                f"You are already a volunteer at {tournament.name}. Your details were updated.",
+                _("You are already a volunteer at %(tournament)s. Your details were updated.")
+                % {"tournament": tournament.name},
             )
             warn_kept_days(self.request, getattr(person, "availability_kept", None))
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(
             self.request,
-            "Request sent. The organizers will review it, and you will get an email once they decide.",
+            _(
+                "Request sent. The organizers will review it, and you will get an email once "
+                "they decide."
+            ),
         )
         return redirect("tournament:volunteer_form", slug=tournament.slug)
 
@@ -334,7 +341,7 @@ def _wishes(person) -> list[dict]:
     leagues = person.leagues_by_name
     return [
         {
-            "role_name": wish["role_name"],
+            "role_name": shown_role_name(wish["role_name"]),
             "league": leagues.get((wish["league"] or "").strip().casefold()),
         }
         for wish in wishes

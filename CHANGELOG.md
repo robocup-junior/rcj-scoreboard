@@ -3,7 +3,8 @@
 ## 2026-12-24
 
 ### Added
-- **Languages** The sign-in pages can be read in German. The language menu is in the top bar, and your account remembers the choice.
+- **Languages** The pages where volunteers sign up can be read in German, from signing in to the checklist. Privacy and consent texts stay in English until a person has approved their translation. The language menu is in the top bar, and your account remembers the choice.
+- **People** Volunteers pick the languages they speak from a list, and each reader sees them in their own language.
 
 ## 2026-12-14
 

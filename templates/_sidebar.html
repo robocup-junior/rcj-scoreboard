@@ -1,9 +1,9 @@
 {# Context comes from core.web.context_processors.nav; `tournament` from the scoped view. #}
-{% load wizard_extras %}
+{% load i18n wizard_extras %}
 {% with view_name=request.resolver_match.view_name %}
-<div class="side-section">Workspace</div>
+<div class="side-section">{% translate "Workspace" %}</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
-  <span class="icon">⌂</span><span>Home</span>
+  <span class="icon">⌂</span><span>{% translate "Home" %}</span>
 </a>
 {% if not tournament and request.user.is_superuser %}
   <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
@@ -22,58 +22,58 @@
   <div class="side-section">{{ tournament.name }}</div>
   {{ nav_pins|json_script:"nav-pin-keys" }}
   <div id="nav-pinned" hidden{% if not tournament.is_archived %} data-url="{% url 'tournament:sidebar_pin' slug=tournament.slug %}"{% endif %}>
-    <div class="side-section">Pinned</div>
+    <div class="side-section">{% translate "Pinned" %}</div>
     <div data-pin-list></div>
   </div>
   <div data-nav-node="quick">
-    <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">Quick access</button>
+    <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">{% translate "Quick access" %}</button>
     <div id="nav-quick">
       {% if sees_tournament is not False %}
       <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
-        <span class="icon">◈</span><span>Dashboard</span>
+        <span class="icon">◈</span><span>{% translate "Dashboard" %}</span>
       </a>
       {% endif %}
       {% if nav_quick_results %}
         <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
-          <span class="icon">✎</span><span>Enter results</span>
+          <span class="icon">✎</span><span>{% translate "Enter results" %}</span>
         </a>
       {% endif %}
       {% if nav_my_matches_url %}
         <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
-          <span class="icon">◷</span><span>My schedule</span>
+          <span class="icon">◷</span><span>{% translate "My schedule" %}</span>
         </a>
       {% endif %}
       {% if nav_my_reviews_url %}
         <a class="side-item{% if nav_section_key == 'my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
-          <span class="icon">✓</span><span>My reviews</span>
+          <span class="icon">✓</span><span>{% translate "My reviews" %}</span>
         </a>
       {% endif %}
       {% if nav_my_inspections_url %}
         <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}" data-pin-key="my-inspections">
-          <span class="icon">▢</span><span>My inspections</span>
+          <span class="icon">▢</span><span>{% translate "My inspections" %}</span>
         </a>
       {% endif %}
       {% if nav_my_interviews_url %}
         <a class="side-item{% if nav_section_key == 'my_interviews' %} active{% endif %}" href="{{ nav_my_interviews_url }}">
-          <span class="icon">✎</span><span>My interviews</span>
+          <span class="icon">✎</span><span>{% translate "My interviews" %}</span>
         </a>
       {% endif %}
       {% if nav_my_application_url %}
         <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
-          <span class="icon">☺</span><span>Your application</span>
+          <span class="icon">☺</span><span>{% translate "Your application" %}</span>
         </a>
         <a class="side-item{% if view_name == 'tournament:volunteer_checklist' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">
-          <span class="icon">☑</span><span>Your checklist</span>
+          <span class="icon">☑</span><span>{% translate "Your checklist" %}</span>
         </a>
       {% endif %}
       {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
         <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
-          <span class="icon">📡</span><span>Modules</span>
+          <span class="icon">📡</span><span>{% translate "Modules" %}</span>
         </a>
       {% endif %}
       {% if "schedule.view" in nav_caps %}
         <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
-          <span class="icon">▤</span><span>Calendar</span>
+          <span class="icon">▤</span><span>{% translate "Calendar" %}</span>
         </a>
       {% endif %}
       {% if "mail.send" in nav_caps %}
@@ -245,7 +245,7 @@
 
 {% elif nav_tournaments or can_create_tournament %}
   <div class="side-sep"></div>
-  <div class="side-section">Your tournaments</div>
+  <div class="side-section">{% translate "Your tournaments" %}</div>
   {% for t in nav_tournaments %}
     <a class="side-item nested{% if current_tournament_slug == t.slug %} active{% endif %}" href="{% url 'tournament:dashboard' slug=t.slug %}">
       <span>▸ {{ t.name }}</span>
@@ -289,5 +289,5 @@
 {% endwith %}
 
 <div class="side-sep"></div>
-<div class="side-section">Account</div>
+<div class="side-section">{% translate "Account" %}</div>
 {% include "accounts/_account_row.html" %}

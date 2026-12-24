@@ -8,6 +8,7 @@ application is deleted, whether or not a request is pending.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 
@@ -68,7 +69,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
             method="POST",
             increment=True,
         ):
-            messages.error(request, "You sent too many requests. Try again in an hour.")
+            messages.error(request, _("You sent too many requests. Try again in an hour."))
             return self.render_to_response(self.get_context_data(form=form), status=429)
         if not cancel and not form.is_valid():
             return self.render_to_response(self.get_context_data(form=form))
@@ -79,7 +80,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                 if cancel:
                     if person is not None and cancel_retraction(person):
                         messages.success(
-                            request, "You cancelled your request to retract your application."
+                            request, _("You cancelled your request to retract your application.")
                         )
                     return self._back()
                 if person is None or person.retraction_requested_at is None:
@@ -92,8 +93,10 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
             return archived_response(request, exc.tournament)
         messages.success(
             request,
-            "Your request to retract your application went to the organizers. They delete it; "
-            "until then you can cancel the request here.",
+            _(
+                "Your request to retract your application went to the organizers. They delete it; "
+                "until then you can cancel the request here."
+            ),
         )
         return self._back()
 

@@ -6,6 +6,8 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext, pgettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -58,12 +60,15 @@ from documents.file_serving import serve_file
 
 #: A request's state on the confirmers' page: (pill tone, label).
 STATE_PILLS = {
-    State.ASKED: ("mute", "asked"),
-    State.CONFIRMED_INTERNATIONAL: ("warn", "confirmed by the international side"),
-    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),
-    State.CONFIRMED: ("ok", "confirmed"),
-    State.REWORK: ("warn", "sent back"),
-    State.DECLINED: ("danger", "declined"),
+    State.ASKED: ("mute", pgettext_lazy("bed request", "asked")),
+    State.CONFIRMED_INTERNATIONAL: (
+        "warn",
+        "confirmed by the international side",  # not translated
+    ),
+    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),  # not translated
+    State.CONFIRMED: ("ok", pgettext_lazy("bed request", "confirmed")),
+    State.REWORK: ("warn", pgettext_lazy("bed request", "sent back")),
+    State.DECLINED: ("danger", pgettext_lazy("bed request", "declined")),
 }
 PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
 #: A bed confirmed by all it needs whose change by the LOC waits for the international side.
@@ -520,7 +525,7 @@ class VolunteerAccommodationView(
             )
         pill = STATE_PILLS[bed.state] if bed else None
         if bed and bed.state in PROVISIONAL_STATES:
-            pill = ("warn", "pending confirmation")
+            pill = ("warn", pgettext("bed request", "pending confirmation"))
         kwargs.update(
             person=person,
             bed=bed,
@@ -545,7 +550,7 @@ class VolunteerAccommodationView(
         person = self.person()
         back = redirect(self.url("tournament:volunteer_accommodation"))
         if not may_ask(person):
-            messages.error(request, "You cannot ask for a bed at this tournament.")
+            messages.error(request, _("You cannot ask for a bed at this tournament."))
             return back
         # Read the stored files under the tournament lock so two uploads cannot use one slot.
         bed = request_of(person)
@@ -558,10 +563,10 @@ class VolunteerAccommodationView(
         if not data["need_bed"]:
             if withdraw(person):
                 messages.success(
-                    request, "You need no bed: your request and its proof are deleted."
+                    request, _("You need no bed: your request and its proof are deleted.")
                 )
             else:
-                messages.info(request, 'Nothing saved. Tick "I need a bed" to ask for one.')
+                messages.info(request, _('Nothing saved. Tick "I need a bed" to ask for one.'))
             return back
         bed, reopened = save_request(
             person,
@@ -576,13 +581,15 @@ class VolunteerAccommodationView(
         )
         messages.success(
             request,
-            "Saved. It goes to the organizers again." if reopened else "Saved your request.",
+            _("Saved. It goes to the organizers again.") if reopened else _("Saved your request."),
         )
         if not has_proof(bed):
             messages.warning(
                 request,
-                "Your proof of travel is missing. The organizers see this when they confirm "
-                "your bed.",
+                _(
+                    "Your proof of travel is missing. The organizers see this when they confirm "
+                    "your bed."
+                ),
             )
         return back
 
@@ -611,5 +618,5 @@ class AccommodationFileView(LoginRequiredVisibleMixin, View):
         try:
             file = stored.file.open("rb")
         except FileNotFoundError as exc:
-            raise Http404("The file is missing from storage.") from exc
+            raise Http404("The file is missing from storage.") from exc  # not translated
         return serve_file(request, file, stored.file.name, stored.original_name)

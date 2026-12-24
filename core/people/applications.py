@@ -23,6 +23,7 @@ from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from core.calendar.hours import day_label
 from core.mail.volunteer_texts import link_draft_reminders
@@ -596,8 +597,10 @@ def record_application(
         )
     if person.status == Person.Status.DECLINED:
         raise Rejected(
-            "The organizers declined your earlier application to volunteer at this tournament, "
-            "so it can't be sent again. Contact the organizers."
+            gettext(
+                "The organizers declined your earlier application to volunteer at this "
+                "tournament, so it can't be sent again. Contact the organizers."
+            )
         )
     if person.status == Person.Status.APPROVED:
         before, note = _application_state(person), person.application_note
@@ -655,7 +658,8 @@ def record_application(
         differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
         crossing, problems = availability_blocks(person, availability, differing)
         person.availability_kept = [
-            f"{day_label(day)}: has a window past midnight, which only the organizers change"
+            gettext("%(day)s: has a window past midnight, which only the organizers change")
+            % {"day": day_label(day)}
             for day in sorted(crossing)
         ]
         writable = differing - crossing

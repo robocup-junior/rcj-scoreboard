@@ -103,7 +103,10 @@ def reached_templates(names=pages.TEMPLATES, later=pages.TEMPLATES_LATER):
         name = waiting.pop()
         if name in found or name in later:
             continue
-        found[name] = (settings.BASE_DIR / "templates" / name).read_text(encoding="utf-8")
+        path = settings.BASE_DIR / "templates" / name
+        if name.startswith("django/") and not path.exists():
+            continue  # Django's own template
+        found[name] = path.read_text(encoding="utf-8")
         waiting.extend(_LINKED.findall(found[name]))
     return found
 
@@ -112,19 +115,34 @@ def _reads_like_text(text):
     return bool(_LABEL.match(text) or _SENTENCE.fullmatch(text.strip()))
 
 
+def _named(tree, name):
+    """The top-level ``name``, or ``Class.name`` inside a class."""
+    node = tree
+    for part in name.split("."):
+        node = next(
+            (
+                child
+                for child in node.body
+                if getattr(child, "name", None) == part
+                or any(getattr(target, "id", None) == part for target in _targets(child))
+            ),
+            None,
+        )
+        if node is None:
+            raise LookupError(f"{name} does not exist")
+    return node
+
+
+def _targets(node):
+    return getattr(node, "targets", None) or [getattr(node, "target", None)]
+
+
 def python_texts(source, names=()):
     """``(line, text)`` for each unmarked text of a Python file, or of the named parts of it."""
     lines = source.splitlines()
     tree = ast.parse(source)
     if names:
-        tree.body = [
-            node
-            for node in tree.body
-            if getattr(node, "name", None) in names
-            or any(getattr(target, "id", None) in names for target in getattr(node, "targets", ()))
-        ]
-        if len(tree.body) < len(names):
-            raise LookupError(f"not all of {names} exist")
+        tree.body = [_named(tree, name) for name in names]
     waiting = [tree]
     while waiting:
         node = waiting.pop()

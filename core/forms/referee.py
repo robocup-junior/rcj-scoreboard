@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.translation import gettext_lazy
 
 from core.affiliation import (
     OrganizationsField,
@@ -82,7 +83,9 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     :func:`conflict_team_choices`); the search label offers schools only then."""
 
     def __init__(self, *, schools=True, **kwargs):
-        search_label = "Find a team or school" if schools else "Find a team"
+        search_label = gettext_lazy("Find a team")
+        if schools:
+            search_label = "Find a team or school"  # not translated
         super().__init__(coerce=int, widget=PickList(search_label=search_label), **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 

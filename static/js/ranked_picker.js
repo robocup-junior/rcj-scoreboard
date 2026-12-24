@@ -21,7 +21,8 @@
       Array.prototype.forEach.call(picked.children, function (li, i) {
         li.querySelector("input").value = i + 1;
         li.querySelector(".ranker-rank").textContent = i + 1;
-        li.querySelector("[data-ranker-rank-text]").textContent = ", choice " + (i + 1);
+        li.querySelector("[data-ranker-rank-text]").textContent =
+          ", " + interpolate(gettext("choice %(rank)s"), { rank: i + 1 }, true);
       });
       Array.prototype.forEach.call(available.children, function (li) {
         li.querySelector("input").value = "";
@@ -43,7 +44,13 @@
       else if (action === "down" && li.nextElementSibling) picked.insertBefore(li.nextElementSibling, li);
       sync();
       var rank = Array.prototype.indexOf.call(picked.children, li) + 1;
-      if (live) live.textContent = li.dataset.name + (rank ? ": choice " + rank : ": removed");
+      if (live) {
+        live.textContent = interpolate(
+          rank ? gettext("%(name)s: choice %(rank)s") : gettext("%(name)s: removed"),
+          { name: li.dataset.name, rank: rank },
+          true
+        );
+      }
       var target = li.querySelector('[data-ranker="' + focus + '"]');
       if (target) target.focus();
     });

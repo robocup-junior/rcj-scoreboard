@@ -26,6 +26,9 @@ from collections import defaultdict
 from functools import cached_property
 from typing import NamedTuple
 
+from django.utils.formats import date_format
+from django.utils.translation import pgettext
+
 from core.calendar.availability import Window, digest, intersect_windows, merge
 
 #: ``None`` = no limit (the league has no hours and neither has its tournament).
@@ -63,7 +66,7 @@ def move_text(old: datetime.datetime, new: datetime.datetime) -> str:
 
 def day_label(day: datetime.date) -> str:
     """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
-    return f"{day:%a} {day.day} {day:%b}"
+    return date_format(day, pgettext("date format", "D j M"))
 
 
 class TournamentHours:

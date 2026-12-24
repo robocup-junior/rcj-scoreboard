@@ -1,7 +1,7 @@
 {% load i18n %}
 {# Shown until the visitor picks a language: the page stays English unless they say so. #}
 <div class="alert alert-info language-offer">
-  <form method="post" action="{% url 'core:set_language' %}">
+  <form method="post" action="{% url 'core:set_language' %}" data-language-form>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     {% language language_offer %}

@@ -66,7 +66,7 @@
   function setup(root) {
     if (root.picklist) return root.picklist;
     var mode = root.getAttribute("data-group") || "all";
-    var noun = root.getAttribute("data-noun") || "selected";
+    var noun = root.getAttribute("data-noun") || pgettext("after a number", "selected");
     var nounOne = root.getAttribute("data-noun-one") || noun;
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
@@ -90,8 +90,9 @@
         search = document.createElement("input");
         search.type = "search";
         search.className = "form-control form-control-sm pl-search";
-        search.placeholder = root.getAttribute("data-search-label") || "Search";
-        search.setAttribute("aria-label", "Search this list");
+        search.placeholder = root.getAttribute("data-search-label")
+          || pgettext("search field", "Search");
+        search.setAttribute("aria-label", gettext("Search this list"));
         search.setAttribute("autocomplete", "off");
         tools.appendChild(search);
       }
@@ -103,7 +104,7 @@
         all.className = "form-check-input";
         var text = document.createElement("span");
         text.className = "form-check-label";
-        text.textContent = "Select all";
+        text.textContent = gettext("Select all");
         wrap.appendChild(all);
         wrap.appendChild(text);
         tools.appendChild(wrap);
@@ -123,7 +124,7 @@
       clear = document.createElement("button");
       clear.type = "button";
       clear.className = "btn btn-link btn-sm pl-clear";
-      clear.textContent = "Clear";
+      clear.textContent = pgettext("empties a selection", "Clear");
       foot.appendChild(document.createTextNode(" "));
       foot.appendChild(clear);
     }
@@ -169,7 +170,11 @@
         var mine = rowsOf(g);
         var ticked = mine.filter(function (r) { return boxOf(r).checked; }).length;
         var n = g.querySelector(":scope > [data-pl-head] [data-pl-n]");
-        if (n) n.textContent = ticked + " of " + mine.length;
+        if (n) {
+          n.textContent = interpolate(
+            gettext("%(ticked)s of %(total)s"), { ticked: ticked, total: mine.length }, true
+          );
+        }
         var tick = headTick(g);
         if (tick && mode === "all" && !tick.name) {
           var shown = mine.filter(isShown);
@@ -195,7 +200,9 @@
               var nEl = host.querySelector("[data-pl-n]");
               host.insertBefore(note, nEl);
             }
-            note.textContent = "via " + label.trim();
+            note.textContent = interpolate(
+              gettext("via %(heading)s"), { heading: label.trim() }, true
+            );
           });
         });
         root.querySelectorAll(".pl-via").forEach(function (note) {
@@ -205,7 +212,13 @@
       }
       var total = rows.filter(function (r) { return isPick(boxOf(r)); }).length;
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
-      count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
+      var unseen = interpolate(
+        ngettext("%(count)s hidden by the search", "%(count)s hidden by the search", hiddenTicked),
+        { count: hiddenTicked },
+        true
+      );
+      count.textContent = total + " " + (total === 1 ? nounOne : noun)
+        + (hiddenTicked ? " · " + unseen : "");
       if (clear) clear.disabled = !root.querySelector('input:checked:not(:disabled):not([value=""])');
       if (all) {
         // Like a group tick in mode "all": the rows the search leaves shown.
@@ -316,7 +329,9 @@
         tick.className = "form-check-input";
         tick.id = id;
         tick.setAttribute("data-pl-tick", "");
-        tick.setAttribute("aria-label", "Every row of " + heading);
+        tick.setAttribute(
+          "aria-label", interpolate(gettext("Every row of %(heading)s"), { heading: heading }, true)
+        );
         head.appendChild(tick);
         title.htmlFor = id;
       }
@@ -410,7 +425,7 @@
         return code ? code[1] : text;
       }).join(", ");
     } else {
-      what = picked.length + " selected";
+      what = interpolate(gettext("%(count)s selected"), { count: picked.length }, true);
     }
     return what;
   }

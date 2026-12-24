@@ -17,7 +17,7 @@ import logging
 
 from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.text import get_text_list
 
 from core.mail.models import MailTemplate, OutboundEmail
@@ -87,6 +87,8 @@ def page_url(tournament, page: str) -> str:
         return f"{answering()}{path}"
 
 
+# Mails are English whatever language the page that causes them is shown in.
+@translation.override("en")
 def compose(
     tournament,
     purpose,

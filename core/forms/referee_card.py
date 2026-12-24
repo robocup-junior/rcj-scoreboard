@@ -8,6 +8,7 @@ pick list plus free text. Stored with the application (``core.people.referee_ans
 """
 
 from django import forms
+from django.utils.translation import gettext as _
 
 from core.affiliation import (
     MAX_REGIONS,
@@ -63,28 +64,29 @@ class RefereeCardMixin:
         leagues = tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order", "abbrev")
         self.soccer_leagues = list(leagues)
         self.fields["organizations"] = OrganizationsField(
-            label="Your school or club",
-            help_text=(
+            label=_("Your school or club"),
+            help_text=_(
                 "Separate several with semicolons. We use it so you don't referee your own teams."
             ),
         )
         add_regions_fields(self, [])
-        self.fields[
-            "home_region"
-        ].help_text = "The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
-        self.fields[
-            "other_regions"
-        ].help_text = f"Any other regions you belong to, up to {MAX_REGIONS - 1}."
+        self.fields["home_region"].help_text = _(
+            "The RoboCupJunior region you belong to. Only the organizers and the Soccer "
+            "committee see this."
+        )
+        self.fields["other_regions"].help_text = _(
+            "Any other regions you belong to, up to %(count)s."
+        ) % {"count": MAX_REGIONS - 1}
         for name, label, help_text in (
             (
                 "leagues",
-                "Leagues you can referee",
-                "You'll only get matches in these leagues.",
+                _("Leagues you can referee"),
+                _("You'll only get matches in these leagues."),
             ),
             (
                 "wanted_leagues",
-                "Leagues you'd most like to referee",
-                "You get matches here first. Picking one also adds it above.",
+                _("Leagues you'd most like to referee"),
+                _("You get matches here first. Picking one also adds it above."),
             ),
         ):
             self.fields[name] = forms.ModelMultipleChoiceField(
@@ -96,15 +98,15 @@ class RefereeCardMixin:
             )
             self.fields[name].label_from_instance = league_name
         if self.offer_only:
-            self.fields["leagues"].help_text = (
+            self.fields["leagues"].help_text = _(
                 "Tick the leagues you offer to referee. The organizers decide on it; "
                 "you join as a volunteer now either way."
             )
         self.fields["conflict_teams"] = conflict_teams_field(
             schools=False,
             required=False,
-            label="Teams you must not referee",
-            help_text=(
+            label=_("Teams you must not referee"),
+            help_text=_(
                 "For example your own school's or a relative's team. You won't get their matches."
             ),
         )
@@ -112,9 +114,9 @@ class RefereeCardMixin:
         self.fields["conflict_note"] = forms.CharField(
             required=False,
             max_length=NOTE_MAX,
-            label="Other conflicts",
+            label=_("Other conflicts"),
             widget=forms.Textarea(attrs={"rows": 3}),
-            help_text=(
+            help_text=_(
                 "Teams not registered yet, clubs, family: anything the list above cannot name. "
                 "Only the organizers and the Soccer committee read it."
             ),
@@ -144,7 +146,7 @@ class RefereeCardMixin:
             and "leagues" not in self._errors
             and not cleaned.get("leagues")
         ):
-            self.add_error("leagues", "Pick at least one league you can or want to referee.")
+            self.add_error("leagues", _("Pick at least one league you can or want to referee."))
 
     def referee_answers(self) -> dict | None:
         """The card as ``Person.referee_answers`` stores it, None while the card is off."""

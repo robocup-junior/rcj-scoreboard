@@ -2,6 +2,7 @@
 opt-in boxes (``core.people.consent``). The same three fields are the volunteer's own page."""
 
 from django import forms
+from django.utils.translation import pgettext
 
 from core.people.consent import (
     BOXES_HELP,
@@ -10,6 +11,7 @@ from core.people.consent import (
     confirmed_current,
     current_notice,
     notice_token,
+    shown_text,
 )
 
 #: The tick under the notice. It is asked when the application is sent, so a draft never keeps it.
@@ -52,9 +54,13 @@ class ConsentFieldsMixin:
                 self.notice_earlier_at = person.privacy_notice_at
             self.fields[NOTICE_FIELD] = forms.BooleanField(
                 required=tick_required,
-                label="I have read this privacy notice",
+                label=pgettext("consent", "I have read this privacy notice"),
                 widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-                error_messages={"required": "Confirm that you have read the privacy notice."},
+                error_messages={
+                    "required": pgettext(
+                        "consent", "Confirm that you have read the privacy notice."
+                    )
+                },
             )
         self.fields["retain_data"] = _box(RETAIN_LABEL)
         self.fields["other_events"] = _box(OTHER_EVENTS_LABEL)
@@ -62,6 +68,11 @@ class ConsentFieldsMixin:
             # Their stored answers, so sending the form again withdraws nothing by accident.
             self.initial.setdefault("retain_data", person.retain_data_at is not None)
             self.initial.setdefault("other_events", person.other_events_at is not None)
+
+    @property
+    def notice_text(self) -> str:
+        """The notice in the reader's language."""
+        return shown_text(self.notice)
 
     @property
     def notice_token(self) -> str:
@@ -74,8 +85,11 @@ class ConsentFieldsMixin:
         ticked = self.cleaned_data[NOTICE_FIELD]
         if ticked and self.data.get(self.add_prefix(NOTICE_SHOWN)) != self.notice_token:
             raise forms.ValidationError(
-                "The privacy notice changed while you had this page open. Read it again and "
-                "confirm it."
+                pgettext(
+                    "consent",
+                    "The privacy notice changed while you had this page open. Read it again and "
+                    "confirm it.",
+                )
             )
         return ticked
 

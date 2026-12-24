@@ -12,4 +12,4 @@
       ? format.replace(/%\((\w+)\)s/g, function (match, name) { return String(values[name]); })
       : format.replace(/%s/g, function () { return String(values.shift()); });
   };
-})(window);
+})(globalThis);
