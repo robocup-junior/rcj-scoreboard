@@ -51,6 +51,7 @@
           {% include "tournament/_form_field.html" with field=form.subject %}
           {% include "tournament/_form_field.html" with field=form.html_body %}
           <p class="muted mb-2">Variables: <code>${team_name}</code> <code>${league_name}</code> <code>${tournament_name}</code> <code>${deadline}</code> <code>${portal_url}</code></p>
+          {% include "_translations.html" %}
           <div class="d-flex flex-wrap gap-2 align-items-center">
             <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-template">Save as template…</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-text" hidden>Save to</button>

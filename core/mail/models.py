@@ -310,6 +310,8 @@ class Mailing(models.Model):
     subject = models.CharField(max_length=255)
     html_body = models.TextField(blank=True)
     plain_body = models.TextField(blank=True)
+    #: The subject and HTML in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
     template = models.ForeignKey(
         "core.MailTemplate", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

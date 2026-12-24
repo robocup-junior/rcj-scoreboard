@@ -69,12 +69,17 @@ class MailDirectory(aud.Directory):
         return super().accounts if self.see_people else set()
 
 
-class MailComposeForm(forms.Form):
+class MailComposeForm(TranslationsMixin, forms.Form):
     """Team picker + subject/body. ``teams`` is a
     plain multi-select fallback (Teams' filter-chip UI, per
     templates/team/list_all.html, has not landed yet -- no chip markup to
     reuse) scoped to the current tournament's teams in ``__init__``.
+
+    ``mailing`` holds the message's translations (a draft, or a new one); a tournament with
+    several languages gets a subject and body for each.
     """
+
+    translated_fields = ("subject", "html_body")
 
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
@@ -128,10 +133,26 @@ class MailComposeForm(forms.Form):
             and not cleaned.get("teams")
         ):
             self.add_error("teams", "Pick at least one team.")
+        for language in self._languages:
+            self._clean_translation(cleaned, language)
         return cleaned
 
-    def __init__(self, *args, teams, tournament=None, scope=None, **kwargs):
+    def _clean_translation(self, cleaned, language):
+        subject, body = f"tr_{language}_subject", f"tr_{language}_html_body"
+        if body in cleaned:
+            cleaned[body] = sanitize_host_html(cleaned[body])
+        if self.data.get("action") == "save_draft" or not {subject, body} <= cleaned.keys():
+            return
+        if bool(cleaned[subject]) != bool(cleaned[body]):
+            self.add_error(
+                body if cleaned[subject] else subject,
+                "Fill in both the subject and the body of this language, or neither.",
+            )
+
+    def __init__(self, *args, teams, tournament=None, scope=None, mailing=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if mailing is not None:
+            self.add_translations(mailing.tournament, mailing)
         if tournament is not None:
             field = self.fields["audience"]
             field.bind(

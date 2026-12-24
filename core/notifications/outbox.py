@@ -35,14 +35,9 @@ from django.utils.translation import gettext
 
 from core import sending_switch
 from core.activity.audit import log_change, updated_changes
+from core.mail.group_message import GroupMessage
 from core.mail.models import TEST_MODE_REASON, Mailing
-from core.mail.views import (
-    _batch_deadlines,
-    _build_variables,
-    portal_link,
-    render_template,
-    send_outbound_email,
-)
+from core.mail.views import send_outbound_email
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
@@ -502,75 +497,38 @@ def _expand(mailing: Mailing, now) -> int | None:
                 pk__in={r["team_id"] for r in recipients if r.get("team_id")}
             ).select_related("league")
         }
-        created = 0
-        seen = set()
-        uses_portal = any(
-            "${portal_url}" in (text or "")
-            for text in (mailing.subject, mailing.html_body, mailing.plain_body)
-        )
-        from core.mail.recipients import open_reviews
-
-        reviews = open_reviews(mailing.recipient_rule, mailing.tournament)
-        deadlines = _batch_deadlines(
-            teams.values(),
-            mailing.tournament,
-            (mailing.subject, mailing.html_body, mailing.plain_body),
-        )
+        by_key = {}
         for recipient in recipients:
-            email = (recipient.get("email") or "").strip()
-            key = (recipient.get("team_id"), email.lower())
-            if not email or key in seen:
-                continue
-            seen.add(key)
-            team = teams.get(recipient.get("team_id"))
+            if email := (recipient.get("email") or "").strip():
+                team_id = recipient.get("team_id")
+                by_key.setdefault((team_id, email.lower()), (email, teams.get(team_id)))
+        message = GroupMessage(
+            mailing, {key: team for key, (_email, team) in by_key.items()}, absolute_url
+        )
+        created = 0
+        for (team_id, address), (email, team) in by_key.items():
             if (
                 mailing.fixed
-                and uses_portal
                 and team is not None
+                and message.text_for(email).uses_portal
                 and not team.contacts.filter(email__iexact=email).exists()
             ):
                 # A saved address list permits ordinary mail, not minting a team's
                 # portal link for someone whose contact access was removed.
                 continue
-            variables = {
-                "tournament_name": mailing.tournament.name,
-                "open_reviews": reviews.get(email.lower(), ""),
-            }
             tracking_token = secrets.token_urlsafe(32)
-            click_map: dict = {}
-            if team is not None:
-                variables = {
-                    **_build_variables(
-                        team,
-                        mailing.tournament,
-                        variables["open_reviews"],
-                        texts=(mailing.subject, mailing.html_body, mailing.plain_body),
-                        deadlines=deadlines,
-                    ),
-                    **variables,
-                }
-                portal_value, click_map = portal_link(
-                    team,
-                    tracking_token,
-                    (mailing.subject, mailing.html_body, mailing.plain_body),
-                    absolute_url,
-                )
-                variables["portal_url"] = portal_value
             row, was_created = OutboundEmail.objects.get_or_create(
-                dedupe_key=fit_key(f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}"),
+                dedupe_key=fit_key(f"mailing:{mailing.pk}:{team_id or 0}:{address}"),
                 defaults=dict(
                     tournament=mailing.tournament,
                     mailing=mailing,
                     kind=mailing.purpose or Kind.COMPOSE,
                     team=team,
                     tracking_token=tracking_token,
-                    click_map=click_map,
                     to_email=email,
-                    subject=render_template(mailing.subject, variables),
-                    html_body=render_template(mailing.html_body, variables, html=True),
-                    plain_body=render_template(mailing.plain_body, variables),
                     status=Status.QUEUED,
                     send_after=now,
+                    **message.rendered(email, team, tracking_token),
                 ),
             )
             if was_created:

@@ -1645,6 +1645,15 @@ msgctxt "nothing picked in a list"
 msgid "None"
 msgstr "Keine"
 
+#: documents/deadlines.py
+msgctxt "date format"
+msgid "D j M H:i"
+msgstr "D j. M H:i"
+
+#: documents/deadlines.py
+msgid "the date the organizers gave you"
+msgstr "das vom Organisationsteam genannte Datum"
+
 #: documents/review_digest.py
 msgid "%(count)s document you review changed: %(tournament)s"
 msgid_plural "%(count)s documents you review changed: %(tournament)s"

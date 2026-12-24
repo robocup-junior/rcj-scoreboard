@@ -84,6 +84,7 @@ PYTHON = (
     "core/views/volunteer_data.py",
     "core/views/volunteer_form.py",
     "core/web/widgets.py",
+    "documents/deadlines.py::deadline_text,team_deadline_texts",
     "documents/review_digest.py::_texts",
     "documents/review_offers.py",
     "soccer/fixtures/labels.py",

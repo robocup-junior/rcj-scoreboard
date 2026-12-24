@@ -11,6 +11,7 @@
 - **Languages** Organizers can write the texts volunteers read in several languages: roles, qualifications, accommodation blocks, join links and the privacy notice. Choose the languages in the tournament settings. When the main text changes, its translations are marked "Out of date" and volunteers read the main text until someone updates them.
 - **Languages** Mails to volunteers come in the language they chose, if the tournament offers it; everyone else gets its main language. The standard texts are already in German. Translate your own under Messages, Templates. A volunteer gets a changed text in the main language until its translation is updated.
 - **Notifications** Schedule reminders and change notices come in the reader's language too, with dates and times written their way. The same goes for the review digest, the mail that confirms following a team and the reminder to archive a tournament.
+- **Messages** Write a message to teams or volunteers in each of the tournament's languages. Everyone gets the language they chose, or the main language when it has no text in theirs. The confirm page shows how many people get which one.
 
 ## 2026-12-14
 
