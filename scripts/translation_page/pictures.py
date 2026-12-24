@@ -14,7 +14,8 @@ from PIL import Image
 WIDTH = 1100
 ADDRESS = "http://translation.page"
 
-# Where every tagged text is: [number, x, y, width, height]. A text can span several elements.
+# Where every tagged text is: [number, how, x, y, width, height]. "how" names the attribute that
+# holds a text nobody sees on the page, "" for a visible one. A text can span several elements.
 _FIND = """([start, end, zero]) => {
   const found = [], open = [];
   const seen = (node) => {
@@ -22,9 +23,9 @@ _FIND = """([start, end, zero]) => {
     const element = parent.closest("select") || parent;
     return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
-  const add = (number, box) => {
+  const add = (number, box, how = "") => {
     if (box.width > 3 && box.height > 3 && box.right > 0 && box.bottom + scrollY > 0)
-      found.push([number, box.x + scrollX, box.y + scrollY, box.width, box.height]);
+      found.push([number, how, box.x + scrollX, box.y + scrollY, box.width, box.height]);
   };
   const tags = new RegExp(start + "([^" + start + "]+)" + start + "|" + end, "g");
   const number = (bits) => parseInt([...bits].map((bit) => (bit === zero ? 0 : 1)).join(""), 2);
@@ -50,7 +51,7 @@ _FIND = """([start, end, zero]) => {
     for (const element of document.querySelectorAll(`body [${name}]`)) {
       if (!seen(element) || (name === "placeholder" && element.value)) continue;
       for (const tag of element.getAttribute(name).matchAll(tags))
-        if (tag[1]) add(number(tag[1]), element.getBoundingClientRect());
+        if (tag[1]) add(number(tag[1]), element.getBoundingClientRect(), /^(placeholder|value)$/.test(name) ? "" : name);
     }
   }
   return found;
@@ -125,7 +126,7 @@ def _fewest(pages):
 
 def take(folder: Path, keys):
     """The pictures that show each text at each place, as
-    ``[{"name", "w", "h", "image", "boxes": {number: [[x, y, w, h], ...]}}]``, each place once per
+    ``[{"name", "w", "h", "image", "boxes": {number: [[x, y, w, h, how], ...]}}]``, each place once per
     text. Also ``{number: name}`` of a page for the texts that are on a page but not seen."""
     from playwright.sync_api import sync_playwright
 
@@ -159,8 +160,8 @@ def take(folder: Path, keys):
             # Opening every list takes long: once for each kind of page.
             for _ in _states(tab, lists=page["kind"] not in listed):
                 boxes = {}
-                for number, *box in tab.evaluate(_FIND, [START, END, BITS[0]]):
-                    boxes.setdefault(number, []).append([round(side) for side in box])
+                for number, how, *box in tab.evaluate(_FIND, [START, END, BITS[0]]):
+                    boxes.setdefault(number, []).append([*(round(side) for side in box), how])
                 if boxes.keys() <= shown:
                     continue
                 shown |= boxes.keys()

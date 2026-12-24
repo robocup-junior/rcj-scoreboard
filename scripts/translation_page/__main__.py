@@ -157,15 +157,18 @@ def rows():
                     },
                 }
             )
-    # Page by page, from top to bottom, then the texts without a picture by file.
-    texts.sort(
-        key=lambda text: (
-            (0, text["places"][0][0], text["places"][0][1][0][1])
-            if text["places"]
-            else (1, 0, 0, text["at"][0])
-        )
-    )
+    texts.sort(key=_order)
     return languages, pictures, texts
+
+
+def _order(text):
+    """Page by page, from top to bottom; then what only screen readers or the mouse pointer get,
+    then the texts without a picture by file."""
+    if not text["places"]:
+        return 2, 0, 0, text["at"][0]
+    unseen = all(box[4] for _, boxes in text["places"] for box in boxes)
+    picture, boxes = text["places"][0]
+    return int(unseen), picture, boxes[0][1], text["at"][0]
 
 
 def _translation(entry):

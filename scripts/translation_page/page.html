@@ -17,8 +17,10 @@ button.main{background:var(--accent);border-color:var(--accent);color:#fff}
 button:disabled{opacity:.5;cursor:default}
 #count,.hint,.caption,.where{color:var(--quiet)}
 .hint{font-size:13px;flex-basis:100%}
-.row{display:grid;grid-template-columns:minmax(300px,1.25fr) repeat(var(--n),minmax(210px,1fr));gap:16px;padding:16px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 380px}
-.english{font-weight:600;margin:0 0 2px;overflow-wrap:anywhere;white-space:pre-line}
+.row{display:grid;grid-template-columns:minmax(300px,1.25fr) minmax(210px,var(--n,1fr));gap:16px;padding:16px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 380px}
+.english{font-weight:600;font-size:16px;margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-line}
+.english small{display:block;font-size:13px;color:var(--quiet)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
 .where{font:12px ui-monospace,monospace;margin:0 0 8px;overflow-wrap:anywhere}
 .note{font-size:13px;margin:0 0 8px}
 .shot{display:block;width:100%;padding:0;margin:0 0 4px;overflow:hidden;position:relative;height:200px;cursor:zoom-in}
@@ -60,6 +62,12 @@ dialog{width:min(1140px,96vw);height:92vh;padding:0;border:1px solid var(--line)
 const DATA = /*DATA*/null;
 const $ = (selector) => document.querySelector(selector);
 const main = $("main"), dialog = $("dialog");
+// How visitors get a text that is not visible itself.
+const UNSEEN = {
+  "aria-label": "You cannot see this text on the page: screen readers read it out for the outlined part.",
+  title: "This text appears when the mouse rests on the outlined part.",
+  alt: "You cannot see this text on the page: screen readers read it out for the outlined picture.",
+};
 const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", changed: "the English changed"};
 const make = (tag, className, text) => {
   const element = document.createElement(tag);
@@ -197,7 +205,7 @@ function count() {
 }
 function render() {
   const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
-  main.style.setProperty("--n", codes.length);
+  main.style.setProperty("--n", `${Math.max(1, codes.length)}fr`);
   const rows = [];
   for (const text of DATA.texts) {
     const translations = codes.map((code) => text.translations[code]);
@@ -206,13 +214,26 @@ function render() {
     if (filter === "none" && text.places.length) continue;
     if (words && ![...text.english, ...translations.flatMap((one) => one.forms)].some((one) => one.toLowerCase().includes(words))) continue;
     const row = make("section", "row"), left = make("div");
-    left.append(...text.english.map((one) => make("p", "english", one)), make("p", "where", text.at.join(", ")));
-    if (text.context && text.context !== "consent") left.append(make("p", "note", `Meaning: ${text.context}`));
-    if (text.note) left.append(make("p", "note", text.note));
+    const right = make("div", "cell"), fields = make("div", "fields");
+    text.english.forEach((one, n) => {
+      const english = make("p", "english");
+      english.lang = "en";
+      english.append(make("small", "", text.english.length > 1 ? `English, for ${n ? "0, 2, 3, …" : "1"}` : "English"), one);
+      right.append(english);
+    });
+    if (text.context && text.context !== "consent") right.append(make("p", "note", `Meaning: ${text.context}`));
+    if (text.note) right.append(make("p", "note", text.note));
+    fields.append(...codes.map((code) => field(text, code)));
+    right.append(fields);
     if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file above says where it is used."));
     const show = (places) => left.append(...places.flatMap((place) => {
       const times = place[1].length;
-      return [shot(place), make("p", "caption", DATA.pictures[place[0]].name + (times > 1 ? `, ${times} times on this page` : ""))];
+      const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
+      return [
+        shot(place),
+        make("p", "caption", DATA.pictures[place[0]].name + (times > 1 ? `, ${times} times on this page` : "")),
+        ...(how ? [make("p", "note", how)] : []),
+      ];
     }));
     show(text.places.slice(0, 2));
     const rest = text.places.slice(2);
@@ -221,7 +242,8 @@ function render() {
       more.onclick = () => { more.remove(); show(rest); };
       left.append(more);
     }
-    row.append(left, ...codes.map((code) => field(text, code)));
+    left.append(make("p", "where", text.at.join(", ")));
+    row.append(left, right);
     rows.push(row);
   }
   main.replaceChildren(...rows);
