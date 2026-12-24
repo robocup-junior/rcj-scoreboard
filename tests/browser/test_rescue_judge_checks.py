@@ -10,6 +10,8 @@ from playwright.sync_api import expect
 
 from tests.browser.judge_pages import open_designer
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 # Run in the page: change the draft as the organizer would (one Undo step); the server answers with the Checks.
 CHANGE = """() => {
   const D = window.RCJDesigner, api = D.App.api;

@@ -5,6 +5,27 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+OLD_LABEL, NEW_LABEL = "Rescue Line 2026", "Rescue Line 2027"
+
+
+def label_tiles_for_2027(apps, schema_editor):
+    """The default Line rules are now the 2027 ones, and a new stage copies the library tiles
+    labelled with their name: the tiles that carry the 2026 label get the 2027 one too."""
+    Tile = apps.get_model("rescue", "RescueTileDesign")
+    for tile in Tile.objects.filter(stage__isnull=True):
+        if OLD_LABEL in tile.labels and NEW_LABEL not in tile.labels:
+            tile.labels = [*tile.labels, NEW_LABEL]
+            tile.save(update_fields=["labels"])
+
+
+def drop_2027_label(apps, schema_editor):
+    Tile = apps.get_model("rescue", "RescueTileDesign")
+    for tile in Tile.objects.filter(stage__isnull=True):
+        if OLD_LABEL in tile.labels and NEW_LABEL in tile.labels:
+            tile.labels = [x for x in tile.labels if x != NEW_LABEL]
+            tile.save(update_fields=["labels"])
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -73,4 +94,5 @@ class Migration(migrations.Migration):
             model_name='runsignature',
             constraint=models.UniqueConstraint(condition=models.Q(('withdrawn_at__isnull', True)), fields=('run', 'role'), name='rescue_run_signature_role_uniq'),
         ),
+        migrations.RunPython(label_tiles_for_2027, drop_2027_label),
     ]

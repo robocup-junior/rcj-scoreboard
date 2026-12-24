@@ -17,7 +17,7 @@ from rescue.tests.judge_designer_helpers import (
 )
 from rescue.tests.views_helpers import _run_stage
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loop_screens")]
 
 
 # --- stages that share a rule set; the bundled templates --------------------------------------
@@ -246,9 +246,8 @@ def test_a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused(cli
 @pytest.mark.parametrize(
     ("league", "rule_set_name"),
     [
-        ("line", "Rescue Line 2026"),
+        ("line", "Rescue Line 2027"),
         ("line", "Rescue Line Entry 2026"),
-        ("maze", "Rescue Maze 2026"),
         ("maze", "Rescue Maze 2027"),
     ],
 )

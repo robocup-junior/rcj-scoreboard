@@ -61,7 +61,7 @@ def test_a_new_run_stage_gets_its_tournament_copy_of_the_default_rules(plain):
     stage = plain
     rule_set = rule_set_for(stage)
     assert rule_set.tournament == stage.league.tournament
-    assert rule_set.source.is_library and rule_set.name == "Rescue Line 2026"
+    assert rule_set.source.is_library and rule_set.name == "Rescue Line 2027"
     assert ensure_stage_rules(stage).rule_set == rule_set
     assert RescueRuleSet.objects.filter(tournament=stage.league.tournament).count() == 1
 

@@ -93,7 +93,7 @@ LINE_BY_HAND = {
 
 @pytest.mark.sweep
 def test_a_perfect_line_run_is_the_log_a_judge_ticking_everything_enters():
-    rules, doc = rule_set("Rescue Line 2026"), line_map()
+    rules, doc = rule_set("Rescue Line 2027"), line_map()
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     assert log["v"] == 2
     assert {k: v for k, v in log["inputs"].items() if k in LINE_BY_HAND} == LINE_BY_HAND
@@ -116,7 +116,7 @@ def test_a_perfect_run_scores_a_stretch_again_when_the_route_drives_it_back_the_
         "dead_n": design({"north": "north"}, links=hazard),
     }
     rows = [". es ws", "h* x dead_n", ". goal ."]
-    rules = rule_set("Rescue Line 2026")
+    rules = rule_set("Rescue Line 2027")
     plain = line_doc(rows, extra_designs=designs)
     with_it = line_doc(rows, {(1, 0): {"obstacle": 1}}, extra_designs=designs)
     assert len(plain["route"]["passages"]) == 9  # the loop is listed twice, once each way
@@ -139,7 +139,7 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
 def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
     """The victim counts a map lists are ignored without an entrance (D80): the same course, with and
     without a zone, differs by the victims' points and the exit bonus."""
-    rules = rule_set("Rescue Line 2026")
+    rules = rule_set("Rescue Line 2027")
     zoned, plain = line_map(), line_map(zone=False)
     assert zoned["victims"] == plain["victims"] == {"live": 1, "dead": 1}
     log = perfect_inputs(rules.effective_layout(), rules.definition, plain)
@@ -152,19 +152,19 @@ def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
 def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
     """D104: the same map with an exit and a checkpoint after the zone: a Standard one goes on to
     its end tile, an Entry one is over at the entrance."""
-    rules = rule_set("Rescue Line 2026")
+    rules = rule_set("Rescue Line 2027")
     items = {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS}
     standard = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS)
     entry = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS, league_type="entry")
     assert [maximum_score(rules, doc)["score"] for doc in (standard, entry)] == [
-        112,
-        98,
+        154,
+        140,
     ]  # Entry: nothing after the zone is driven
 
 
 @pytest.mark.sweep
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
-    rules = rule_set("Rescue Maze 2026")
+    rules = rule_set("Rescue Maze 2027")
     doc = maze_map(("phi", {}), ("psi", {}), ("omega", {}))
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     by_hand = {
@@ -185,7 +185,7 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
 
 @pytest.mark.sweep
 def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
-    rules = rule_set("Rescue Maze 2026")
+    rules = rule_set("Rescue Maze 2027")
     doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
@@ -196,7 +196,7 @@ def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
 @pytest.mark.sweep
 def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     # The bundled state field lists harmed and stable only: unharmed matches neither, with no error
-    rules = rule_set("Rescue Maze 2026")
+    rules = rule_set("Rescue Maze 2027")
     doc = maze_map(("smiley", {"state": "unharmed"}))
     key = "smiley@0,0,0#north"
 
@@ -212,7 +212,7 @@ def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
 
 @pytest.mark.sweep
 def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
-    graph = copy.deepcopy(ENTRIES["Rescue Line 2026"]["definition"])
+    graph = copy.deepcopy(ENTRIES["Rescue Line 2027"]["definition"])
     graph["nodes"] += [
         {"id": "in_cone", "type": "ticks", "label": "Cone", "settings": {}, "binds": ""},
         {"id": "cone_each", "type": "number", "label": "7 each", "settings": {"value": "7"}},
@@ -238,7 +238,7 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
             "to": {"node": "sum_el.out", "port": "terms"},
         },
     ]
-    with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
+    with_cone, plain = rule_set("Rescue Line 2027", graph), rule_set("Rescue Line 2027")
     cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
     # a zone (the walled corner cell (2, 1)) is what makes the rescued live victim count
     zone = {(2, 0): {"zone_entrance": "south"}}
@@ -255,7 +255,7 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
 @pytest.mark.sweep
 def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_number():
     """Lack of progress 0; the same Maze map earns less when a victim is left unidentified."""
-    rules = rule_set("Rescue Maze 2026")
+    rules = rule_set("Rescue Maze 2027")
     doc = maze_map(("phi", {}))
     perfect = maximum_score(rules, doc)["score"]
     inputs = perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"]
@@ -265,15 +265,15 @@ def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_numbe
 
 def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():
     assert maximum_score(None, line_map()) is None
-    assert maximum_score(rule_set("Rescue Line 2026"), None) is None
-    assert maximum_score(rule_set("Rescue Simulation 2026"), None) is None
-    assert maximum_score(rule_set("Rescue Maze 2026"), line_map()) is None  # another league's map
+    assert maximum_score(rule_set("Rescue Line 2027"), None) is None
+    assert maximum_score(rule_set("Rescue Simulation 2027"), None) is None
+    assert maximum_score(rule_set("Rescue Maze 2027"), line_map()) is None  # another league's map
 
 
 def test_rules_that_cannot_score_raise_a_named_error():
-    graph = copy.deepcopy(ENTRIES["Rescue Line 2026"]["definition"])
+    graph = copy.deepcopy(ENTRIES["Rescue Line 2027"]["definition"])
     next(n for n in graph["nodes"] if n["id"] == "pp_obstacle.each")["settings"]["value"] = (
         "99999999999"  # a score no run can hold
     )
     with pytest.raises(MaximumScoreError):
-        maximum_score(rule_set("Rescue Line 2026", graph), line_map())
+        maximum_score(rule_set("Rescue Line 2027", graph), line_map())

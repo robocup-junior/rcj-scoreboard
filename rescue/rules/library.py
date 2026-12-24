@@ -75,10 +75,10 @@ def delete_row(row: RescueRuleSet) -> int:
 #: The library rule set a new stage starts with, by league type and variant: named, never "the first
 #: row", so a rule set a site admin makes cannot become everybody's default.
 DEFAULTS = {
-    ("line", ""): "Rescue Line 2026",
+    ("line", ""): "Rescue Line 2027",
     ("line", "entry"): "Rescue Line Entry 2026",
-    ("maze", ""): "Rescue Maze 2026",
-    ("simulation", ""): "Rescue Simulation 2026",
+    ("maze", ""): "Rescue Maze 2027",
+    ("simulation", ""): "Rescue Simulation 2027",
 }
 
 
@@ -236,7 +236,9 @@ def load_bundled_templates(only: str = "") -> int:
 
 def template_for(rule_set: RescueRuleSet, *, load: bool = True):
     """The judge screen template that matches ``rule_set`` (league type, year, variant), loading the
-    bundled templates when none does yet (``load``); None when no template matches."""
+    bundled templates when none does yet (``load``); None when no template matches. An older rule set
+    (a copy from before the bundled year) with no template of its year takes the newest bundled one of its league and variant:
+    blocks link by id, so what its rules also have is linked."""
     from rescue.judge.models import RescueJudgeScreenTemplate
 
     if rule_set.kind != RescueRuleSet.Kind.STANDARD:
@@ -246,9 +248,14 @@ def template_for(rule_set: RescueRuleSet, *, load: bool = True):
         tournament__isnull=True, league_type=key[0], year=key[1], variant=key[2]
     )
     entries = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
-    bundled = [
-        e["name"] for e in entries if (e["league_type"], e["year"], e.get("variant", "")) == key
-    ]
+    same = [e for e in entries if (e["league_type"], e.get("variant", "")) == (key[0], key[2])]
+    bundled = [e["name"] for e in same if e["year"] == key[1]]
+    year = max((e["year"] for e in same), default=0)
+    if not bundled and key[1] < year and not rows.exists():
+        rows = RescueJudgeScreenTemplate.objects.filter(
+            tournament__isnull=True, league_type=key[0], year=year, variant=key[2]
+        )
+        bundled = [e["name"] for e in same if e["year"] == year]
     have = set(
         RescueJudgeScreenTemplate.objects.filter(
             tournament__isnull=True, name__in=bundled

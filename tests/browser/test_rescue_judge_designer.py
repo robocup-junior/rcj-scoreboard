@@ -30,6 +30,8 @@ from tests.browser.designer_pages import (
 )
 from tests.browser.judge_pages import laid_out, open_designer
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 # The tile a test grabs: a locked one that always exists on the Scoring page.
 
 
@@ -749,7 +751,7 @@ def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_cl
 def library_designer(db, context, live_server, page, admin_user):
     """A site admin in the designer on the bundled Rescue Line template (library mode)."""
     library.load_bundled_templates()
-    row = RescueJudgeScreenTemplate.objects.get(name="Rescue Line 2026")
+    row = RescueJudgeScreenTemplate.objects.get(name="Rescue Line 2027")
     client = Client()
     client.force_login(admin_user)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
@@ -766,7 +768,7 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
     page = library_designer
     row = page.row
     expect(page.locator("#jd-save")).to_have_text("Save template")
-    expect(page.locator("#jd-facts").get_by_label("Name")).to_have_value("Rescue Line 2026")
+    expect(page.locator("#jd-facts").get_by_label("Name")).to_have_value("Rescue Line 2027")
 
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")

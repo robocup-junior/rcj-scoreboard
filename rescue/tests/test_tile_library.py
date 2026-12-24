@@ -26,7 +26,7 @@ from rescue.tests import fixture_io
 
 pytestmark = pytest.mark.django_db
 
-LINE, ENTRY = "Rescue Line 2026", "Rescue Line Entry 2026"
+LINE, ENTRY = "Rescue Line 2027", "Rescue Line Entry 2026"
 
 
 def shape(kind="line", points=((10, 10), (100, 10)), width=15, colour="#000000"):
@@ -539,7 +539,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         "role": "normal",
         "shapes": json.dumps(plain.shapes),
         "labels": [LINE],
-        "new_labels": "Mine,  Rescue  Line 2027 ,Mine",
+        "new_labels": "Mine,  Rescue  Line 2028 ,Mine",
         "link_inputs": ["in_gap", "in_intersection"],
         "count_in_gap": "1",
         "count_in_intersection": "3",
@@ -552,7 +552,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         {"input": "in_gap", "count": 1},
         {"input": "in_intersection", "count": 3},
     ]
-    assert plain.labels == [LINE, "Mine", "Rescue Line 2027"]  # typed ones are cleaned, not doubled
+    assert plain.labels == [LINE, "Mine", "Rescue Line 2028"]  # typed ones are cleaned, not doubled
     assert admin_client.post(url(plain), {**data, "count_in_gap": "1.5"}).status_code == 200
     plain.refresh_from_db()
     assert plain.links[0] == {"input": "in_gap", "count": 1}

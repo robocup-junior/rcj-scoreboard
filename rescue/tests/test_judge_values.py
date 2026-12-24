@@ -29,8 +29,8 @@ ENTRIES = {
     e["name"]: e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
-LINE, ENTRY = ENTRIES["Rescue Line 2026"], ENTRIES["Rescue Line Entry 2026"]
-MAZE, SIM = ENTRIES["Rescue Maze 2026"], ENTRIES["Rescue Simulation 2026"]
+LINE, ENTRY = ENTRIES["Rescue Line 2027"], ENTRIES["Rescue Line Entry 2026"]
+MAZE, SIM = ENTRIES["Rescue Maze 2027"], ENTRIES["Rescue Simulation 2027"]
 
 
 def layout_of(graph):
@@ -201,7 +201,7 @@ def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
         (LINE, line_map(), {"in_exit": 1}, None),  # a tick is true or false
         (LINE, line_map(), {"in_order": [{"kind": "dead"}] * 2}, None),  # the map has 1 dead victim
         (LINE, line_map(), {"in_order": [{"kind": "angel"}]}, None),  # not an option
-        (LINE, line_map(), {}, 301),  # past the Time limit (300)
+        (LINE, line_map(), {}, 481),  # past the Time limit (480)
         (SIM, None, {"in_score": -1001}, None),  # under the lowest score
         (SIM, None, {"in_time": 5}, None),  # the clock is not typed
     ],

@@ -35,7 +35,7 @@ from rescue.tests.views_helpers import (
     _staff,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loop_screens")]
 
 
 # --- who sees the tile ----------------------------------------------------------------------------
@@ -328,7 +328,7 @@ def test_a_template_name_that_is_taken_or_empty_is_refused(client):
     assert save_as_template(client, stage, "Mine").status_code == 200
     taken = save_as_template(client, stage, "mine")
     assert taken.status_code == 400 and "already" in taken.json()["error"]
-    assert save_as_template(client, stage, "Rescue Line 2026").status_code == 400  # the site's
+    assert save_as_template(client, stage, "Rescue Line 2027").status_code == 400  # the site's
     assert save_as_template(client, stage, "   ").status_code == 400
 
 
@@ -494,7 +494,7 @@ def test_the_designer_offers_the_time_inputs_and_round_trips_the_clock_link(clie
     stage = _run_stage()
     design = opened(client, stage)
     assert design["time_inputs"] == [
-        {"id": "time1", "label": "Time", "limit": 300, "default": True}
+        {"id": "time1", "label": "Time", "limit": 480, "default": True}
     ]
     body = save_body(design)
     body["layout"]["clock"] = {"link": {"input": "time1"}}

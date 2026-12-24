@@ -284,3 +284,14 @@ def schedule_viewer_for(monkeypatch):
         return client
 
     return make
+
+
+@pytest.fixture
+def loop_screens(monkeypatch):
+    """The bundled judge screen templates are the ones with a stretch loop, an evacuation zone group
+    beside it and the Maze tile group (:data:`LOOP_SCREENS`): what the designer and the flows can
+    do, which the shipped templates do not all use."""
+    from rescue.rules import library
+    from rescue.tests.judge_designer_helpers import LOOP_SCREENS
+
+    monkeypatch.setattr(library, "BUNDLED_TEMPLATES", LOOP_SCREENS)

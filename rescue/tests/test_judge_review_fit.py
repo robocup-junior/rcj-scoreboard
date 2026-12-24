@@ -8,7 +8,7 @@ from rescue.tests.factories import RescueMapFactory
 from rescue.tests.judge_designer_helpers import opened, post_json, save_body, tile
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loop_screens")]
 
 
 def _review_checks(client, stage, **land_list):

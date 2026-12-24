@@ -22,7 +22,7 @@ def codes(layout, graph, level=None):
 
 
 def maze():
-    return next(e for e in ENTRIES if e["name"] == "Rescue Maze 2026")["definition"]
+    return next(e for e in ENTRIES if e["name"] == "Rescue Maze 2027")["definition"]
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["name"])
@@ -53,7 +53,7 @@ def test_a_layout_names_no_element_type_and_an_older_one_loses_them_on_read():
 
 @pytest.mark.sweep
 def test_the_inputs_whose_copies_each_count_are_marked_weighted():
-    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
+    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2027")["definition"]
     inputs = starter(line)["inputs"]
     assert {k for k, v in inputs.items() if v.get("weights")} == {
         "in_intersection",
@@ -175,7 +175,7 @@ def test_a_control_that_fills_a_missing_field_is_a_must_fix():
 def test_a_line_graph_is_a_rule_version_of_its_own_because_its_starter_has_scoring_controls():
     from rescue.rules.models import content_hash, version_hash
 
-    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
+    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2027")["definition"]
     assert version_hash(line, {}) != content_hash(line)  # not the version rows written before them
     assert version_hash(line, starter(line)) == version_hash(line, {})
 
@@ -184,7 +184,7 @@ def test_a_line_graph_is_a_rule_version_of_its_own_because_its_starter_has_scori
 
 
 def line():
-    return next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
+    return next(e for e in ENTRIES if e["name"] == "Rescue Line 2027")["definition"]
 
 
 def score_rule(**change):

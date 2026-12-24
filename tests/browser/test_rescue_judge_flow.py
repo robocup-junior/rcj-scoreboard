@@ -16,6 +16,8 @@ from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 
 @pytest.fixture
 def designer(db, context, live_server, page):

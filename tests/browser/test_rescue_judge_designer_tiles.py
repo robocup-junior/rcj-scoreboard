@@ -19,6 +19,8 @@ from tests.browser.designer_pages import (
 )
 from tests.browser.judge_pages import open_designer
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 
 @pytest.fixture
 def designer(db, context, live_server, page):

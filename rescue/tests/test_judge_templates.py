@@ -14,7 +14,7 @@ from rescue.tests.views_helpers import _run_stage
 pytestmark = pytest.mark.django_db
 
 LIBRARY = reverse("rescue_judge_templates:library")
-LINE = "Rescue Line 2026"
+LINE = "Rescue Line 2027"
 
 
 def edit_url(row):
@@ -83,7 +83,9 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
     )
     for shown in (design, preview):
         assert shown["bundle"]["map"] is None and shown["bundle"]["screen"]["blocks"]
-        assert shown["choices"] == [] and shown["checks"] == []
+        assert shown["choices"] == []
+        # a Note only: the Review list of a long route is shown smaller
+        assert [c for c in shown["checks"] if c["level"] != "note"] == []
 
 
 def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_back(admin_client):
@@ -109,6 +111,7 @@ def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_
     assert tile(reopened, "f:sc_clock", "phone")["w"] == 300
 
 
+@pytest.mark.usefixtures("loop_screens")
 def test_a_templates_flows_are_saved_with_it(admin_client):
     row = row_of()
     body = save_body(row)
@@ -123,6 +126,7 @@ def test_a_templates_flows_are_saved_with_it(admin_client):
     assert row.source_hash == screen.layout_hash(row.layout)
 
 
+@pytest.mark.usefixtures("loop_screens")
 def test_a_templates_score_actions_are_not_edited_in_the_library_and_a_flow_problem_blocks_the_save(
     admin_client,
 ):
@@ -214,7 +218,7 @@ def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its
 
     admin_client.post(LIBRARY, {"action": "create", "name": LINE.upper(), "league_type": "line"})
     refused = admin_client.post(LIBRARY, {"action": "create", "name": LINE, "league_type": "line"})
-    renamed = post_json(admin_client, mine, save_body(mine, facts={"name": "Rescue Maze 2026"}))
+    renamed = post_json(admin_client, mine, save_body(mine, facts={"name": "Rescue Maze 2027"}))
     kept = post_json(admin_client, row, save_body(row, facts={"notes": "Still bundled"}))
 
     assert refused.status_code == 302
@@ -325,10 +329,17 @@ def test_the_library_says_when_the_bundled_templates_are_newer_than_its_rows(adm
     assert "judge screens of stages are never changed" in html
 
     RescueJudgeScreenTemplate.objects.get(
-        name="Rescue Maze 2026"
+        name="Rescue Maze 2027"
     ).delete()  # a missing one counts too
-    assert library.newer_bundled_templates() == [LINE, "Rescue Maze 2026"]
+    assert library.newer_bundled_templates() == [LINE, "Rescue Maze 2027"]
 
     admin_client.post(LIBRARY, {"action": "load"})
     assert library.newer_bundled_templates() == []
     assert "Newer bundled templates available" not in page()
+
+
+def test_a_rule_set_of_an_older_year_takes_the_bundled_screen_of_its_league():
+    library.load_bundled()
+    old = library.library_rows().get(name=LINE)
+    old.year = 2026  # a copy made before the bundle moved to 2027
+    assert library.template_for(old).name == LINE

@@ -30,6 +30,8 @@ from tests.browser.judge_pages import (
     with_flows,
 )
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 
 def dead_end_map(world):
     """The route runs out to a dead end and back: the speed bump is passed in two directions."""

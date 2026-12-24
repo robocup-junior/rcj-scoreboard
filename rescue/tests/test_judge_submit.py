@@ -323,7 +323,7 @@ def test_taking_the_captains_signature_back_voids_it_logs_it_and_the_captain_sig
 
 
 @pytest.mark.parametrize(
-    "rules", ["Rescue Line Entry 2026", "Rescue Line 2026"]
+    "rules", ["Rescue Line Entry 2026", "Rescue Line 2027"]
 )  # no time / a Time
 def test_a_hand_scored_run_keeps_its_score_through_review_signing_and_submit(client, rules):
     """The score staff typed stands: Submit neither scores the empty log nor asks for a run time."""

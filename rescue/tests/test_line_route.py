@@ -29,7 +29,7 @@ FIXTURES = fixture_io.load("line_route")
 LINE = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Line 2026"
+    if e["name"] == "Rescue Line 2027"
 )
 LAYOUT = RescueRuleSet(definition=LINE, layout={}).effective_layout()
 

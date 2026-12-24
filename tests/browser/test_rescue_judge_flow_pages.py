@@ -5,6 +5,7 @@ rewritten), so what is checked is the page's own code, taps, log and reload."""
 
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from rescue.tests.judge_views_helpers import saved
@@ -20,6 +21,8 @@ from tests.browser.judge_pages import (
     tile,
     with_flows,
 )
+
+pytestmark = pytest.mark.usefixtures("loop_screens")
 
 
 def test_a_group_repeats_as_the_run_flow_says(page, judged):

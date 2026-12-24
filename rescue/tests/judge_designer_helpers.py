@@ -2,11 +2,15 @@
 
 import copy
 import json
+from pathlib import Path
 
 from rescue.tests.rules_helpers import host_client, stage_url
 
 DESIGNER = "rescue:stage_judge_screen"
 DATA = "rescue:stage_judge_screen_data"
+
+
+LOOP_SCREENS = Path(__file__).with_name("fixtures") / "judge_loop_screens.json"
 
 
 def post_json(client, stage, body):

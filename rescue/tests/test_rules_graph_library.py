@@ -8,7 +8,6 @@ import pytest
 from django.urls import reverse
 
 from core.rule_graph import model
-from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.dryrun import graph_problems
 from core.tests.factories import UserFactory
 from rescue.rules import library
@@ -21,16 +20,11 @@ from rescue.tests.views_helpers import _run_stage
 pytestmark = pytest.mark.django_db
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-LINE = "Rescue Line 2026"
-#: The inputs a bundled set leaves unlinked to the judge screen (their "no-binds" notes); the
-#: Technical Challenge sets have no adapter, so every input of theirs is unlinked ("all").
+LINE = "Rescue Line 2027"
+#: The inputs a bundled set leaves unlinked to the judge screen (their "no-binds" notes).
 UNBOUND = {
-    LINE: {"list1", "time1"},
-    "Rescue Maze 2026": {"time1"},
+    LINE: {"list1", "ticks1", "time1"},
     "Rescue Maze 2027": {"time1"},
-    "Rescue Line Technical Challenge 2026": "all",
-    "Rescue Maze Technical Challenge 2026": "all",
-    "Rescue Simulation Technical Challenge 2026": "all",
 }
 
 
@@ -42,8 +36,6 @@ def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_
     model.read(graph)
     assert unusable_reason(graph) is None
     unbound = UNBOUND.get(entry["name"], set())
-    if unbound == "all":
-        unbound = {n["id"] for n in graph["nodes"] if NODE_TYPES[n["type"]].kind == "input"}
     # A cleared or unknown bind is a "bind-cleared" note, a missing one "no-binds": both fail here.
     assert {(p.code, *p.nodes) for p in graph_problems(graph)} == {
         ("no-binds", node) for node in unbound
@@ -98,7 +90,7 @@ def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
 @pytest.mark.sweep
 def test_a_missing_default_is_loaded_without_resetting_edited_library_rows():
     library.load_bundled()
-    edited = library.library_rows().get(name="Rescue Maze 2026")
+    edited = library.library_rows().get(name="Rescue Maze 2027")
     edited.definition = {**edited.definition, "name": "Edited"}
     edited.save()
     library.library_rows().filter(name=LINE).delete()
@@ -182,12 +174,8 @@ def test_a_library_post_without_an_action_is_a_400(admin_client):
 
 
 @pytest.mark.sweep
-def test_maze_2027_is_maze_2026_with_its_own_year_and_a_new_maze_stage_starts_with_2026():
-    by_name = {e["name"]: e for e in ENTRIES}
-    old, new = by_name["Rescue Maze 2026"], by_name["Rescue Maze 2027"]
-    assert (new["league_type"], new["year"], old["year"]) == ("maze", 2027, 2026)
-    assert {**new["definition"], "name": ""} == {**old["definition"], "name": ""}  # one graph
-    assert library.default_for("maze").name == "Rescue Maze 2026"
+def test_a_new_maze_stage_starts_with_the_maze_2027_rules():
+    assert library.default_for("maze").name == "Rescue Maze 2027"
 
 
 @pytest.mark.sweep
@@ -247,7 +235,7 @@ def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_o
 def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
     library.load_bundled()
     site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
-    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026")
+    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2027")
     stamp, pk = other.updated_at, site.pk
     site.definition = {**site.definition, "name": "Edited by a site admin"}
     site.save()

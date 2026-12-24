@@ -10,16 +10,19 @@ from rescue.rules import library
 from rescue.rules.layout.model import effective
 from rescue.rules.layout.starter import starter
 from rescue.rules.service import NoRuleSet, rule_set_for
+from rescue.tests.judge_designer_helpers import LOOP_SCREENS
 from rescue.tests.views_helpers import _run_stage
+
+pytestmark = pytest.mark.usefixtures("loop_screens")
 
 RULES = {
     e["name"]: e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
-LINE = RULES["Rescue Line 2026"]
+LINE = RULES["Rescue Line 2027"]
 TEMPLATES = {
     e["name"]: e["layout"]
-    for e in json.loads(library.BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
+    for e in json.loads(LOOP_SCREENS.read_text(encoding="utf-8"))["templates"]
 }
 TYPES = {i: {"id": i, "link": {"input": f"in_{i}"}} for i in ("speedbump", "ramp", "obstacle")}
 
@@ -29,7 +32,7 @@ def targets(graph=LINE, types=TYPES):
 
 
 def line_screen():
-    return screen.read(TEMPLATES["Rescue Line 2026"])
+    return screen.read(TEMPLATES["Rescue Line 2027"])
 
 
 def block(layout, ident):
@@ -110,7 +113,7 @@ def test_a_version_1_screen_reads_as_version_4_with_groups_flows_and_arrangement
 
 def v2_line(**more):
     """The bundled Line screen as a version 2 document: groups with ``repeat`` and ``show``."""
-    layout = screen.read(TEMPLATES["Rescue Line 2026"])
+    layout = screen.read(TEMPLATES["Rescue Line 2027"])
     layout = {k: v for k, v in layout.items() if k != "flows"} | {"version": 2}
     layout["groups"] = [
         {**layout["groups"][0], "repeat": "stretch", "show": "always"},
@@ -367,7 +370,7 @@ def test_a_round_field_is_every_round_lists_and_the_inputs_tapped_on_the_map_are
 def test_a_stage_gets_its_own_copy_of_the_matching_template_and_keeps_it_when_the_template_changes():
     stage = _run_stage()
     row = screen.for_stage(stage)
-    assert row.template.name == "Rescue Line 2026" and row.template_hash == row.template.source_hash
+    assert row.template.name == "Rescue Line 2027" and row.template_hash == row.template.source_hash
     assert block(row.layout, "in_stretches.lop")["link"] == {
         "input": "in_stretches",
         "field": "lop",
@@ -416,7 +419,7 @@ def test_loading_the_bundled_templates_twice_changes_nothing_and_never_touches_a
     assert library.load_bundled_templates() == 0
     mine.refresh_from_db()
     assert mine.layout == screen.empty()
-    edited = RescueJudgeScreenTemplate.objects.get(name="Rescue Maze 2026")
+    edited = RescueJudgeScreenTemplate.objects.get(name="Rescue Maze 2027")
     edited.notes = "changed"
     edited.save()
     assert library.load_bundled_templates() == 1  # a bundled row is the file's again
@@ -555,7 +558,7 @@ def test_the_clock_fills_the_linked_time_input_and_by_default_the_first_one_with
     from rescue.run_writes import set_no_show
 
     stage, run = two_clocks
-    assert bundle.build(stage)["limit"] == 300 and bundle.build(stage)["clock"] == {
+    assert bundle.build(stage)["limit"] == 480 and bundle.build(stage)["clock"] == {
         "input": "time1",
         "label": "Time",
     }
@@ -696,7 +699,7 @@ def test_a_line_screen_has_the_stretches_tile_and_a_maze_screen_none(device):
     assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
     assert "f:sc_stretches" in line
     assert "f:sc_stretches" not in _scoring(
-        screen.read(TEMPLATES["Rescue Maze 2026"], league="maze"), device
+        screen.read(TEMPLATES["Rescue Maze 2027"], league="maze"), device
     )
 
 
@@ -751,7 +754,7 @@ def test_the_league_type_decides_the_tile_not_the_run_flow():
 
 
 def test_a_version_3_screen_reads_into_the_pixels_its_cells_covered():
-    doc = {**TEMPLATES["Rescue Maze 2026"], "version": 3}
+    doc = {**TEMPLATES["Rescue Maze 2027"], "version": 3}
     doc["layouts"] = layouts.default_cells({**doc, "repeats": flows.repeats(doc)})
     assert tile(doc, "f:sc_clock", "land")["x"] == 8  # the grid's cell
     read = screen.read(doc, league="maze")

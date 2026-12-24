@@ -17,7 +17,7 @@ ENTRIES = {
     e["name"]: e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
-LINE, MAZE = ENTRIES["Rescue Line 2026"], ENTRIES["Rescue Maze 2026"]
+LINE, MAZE = ENTRIES["Rescue Line 2027"], ENTRIES["Rescue Maze 2027"]
 
 BLOCKS = [
     {

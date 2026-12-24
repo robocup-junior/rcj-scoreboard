@@ -10,7 +10,7 @@ from rescue.tests.graph_builder import GraphBuilder
 RULES = json.loads((Path(__file__).parents[1] / "rules/library/rcj-rule-sets.json").read_text())[
     "rule_sets"
 ]
-LINE = next(r for r in RULES if r["name"] == "Rescue Line 2026")["definition"]
+LINE = next(r for r in RULES if r["name"] == "Rescue Line 2027")["definition"]
 
 
 def shown(**values):

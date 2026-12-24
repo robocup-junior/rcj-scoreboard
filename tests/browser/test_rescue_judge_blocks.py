@@ -12,6 +12,8 @@ from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
+pytestmark = pytest.mark.usefixtures("loop_screens")
+
 LOP = "Lack of progress · Stretches between checkpoints"
 
 

@@ -10,9 +10,12 @@ from rescue.judge import bundle, designer_state, flow_checks, flows, screen, str
 from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.judge_designer_helpers import LOOP_SCREENS
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+
+pytestmark = pytest.mark.usefixtures("loop_screens")
 
 RULES = {
     e["name"]: e["definition"]
@@ -20,14 +23,19 @@ RULES = {
 }
 TEMPLATES = {
     e["name"]: e["layout"]
+    for e in json.loads(LOOP_SCREENS.read_text(encoding="utf-8"))["templates"]
+}
+
+BUNDLED = {
+    e["name"]: e["layout"]
     for e in json.loads(library.BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
 }
 
 
 def line(linked=True):
-    graph = RULES["Rescue Line 2026"]
+    graph = RULES["Rescue Line 2027"]
     targets = screen.Targets.of(graph, starter(graph), {})
-    doc = screen.read(TEMPLATES["Rescue Line 2026"])
+    doc = screen.read(TEMPLATES["Rescue Line 2027"])
     return (screen.link(doc, targets) if linked else doc), targets
 
 
@@ -96,9 +104,9 @@ def test_a_questions_answers_are_kept_per_stretch_per_tile_or_per_run_as_its_gro
 # --- the Checks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", list(TEMPLATES))
+@pytest.mark.parametrize("name", list(BUNDLED))
 def test_a_bundled_template_has_no_problem_in_its_flows(name):
-    doc = screen.read(TEMPLATES[name])
+    doc = screen.read(BUNDLED[name])
     league = "maze" if "Maze" in name else "line"
     assert checks_of(doc, league=league, linked=False) == []
 
@@ -224,7 +232,7 @@ def test_an_answer_from_a_group_that_is_not_on_the_page_of_the_reading_group_can
 
 
 def test_a_loop_over_stretches_on_a_maze_is_a_must_fix():
-    doc = screen.read(TEMPLATES["Rescue Maze 2026"])
+    doc = screen.read(TEMPLATES["Rescue Maze 2027"])
     node(doc, "run", "r1").update(over="stretches")
     assert any(
         "no stretches to loop over" in c["text"]
@@ -235,7 +243,7 @@ def test_a_loop_over_stretches_on_a_maze_is_a_must_fix():
 
 
 def test_a_hidden_block_no_flow_shows_is_a_note():
-    doc = screen.read(TEMPLATES["Rescue Maze 2026"])
+    doc = screen.read(TEMPLATES["Rescue Maze 2027"])
     doc["flows"]["sc_tile"]["nodes"] = [
         n for n in doc["flows"]["sc_tile"]["nodes"] if n["id"] != "t3"
     ]
@@ -304,7 +312,7 @@ def test_the_designer_data_names_what_the_flows_can_read_and_what_the_map_has():
     )  # a Line stage: no tile facts
     assert "options" not in state["flow_sources"]["r_left"]
     assert state["facts_info"] == {"kind": False, "stretches": 3, "tiles": False}
-    assert state["bundle"]["score_rules"] == starter(RULES["Rescue Line 2026"])["score_rules"]
+    assert state["bundle"]["score_rules"] == starter(RULES["Rescue Line 2027"])["score_rules"]
     assert [c for c in state["checks"] if c["level"] == "must"] == []
 
 
@@ -360,9 +368,9 @@ def test_a_score_action_whose_scope_does_not_fit_its_input_is_a_must_fix_on_that
 
 
 def test_a_score_action_on_a_maze_number_in_this_stretch_is_a_must_fix():
-    graph = RULES["Rescue Maze 2026"]
+    graph = RULES["Rescue Maze 2027"]
     targets = screen.Targets.of(graph, starter(graph), {})
-    doc = screen.link(screen.read(TEMPLATES["Rescue Maze 2026"]), targets)
+    doc = screen.link(screen.read(TEMPLATES["Rescue Maze 2027"]), targets)
     src = add_node(doc, "sc_run", id="q1", type="src", key="r_clock")
     cond = add_node(doc, "sc_run", id="q2", type="cond", val="yes")
     act = add_node(
@@ -451,12 +459,11 @@ def test_an_id_a_flow_node_or_a_group_cannot_have_is_refused():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("rule_set_name", ["Rescue Maze 2026", "Rescue Maze 2027"])
-def test_a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_rows(rule_set_name):
+def test_a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_rows():
     from rescue.tests.maze_map_editor_helpers import use_rule_set
 
     stage = _maze_stage()
-    use_rule_set(stage, rule_set_name)
+    use_rule_set(stage, "Rescue Maze 2027")
     RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     blocks = {b["id"]: b for b in bundle.build(stage)["screen"]["blocks"]}
     assert blocks["in_blue.visits"]["link"] == {"input": "in_blue", "field": "visits"}
@@ -673,3 +680,15 @@ def test_the_exit_tick_is_read_from_the_types_each_map_embeds():
     assert not stretch_checks.checks(doc, targets, [linked])
     [check] = stretch_checks.checks(doc, targets, [course])
     assert "update the map's element types" in check["text"]
+
+
+def test_the_bundled_line_screen_guards_a_checkpoint_after_the_evacuation_zone():
+    """It draws the zone's own group in the zone stretch and never asks *Checkpoint reached* there,
+    so a map with a checkpoint after the zone gets the Must fix; maps without one need nothing."""
+    graph = RULES["Rescue Line 2027"]
+    targets = screen.Targets.of(graph, starter(graph), {})
+    doc = screen.link(screen.read(BUNDLED["Rescue Line 2027"]), targets)
+
+    assert stretch_checks.checks(doc, targets, [FLAT]) == []
+    (found,) = stretch_checks.checks(doc, targets, [ZONED])
+    assert found["level"] == "must" and "Checkpoint reached" in found["text"]
