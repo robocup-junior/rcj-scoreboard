@@ -62,6 +62,7 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
+    visa_letters,
     volunteer_data,
     volunteer_form,
     volunteer_peers,
@@ -404,6 +405,7 @@ people_patterns = [
         registration.RegistrationExportView.as_view(),
         name="registration_export",
     ),
+    path("visa-letters/", visa_letters.VisaLettersView.as_view(), name="visa_letters"),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",
@@ -800,6 +802,11 @@ urlpatterns = [
         "volunteer/accommodation/files/<int:file_pk>/",
         accommodation.AccommodationFileView.as_view(),
         name="accommodation_file",
+    ),
+    path(
+        "volunteer/visa-letter/<int:file_pk>/",
+        visa_letters.VisaLetterFileView.as_view(),
+        name="visa_letter_file",
     ),
     path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(

@@ -126,6 +126,7 @@ __all__ = [
     "User",
     "UserManager",
     "UserPreference",
+    "VisaLetter",
     "VoucherIssue",
     "_leagues_error",
     "default_tiebreak_order",
@@ -225,6 +226,7 @@ from core.people.qualifications import (  # noqa: E402
     RoleRequirement,
 )
 from core.people.registration_models import RegistrationCase  # noqa: E402
+from core.people.visa_models import VisaLetter  # noqa: E402
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
@@ -381,6 +383,12 @@ audit_register(
 audit_register(
     ProofFile,
     tournament="request__person__tournament",
+    mask_fields=["file", "original_name"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    VisaLetter,
+    tournament="person__tournament",
     mask_fields=["file", "original_name"],
     mask_callable="core.activity.audit.redact_for_audit",
 )

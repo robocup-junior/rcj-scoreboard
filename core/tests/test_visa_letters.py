@@ -1,0 +1,272 @@
+"""Visa invitation letters (``core.people.visa_letters``): Cvent or the organizers send them, the
+upload with its e-mail, who may open a letter, when it is deleted, and the checklist step."""
+
+import csv
+import io
+from pathlib import Path
+
+import pytest
+from django.contrib.messages import get_messages
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.urls import reverse
+
+from core.people import visa_letters
+from core.people.approval_models import ApprovalMode
+from core.people.checklist import checklist
+from core.people.cvent_export import HEADERS, cvent_file
+from core.people.models import Person
+from core.people.registration import case_rows, mark_registered
+from core.people.retention import blank_unretained_people
+from core.people.visa_models import VisaLetter, VisaLettersBy
+from core.tests.factories import PersonFactory, UserFactory
+from core.tests.migration_helpers import earlier_release
+from core.tests.retract_helpers import signed_in
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+PDF = b"%PDF-1.4 letter"
+
+
+@pytest.fixture(autouse=True)
+def media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+
+
+@pytest.fixture
+def tour(public_tournament):
+    """An international tournament whose organizers send the visa letters."""
+    public_tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    public_tournament.visa_letters_by = VisaLettersBy.ORGANIZERS
+    public_tournament.save(update_fields=["approval_mode", "visa_letters_by"])
+    return public_tournament
+
+
+@pytest.fixture
+def cvent(tour):
+    tour.visa_letters_by = VisaLettersBy.CVENT
+    tour.save(update_fields=["visa_letters_by"])
+    return tour
+
+
+@pytest.fixture
+def organizer(host, tour):
+    return signed_in(host)
+
+
+def _asking(tour, **fields):
+    fields = {"status": Person.Status.APPROVED, "visa_letter": True, "user": UserFactory()} | fields
+    return PersonFactory(tournament=tour, **fields)
+
+
+def _url(tour, name="visa_letters", **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
+
+
+def _pdf(content=PDF, name="letter.pdf"):
+    return SimpleUploadedFile(name, content, content_type="application/pdf")
+
+
+@pytest.fixture
+def post(organizer, tour, django_capture_on_commit_callbacks):
+    """Post to the page as the organizer; returns the messages shown."""
+
+    def send(action, person, **data):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = organizer.post(_url(tour), {"action": action, "person": person.pk, **data})
+        return [str(message) for message in get_messages(response.wsgi_request)]
+
+    return send
+
+
+def _step(person):
+    person = Person.objects.get(pk=person.pk)
+    rows = {row["step"].key: row for row in checklist(person.tournament, person.user)}
+    return rows.get("visa_letter")
+
+
+# --- who sends them ---------------------------------------------------------------------------
+
+
+def test_cvent_hears_about_everyone_who_asked(cvent):
+    letter_only = _asking(cvent, last_name="A")
+    _asking(cvent, last_name="B", visa_letter=False, registration_support=True)
+    _asking(cvent, last_name="C", visa_letter=False)
+
+    assert [(r.person.last_name, r.asked) for r in case_rows(cvent)] == [("A", True), ("B", True)]
+
+    content = cvent_file(cvent)[1]
+    rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
+    assert HEADERS[-1] == "Visa Invitation Letter"
+    assert [(row[0], row[-1]) for row in rows[1:]] == [("A", "Yes"), ("B", "No")]
+    assert _step(letter_only)["state"] == "waiting"
+    assert "after you have registered there" in str(_step(letter_only)["detail"])
+
+    mark_registered(letter_only, None, lambda went: None)
+    assert "Requested" in str(_step(letter_only)["detail"])
+
+
+def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
+    _asking(tour)
+    helped = _asking(tour, registration_support=True)
+
+    assert [row.person for row in case_rows(tour)] == [helped]
+
+
+def test_the_page_is_in_the_sidebar_only_while_the_organizers_send(organizer, tour):
+    _asking(tour)
+    link = f'href="{_url(tour)}"'
+    home = reverse("tournament:people", kwargs={"slug": tour.slug})
+
+    page = organizer.get(home).content.decode()
+    assert link in page
+    assert "Visa letters to send (1)" in page
+
+    tour.visa_letters_by = VisaLettersBy.CVENT
+    tour.save(update_fields=["visa_letters_by"])
+    assert link not in organizer.get(home).content.decode()
+
+
+# --- the upload -------------------------------------------------------------------------------
+
+
+def test_an_uploaded_letter_is_announced_and_on_the_volunteers_checklist(organizer, tour, post):
+    person = _asking(tour, first_name="Ada")
+    PersonFactory(tournament=tour, status=Person.Status.APPLIED, visa_letter=True)
+    assert [r.person for r in organizer.get(_url(tour)).context["rows"]] == [person]
+    assert _step(person)["state"] == "waiting"
+
+    post("upload", person, letter=_pdf())
+
+    (sent,) = mail.outbox
+    assert sent.to == [person.user.email]
+    assert reverse("tournament:volunteer_form", kwargs={"slug": tour.slug}) in sent.body
+    assert not sent.attachments
+    letter = VisaLetter.objects.get(person=person)
+    assert letter.sent_at
+    step = _step(person)
+    assert step["state"] == "done"
+    assert step["action"][0] == _url(tour, "visa_letter_file", file_pk=letter.pk)
+    assert visa_letters.to_send_count(tour.slug) == 0
+
+    # A new letter replaces the old one and its file; removing it leaves nothing to open.
+    old = Path(letter.file.path)
+    post("upload", person, letter=_pdf(PDF + b" two"))
+    new = VisaLetter.objects.get(person=person)
+    assert not old.exists() and len(mail.outbox) == 2
+    post("remove", person)
+    assert not VisaLetter.objects.exists() and not Path(new.file.path).exists()
+    assert _step(person)["state"] == "waiting"
+
+
+@pytest.mark.parametrize(
+    ("file", "error"),
+    [
+        (_pdf(name="letter.docx"), "must be a PDF"),
+        (_pdf(b"PK word file"), "must be a PDF"),
+        (_pdf(PDF * 100), "too large"),
+        (None, "Choose the letter"),
+    ],
+)
+def test_a_file_that_is_no_letter_is_refused(tour, post, monkeypatch, file, error):
+    monkeypatch.setattr("core.forms.visa_letter.MAX_FILE_MB", 0.001)
+    person = _asking(tour)
+
+    (message,) = post("upload", person, **({"letter": file} if file else {}))
+
+    assert error in message
+    assert not VisaLetter.objects.exists() and not mail.outbox
+
+
+def test_a_failed_email_can_be_sent_again(organizer, tour, post, monkeypatch):
+    person = _asking(tour)
+    monkeypatch.setattr(visa_letters, "send_claimed", lambda row: False)
+    (message,) = post("upload", person, letter=_pdf())
+    assert "could not be sent" in message
+    assert "E-mail not sent" in organizer.get(_url(tour)).content.decode()
+
+    monkeypatch.undo()
+    post("resend", person)
+    assert len(mail.outbox) == 1 and VisaLetter.objects.get().sent_at
+    post("resend", person)
+    assert len(mail.outbox) == 1
+
+
+def test_after_a_change_to_cvent_a_letter_can_only_be_removed(cvent, organizer, post):
+    person, other = _asking(cvent), _asking(cvent)
+    VisaLetter.objects.create(person=person, file=_pdf(), original_name="letter.pdf")
+
+    assert [r.person for r in organizer.get(_url(cvent)).context["rows"]] == [person]
+    post("upload", other, letter=_pdf())
+    assert not VisaLetter.objects.filter(person=other).exists()
+    post("remove", person)
+    assert not VisaLetter.objects.exists()
+
+
+def test_only_accepted_volunteers_of_this_tournament_get_a_letter(tour, post):
+    waiting = _asking(tour, status=Person.Status.APPLIED)
+    elsewhere = PersonFactory(status=Person.Status.APPROVED, visa_letter=True)
+
+    for person in (waiting, elsewhere):
+        post("upload", person, letter=_pdf())
+
+    assert not VisaLetter.objects.exists()
+
+
+# --- who opens it, and when it goes -----------------------------------------------------------
+
+
+def test_only_the_volunteer_and_the_organizers_open_a_letter(tour, host):
+    owner, other = _asking(tour), _asking(tour)
+    letter = VisaLetter.objects.create(person=owner, file=_pdf(), original_name="letter.pdf")
+    url = _url(tour, "visa_letter_file", file_pk=letter.pk)
+
+    for user, status in (
+        (owner.user, 200),
+        (host, 200),
+        (other.user, 404),
+        (make_caller("soccer.committee", tour), 404),
+    ):
+        response = signed_in(user).get(url)
+        assert response.status_code == status, user
+        if status == 200:
+            assert b"".join(response.streaming_content) == PDF
+
+
+def test_letters_go_with_the_application_and_at_the_archive(
+    tour, django_capture_on_commit_callbacks
+):
+    from django.utils import timezone
+
+    people = [_asking(tour), _asking(tour, retain_data_at=timezone.now())]
+    files = [
+        Path(VisaLetter.objects.create(person=p, file=_pdf(), original_name="l.pdf").file.path)
+        for p in people
+    ]
+
+    with django_capture_on_commit_callbacks(execute=True):
+        people[0].delete()
+    assert [path.exists() for path in files] == [False, True]
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assert blank_unretained_people(tour).letters == 1
+    assert not VisaLetter.objects.exists() and not files[1].exists()
+
+
+@pytest.mark.sweep  # a migration test: it replays the schema before visa letters
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
+def test_previous_release_deletes_volunteers_and_organizers_with_letters(tour):
+    old = earlier_release("0032_unconfirmed_application")
+    staff, leaving, staying = UserFactory(), _asking(tour), _asking(tour)
+    for person in (leaving, staying):
+        VisaLetter.objects.create(
+            person=person, file=_pdf(), original_name="l.pdf", uploaded_by=staff
+        )
+
+    old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
+    old.get_model(staff._meta.label).objects.filter(pk=staff.pk).delete()
+
+    letter = VisaLetter.objects.get()
+    assert (letter.person, letter.uploaded_by) == (staying, None)

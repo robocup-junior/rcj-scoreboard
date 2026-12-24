@@ -72,6 +72,7 @@ Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay 
 | request | Anfrage |
 | join link, join code | Beitrittslink, Beitrittscode |
 | proof of travel | Reisenachweis |
+| visa letter | Einladungsschreiben für das Visum |
 | privacy notice | Datenschutzhinweis |
 
 ## Mails to volunteers

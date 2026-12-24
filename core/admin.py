@@ -119,8 +119,8 @@ class TournamentModelAdmin(admin.ModelAdmin):
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
                 'personal details of volunteers who did not tick "Retain my data" (their names '
                 "and roles stay), their enquiries and the e-mails sent to them, the application "
-                "drafts nobody sent, the proofs of travel and the e-mail addresses of visitors "
-                "who follow teams. Unarchiving brings none of it back."
+                "drafts nobody sent, the proofs of travel, the visa letters and the e-mail "
+                "addresses of visitors who follow teams. Unarchiving brings none of it back."
             )
         else:
             archive_help = (

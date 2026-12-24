@@ -1,8 +1,8 @@
 """The Cvent file (Shape 7): the accepted volunteers of an international tournament who need a
 RoboCup registration and are not registered yet, in the 15 columns of the volunteer manager's
-"Export CVENT CSV" (UTF-8 with a byte-order mark, CRLF, every cell quoted), so the slot manager
-takes it as before. Downloading it changes nothing: the page's confirm button marks the people
-sent (``core.people.registration.confirm_sent``)."""
+"Export CVENT CSV" (UTF-8 with a byte-order mark, CRLF, every cell quoted) and, last, whether they
+asked for a visa letter that Cvent sends. Downloading it changes nothing: the page's confirm
+button marks the people sent (``core.people.registration.confirm_sent``)."""
 
 import csv
 import io
@@ -15,6 +15,7 @@ from core.csv_safe import csv_safe
 from core.mail.volunteer_texts import address
 from core.people.registration import case_rows, leagues_and_sports
 from core.people.registration_models import RegistrationCase
+from core.people.visa_models import VisaLettersBy
 from core.roles import Sport
 
 HEADERS = (
@@ -33,6 +34,7 @@ HEADERS = (
     "File",
     "Last Modified",
     "CVENT_Status",
+    "Visa Invitation Letter",
 )
 REGISTRATION_TYPE = "RoboCup Organization"
 ORGANIZATION_TYPE = "Junior Volunteer"
@@ -121,6 +123,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
     writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     writer.writerow(HEADERS)
     rows = case_rows(tournament, open_only=True)
+    cvent_sends = tournament.visa_letters_by == VisaLettersBy.CVENT
     for row in rows:
         person, case = row.person, row.case
         applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
@@ -143,6 +146,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
                 name,
                 f"{modified:%Y-%m-%d %H:%M:%S}",
                 CVENT_STATUS[row.state],
+                "Yes" if person.visa_letter and cvent_sends else "No",
             ]
         )
     content = ("\ufeff" + out.getvalue()).encode("utf-8")

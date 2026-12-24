@@ -155,7 +155,7 @@ msgid "Registration"
 msgstr "Registrierung"
 
 # agent-translated
-#: core/enquiries/questions.py
+#: core/enquiries/questions.py core/people/checklist.py
 msgid "Visa letter"
 msgstr "Einladungsschreiben für das Visum"
 
@@ -993,6 +993,23 @@ msgstr ""
 "oder ändern: ${my_page_url}</p>"
 
 # agent-translated
+#: core/mail/texts.py
+msgid "Your visa letter - ${tournament_name}"
+msgstr "Dein Einladungsschreiben für das Visum - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Your visa invitation letter for <strong>${tournament_name}</strong> "
+"is ready. Download it from your volunteer page: ${my_page_url}</p><p>If something in it is "
+"wrong, such as the spelling of your name, please tell us before you use it.</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Dein Einladungsschreiben für das Visum für "
+"<strong>${tournament_name}</strong> ist fertig. Lade es auf Deiner Volunteer-Seite herunter: "
+"${my_page_url}</p><p>Wenn darin etwas falsch ist, zum Beispiel die Schreibweise Deines Namens, "
+"sag uns bitte Bescheid, bevor Du es verwendest.</p>"
+
+# agent-translated
 #: core/mail/volunteer_texts.py
 msgid "and"
 msgstr "und"
@@ -1537,6 +1554,36 @@ msgstr "Das Organisationsteam registriert Dich in Cvent."
 
 # agent-translated
 #: core/people/checklist.py
+msgid "Your letter is ready."
+msgstr "Dein Schreiben ist fertig."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Download the letter"
+msgstr "Schreiben herunterladen"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You asked for one. It is sent once you are accepted."
+msgstr "Du hast eines angefragt. Du bekommst es, sobald Du angenommen bist."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "The organizers send it. We write to you when it is ready."
+msgstr "Das Organisationsteam verschickt es. Wir schreiben Dir, wenn es fertig ist."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Requested. Cvent sends it by e-mail."
+msgstr "Angefragt. Cvent schickt es per E-Mail."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You asked for one. Cvent sends it after you have registered there."
+msgstr "Du hast eines angefragt. Cvent schickt es, nachdem Du Dich dort registriert hast."
+
+# agent-translated
+#: core/people/checklist.py
 msgid "Once you are accepted, the organizers decide about your bed."
 msgstr "Sobald Du angenommen bist, entscheidet das Organisationsteam über Dein Bett."
 
@@ -1664,6 +1711,11 @@ msgstr "Registrierung in Cvent"
 #: core/people/checklist.py
 msgid "Your RoboCup registration, which may be free for accepted volunteers."
 msgstr "Deine RoboCup-Registrierung, die für angenommene Volunteers eventuell kostenlos ist."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Your visa application, if you need one."
+msgstr "Dein Visumsantrag, falls Du einen brauchst."
 
 # agent-translated
 #: core/people/checklist.py
