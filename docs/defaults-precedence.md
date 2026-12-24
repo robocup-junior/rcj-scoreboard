@@ -16,7 +16,7 @@ template is not read again after that.
 
 | Level | Model and field | Meaning when empty |
 |---|---|---|
-| Tournament | `ScheduleTemplate` (`soccer/models/schedule.py`), one per tournament: `default_match_duration`, `grid_anchor`, `referees_per_match`, `referees_per_match_max`, `rest_free_slots`, `default_period_duration`, `default_half_time_duration`, and others | Always set, except `grid_anchor`. The model default for the slot is 40 minutes. An empty `grid_anchor` means each day's first slot starts at the earliest opening of a field the league can use that day (`resolve_anchor` in `soccer/schedule/grid.py`); a day with no such opening has no slot grid. |
+| Tournament | `ScheduleTemplate` (`soccer/models/schedule.py`), one per tournament: `default_match_duration`, `grid_anchor`, `referees_per_match`, `referees_per_match_max`, `rest_threshold_minutes`, `default_period_duration`, `default_half_time_duration`, and others | Always set, except `grid_anchor`. The model default for the slot is 40 minutes. An empty `grid_anchor` means each day's first slot starts at the earliest opening of a field the league can use that day (`resolve_anchor` in `soccer/schedule/grid.py`); a day with no such opening has no slot grid. |
 | League | `LeagueScheduleOverrides` (`soccer/models/schedule.py`), one per league: `match_duration`, `grid_anchor` | Null means "inherit from the tournament". The row is deleted when both are null (`set_league_overrides` in `core/forms/league.py`). |
 | Stage | `SoccerStageConfig` (`soccer/models/config.py`): `referees_per_match`, `referees_per_match_max` | Null means "inherit from the tournament". These fields change how many referees a match gets. They do not change any time. A stage has no slot length. |
 
@@ -45,13 +45,13 @@ Use these functions, not the fields, when you need an effective value.
 | How long does this match reserve on its field? | `effective_match_duration(match)` in `soccer/schedule/timing.py` | `Match.duration`, then `LeagueScheduleOverrides.match_duration`, then `ScheduleTemplate.default_match_duration` |
 | What is the league's grid step? | `league_slot(league)` in `soccer/schedule/timing.py` | League override, then tournament. A per-match value never changes it. |
 | Slot plus live clock for one match | `effective_match_timing(match)` in `soccer/schedule/timing.py` | Slot from `effective_match_duration`. If two periods plus half-time do not fit in a short slot, the period is shortened. |
-| Gap a team gets between two matches | `rest_gap(league)` in `soccer/schedule/timing.py` | `rest_free_slots` times `league_slot`. |
+| Gap a team gets between two matches | `rest_gap(league)` in `soccer/schedule/timing.py` | Tournament `rest_threshold_minutes`; leagues and stages have no value of their own. |
 | Where the first slot of a day starts | `league_grid_anchor(league, window_starts)` in `soccer/schedule/timing.py`, which calls `resolve_anchor` in `soccer/schedule/grid.py` | League `grid_anchor`, then tournament `grid_anchor`, then the earliest field opening that day. |
 | Minimum referees per match | `referees_per_match_for(stage)` in `soccer/schedule/timing.py` | Stage `referees_per_match`, then tournament. Returns the value and where it came from. |
 | Minimum and maximum referees for the planner | `referee_staffing_for(stage)` in `soccer/schedule/timing.py` | Minimum as above. Maximum: stage, then tournament, then minimum plus one. Never above 5. |
 
-The league page (`core/views/league.py`, around line 76) repeats the slot chain for its
-display. Keep that in step with `effective_match_duration` if you change either.
+`format_suggestion_inputs` in `core/views/league.py` repeats the slot chain for the format
+suggestions. Keep that in step with `league_slot` if you change either.
 
 ## Example: the length of one match, at each level
 

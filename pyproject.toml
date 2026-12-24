@@ -60,7 +60,7 @@ default-groups = ["dev"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
-# No --cov here: CI adds it, and in addopts it slows local runs and breaks --pdb.
+# No --cov here: it slows local runs and breaks --pdb. scripts/test_cost.py adds it.
 # tests/browser needs a real browser and runs via scripts/browser-tests.sh (which overrides
 # addopts), never in this default run.
 # Sweeps (see the marker) are deselected here; `-m sweep` runs only them, `-m ""` everything.
@@ -95,7 +95,7 @@ ALLOW_PER_PROCESS_CACHE = "1"
 RCJ_PRODUCTION = "1"
 
 [tool.coverage.run]
-source = ["core", "soccer", "rescue", "rcj_scoreboard"]
+source = ["core", "soccer", "rescue", "documents", "inspection", "interviews", "rcj_scoreboard"]
 omit = [
     "*/migrations/*",
     "*/admin.py",

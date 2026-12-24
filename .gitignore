@@ -49,7 +49,6 @@ coverage.xml
 
 # Logs
 logs/
-*.log
 
 # Docker
 .docker/
@@ -61,8 +60,6 @@ logs/
 .p9q/
 .show-me-pr/
 
-# User-uploaded media (robot photos)
-/media/
 test-results/
 
 # Database backups

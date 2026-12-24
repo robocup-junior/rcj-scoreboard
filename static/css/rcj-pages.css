@@ -668,6 +668,23 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Start grid: a row of action panels (the map builders' start page) */
+.start-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.start-grid > .panel { margin: 0; display: flex; flex-direction: column; }
+.start-grid .panel-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.start-grid .panel-body p { margin: 0; }
+.start-grid .panel-body > .btn { margin-top: auto; align-self: flex-start; }
+
 /* Sport overview (templates/sport/overview.html): one row per league with its stages. */
 .sport-league {
   display: flex;

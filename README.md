@@ -1,8 +1,8 @@
 # RCJ Scoreboard
 
 Tournament manager for [RoboCupJunior](https://junior.robocup.org/) —
-schedules, fixtures, scoring, standings, and robot inspection. Soccer
-first, extensible to Rescue/OnStage.
+schedules, fixtures, scoring, standings, and robot inspection, for Soccer
+and Rescue. OnStage leagues use the shared pages (teams, people, documents).
 
 Built with Django 6 on Python 3.14, managed with [uv](https://docs.astral.sh/uv/).
 House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-junior/rcj-slot-manager).
@@ -45,15 +45,16 @@ referees, inspectors, reviewers) who run the event day-to-day:
   instead of duplicating).
 - **Auth & audit** — passwordless magic-link login
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
-  admins and tournament hosts, plus six hardcoded staff roles granted per
-  tournament (Rescue committee, judge and document reviewer; Soccer committee,
-  referee and robot inspector), and
+  admins and tournament hosts, plus twelve hardcoded staff roles granted per
+  tournament (Rescue committee, judge, robot inspector, document reviewer and
+  interviewer; OnStage committee, judge and document reviewer; Soccer committee,
+  robot inspector, document reviewer and interviewer) and the referee role, and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 
-The full product spec lives in
+The first product spec, kept as a historical document, is
 [`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
-the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
+the UI design language is in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
 CatiGoal tournaments can be imported wholesale — the operator's guide
 is [`docs/catigoal.md`](docs/catigoal.md). What the app keeps about
 people, and the open questions on retention, are in
@@ -127,6 +128,8 @@ documented password printed by the command.
 [http://localhost:1080](http://localhost:1080)):
 
 ```sh
+docker compose run --rm web python manage.py migrate   # first run, and after pulling new migrations
+docker compose run --rm web python manage.py createsuperuser
 docker compose up
 ```
 
@@ -138,7 +141,7 @@ stack (below).
 
 ```sh
 uv run pytest -n auto --dist loadgroup   # the suite without sweeps, parallel; CI runs it nightly
-uv run pytest -n auto -m sweep   # only the sweeps
+uv run pytest -n auto --dist loadgroup -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
 uv run python scripts/check_file_size.py
@@ -177,13 +180,13 @@ on a migration it already applied; run once with `--create-db`.
 
 ### Browser smoke tests
 
-`tests/browser/` holds a few Playwright tests (magic-link login, league page and Progress,
-Enter results, stage schedule; each also fails on any browser console error). They are
+`tests/browser/` holds the Playwright tests (magic-link login, the calendar, the map builders,
+the judge screens and more; each also fails on any browser console error). They are
 excluded from `uv run pytest` and need a real browser, so they run inside the official
 Playwright image through one script, with Docker or Podman and nothing installed on the host:
 
 ```sh
-scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
+scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all of them
 scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
 BROWSER_WORKERS=2 scripts/browser-tests.sh  # default 4 pytest-xdist workers; -n 0 for one process
 ```
@@ -226,9 +229,10 @@ moving parts:
 | File | Role |
 |---|---|
 | `Dockerfile` | Multi-stage production image (non-root, build-time collectstatic) |
-| `docker-compose.portainer.yml` | The stack: `web` + `db` + volumes + healthchecks |
+| `docker-compose.portainer.yml` | The stack: `web` + `scheduler` + `db` + volumes + healthchecks |
 | `.env.portainer.example` | Every environment variable the stack needs |
 | `scripts/start-web.sh` | Container entrypoint: wait for DB → migrate → gunicorn |
+| `scripts/run-scheduler.sh` | The `scheduler` service: sends the queued mail and queues the timed ones |
 | `.github/workflows/deploy.yml` | POSTs to the Portainer webhook on every push to `main` |
 
 The settings module carries production-safety tripwires: with

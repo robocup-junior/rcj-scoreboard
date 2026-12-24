@@ -61,8 +61,8 @@ roll your own layout.
 
 - **Signed-out users:** shell renders with `.app.nosidebar` (single
   column); the sidebar is hidden.
-- **Mobile (≤760 px):** sidebar is hidden; single-column layout. No
-  hamburger yet — tracked for future work.
+- **Mobile (≤760 px):** single-column layout. The sidebar is a drawer that
+  the menu button in the topbar (`.nav-toggle`, `static/js/nav.js`) opens.
 
 ### Blocks base.html exposes
 
@@ -132,16 +132,16 @@ Empty states inside panels: `<div class="panel-empty">…</div>`.
 
 ### `.start-grid`
 A responsive row of equal-height `.panel`s, each a short explanation plus
-one call to action pinned to the bottom. Used for the landing page's
-"what do you want to do?" choices; not a general card grid.
+one call to action pinned to the bottom. Used for the choices on the map
+builders' start page (`/service/`); not a general card grid.
 
 ```html
 <div class="start-grid">
   <section class="panel">
-    <div class="panel-head"><div class="panel-title">Organize a tournament</div></div>
+    <div class="panel-head"><h2 class="panel-title">Rescue Maze map builder</h2></div>
     <div class="panel-body">
-      <p>Set up leagues, fields, referees and the schedule.</p>
-      <a class="btn btn-primary" href="…">Create tournament</a>
+      <p>Draw walls and floors and place victims, checkpoints and tiles.</p>
+      <a class="btn btn-primary" href="…">Build a Maze map</a>
     </div>
   </section>
 </div>
@@ -153,7 +153,7 @@ Property lists on detail pages. Use for tournament/league/stage meta.
 ```html
 <dl class="kv">
   <dt>Region</dt><dd>Central Europe</dd>
-  <dt>Dates</dt><dd class="mono">2026-05-22 → 2026-05-24</dd>
+  <dt>Dates</dt><dd class="mono">22 May 2026 – 24 May 2026</dd>
   <dt>Visibility</dt><dd><span class="pill ok">public</span></dd>
 </dl>
 ```
@@ -629,10 +629,9 @@ work, but don't yet use the full primitive set:
 
 1. `templates/team/list.html` — mirror the entries table pattern
 2. `templates/team/import_preview.html` — mockup 05 diff UI
-3. `templates/league/list.html` — reorderable list, use table like `league/detail.html`
-4. `templates/locations/page.html` + `field/types.html`
-5. `templates/stage/form.html` + `templates/tournament/create.html` + sibling form pages — minor polish: wrap in `.panel`, add eyebrow + tighter actions row
-6. Delete-confirm pages — one shared pattern
+3. `templates/locations/page.html` + `field/types.html`
+4. `templates/stage/form.html` + `templates/tournament/create.html` + sibling form pages — minor polish: wrap in `.panel`, add eyebrow + tighter actions row
+5. Delete-confirm pages — one shared pattern
 
 Page rewrites should reference this doc + the matching mockup under
 `docs/redesign-mockups/v3/linear-light/` when available.

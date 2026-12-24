@@ -2,7 +2,8 @@
 
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
-WhiteNoise-compressed static files) and a `db` container (Postgres 16),
+WhiteNoise-compressed static files), a `scheduler` container (the same
+image, sends the queued mail) and a `db` container (Postgres 16),
 with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
@@ -15,8 +16,11 @@ House style matches `rcj-slot-manager`.
 2. **Set environment variables.** Copy `.env.portainer.example` into
    the stack's *Environment variables* section and fill in real values.
    Required: `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, `ALLOWED_HOSTS`,
-   `CSRF_TRUSTED_ORIGINS`, plus the mail settings (magic-link sign-in
-   sends email; without a working SMTP host nobody can sign in).
+   `CSRF_TRUSTED_ORIGINS`, `PUBLIC_BASE_URL` (the site's public address,
+   for links in mails), `RCJ_PRODUCTION=1` (without it the site runs in
+   test mode and delivers no notifications), plus the mail settings
+   (magic-link sign-in sends email; without a working SMTP host nobody
+   can sign in).
    Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
    connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
    mail request: teams not reached in time are listed for a resend instead
@@ -101,7 +105,7 @@ House style matches `rcj-slot-manager`.
      `DATA_UPLOAD_MAX_MEMORY_SIZE` (2.5 MiB) bounds only the non-file part
      of a request (form fields, JSON), and `FILE_UPLOAD_MAX_MEMORY_SIZE`
      (2.5 MiB) only decides when an upload is spooled to a temp file, so a
-     10 MB robot photo passes Django and must also fit the proxy's
+     20 MB robot photo passes Django and must also fit the proxy's
      `client_max_body_size`. If you lower a proxy cap below a form's limit,
      uploads that size get a 413 from the proxy. The document portal uploads each file question in its own request, so a single file is the most `520m` has to hold. nginx example:
 
@@ -153,12 +157,15 @@ House style matches `rcj-slot-manager`.
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
      before forwarding it, so a slow 500 MB upload does not hold one of
-     the sync gunicorn workers (`--timeout 120`) for its full duration.
+     the sync gunicorn workers (120 s timeout) for its full duration.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
    `python manage.py createsuperuser`. Further admins can be promoted
    from Django admin afterwards. Region admins are granted there too (Django admin, *Region admins*); the app has no page for it.
+6. **Switch sending on.** Sign in as a site admin, open Django admin
+   (`/admin/`) → *Site settings* and tick "Send messages". Until then
+   notifications and scheduled mail stay queued.
 
 ## What happens on each deploy
 
@@ -172,8 +179,8 @@ House style matches `rcj-slot-manager`.
   `manage.py migrate --noinput` and `createcachetable`, then execs gunicorn.
   Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
-  otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
-  it to be healthy.
+  otherwise); `db` has a `pg_isready` healthcheck, and
+  `start-web.sh` waits until the database port answers.
 - The `scheduler` container (same image, `scripts/run-scheduler.sh`) is recreated with
   `web`. Until `web` has migrated, its commands fail and the next round tries again. Its
   healthcheck is `send_due_notifications --check` (see Operational notes, Notifications).
@@ -752,7 +759,7 @@ only to `/metrics/`. Invalid credentials return HTTP 401. Leave the variable
 empty to allow only staff sessions. To revoke a token, clear or replace the
 variable and redeploy.
 
-Gunicorn loads `gunicorn.conf.py` from the project root. Each master creates
+Gunicorn loads its options from `gunicorn.conf.py` in the project root. Each master creates
 a fresh temporary directory for its workers' metrics. A scrape combines all
 workers in that container. Scrape each replica separately. Restarting the
 master resets the counters.
@@ -776,7 +783,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
   the reason, if the library fails to import. A run plans one day or one stage (at most
   200 matches) and is capped by the plan setting's time limit, model build included, so it
-  ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
+  ends well inside gunicorn's 120 s worker timeout. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
 - **Uploaded files** (robot photos, Cabinet, document
@@ -873,7 +880,8 @@ In addition to Django request counts and latencies, use these PromQL queries.
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered (and with it set, the
   outbox still waits for the sending switch above): outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
-  sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
+  sees a "Test mode" strip. Only sign-in links are still delivered, or nobody could sign in.
+  Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
   the address the instance's pages are served on (for example `http://localhost:8040`),
   which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
   page was served, or with the default per-process cache, do they fall back to

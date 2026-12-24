@@ -29,7 +29,7 @@ set -euo pipefail
 # ships the browsers for exactly that Playwright release.
 PLAYWRIGHT_VERSION="1.64.1"
 IMAGE="mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble"
-UV_VERSION="0.11.31"
+UV_VERSION="0.11.31"  # keep in step with the Dockerfile
 
 cd "$(git rev-parse --show-toplevel)"
 

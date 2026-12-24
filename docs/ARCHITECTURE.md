@@ -13,6 +13,7 @@ terms mean see [GLOSSARY.md](GLOSSARY.md); for the UI rules see
 | `rescue` | Rescue runs, judging, maps and ranking. |
 | `inspection` | Robot inspection, shared by soccer and rescue. |
 | `documents` | Documents teams hand in, and their review. Its `graphs/` package holds the one scoring graph of each league: `bundled` (the bundled graphs and the library rows), `adopt` (`bind`: a library graph's roles and templates bound to a league's parts, nothing else changed; `add_missing`), `templates` (a site graph's documents named by template uid: the pick list and the notes), `parts` (the league's parts and what the graph's input nodes read), `overall` (the league's graph, its evaluation, totals (`None` while nothing is wired into the Score node), incomplete flags, part problems, weights), `rubric` (a document's or interview's points read from the graph), `library` (site library, `ensure_graph`: a league gets a copy of the library graph of its kind when it is added, else the empty graph, Update from library), `tab`, `views` and `urls` (the Scoring graph tab of the Ranking pages and the site library pages). |
+| `interviews` | Team interviews, shared by soccer and rescue: a league's interviews with their rubric, the interviewers' assignments and scores, the schedule tab, and the template library. It reuses the rubric engine and review form of `documents`. |
 | `rcj_scoreboard` | Django settings and the root URL configuration. |
 
 The sport apps build on `core`. `core` also reaches into the sport apps in
@@ -59,6 +60,10 @@ that many domains build on sits at the top level.
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
 | `ical/` | Calendar export links and feeds. |
+| `enquiries/` | Questions to a tournament: the contact form, volunteers' questions, the mailbox read over IMAP, staff replies. |
+| `badges/` | Printed badges: badge kinds, other badges, the sheet layout, the PDF. |
+| `backups/` | The record of each database backup, its health, and the site admins' backup page. |
+| `changelog/` | Reads `CHANGELOG.md` for the What's new page. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
 
@@ -85,7 +90,7 @@ The same rule as in `core`.
 
 | Package | What it holds |
 |---|---|
-| `schedule/` | Placing matches on tables and times (`autoplace`), changing the schedule afterwards, its problems and warnings, ripple shifts, table swaps, lunch. |
+| `schedule/` | Placing matches on tables and times (`autoplace`), changing the schedule afterwards, its problems and warnings, ripple shifts, table swaps, lunch. Which setting wins when a value is set in several places: [defaults-precedence.md](defaults-precedence.md). |
 | `referees/` | Assigning referees to matches, conflicts of interest and their alerts, experience, past events. |
 | `results/` | Actual and counted scores, standings, a stage's final ranking, the award ranking, place overrides, the Ranking page. |
 | `publish/` | Publishing matches, the snapshot of a published match, the publish to-do. |
@@ -115,6 +120,22 @@ entries are written with), `forms.py` (match forms), `modules.py` and
 | `static/js/rescue_editor_*.js`, `rescue_map_history.js`, `rescue_cognitive_rings.js` | The map builders in the browser, Maze, Line and the public ones: one core, no framework, no build step, taking an `environment` (types, rule set or none, tile set mode, public). `rescue_editor_doc.js` is the twin of `maps/format.py`, `_place.js` and `_route.js` those of the placing rules and of `line_route` / `line_zone`; `_core`, `_view`, `_draw`, `_tools`, `_selection`, `_keys` and `_checks` are the editor (hand, zoom, pan, fit, wall line, eraser, shape, region select, hover outline, Fix and Fix all, guide); `_inspector` draws the panels of an element, a tile and a block from the types' fields, `_cards` shows them as draggable info cards beside what was clicked, `_palette` lists every element type available to the map (the library's too, embedded when first armed); `_draft` keeps the draft in the browser; `_public` and `_newtype` are the public builder's parts. `rescue_tile_*.js` is the tile editor and the tile library's bulk bar, `rescue_element_form.js` the element type form. Shared fixtures in `rescue/tests/fixtures/` prove each twin |
 | `public/` | The public map builders under `/service/`: no login, no tournament, no rule set, nothing stored on the server. `views.HomeView` lists the Line and Maze builders and links to the Erebus World Editor for Simulation worlds; `BuilderView` is the tournament builders' page body (`templates/rescue/_map_builder.html`, the same editor core) handed `rescue.views.map_elements.public_builder_context`: the site library's types read only (the bundled seeds when the library is empty), every tile design usable, no rule set (`environment.public`). The map lives in the browser: a draft in `localStorage` (`rescue_editor_draft.js`, `keep`), Export and Import as files (`rescue_editor_public.js`), and types the visitor makes in the page (`rescue_editor_newtype.js`) that go into the map's `types`. The four POSTs (`cards`, `check`, `png`, `targets-pdf`) answer for the document they are given through `maps.format` (a body over 1 MB is refused, the pictures are rate limited) and write no row. |
 | `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. The rule graph itself is `core/rule_graph` (shared with the scoring graphs of `documents/graphs/`), `service` and the `adapters/` below use it. `adapters/` (map and judge payload -> run values, one per league; `binds` ties an input node to what an adapter provides), `service` (a stage's rule set, scoring a run), `rescore`, `preview` (Try it: a stored run scored under an unsaved draft), `models` (the rule set and version rows, the content hash), `library` (the bundled site library and tournament copies), `views` (a stage's rules page, the site library). |
+| `elements/` | Element types of the map builders: the schema, the bundled types, the site library and a stage's copies, their form and icons. |
+| `judge/` | The judge log and what follows from it: the rows a map gives a judge, the controls, the run values for a rule graph, the maximum score of a map. |
+| `views/`, `templatetags/` | Django views and template tags. |
+
+At the top level: `judging_*.py` (the judge screens), `run_page.py` and
+`run_writes.py` (one run's page, and the guards every write to a run shares),
+`schedule_generator.py`, `schedule_plan.py` and `schedule_fit.py` (generating
+runs, the preview, and what the calendar allows), `calendar_feed.py` and
+`calendar_moves.py` (runs on the calendar and moving them), `ranking.py`,
+`ranking_stages.py`, `ranking_overall.py`, `ranking_page.py` and
+`place_overrides.py` (rankings), `publishing.py` (what the public sees),
+`map_render.py` (a map as an image), `technical_challenge.py`,
+`league_provisioning.py` (the stages a new league gets), `todo.py` and
+`inspection_gate.py` (what `core` and `inspection` ask rescue for),
+`team_notes.py` (reviewing a run's comment), and `models.py`, `forms.py`,
+`constants.py` and `urls.py`.
 
 The judge views (`judging_*.py`) only collect the payload and call `rules.service.score_run`.
 The old per-league scoring functions are gone. The bundled rule sets are data: the tests only check that
@@ -126,8 +147,9 @@ These hold for new code. Some older code does not follow them yet.
 
 - A package's `__init__.py` is empty; import from the module
   (`from core.mail.recipients import ...`). Not yet, for example:
-  `core/forms`, `core/setup/setup_templates`, `documents/library`,
-  `inspection/library`, `soccer/fixtures`, `soccer/models`,
+  `core/forms`, `core/models`, `core/setup/setup_templates`,
+  `documents/library`, `documents/models`, `inspection/library`,
+  `soccer/fixtures`, `soccer/models`,
   `soccer/refplan` and `soccer/services`.
 - Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
