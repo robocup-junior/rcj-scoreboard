@@ -143,7 +143,10 @@ def compute_ranking(stage, *, config=None):
     runs = counting_runs(
         RescueRun.objects.filter(
             stage=stage, team__isnull=False, status__in=RescueRun.PLAYED_STATUSES
-        ).select_related("team", "round"),
+        )
+        # Being judged and never scored: no result yet, not a run of 0 points.
+        .exclude(status=RescueRun.Status.RUNNING, rule_version=None, score=0)
+        .select_related("team", "round"),
         rerun_rule_of(stage.league_id),
     )
 

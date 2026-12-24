@@ -15,6 +15,7 @@ from rescue.elements import copies
 from rescue.judge import (
     bundle,
     flow_checks,
+    flow_rules,
     flow_share,
     flows,
     review_fit,
@@ -25,8 +26,10 @@ from rescue.judge import (
 from rescue.judge.flow_share import bare_rules
 from rescue.maps import model as map_model
 from rescue.rules.layout import check as layout_check
+from rescue.rules.layout import score_rules
 from rescue.rules.layout.starter import starter
-from rescue.rules.service import clock_node
+from rescue.rules.models import RescueStageRules
+from rescue.rules.service import clock_node, rule_set_for
 
 NUMBER_FIELDS = ("count", "capped", "number")
 
@@ -197,8 +200,6 @@ def _place_ref(layout: dict, block_id: str) -> str:
 def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
     """What the score actions of the flows cannot be turned into score rules for: the flows' own
     failure (:class:`flow_rules.FlowError`) or a compiled rule the rule set would refuse."""
-    from rescue.judge import flow_rules
-
     try:
         rules = flow_rules.compile(layout, targets)
     except flow_rules.FlowError as error:
@@ -324,9 +325,6 @@ def facts_info(built: dict) -> dict:
 def _others_note(stage, screen_doc: dict, targets: screen.Targets, rules: list[dict]) -> list[dict]:
     """A Note when the rule set's score ``rules`` hold some that this screen's own flows do not make
     but another stage's screen does (they score this stage's runs too)."""
-    from rescue.judge import flow_rules
-    from rescue.rules.service import rule_set_for
-
     found = []
     try:
         mine = bare_rules(flow_rules.compile(screen_doc, targets))
@@ -355,12 +353,49 @@ def _others_note(stage, screen_doc: dict, targets: screen.Targets, rules: list[d
     return found
 
 
+def _off_rules_todos(stage, screen_doc: dict, targets: screen.Targets) -> list[dict]:
+    """A To do for each score action of the screen that the rules in force do not do, although
+    nobody changed it: the stage's rule set was switched or updated (D108). It says what a Save does."""
+    rule_set = rule_set_for(stage)
+    old = screen.read(screen.for_stage(stage).layout, targets.controls, stage.stage_type)
+    try:
+        mine = flow_rules.compile(screen_doc, targets)
+    except flow_rules.FlowError:
+        return []  # a Must fix of its own
+    held = bare_rules(rule_set.effective_layout().get("score_rules"))
+    off = flow_share.off_rules(
+        old,
+        screen_doc,
+        mine,
+        held,
+        lambda: flow_share._siblings(stage, rule_set, targets.controls),
+    )
+    made = flow_share.rules_by_action(screen_doc, mine)
+    found = []
+    for (key, node_id), other in off.items():
+        rule = made[key, node_id][0]
+        amount = score_rules.amount_key(rule["op"])
+        theirs = next(
+            (r[amount] for r in held if flow_share.slot(r) == flow_share.slot(rule)), None
+        )
+        text = (
+            "The rules in force do not have this score action."
+            if theirs is None
+            else f"This score action says {rule[amount]}; the rules in force say {theirs}."
+        )
+        text += (
+            f" {other} agrees with the rules: change the action to match."
+            if other
+            else " Saving the judge screen writes it into the rules; to keep them, change the "
+            "action to match first."
+        )
+        found.append({"level": "todo", "text": text, "sel": f"node:{key}:{node_id}"})
+    return found
+
+
 def shared_with(stage) -> list[str]:
     """The other stages that score with this stage's rule set, as ``<league> · <stage>``: what a
     score action edited here changes for them too."""
-    from rescue.rules.models import RescueStageRules
-    from rescue.rules.service import rule_set_for
-
     links = RescueStageRules.objects.filter(rule_set=rule_set_for(stage)).exclude(stage=stage)
     return [
         f"{link.stage.league.abbrev} · {link.stage.name}"
@@ -410,6 +445,7 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         )
         + review_checks(stage, built["screen"], targets)
         + _others_note(stage, built["screen"], targets, built["score_rules"])
+        + _off_rules_todos(stage, built["screen"], targets)
         + (draft or {}).get("blocked", []),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(built["league"]),

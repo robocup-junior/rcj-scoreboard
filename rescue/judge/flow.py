@@ -110,14 +110,25 @@ def save_draft(run, raw, flow_inputs=()) -> int:
     """Store the browser's log (``raw``) as the run's draft and return the stored event number.
 
     Only the browser's sections are taken (``log.clean``); the server's stay as they were, and
-    ``start.advanced`` is the server's too. A request whose last event is older than the stored one
-    changes nothing; once the captain has signed, a change to the entries, controls or clock is
-    refused (``captain_signed``)."""
+    ``start.advanced`` is the server's too. Refused (``moved``) when the stored log holds events
+    the sent one does not (another tablet or tab wrote), and when entries arrive for a run that is
+    Not started (staff reset it under an open page); once the captain has signed, a change to the
+    entries, controls or clock is refused (``captain_signed``)."""
     new = judge_log.clean(raw)
     old = current(run)
-    seq = last_seq(old)
-    if last_seq(new) < seq:
-        return seq
+    # The page only ever appends events, so the stored ones are the start of any newer log.
+    if new["events"][: len(old["events"])] != old["events"]:
+        raise JudgeError(
+            "moved",
+            "Another tablet or tab has saved entries for this run. Reload to carry on from the "
+            "saved copy.",
+        )
+    if run.status == RescueRun.Status.PENDING and (
+        new["inputs"] or new["controls"] or new["clock"].get("seconds") is not None
+    ):
+        raise JudgeError(
+            "moved", "This run is set to Not started, so these entries were not saved. Reload."
+        )
     new = _with_flow_inputs(run, old, new, flow_inputs)
     if changes_scores(old, new) and _captain_signed(run):
         raise JudgeError(

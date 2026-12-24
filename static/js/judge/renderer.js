@@ -275,6 +275,8 @@
       nextFocus = null;
       const caret = active && "selectionStart" in active && active.tagName !== "BUTTON" ? [active.selectionStart, active.selectionEnd] : null;
       const y = window.scrollY;
+      // The boxes that scroll by themselves (the captain's screen, a tile's list) are drawn anew: keep their place.
+      const scrolled = [...rootEl.querySelectorAll(".rj-cap, .rj-tilepop")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : ".rj-cap", n.scrollTop]);
       const picture = rootEl.querySelector(".rj-img"); // kept, so the map does not blink at every tap
       const c = ctx();
       const draw = J.pages[page];
@@ -296,6 +298,7 @@
       const fresh = rootEl.querySelector(".rj-img");
       if (picture && fresh && picture.src === fresh.src) fresh.replaceWith(picture);
       if (J.afterRender) J.afterRender(rootEl, c);
+      scrolled.forEach(([sel, top]) => { const n = top && rootEl.querySelector(sel); if (n) n.scrollTop = top; });
       let found = null;
       if (key) {
         found = [...rootEl.querySelectorAll("[data-a],[data-in]")].find((n) => focusKey(n) === key && !n.disabled);

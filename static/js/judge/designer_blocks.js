@@ -188,6 +188,7 @@
 
     // A text field typed in.
     function onInput(e) {
+      if (e.isComposing) return; // drawing again would break the composition: compositionend takes the text
       var t = e.target, f = t.dataset.f, id = t.dataset.id;
       if (f === "nb-label") { form.label = t.value; form.err = ""; }
       else if (f === "ng-label") { form.label = t.value; form.err = ""; }
@@ -216,6 +217,7 @@
 
     el.addEventListener("click", onClick);
     el.addEventListener("input", onInput);
+    el.addEventListener("compositionend", onInput);
     el.addEventListener("change", onChange);
     render();
     return {
@@ -223,6 +225,7 @@
       destroy: function () {
         el.removeEventListener("click", onClick);
         el.removeEventListener("input", onInput);
+        el.removeEventListener("compositionend", onInput);
         el.removeEventListener("change", onChange);
         el.innerHTML = "";
       },

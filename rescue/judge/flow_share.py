@@ -13,7 +13,10 @@ stage copy, so the stage copies of one template name the same rules. When stage 
   rule set, and the node (and what fed only it) from every other stage's screen;
 * a rule whose action no stage's screen has any more is dropped; a rule no screen could have made
   (one of the starter's, or older than the flows) stays, unless a score action of A makes the same
-  rule, which takes its place.
+  rule, which takes its place;
+* a score action A did not change but whose rule is not in force (the rule set was switched or
+  updated from the library) is written too, unless another stage's stored screen agrees with the
+  rules in force (:func:`off_rules`).
 
 Other stages that have never opened their screen, or hold one older than version 3, are brought to
 version 3 first (their flows from the questions' rules as they were before this save). :func:`plan`
@@ -25,7 +28,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
-from rescue.judge import flow_checks, flows, screen
+from rescue.judge import flow_checks, flow_rules, flows, screen
 from rescue.judge.flow_graph import is_score
 from rescue.judge.models import RescueJudgeScreen
 from rescue.rules.layout import score_rules
@@ -155,6 +158,7 @@ class Sibling:
     row: RescueJudgeScreen  # stored, or not yet (a stage that never opened its screen)
     layout: dict
     changed: bool  # to be written: edited, upgraded to version 3 or made from its template
+    targets: screen.Targets
 
 
 @dataclass
@@ -219,6 +223,7 @@ def _siblings(stage, rule_set, controls: dict) -> list[Sibling]:
                     row,
                     screen.link(row.layout, targets),
                     fresh or old != screen.VERSION,
+                    targets,
                 )
             )
         except screen.ScreenFormatError, NoRuleSet:
@@ -313,6 +318,56 @@ def adopt_shared(stage, row) -> None:
     row.layout = layout
 
 
+def rules_by_action(layout: dict, rules: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    """The compiled ``rules`` of ``layout`` by the ``(flow key, node id)`` that made them."""
+    made: dict[tuple[str, str], list[dict]] = {}
+    for rule in rules:
+        if where := flow_checks._where(layout, rule["id"]):
+            made.setdefault(where, []).append(rule)
+    return made
+
+
+def _agrees(sib: Sibling, ident: tuple[str, str], held: list[dict]) -> bool:
+    """Whether the stored screen of ``sib`` holds the action ``ident`` as the rules in force do."""
+    if sib.row.pk is None or ident not in score_acts(sib.layout):
+        return False
+    try:
+        theirs = rules_by_action(sib.layout, flow_rules.compile(sib.layout, sib.targets))
+    except flow_rules.FlowError:
+        return False
+    return ident in theirs and all(bare(r) in held for r in theirs[ident])
+
+
+def off_rules(
+    old: dict | None, new: dict, mine: list[dict], held: list[dict], siblings
+) -> dict[tuple[str, str], str]:
+    """The score actions ``new`` has as the stored screen ``old`` had them, but whose rules
+    (``mine``) are not among the rules in force (``held``, without ids): the rule set was switched
+    or updated under the screen. Each maps to the other stage whose screen agrees with the rules in
+    force (a Save keeps them), or ``""`` (a Save writes this screen's action). ``siblings``: called
+    for the other stages, only when an action is off."""
+    if not old:
+        return {}
+    was = score_acts(old)
+    off = [
+        ident
+        for ident, rules in rules_by_action(new, mine).items()
+        if ident in was
+        and same_action(new["flows"][ident[0]], old["flows"][ident[0]], ident[1])
+        and any(bare(r) not in held for r in rules)
+    ]
+    others = siblings() if off else []
+    return {
+        ident: next((_label(s.stage) for s in others if _agrees(s, ident, held)), "")
+        for ident in off
+    }
+
+
+def slot(rule: dict) -> dict:
+    """What a rule does without its name and its number: two rules of one slot differ in how much."""
+    return {k: v for k, v in rule.items() if k not in ("id", "n", "value")}
+
+
 def owned_by_others(stage, rule_set, controls: dict) -> set[tuple[str, str]]:
     """The ``(flow key, node id)`` of the score actions the stored screens of the other stages hold."""
     found = set()
@@ -364,22 +419,25 @@ def plan(
         )
         if at is not None:
             entries[at] = [{**entries[at][0], "id": known["id"]}, parse_id(known["id"], keys)]
-    made: dict[tuple[str, str], list[dict]] = {}
-    for rule in mine:
-        if where := flow_checks._where(new, rule["id"]):
-            made.setdefault(where, []).append(rule)
+    made = rules_by_action(new, mine)
+    held_now = bare_rules(rule_set.effective_layout().get("score_rules"))
+    off = off_rules(old, new, mine, held_now, lambda: siblings)
     for ident in now:
         key, node_id = ident
         if (
             old is not None
             and ident in was
             and same_action(new["flows"][key], old["flows"][key], node_id)
+            and off.get(ident) != ""
         ):
             continue  # not changed by this save: the rule set's value stands
         new_rules = made.get(ident, [])
         contents = [bare(r) for r in new_rules]
         # a rule no flow made (the starter's) that the action makes too is the action's now
         entries = [e for e in entries if not (e[1] is None and bare(e[0]) in contents)]
+        if off.get(ident) == "":  # nor one that differs only in its number: it would still count
+            slots = [slot(r) for r in new_rules]
+            entries = [e for e in entries if not (e[1] is None and slot(e[0]) in slots)]
         at = next(
             (i for i, (r, _w) in enumerate(entries) if owns(r["id"], key, node_id)), len(entries)
         )

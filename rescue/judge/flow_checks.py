@@ -183,7 +183,11 @@ def _node_checks(d: _Doc, flow: dict, n: dict, key: str, ix: dict):
         if n["over"] == "stretches" and d.league == "maze":
             yield LEVEL_MUST, "The Maze map has no stretches to loop over."
         if n["over"] == "tiles" and d.league == "line":
-            yield LEVEL_NOTE, "The Line map has no tile the judge picks; this loop runs once."
+            yield (
+                LEVEL_NOTE,
+                "This loop repeats for each tile: its groups are not on a Line run's page, only "
+                "in a tapped tile's pop-up, and cannot ask about a stretch.",
+            )
     if kind in ("cond", "cmp", "not"):
         if not inputs:
             yield LEVEL_TODO, f"“{name}” has no input. Connect a source to it."

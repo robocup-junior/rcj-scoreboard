@@ -631,8 +631,9 @@ def _locked_map_with_a_gate_that_does_not_end_a_stretch(stage):
     map_ = RescueMapFactory(stage=stage, definition=doc)
     run = RescueRunFactory(stage=stage, map=map_)
     inputs = {"list1": {"last": {"lop": 1}}, "in_exit": True}  # the exit: the stretch counts
+    submitted = {"by": {"id": 0}, "at": "2026-12-17T10:00:00+00:00"}  # only those are re-scored
     log = {"v": 2, "inputs": inputs, "clock": {"seconds": 60}}
-    run.judge_log = log
+    run.judge_log = {**log, "submitted": submitted}
     for name, value in compute_from_inputs(run, log).items():
         setattr(run, name, value)
     run.status = RescueRun.Status.SCORED

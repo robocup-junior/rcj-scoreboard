@@ -88,7 +88,7 @@ def test_redo_puts_back_what_undo_took_and_a_new_tap_ends_it(page, judged):
 
     page.get_by_role("button", name=re.compile(f"Undo: {name}")).click()
     expect(redo).to_be_enabled()
-    page.get_by_role("button", name="No, not reached").click()  # a new edit
+    page.get_by_role("button", name="One more: Lack of progress").click()  # a new edit
     expect(redo).to_be_disabled()
 
 
@@ -179,27 +179,70 @@ def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judg
     expect(page.get_by_role("button", name=re.compile("start scoring"))).to_be_disabled()
 
 
-@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
-def test_a_refused_save_drops_the_tablets_copy_so_a_reload_carries_on_from_the_server(page, judged):
-    """The server refuses entries sent after the captain signed (a second tab); retrying cannot fix that."""
+@pytest.mark.console_errors_ok("the refused save is a 409 or 401 in the console")
+@pytest.mark.parametrize(
+    ("status", "body", "kept"),
+    [
+        (409, '{"error": "captain_signed", "message": "The captain has signed."}', False),
+        (409, '{"error": "moved", "message": "Another tablet wrote. Reload."}', False),
+        (401, '{"error": "Sign in first."}', True),
+    ],
+    ids=["captain signed", "another tablet wrote", "signed out"],
+)
+def test_a_refused_save_offers_a_reload_and_only_a_final_one_drops_the_tablets_copy(
+    page, judged, status, body, kept
+):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     page.route(
         "**/judge/draft/",
-        lambda route: route.fulfill(
-            status=409,
-            content_type="application/json",
-            body='{"error": "captain_signed", "message": "The captain has signed."}',
-        ),
+        lambda route: route.fulfill(status=status, content_type="application/json", body=body),
     )
     page.get_by_role("button", name="Yes, reached").first.click()
-    expect(page.locator(".rj-sync")).to_contain_text("Reload")
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Reload" if not kept else "Sign in again")
+    expect(page.locator(".rj-sync")).not_to_contain_text("Saved")
+    page.unroute("**/judge/draft/")
+    dialog.get_by_role("button", name="Reload").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    # a final refusal's entry is gone and not sent again; a signed-out tablet's is sent after all
+    stretch = 2 if kept else 1  # the Yes closed stretch 1
+    current = re.compile(f"Stretch {stretch}.*current")
+    expect(page.get_by_role("button", name=current)).to_be_visible()
+
+
+@pytest.mark.console_errors_ok("the save is made to fail while offline")
+def test_a_clock_started_offline_is_kept_and_sent_after_a_reload(page, judged):
+    open_page(page, judged, "start")
+    page.route("**/judge/draft/", lambda route: route.abort())
+    page.get_by_role("button", name="Start clock").click()
+    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
+    expect(page.locator(".rj-sync")).to_contain_text("retrying")
     page.unroute("**/judge/draft/")
     page.reload()
+    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    expect(page.get_by_role("button", name="Yes, reached").first).to_have_attribute(
-        "aria-pressed", "false"
-    )  # the refused entry is gone, not sent again
+    assert saved(judged.refresh())["clock"]["started_ms"]
+
+
+def test_a_score_reply_waits_while_a_button_is_held_down_so_the_tap_is_not_lost(page, judged):
+    held = []
+    page.route("**/judge/preview/", lambda route: held.append(route))
+    with_flows(page, no_advance)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
+    plus = stepper.get_by_role("button", name="One more")
+    plus.hover()
+    page.mouse.down()
+    while not held:
+        page.wait_for_timeout(50)
+    with page.expect_response("**/judge/preview/"):
+        held.pop().continue_()
+    page.mouse.up()
+    expect(stepper.locator(".rj-n")).to_have_text("1")
+    page.unroute("**/judge/preview/")
 
 
 def server_number(judged, controls=None, **inputs):
@@ -338,6 +381,30 @@ def test_no_show_asks_first_and_then_locks_the_run_with_the_limit_as_its_time(pa
     run = judged.refresh()
     assert run.status == RescueRun.Status.NO_SHOW and run.score == 0
     assert run.time_seconds == time_limit(run.stage_id)
+
+
+def test_a_rule_on_a_maze_counter_draws_and_its_answer_clears_without_a_stretch(page, judged):
+    """A Maze has no stretches: a set or at-least rule on a count must not need one."""
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    cleared = page.evaluate(
+        """() => {
+          const b = JSON.parse(document.getElementById('judge-bundle').textContent);
+          b.controls = { restart: { label: 'Restarted', per: 'run' } };
+          b.inputs = { lops: { label: 'Lack of progress', type: 'count' } };
+          b.score_rules = [{ scope: 'run', input: 'lops', op: 'at_least', value: 3,
+                             if: { is: { answer: 'restart' }, value: 'yes' } }];
+          b.screen.blocks = [{ id: 'x', kind: 'counter', label: 'Lack of progress', link: { input: 'lops' } }];
+          b.screen.groups = [];
+          const s = { controls: { restart: { run: true } }, inputs: {}, clock: {}, events: [], ui: {} };
+          const ctx = { b, s, design: false, ro: false, nowMs: () => Date.now() };
+          const html = RCJJudge.blocks.blockTile(ctx, 'x');
+          const change = RCJJudge.Model.tap(b, s, { type: 'clear-answer', id: 'restart', round: '' }, 'scoring').change;
+          return [html.includes('by the answer to “Restarted”') || html.includes('from the answer to “Restarted”'), change.label];
+        }"""
+    )
+    assert cleared == [True, "Restarted: answer cleared"]
 
 
 def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, judged):

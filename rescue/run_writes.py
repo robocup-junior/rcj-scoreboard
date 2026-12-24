@@ -96,7 +96,7 @@ CLEARING_STATUSES = (RescueRun.Status.PENDING,)
 BULK_STATUS_CHOICES = [
     (RescueRun.Status.PENDING, "Not started"),
     (RescueRun.Status.NO_SHOW, "No show"),
-    (RescueRun.Status.SCORED, "Scored (reopens a signed run)"),
+    (RescueRun.Status.SCORED, "Scored (for a signed run)"),
 ]
 
 
@@ -112,7 +112,8 @@ def plan_status(run, to) -> tuple[str | None, bool]:
     - Not started: from Running, Scored or No show the result is wiped (``reset_result``) and a
       no-show marker dropped.
     - Running: from Not started or No show only the status changes (a no-show marker is dropped);
-      from Scored it reopens the run and keeps the result.
+      from Scored it keeps the result. A run the judge submitted stays locked for the judge, so
+      it never moves to Running here: that is Reopen (D115, with its reason).
     - Scored: needs a result (a score, a time or a judge log); keeps it. Signed likewise, from
       Running or Scored only.
     - No show: only from Not started on the staff paths (the judge's button also takes a Running
@@ -122,8 +123,10 @@ def plan_status(run, to) -> tuple[str | None, bool]:
     frm = run.status
     if frm == to:
         return f"already {S(to).label.lower()}", False
+    if to == S.RUNNING and is_submitted(run):
+        return "submitted by the judge; use Reopen on the run page", False
     if frm == S.SIGNED and to != S.SCORED:
-        return "signed off (locked); reopen it as Scored first", False
+        return "signed off (locked); set it to Scored first", False
     result = has_result(run)
     if to == S.NO_SHOW:
         if frm not in RescueRun.UNPLAYED_STATUSES:
@@ -143,7 +146,7 @@ def plan_bulk_status(run, to) -> tuple[str | None, bool]:
     if to not in dict(BULK_STATUS_CHOICES):
         return "that status is set on the judge screen", False
     if to == S.SCORED and run.status != S.SIGNED:
-        return "only a signed run is reopened as Scored", False
+        return "only a signed run is moved to Scored here", False
     return plan_status(run, to)
 
 

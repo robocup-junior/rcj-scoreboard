@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.concurrency import ModelForm
+from core.concurrency import ModelForm, Stale, check_token, token_for
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView, library_copy_name
 from core.web.saved_filters import (
@@ -256,7 +256,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
                     rules, row.league_type, entry, screen.read(row.layout, league=row.league_type)
                 ),
                 "facts": facts_of(row),
-                "tokens": {},
+                "tokens": {"template": token_for(row)},
                 "kept": [],
                 "shared": 0,  # no stage is re-scored by a template
                 "readonly": False,
@@ -311,7 +311,7 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
                 raise Refused("That request could not be read.")
             layout, cleared, form = self.read(row, payload)
             if action == "save":
-                return self.save(row, form, layout, cleared)
+                return self.save(row, form, layout, cleared, payload.get("tokens"))
             if action == "copy":
                 return self.copy(row, payload, form, layout)
             return JsonResponse({**self.state(form, layout), "cleared": cleared})
@@ -406,9 +406,14 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             {"ok": True, "url": reverse("rescue_judge_templates:library_edit", args=[made.pk])}
         )
 
-    def save(self, row, form, layout: dict, cleared: int):
+    def save(self, row, form, layout: dict, cleared: int, tokens):
         self.refuse_unfit(row, form, layout, "saving")
         with transaction.atomic():
+            current = get_object_or_404(library_rows().select_for_update(), pk=row.pk)
+            try:
+                check_token(current, tokens.get("template") if isinstance(tokens, dict) else None)
+            except Stale as stale:
+                raise Refused(str(stale), 409) from stale
             row = form.save(commit=False)
             row.layout, row.source_hash = layout, screen.layout_hash(layout)
             row.save()
@@ -416,7 +421,7 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             {
                 "ok": True,
                 "saved_at": timezone.localtime().strftime("%H:%M %Z"),
-                "tokens": {},
+                "tokens": {"template": token_for(row)},
                 "scores_changed": False,
                 "rescore": [],
                 "cleared": cleared,

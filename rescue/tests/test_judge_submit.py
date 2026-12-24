@@ -230,8 +230,8 @@ def test_a_maze_run_scores_through_the_same_pages_as_build_values_and_evaluate(c
     def call(method, name, body):
         return send(client, method, name, stage, run, body)
 
-    assert call("put", "draft", log).status_code == 200
     assert call("post", "advance", {}).status_code == 200
+    assert call("put", "draft", log).status_code == 200
     call("post", "sign", JUDGE)
     call("post", "sign", CAPTAIN)
     assert call("post", "submit", {"log": log}).status_code == 200
@@ -274,6 +274,7 @@ def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(
     assert not RunSignature.objects.filter(run=run).exists()
     assert RunSignature.every.filter(run=run).count() == 2  # withdrawn, not deleted
     changed = {**LOG, "inputs": {**LOG["inputs"], "in_exit": False}}
+    assert world.advance().status_code == 200
     assert world.put(changed).status_code == 200
 
 

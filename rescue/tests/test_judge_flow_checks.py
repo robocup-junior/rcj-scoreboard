@@ -112,7 +112,7 @@ def test_the_stage_copy_of_the_line_template_needs_nothing_either():
     ("change", "level", "said"),
     [
         (lambda d: node(d, "run", "r1").update(until="never"), "must", "has no exit"),
-        (lambda d: node(d, "run", "r1").update(over="tiles"), "note", "no tile the judge picks"),
+        (lambda d: node(d, "run", "r1").update(over="tiles"), "note", "cannot ask about a stretch"),
         (lambda d: node(d, "sc_stretch", "n4").update(do="show"), "must", "“Show” needs a target"),
         (lambda d: node(d, "sc_stretch", "n5").update(n=None), "must", "whole number"),
         (lambda d: node(d, "sc_stretch", "n5").update(n=-1), "must", "whole number"),
@@ -549,6 +549,34 @@ def _switch_the_zone_stretch(doc):
     wire(doc, "run", "zy", "s2")
 
 
+def _disable_reached(doc, *, enabled_by_the_clock):
+    add_node(doc, "run", id="d", type="act", do="disable", tgt="b:reached")
+    wire(doc, "run", "r1", "d")
+    if enabled_by_the_clock:
+        add_node(doc, "run", id="c", type="src", key="r_clock")
+        add_node(doc, "run", id="cy", type="cond", val="yes")
+        add_node(doc, "run", id="e", type="act", do="enable", tgt="b:reached")
+        wire(doc, "run", "c", "cy")
+        wire(doc, "run", "cy", "e")
+
+
+def _switch_by_the_clock_first(doc):
+    add_node(doc, "run", id="c", type="src", key="r_clock")
+    add_node(doc, "run", id="cy", type="cond", val="yes")
+    add_node(doc, "run", id="s1", type="act", do="switch", tgt="g:sc_stretch", scope="tile")
+    wire(doc, "run", "c", "cy")
+    wire(doc, "run", "cy", "s1")
+    _switch_the_zone_stretch(doc)
+
+
+def _stretch_group_on_start(doc):
+    for device, placed in doc["layouts"]["scoring"].items():
+        doc["layouts"]["start"].setdefault(device, []).extend(
+            t for t in placed if t["ref"] == "g:sc_stretch"
+        )
+        placed[:] = [t for t in placed if t["ref"] != "g:sc_stretch"]
+
+
 @pytest.mark.parametrize(
     ("change", "flat", "zoned"),
     [
@@ -568,6 +596,29 @@ def _switch_the_zone_stretch(doc):
             [],
             [("evacuation zone stretch", "a switch draws another group", "node:run:s2")],
         ),
+        (_switch_by_the_clock_first, [], []),
+        (lambda d: _disable_reached(d, enabled_by_the_clock=True), [], []),
+        (
+            lambda d: _disable_reached(d, enabled_by_the_clock=False),
+            [("ending in a checkpoint", "it is disabled there", "node:run:d")],
+            [("evacuation zone stretch", "it is disabled there", "node:run:d")],
+        ),
+        (
+            lambda d: node(d, "run", "r1").update(over="tiles"),
+            [
+                ("ending in a checkpoint", "repeats for each tile", "flow:run"),
+                ("without an evacuation zone", "repeats for each tile", "flow:run"),
+            ],
+            [("evacuation zone stretch", "repeats for each tile", "flow:run")],
+        ),
+        (
+            _stretch_group_on_start,
+            [
+                ("ending in a checkpoint", "Scoring page", "pal:g:sc_stretch@land/scoring"),
+                ("without an evacuation zone", "Scoring page", "pal:g:sc_stretch@land/scoring"),
+            ],
+            [("evacuation zone stretch", "Scoring page", "pal:g:sc_stretch@land/scoring")],
+        ),
         (
             lambda d: next(b for b in d["blocks"] if b["id"] == "in_exit").update(
                 start_hidden=True
@@ -586,3 +637,19 @@ def test_a_stretch_whose_question_cannot_be_answered_is_a_must_fix(change, flat,
         for check, (kind, question, _) in zip(found, expected, strict=True):
             assert check["level"] == "must"
             assert kind in check["text"] and question in check["text"], check["text"]
+
+
+def test_the_exit_tick_is_read_from_the_types_each_map_embeds():
+    doc, targets = line()
+    targets.nodes["in_exit"] = {**targets.nodes["in_exit"], "binds": ""}
+    course = line_doc(
+        ["h* h h h"],
+        {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}},
+    )
+    linked = copy.deepcopy(course)
+    exit_type = next(t for t in linked["types"] if t["id"] == "zone_exit")
+    exit_type["link"] = {"input": "in_exit", "values": {}}
+    targets.types = {t["id"]: t for t in linked["types"]}
+    assert not stretch_checks.checks(doc, targets, [linked])
+    [check] = stretch_checks.checks(doc, targets, [course])
+    assert "update the map's element types" in check["text"]

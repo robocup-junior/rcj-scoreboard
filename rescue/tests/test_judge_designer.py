@@ -260,7 +260,12 @@ def test_choosing_a_template_and_update_available_replace_the_presentation(clien
     }
     template.source_hash = screen.layout_hash(template.layout)
     template.save()
-    client.post(page, {"action": "update"})
+    tokens = client.get(page).context["design"]["tokens"]
+    posted = {"action": "update", **{f"token_{k}": v for k, v in tokens.items()}}
+    client.post(page, {**posted, "token_screen": "before a colleague's save"})
+    row.refresh_from_db()
+    assert row.layout["blocks"][0]["label"] == "Lack of progress"  # nothing overwritten
+    client.post(page, posted)
     row.refresh_from_db()
     assert row.layout["blocks"][0]["label"] == "Renamed"
     draft = {"action": "template", "template": 0, "layout": row.layout}

@@ -97,6 +97,36 @@ def test_a_captain_who_cannot_sign_is_recorded_by_name_and_reason(page, judged):
     expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
 
 
+def test_a_locked_run_shows_the_stored_score_and_asks_for_no_new_one(page, judged):
+    run = judged.refresh()
+    run.status, run.score = RescueRun.Status.NO_SHOW, 0
+    run.save()
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/judge/preview/" in r.url else None)
+    open_review(page, judged)
+    expect(page.locator("[data-score]").first).to_have_text("0")
+    expect(page.get_by_text("Stored result")).to_be_visible()
+    assert asked == []
+
+
+def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):
+    """Japanese, Chinese and Korean input methods lose the composition when the field is replaced."""
+    open_review(page, judged)
+    field = page.locator('[data-in="judgeName"]')
+    field.evaluate(
+        """(n) => {
+          window.field = n;
+          n.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+          n.value = 'やま';
+          n.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+        }"""
+    )
+    assert page.evaluate("window.field.isConnected")
+    field.dispatch_event("compositionend")
+    assert not page.evaluate("window.field.isConnected")
+    expect(field).to_have_value("やま")
+
+
 def test_the_captain_reads_every_row_of_the_breakdown(page, judged):
     rows = [{"label": f"Row {i}", "value": i} for i in range(1, 13)]
     page.route(PREVIEW, lambda route: route.fulfill(json={"score": 78, "breakdown": rows}))

@@ -60,6 +60,8 @@ def scored_run(stage, payload=PAYLOAD):
     )
     for name, value in score_run(run, payload).items():
         setattr(run, name, value)
+    if run.judge_log.get("v") == 2:  # a judged run is a submitted one
+        run.judge_log["submitted"] = {"by": {"id": 0}, "at": "2026-12-17T10:00:00+00:00"}
     run.status = RescueRun.Status.SCORED
     run.save()
     return run

@@ -38,6 +38,11 @@
   // ---- open and close ------------------------------------------------------------------------
   RG.on("open", function (target) {
     if (target.kind !== "node" && target.kind !== "link") return;
+    // the server builds no pop-up for a page that says it is read only (an archived tournament)
+    if (canvas && canvas.hasAttribute("data-rg-readonly")) {
+      if (RG.say) RG.say("This is read only: nothing can be changed.", true);
+      return;
+    }
     var mine = ++ticket;
     opened[target.kind + ":" + target.id] = mine;
     var values = target.kind === "node" ? { node: target.id, mode: target.mode || "" } : { link: target.id };
@@ -70,13 +75,20 @@
     var wrap = event.target.closest("[data-refresh]");
     var root = form();
     if (!wrap || !root || root.dataset.kind !== "node") return;
-    var mine = ticket;
-    RG.post("node_form", { node: root.dataset.node, values: readValues(root) }).then(function (html) {
-      if (mine === ticket && form() === root && !root.hasAttribute("data-applying")) fill(html, wrap.dataset.field);
+    redraw(root, wrap.dataset.field);
+  });
+
+  function redraw(root, field) {
+    var mine = ticket, sent = readValues(root);
+    RG.post("node_form", { node: root.dataset.node, values: sent }).then(function (html) {
+      if (mine !== ticket || form() !== root || root.hasAttribute("data-applying")) return;
+      // something was chosen while this was on its way: the answer would put it back
+      if (JSON.stringify(readValues(root)) !== JSON.stringify(sent)) redraw(root, field);
+      else fill(html, field);
     }).catch(function (error) {
       showErrors(root, { "": error.message });
     });
-  });
+  }
 
   // Forget the pop-up; focus goes back to its element (``restore``), unless it is wanted elsewhere.
   function release(restore) {

@@ -7,6 +7,7 @@ import pytest
 from rescue.judge import flows, layouts, screen, tiles
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.rules import library
+from rescue.rules.layout.model import effective
 from rescue.rules.layout.starter import starter
 from rescue.rules.service import NoRuleSet, rule_set_for
 from rescue.tests.views_helpers import _run_stage
@@ -263,6 +264,15 @@ def test_a_link_to_something_the_rules_no_longer_have_is_dropped_and_a_wrong_kin
     assert linked["in_exit"] == {"input": "in_exit"}  # dropped, then matched by its id again
     assert linked["in_stretches.lop"] == {"input": "in_stretches", "field": "lop"}
     assert linked["mine"] == {"input": "in_order"}
+
+
+def test_an_input_added_after_the_layout_was_stored_can_be_linked():
+    stored = starter(LINE)  # what a designer Save keeps on the rule set
+    graph = {**LINE, "nodes": [*LINE["nodes"], {"id": "in_bonus", "type": "count"}]}
+
+    found = screen.Targets.of(graph, effective(graph, stored))
+
+    assert found.what({"input": "in_bonus"}) == "number"
 
 
 def test_a_block_linked_to_an_element_type_fills_the_input_the_type_names_when_it_fits():

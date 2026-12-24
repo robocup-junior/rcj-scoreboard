@@ -53,15 +53,13 @@ class Round(NamedTuple):
 class FlowContext:
     """The facts a score rule reads that are not answers, built by the caller from the run:
 
-    * ``rounds``: the stretches of the run's map in order (Line); the last one is the last stretch,
-      the position (from 1) is its round number.
+    * ``rounds``: the stretches of the run's map in order (Line); the last one is the last stretch.
     * ``victims``: the victims the map holds (Line live + dead, Maze placed victims).
     * ``tiles``: ``{tile id: {"kind": normal | blue | black, "linear": linear | floating}}`` (Maze).
     * ``entered``: the tile ids the judge entered rows for; with the tiles of the tile questions
       answered they are the rows of a ``tile`` scope.
     * ``clock_running``, ``time_left``: whether the clock runs, the seconds left (None: not known).
-    * ``round``: the competition round of the run (:func:`round_number`), read in a run or tile row;
-      a stretch row's round number is its place in ``rounds``.
+    * ``round``: the competition round of the run (:func:`round_number`), the same in every row.
     * ``time_left``: :func:`time_left` of the clock's Time input.
     """
 
@@ -92,7 +90,6 @@ class _Row(NamedTuple):
     scope: str
     round_id: str | None = None
     tile: str | None = None
-    number: int = 1
     zone: bool = False
     last: bool = False
 
@@ -126,7 +123,7 @@ def _read(src: dict, row: _Row, context: FlowContext, controls: dict, values: di
         case "left":
             return context.time_left
         case _:  # round
-            return row.number
+            return context.round
 
 
 def evaluate(expr: dict, read) -> bool:
@@ -155,11 +152,11 @@ def evaluate(expr: dict, read) -> bool:
 
 def _rows(scope: str, context: FlowContext, controls: dict, values: dict) -> list[_Row]:
     if scope == "run":
-        return [_Row("run", number=context.round)]
+        return [_Row("run")]
     if scope == "stretch":
         last = len(context.rounds) - 1
         return [
-            _Row("stretch", round_id=r.id, number=i + 1, zone=r.zone, last=i == last)
+            _Row("stretch", round_id=r.id, zone=r.zone, last=i == last)
             for i, r in enumerate(context.rounds)
         ]
     answered = (
@@ -169,10 +166,7 @@ def _rows(scope: str, context: FlowContext, controls: dict, values: dict) -> lis
         for row, answer in (values.get(cid) or {}).items()
         if answer is not None
     )
-    return [
-        _Row("tile", tile=t, number=context.round)
-        for t in dict.fromkeys((*context.entered, *answered))
-    ]
+    return [_Row("tile", tile=t) for t in dict.fromkeys((*context.entered, *answered))]
 
 
 def _apply(effects: dict, key: Key, op: str, number: int) -> None:

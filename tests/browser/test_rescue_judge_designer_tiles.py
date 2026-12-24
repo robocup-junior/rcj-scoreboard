@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 from rescue.judge.layouts import CLOCK_HEIGHT
 from tests.browser.designer_pages import (
     CLOCK,
+    MAP,
     arrangement,
     draft,
     drag,
@@ -180,3 +181,42 @@ def test_the_default_clock_height_holds_the_clock_on_every_device(designer):
         }"""
     )
     assert all(h <= CLOCK_HEIGHT for _, h in least.values()), least
+
+
+def test_the_inspectors_fields_keep_the_focus_and_a_typed_value_goes_to_its_own_tile(designer):
+    page = designer
+    before = arrangement(page)
+    tile(page, MAP).click()
+    width = page.locator('#jd-insp [data-f="w"]')
+    width.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")  # the field still has the focus: the tile is not moved
+    settled(page, MAP, w=before[MAP][2] - 16, y=before[MAP][1])
+    expect(width).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.locator('#jd-insp [data-f="h"]')).to_be_focused()
+
+    width.fill(str(before[MAP][2] - 24))
+    tile(page, CLOCK).click()  # before the field reported its change
+    settled(page, MAP, w=before[MAP][2] - 24)
+    assert arrangement(page)[CLOCK] == before[CLOCK]
+
+
+def test_a_check_clicked_on_another_tab_draws_a_screen_tab_not_opened_yet(designer):
+    page = designer
+    page.get_by_role("tab", name="Blocks").click()
+    page.reload()
+    page.evaluate("RCJDesigner.App.api.jump('tile:f:sc_map@port/scoring')")
+    expect(tile(page, MAP)).to_be_visible()
+
+
+@pytest.mark.console_errors_ok("the lost connection is the test")
+def test_a_save_after_a_lost_connection_tries_again(designer):
+    page = designer
+    page.route("**/*", lambda r: r.abort() if r.request.method == "POST" else r.continue_())
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    expect(page.locator("#jd-cards")).to_contain_text("Could not reach the server")
+    page.unroute("**/*")
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-status")).to_contain_text("Saved")

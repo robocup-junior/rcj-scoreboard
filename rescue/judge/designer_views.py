@@ -132,7 +132,8 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             raise Http404
         template = row.template
         try:
-            changed = designer_save.apply_template(stage, template)
+            posted = {k: request.POST.get(f"token_{k}", "") for k in ("screen", "rules")}
+            changed = designer_save.apply_template(stage, template, posted)
         except designer_save.Refused as refused:
             messages.error(request, f"The judge screen was not changed: {refused.message}")
             return redirect(request.path)

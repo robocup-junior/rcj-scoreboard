@@ -114,7 +114,8 @@ def test_a_bigger_map_shows_the_list_smaller_and_the_scoring_zone_stays_one_scre
 
 
 def test_on_a_locked_run_the_button_still_scrolls_to_the_signatures(page, judged):
-    with_flows(page, lambda bundle: bundle["run"].update(locked=True))
+    stored = {"score": 5, "breakdown": []}  # what a locked run carries instead of a new check
+    with_flows(page, lambda bundle: bundle["run"].update(locked=True, result=stored))
     open_review(page, judged)
 
     button = page.get_by_role("button", name="Signatures ↓")

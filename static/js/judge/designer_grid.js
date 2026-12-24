@@ -196,7 +196,25 @@
         library: api.library(),
         clock: !api.library() && /^f:(st|sc)_clock$/.test(ref) ? { inputs: api.data().time_inputs || [], current: ((api.doc().clock || {}).link || {}).input || "" } : null,
       });
-      insp.innerHTML = '<fieldset class="jd-fields"' + (readonly() ? " disabled" : "") + ">" + body + "</fieldset>";
+      var next = document.createElement("fieldset");
+      next.className = "jd-fields";
+      next.disabled = readonly();
+      next.dataset.ref = ref;
+      next.innerHTML = body;
+      // the same tile's number fields stay the same elements: the focus stays in them, or moves on to the next one
+      var was = insp.querySelector("fieldset"), nums = was && was.dataset.ref === ref && was.querySelector(".jd-nums");
+      if (!nums) { insp.replaceChildren(next); return; }
+      var parts = Array.from(next.childNodes), fresh = next.querySelector(".jd-nums"), i = parts.indexOf(fresh);
+      fresh.querySelectorAll("input").forEach(function (n) {
+        var field = nums.querySelector('[data-f="' + n.dataset.f + '"]');
+        field.min = n.min;
+        field.max = n.max;
+        field.value = n.getAttribute("value");
+      });
+      while (nums.previousSibling) nums.previousSibling.remove();
+      while (nums.nextSibling) nums.nextSibling.remove();
+      nums.before.apply(nums, parts.slice(0, i));
+      nums.after.apply(nums, parts.slice(i + 1));
     }
 
     // Try it's Map pick list: the toolbar's (the house pick list, one choice), drawn here by script as the overlay is.
@@ -439,7 +457,7 @@
       if (c.x < 0 || c.y < 0 || c.x + c.w > box().w || c.y + c.h > box().h) { refuse("That is outside the tile area."); return false; }
       if (L.blocked(a, c, box(), ref)) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
-      pendingFocus = ref;
+      pendingFocus = preview.contains(document.activeElement) ? ref : null; // an inspector field keeps its focus
       live(ref, c);
       return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; });
     }
@@ -526,8 +544,14 @@
     function onPointerDown(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot");
       if (!ot || e.target.closest("[data-rm], [data-alt]") || e.button > 0) return;
-      var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
-      var onHandle = !!e.target.closest("[data-rh]");
+      var ref = ot.dataset.ref, onHandle = !!e.target.closest("[data-rh]");
+      // a value typed in the inspector belongs to the tile it was typed for: apply it before another is selected
+      if (insp.contains(document.activeElement)) {
+        document.activeElement.blur();
+        ot = preview.querySelector('.jd-ot[data-ref="' + CSS.escape(ref) + '"]'); // the change drew the preview again
+        if (!ot) return;
+      }
+      var t = L.find(arr(), ref), g = geometry();
       if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
       api.select({ t: "tile", id: ref });
       drag = { ref: ref, rh: onHandle, sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), [ref], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
@@ -709,7 +733,7 @@
       ov.appendChild(close);
       bar.className = "jd-try-bar";
       ov.appendChild(bar);
-      if (!api.library()) {
+      if (!api.library() && !readonly()) { // an archived tournament draws no other map
         var pick = mapPick();
         bar.appendChild(pick);
         var list = pick.querySelector("[data-picklist]");
@@ -783,9 +807,9 @@
         page = where[1] || fixedPage(ref) || page;
         lastPicked = null;
         api.select(picked.t === "tile" ? { t: "tile", id: ref } : null);
-        return;
+        return render(); // select() draws nothing while this tab is still mounting
       }
-      if (picked && picked.t === "pal") { api.select(null); return; }
+      if (picked && picked.t === "pal") { api.select(null); return render(); }
       // a Check (or a tile just given up) names a group drawn in another's tile: select that tile, on its tab
       var host = picked && picked.t === "tile" && picked.id[0] === "g" && !placedHere(picked.id) ? hostOf(picked.id.slice(2)) : null;
       if (host && placedHere("g:" + host)) return showAlt(host, picked.id.slice(2));

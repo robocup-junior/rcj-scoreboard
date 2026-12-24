@@ -68,27 +68,35 @@
     const fx = ctx.design ? null : M.controlEffect(b, ctx.s, el, r);
     const bounds = ctx.design ? { min: 0, max: null } : M.bounds(b, el, r);
     const step = (shown, bnd, on) => U.stepper(ctx, el.label, shown, bnd, (op) => act(el, r, op), on);
-    const clear = () => btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link rj-secondary");
+    // What the rule reads: its control (none: map or run facts only) and the answer the judge may clear.
+    const control = fx && fx.by ? M.control(b, fx.by) : null;
+    const how = control ? M.controlValue(ctx.s, fx.by, M.controlRow(b, fx.by, r)) : undefined;
+    const answered = how != null;
+    const missed = !!control && !!control.checkpoint && how === false;
+    const source = !control ? "a scoring rule" : control.checkpoint ? "the checkpoint answer" : `the answer to “${esc(control.label)}”`;
+    const row = r && r.tile ? { tile: r.id } : { round: r ? r.id : "" };
+    const clear = () => (answered ? btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, ...row }, "rj-link rj-secondary") : "");
     // The label and the − n + share one row; a note goes under it.
     const line = (shown, bnd, on) => `<div class="rj-ask"><div class="rj-label">${esc(el.label)}</div>${step(shown, bnd, on)}</div>`;
     if (fx && fx.set != null) {
-      return `${line(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear()}</div>`;
+      const why = missed ? " because the checkpoint was not reached. Switch back to Yes or clear it to change." : ` by ${source}.${answered ? " Change or clear that answer to change it." : ""}`;
+      return `${line(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set}${why} ${clear()}</div>`;
     }
     if (fx && fx.atLeast != null) {
       const shown = M.resolveEntry({ ...fx, set: null }, n, bounds);
       const floor = shown <= fx.atLeast;
-      return `${line(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear()}</div>`;
+      const note = floor ? `At least ${fx.atLeast} ${missed ? "because the checkpoint was not reached" : `from ${source}`}.` : `${shown} is more than the ${fx.atLeast} ${source} asks for.`;
+      return `${line(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${note} ${clear()}</div>`;
     }
     // Closed by an answer and nothing raises or sets the number: it is final, unless the judge went back to this
     // stretch from the strip to correct it. (A No also closes the stretch, but the at-least rule above says what it scores.)
     const wentBack = r && !r.tile && r.id !== (M.round(b, ctx.s) || {}).id;
     if (fx && fx.done && !fx.add && !wentBack) {
       // The note says what closed the stretch: the answer of the control the advance listened to.
-      const how = fx.by ? M.controlValue(ctx.s, fx.by, M.controlRow(b, fx.by, r)) : undefined;
       const word = how === true ? "Final: the checkpoint was reached" : how === false ? "Stretch closed: the checkpoint was not reached" : "Stretch closed";
-      return `${line(n, bounds, false)}<div class="rj-note">${word}. Clear the answer to change it. ${clear()}</div>`;
+      return `${line(n, bounds, false)}<div class="rj-note">${word}.${answered ? " Clear the answer to change it." : ""} ${clear()}</div>`;
     }
-    const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
+    const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from ${source}</div>` : "";
     return `${line(n, bounds, linked)}${plus}`;
   }
 

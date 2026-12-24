@@ -38,8 +38,9 @@
       <ul class="mb-1 mt-1">{% for line in changes %}<li>{{ line }}</li>{% empty %}<li>Only links or settings changed.</li>{% endfor %}</ul>
     </details>
     {% if not tournament.is_archived %}
-    <form method="post" class="d-inline" data-confirm="Replaces this judge screen with the template's. Changes you have not saved are lost. The rules are not changed." data-confirm-label="Update the judge screen">
+    <form method="post" class="d-inline" data-confirm="Replaces this judge screen with the template's. Changes you have not saved are lost. Its score actions write through to the score rules{% if design.shared_with %} and to {{ design.shared_with|join:', ' }}, which score with them{% endif %}." data-confirm-label="Update the judge screen">
       {% csrf_token %}<input type="hidden" name="action" value="update">
+      <input type="hidden" name="token_screen" value="{{ design.tokens.screen }}"><input type="hidden" name="token_rules" value="{{ design.tokens.rules }}">
       <button type="submit" class="btn btn-sm btn-primary">Update…</button>
     </form>
     {% endif %}

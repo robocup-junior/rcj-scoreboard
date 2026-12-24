@@ -372,15 +372,18 @@ def _nodes(rule_set) -> dict:
 
 
 @transaction.atomic
-def apply_template(stage, template) -> bool:
+def apply_template(stage, template, posted: dict) -> bool:
     """Replace ``stage``'s judge screen with ``template``'s and bring the rule set's score rules and
     the other stages' screens in line, as a Save of the new screen would; True when that made a new
     rule version. The locks are a Save's (the rule set, then the stages' screens by stage id).
-    Nothing changes, and :class:`Refused` says why, when the flows cannot be turned into rules, the
+    ``posted``: the :func:`tokens` of the page that asked (a newer save is a 409).
+    Nothing changes, and :class:`Refused` says why, when that, the flows cannot be turned into rules, the
     rule set would refuse the result, or another stage cannot take it."""
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
     flow_share.lock_screens(rule_set)
     row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
+    if posted != tokens(row, rule_set):
+        raise Refused(STALE, 409)
     old = row.layout
     screen.apply_template(row, template)
     layout = rule_set.effective_layout()

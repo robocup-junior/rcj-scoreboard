@@ -113,6 +113,13 @@ def test_a_committee_member_reopens_a_finished_run_once(client):
     assert len(saved(world.refresh())["reopened"]) == 1
 
 
+def test_reopening_a_run_scored_without_advance_counts_it_as_advanced(client):
+    world = JudgedRun(client, status=RescueRun.Status.SCORED, score=120)
+    client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
+    client.post(reopen_url(world), {"reason": "x"})
+    assert saved(world.refresh())["start"]["advanced"] is True
+
+
 def test_disputed_is_read_from_the_captains_row_for_the_run_page_and_the_runs_list(client):
     world = submitted(client, disagree=True)
     client.force_login(world.host)

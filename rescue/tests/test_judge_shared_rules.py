@@ -405,6 +405,26 @@ def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client
     assert sibling_node(stage, "n5")["n"] == 2 and sibling_node(late, "n5")["n"] == 2
 
 
+def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    body = save_body(opened(client, stage))
+    flow_node(body, "n5")["n"] = 4
+    post_json(client, stage, body)
+    rules = rule_set_for(stage)
+    rules.layout = {}  # "Update from library": the starter's "at least 3" again
+    rules.save()
+
+    design = opened(client, stage)
+    todo = next(c for c in design["checks"] if c["sel"] == "node:sc_stretch:n5")
+    assert todo["level"] == "todo" and "says 4; the rules in force say 3" in todo["text"]
+    assert post_json(client, stage, save_body(design)).json()["scores_changed"] is True
+
+    assert {v for k, o, v in rule_values(stage)} == {4}  # not 4 beside the starter's 3
+    assert sibling_node(other, "n5")["n"] == 4
+    assert not [c for c in opened(client, stage)["checks"] if "rules in force" in c["text"]]
+
+
 def add_question(body, block_id="ask1", kind="yesno", link=None):
     body["layout"]["blocks"].append(
         {

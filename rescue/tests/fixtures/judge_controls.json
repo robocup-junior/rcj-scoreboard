@@ -2486,7 +2486,7 @@
    "expect": 0
   },
   {
-   "name": "the round number is the stretch's place from 1",
+   "name": "on a stretch row round is the run's round, not the stretch's place",
    "controls": {
     "q": {
      "label": "Q",
@@ -2541,7 +2541,7 @@
     "tiles": {},
     "entered": [],
     "raw": {
-     "round_name": "",
+     "round_name": "Round 2",
      "limit": null,
      "clock_seconds": null,
      "clock_running": false
@@ -2549,7 +2549,7 @@
    },
    "key": [
     "in_stretches",
-    "cp:2",
+    "cp:1",
     "lop"
    ],
    "tile": null,
@@ -5816,7 +5816,7 @@
    "expect": 1
   },
   {
-   "name": "on a stretch row round is the stretch's place, not the run's round",
+   "name": "the second stretch of a Round 7 run is not in round 2",
    "controls": {
     "q": {
      "label": "Q",
@@ -5888,7 +5888,7 @@
     "min": 0,
     "max": null
    },
-   "expect": 4
+   "expect": 0
   },
   {
    "name": "a mirror rule in a question's when is the copy of a score rule and counts once",

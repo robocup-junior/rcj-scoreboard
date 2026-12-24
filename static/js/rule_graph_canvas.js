@@ -878,6 +878,10 @@
     else go();
   }
 
+  // An Undo toast is about the graph on show: another one loaded on this editor takes it away.
+  var undoToasts = [];
+  RG.on("load", function () { undoToasts.splice(0).forEach(function (toast) { toast.remove(); }); });
+
   function removed(graph, nodes, links, nodeCount, linkCount, kept) {
     var name = nodeCount === 1 ? nodeName(Object.keys(nodes)[0]) : "";
     var gone = {
@@ -898,7 +902,7 @@
     var text = "Removed " + parts.join(" and ") + ".";
     say(kept ? text + " " + KEPT + "." : text);
     if (window.rcjToast) {
-      window.rcjToast(text, { level: "success", undo: function () {
+      var toast = window.rcjToast(text, { level: "success", undo: function () {
         // Only what was removed comes back; edits made since stay.
         RG.update(function (g) {
           gone.nodes.forEach(function (n) { if (!findNode(g, n.id)) g.nodes.push(n); });
@@ -909,6 +913,7 @@
         });
         say("Put back.");
       } });
+      undoToasts.push(toast);
     }
   }
 

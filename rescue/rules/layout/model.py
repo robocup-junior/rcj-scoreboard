@@ -122,7 +122,12 @@ def _sources(expr):
 
 
 def effective(graph: dict, stored) -> dict:
-    """The layout in force: the stored one, or the starter of ``graph`` when none is stored."""
-    from rescue.rules.layout.starter import starter
+    """The layout in force: the stored one, or the starter of ``graph`` when none is stored. An
+    input added to the graph after the layout was stored is entered as the starter says."""
+    from rescue.rules.layout.starter import starter, starter_inputs
 
-    return read(stored) if stored else starter(graph)
+    if not stored:
+        return starter(graph)
+    out = read(stored)
+    out["inputs"] = {**starter_inputs(graph), **out["inputs"]}
+    return out

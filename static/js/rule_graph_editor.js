@@ -329,7 +329,8 @@
   // ---- leaving with unsaved changes --------------------------------------------------------
   form.addEventListener("submit", function () { submitting = true; });
   window.addEventListener("beforeunload", function (event) {
-    if (submitting || !("unsaved" in form.dataset)) return;
+    // a page that keeps its own draft and Save ([data-rg-host-undo]) guards leaving itself
+    if (submitting || !("unsaved" in form.dataset) || form.querySelector("[data-rg-host-undo]")) return;
     event.preventDefault();
     event.returnValue = "";
   });

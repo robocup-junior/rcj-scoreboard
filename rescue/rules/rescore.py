@@ -4,8 +4,9 @@ Nothing re-scores by itself: editing or switching a rule set leaves stored score
 Rules card offers two ways in, both ending on the same confirm page and the same :func:`apply`:
 
 - "Re-score with the current rules": the runs scored with other rules than the current ones. A
-  run with no judge log (imported, or typed in by hand), a signed or no show run, and a run
-  whose score or time was corrected by hand after judging are listed and left as they are.
+  run with no judge log (imported, or typed in by hand), one whose judge entries were never
+  submitted, a signed or no show run, and a run whose score or time was corrected by hand after
+  judging are listed and left as they are.
 - "Re-score judged runs" (on purpose, to correct a rules mistake): every judged run of the stage,
   or the runs ticked on the Runs page, whatever rule version they were scored with. The host may
   include signed runs and runs corrected by hand. A no show run and a run with no judge log are
@@ -38,7 +39,7 @@ from rescue.rules.service import (
     stored_payload,
     unusable_reason,
 )
-from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog
+from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog, is_submitted
 
 #: The longest reason a host may give for re-scoring.
 REASON_MAX = 500
@@ -143,6 +144,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             continue
         stale = not (run.rule_version_id and run.rule_version.content_hash == current)
         if not stale and not on_purpose:
+            continue
+        if v2 and not is_submitted(run):  # a draft is not what the score was made from
+            rows.append(Row(run, None, "Judge entries not submitted: kept"))
             continue
         if run.status == RescueRun.Status.SIGNED and not include_signed:
             rows.append(Row(run, None, "Signed: kept unless signed runs are included"))

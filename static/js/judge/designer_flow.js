@@ -121,7 +121,7 @@
         + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button></div>'
         + '<div class="rg-toolbar-right"><details class="info-tip"><summary aria-label="About the editor" title="About the editor">i</summary><div class="info-tip-body rg-info"><strong>Mouse and keyboard</strong><p class="mb-2">' + esc(INFO) + "</p></div></details>"
         + '<span class="muted small" id="rg-problem-count" aria-live="polite"></span></div></div>'
-        + '<div id="rg-canvas" class="rg-canvas fw-canvas" data-rg-canvas data-rg-host-undo tabindex="0" aria-label="Flow graph"><div class="fw-empty" hidden>No flow yet. Add nodes from the palette, then connect them: source → logic → action.</div></div>'
+        + '<div id="rg-canvas" class="rg-canvas fw-canvas" data-rg-canvas data-rg-host-undo' + (api.readonly() ? " data-rg-readonly" : "") + ' tabindex="0" aria-label="Flow graph"><div class="fw-empty" hidden>No flow yet. Add nodes from the palette, then connect them: source → logic → action.</div></div>'
         + '</form></div></div>'
         + '<details class="panel fw-rules"><summary>What this flow says</summary><div class="panel-body fw-say"></div></details>'
         + '<div class="panel"><div class="panel-head"><div class="panel-title">Checks for this flow</div></div><div class="panel-body fw-checks"></div></div>'

@@ -98,7 +98,7 @@
 
   // The Must fix the server found (and a refusal of the draft): Save waits until there are none.
   function mustCount() {
-    return (S.data.checks || []).filter(function (c) { return c.level === "must"; }).length + D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles).length + (S.problem ? 1 : 0);
+    return (S.data.checks || []).filter(function (c) { return c.level === "must"; }).length + D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles).length + (S.problem && !S.offline ? 1 : 0); // a lost connection does not block: Save tries again
   }
 
   function showProblems() {
@@ -179,7 +179,7 @@
         plQuiet = false;
         plShow("jd-template", currentTemplate());
         say("Saved “" + r.json.name + "” as a template of this tournament. Its other " + league + " stages offer it in their Template list.");
-      });
+      }).catch(function () { notice("Could not reach the server. The template was not saved.", "danger"); });
     });
   }
 
@@ -300,6 +300,7 @@
     var rev = S.rev, mine = ++seq;
     return post(Object.assign({ action: "preview" }, M.payload(), S.map ? { map: S.map } : {})).then(function (r) {
       if (mine !== seq) return;
+      S.offline = false;
       if (!r.ok) { S.problem = r.json.error || "The server could not draw this change."; renderCards(); renderToolbar(); return; }
       S.problem = "";
       S.data = Object.assign({}, S.data, r.json);
@@ -310,8 +311,11 @@
       renderCards();
       renderToolbar();
     }).catch(function () {
+      if (mine !== seq) return;
+      S.offline = true;
       S.problem = "Could not reach the server. Your changes are kept on this page.";
       renderCards();
+      renderToolbar();
     });
   }
 
@@ -323,7 +327,7 @@
     return sync().then(function () {
       if (S.problem) { notice(S.problem, "danger"); return; }
       var snap = M.snapshot();
-      return post(Object.assign({ action: "save" }, S.mode === "library" ? {} : { tokens: S.tokens }, M.payload())).then(function (r) {
+      return post(Object.assign({ action: "save", tokens: S.tokens }, M.payload())).then(function (r) {
         if (!r.ok) {
           var reload = null;
           if (r.status === 409) {
@@ -331,11 +335,17 @@
             reload.href = window.location.href;
             reload.className = "alert-link ms-2";
             reload.textContent = "Reload";
+            // the href carries the tab's #fragment: following it would not load the page again
+            reload.addEventListener("click", function (e) { e.preventDefault(); window.location.reload(); });
           }
           notice(r.json.error || "The judge screen could not be saved.", "danger", reload);
           return;
         }
         M.markSaved(r.json.tokens, snap);
+        ["screen", "rules"].forEach(function (name) { // "Update…" posts what this page last saved
+          var field = document.querySelector(".jd-update input[name=token_" + name + "]");
+          if (field) field.value = r.json.tokens[name];
+        });
         saved = { at: r.json.saved_at, scores: r.json.scores_changed, cleared: r.json.cleared || 0 };
         notice("", "info");
         showRescore(r.json.rescore || []);
@@ -397,7 +407,7 @@
     var drawn = S.data.bundle.map && S.data.bundle.map.id, stored = null;
     S.map = drawn || null;
     try { stored = localStorage.getItem(MAP_KEY); } catch (e) { /* no stored choice */ }
-    if (stored && String(drawn) !== stored && (S.data.maps || []).some(function (m) { return String(m.id) === stored; })) {
+    if (!S.data.readonly && stored && String(drawn) !== stored && (S.data.maps || []).some(function (m) { return String(m.id) === stored; })) {
       S.map = Number(stored);
       scheduleSync();
     }

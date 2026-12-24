@@ -80,14 +80,16 @@
     });
     wide = Math.max(wide, 248); // at least 3 columns wide, as the server does
     var most = function (o) { return Math.max.apply(null, Object.keys(o).map(function (k) { return o[k]; })); };
+    var maxH = Math.min(Math.max(most(info.grid.height), most(info.grid.review_height)), 760);
+    // content taller than a tile may be still gets a size the server takes (the judge's phone page grows with it)
     var high = function (at) {
-      return Math.max.apply(null, [56].concat(D.Layouts.measure ? ids.map(function (i) { return Math.ceil(D.Layouts.measure(doc, i, at, device) / SNAP) * SNAP; }) : []));
+      return Math.min(maxH, Math.max.apply(null, [56].concat(D.Layouts.measure ? ids.map(function (i) { return Math.ceil(D.Layouts.measure(doc, i, at, device) / SNAP) * SNAP; }) : [])));
     };
     var defW = Math.max(wide, 328);
     w = Math.max(w || defW, wide);
     lim = {
       min: [wide, high(w)],
-      max: [most(info.grid.width), Math.min(Math.max(most(info.grid.height), most(info.grid.review_height)), 760)],
+      max: [most(info.grid.width), maxH],
       def: [defW, high(defW)],
       least: [wide, high(wide)],
     };

@@ -36,7 +36,8 @@ def post_json(client, row, body):
 
 def save_body(row, **changes):
     """The body of a Save of the designer as the page opened ``row``."""
-    return {"action": "save", "layout": copy.deepcopy(row.layout), **changes}
+    tokens = {"template": row.updated_at.isoformat()}
+    return {"action": "save", "layout": copy.deepcopy(row.layout), "tokens": tokens, **changes}
 
 
 def page_context(row):
@@ -96,7 +97,10 @@ def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_
     row.refresh_from_db()
     assert response.status_code == 200, response.json()
     assert response.json()["cleared"] == 0
-    assert response.json()["facts"]["name"] == "Line, our way" and response.json()["tokens"] == {}
+    assert response.json()["facts"]["name"] == "Line, our way"
+    saved = response.json()["tokens"]
+    assert post_json(admin_client, row, body).status_code == 409  # another admin's older page
+    assert post_json(admin_client, row, {**body, "tokens": saved}).status_code == 200
     assert (row.name, row.notes, row.year, row.variant) == ("Line, our way", "Edited", 2027, "")
     assert row.layout["blocks"][0]["label"] == "Changed on purpose"
     assert tile(row.layout, "f:sc_clock", "phone")["w"] == 300

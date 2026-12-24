@@ -211,3 +211,9 @@ def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
     run.status = RescueRun.Status.RUNNING
     run.save()
     assert rescore.plan(stage, judged=True) == []
+    # nor is a draft that staff marked Scored: the typed score stays
+    run.status = RescueRun.Status.SCORED
+    del run.judge_log["submitted"]
+    run.save()
+    (row,) = rescore.plan(stage, judged=True, include_signed=True)
+    assert row.new is None and "not submitted" in row.why

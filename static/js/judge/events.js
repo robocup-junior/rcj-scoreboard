@@ -13,7 +13,9 @@
  *
  * Every change is written to sessionStorage at once (a reload loses nothing once the run has
  * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
- * a growing wait, and a refusal (4xx) stops the sending with a plain message and, except for a 403, drops the tablet's copy, so a reload carries on from the server's draft. The server's score is not
+ * a growing wait, and a refusal (4xx) stops the sending with a plain message. A final refusal (the run is
+ * locked, the captain signed, the log is invalid, another tablet wrote) drops the tablet's copy, so a
+ * reload carries on from the server's draft; any other (signed out) keeps it. The server's score is not
  * computed here.
  *
  * Browser: window.RCJJudge.Events.create(options).
@@ -29,7 +31,12 @@
   const STOPPED = {
     locked: "This run is locked. Nothing more can be saved.",
     captain_signed: "The captain has signed, so the latest entries were not saved. Reload to carry on from the saved copy.",
+    moved: "Another tablet or tab saved other entries. Reload to carry on from them.",
   };
+  const SIGNED_OUT = "Not saved: you are signed out. Sign in again, then reload. Your entries are kept on this tablet.";
+  const FINAL = ["locked", "captain_signed", "invalid_log", "moved"]; // the refusals no later try can change
+  // A request that hangs (a tablet losing the Wi-Fi) is given up, so it can be tried again.
+  const giveUp = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 
   const lastSeq = (events) => events.reduce((n, e) => Math.max(n, e.seq || 0), 0);
   const blank = () => ({ v: 2, start: { checks: {}, reasons: {} }, clock: {}, inputs: {}, controls: {}, events: [] });
@@ -54,28 +61,31 @@
     const key = `rcj-judge-log:${run.id}`;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    // What the tablet remembers against what the server has: the one with more events wins. Not for a
-    // run the server shows as Not started: staff reset it (or nobody has begun), so a copy left from
-    // before the reset is not the judge's work to carry on with and would be sent back, undoing the
-    // reset. Only Start checks tapped offline, before the first save, are lost this way.
+    // What the tablet remembers against what the server has: the one with more events wins. `acked` is
+    // the last event the server confirmed to this tablet: a run shown as Not started that no longer has
+    // it was reset by staff, so the copy would undo the reset and is dropped. A copy the server never
+    // saw (a clock started offline) is kept and sent.
     let start = normalise(run.draft);
+    const served = lastSeq(start.events);
+    let acked = served;
     if (!run.locked) {
       try {
-        if (run.status === "pending") {
-          root.sessionStorage.removeItem(key);
-        } else {
-          const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
-          if (kept && kept.v === 2 && lastSeq(kept.events || []) >= lastSeq(start.events)) start = normalise(kept);
-        }
+        const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
+        if (run.status === "pending" && kept && kept.acked > served) root.sessionStorage.removeItem(key);
+        else if (kept && kept.v === 2 && lastSeq(kept.events || []) >= served) start = normalise(kept);
       } catch (e) { /* no storage, or not ours: the server's copy stands */ }
     }
     const state = Object.assign(start, { sync: { state: "saved" } });
-    const aheadOfServer = lastSeq(state.events) > lastSeq(normalise(run.draft).events);
+    const aheadOfServer = lastSeq(state.events) > served;
 
     const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
     function remember() {
-      if (stopped) return; // a refused copy must not come back after a reload
-      try { root.sessionStorage.setItem(key, JSON.stringify(log())); } catch (e) { /* storage full or off */ }
+      if (dropped) return; // a refused copy must not come back after a reload
+      try { root.sessionStorage.setItem(key, JSON.stringify({ ...log(), acked })); } catch (e) { /* storage full or off */ }
+    }
+    function drop() {
+      dropped = true;
+      try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
     }
     function setSync(sync) {
       state.sync = sync;
@@ -84,7 +94,7 @@
 
     // --- sending --------------------------------------------------------------------------------
 
-    let dirty = false, inflight = false, timer = null, failures = 0, stopped = false;
+    let dirty = false, inflight = false, timer = null, failures = 0, stopped = false, dropped = false;
 
     async function send() {
       if (inflight || stopped) return !dirty;
@@ -92,21 +102,25 @@
       inflight = true;
       dirty = false;
       try {
+        const sent = lastSeq(state.events);
         const response = await fetch(urls.draft, {
           method: "PUT", credentials: "same-origin",
           headers: { "Content-Type": "application/json", "X-CSRFToken": run.csrf },
           body: JSON.stringify(log()),
+          signal: giveUp(10000),
         });
         if (response.ok) {
           const body = await response.json();
           failures = 0;
+          acked = sent;
+          remember();
           if (!dirty) setSync({ state: "saved", at: timeText(body.saved_at) });
         } else if (response.status >= 400 && response.status < 500) {
           const body = await response.json().catch(() => ({}));
           stopped = true;
-          // a 403 (stale CSRF token) leaves the copy for a reload; any other refusal is final
-          if (response.status !== 403) try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
-          setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });
+          if (FINAL.includes(body.error)) drop();
+          const signedOut = response.status === 401 || response.status === 403;
+          setSync({ state: "stopped", message: signedOut ? SIGNED_OUT : STOPPED[body.error] || body.message || "This run can no longer be saved." });
         } else {
           throw new Error(`server ${response.status}`);
         }
@@ -211,6 +225,7 @@
     function adopt(draft) {
       const next = normalise(draft);
       LOG_KEYS.forEach((k) => { state[k] = next[k]; });
+      acked = lastSeq(state.events);
       redoStack.length = 0;
       remember();
     }
@@ -219,7 +234,7 @@
     function forget() {
       stopped = true;
       clearTimeout(timer);
-      try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
+      drop();
     }
 
     // A tablet that kept entries the server never got (a reload while offline) sends them now.
@@ -227,5 +242,5 @@
     return { state, log, apply, note, undo, redo, redoLabel, lastUndoable, adopt, flush, forget, stopped: () => stopped };
   }
 
-  J.Events = { create, lastSeq };
+  J.Events = { create, lastSeq, giveUp };
 })(window);

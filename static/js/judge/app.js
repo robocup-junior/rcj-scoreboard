@@ -21,8 +21,18 @@
   const run = bundle.run;
   const page = host.dataset.page || bundle.page || "start";
   const clock = J.Clock.create(run.now_ms);
-  const events = J.Events.create({ run, nowMs: clock.now, onSync: (sync) => U.patchSync(host, sync) });
+  // Saving stopped for good: the pill says why, and a dialog offers the reload once.
+  let offered = false;
+  function onSync(sync) {
+    U.patchSync(host, sync);
+    if (sync.state !== "stopped" || offered) return;
+    offered = true;
+    ask({ title: "Not saved", body: sync.message, ok: "Reload", cancel: "Not now" }).then((yes) => { if (yes) root.location.reload(); });
+  }
+  const events = J.Events.create({ run, nowMs: clock.now, onSync });
   const state = events.state;
+  state.nowMs = clock.now; // the flows read the server's time (flow_eval.js), not the tablet's
+  const notSaved = () => toast(events.stopped() ? state.sync.message : "Your entries are not saved yet. Try again in a moment.");
   J.pads = { judge: J.SignaturePad.create(), captain: J.SignaturePad.create() };
 
   // --- state the page adds to the log ---------------------------------------------------------
@@ -108,6 +118,7 @@
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": run.csrf },
       body: JSON.stringify(body || {}),
+      signal: J.Events.giveUp(20000),
     }).catch(() => { throw new Error("Could not reach the server. Check the connection and try again."); });
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -123,7 +134,8 @@
   // says so and offers "Check again" (the "rescore" tap). Draws the page itself.
   let previewTimer = null, previewToken = 0;
   function refreshScore(wait) {
-    if (page === "start") { draw(); return; }
+    // A locked run keeps the stored result the bundle carries: a new calculation could differ from it.
+    if (page === "start" || locked) { draw(); return; }
     const token = ++previewToken; // an older reply that lands during the wait is dropped
     // A redraw drops the focus: a judge who pressed "Check again" gets it back on the button that follows.
     const refocus = !!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.a === "rescore");
@@ -155,11 +167,37 @@
     undoLabel: () => { const e = U.ended(state) ? null : events.lastUndoable(); return e ? e.label : null; },
     redoLabel: () => (U.ended(state) ? null : events.redoLabel()),
   });
-  function draw() { view.setState(state); }
+  // A draw replaces every control, so it waits while one is in use: a finger or the mouse is down (the
+  // click would be lost, a signature stroke cut), a text is being composed (Japanese, Chinese, Korean
+  // input), or a new run time is half typed.
+  let holding = false, composing = false, owed = false, release = null;
+  const typingTime = () => {
+    const f = document.activeElement;
+    return !!(f && f.dataset && f.dataset.in === "time" && f.value !== f.defaultValue);
+  };
+  function draw() {
+    owed = holding || composing || typingTime();
+    if (!owed) view.setState(state);
+  }
+  const redrawOwed = () => { if (owed) draw(); };
+  function letGo(wait) {
+    clearTimeout(release);
+    release = setTimeout(() => { holding = false; redrawOwed(); }, wait);
+  }
+  host.addEventListener("pointerdown", () => { clearTimeout(release); holding = true; }, true);
+  // The click follows the release of the pointer, in a later task on a touch screen: hold until it came.
+  ["pointerup", "pointercancel"].forEach((type) => root.addEventListener(type, () => { if (holding) letGo(400); }, true));
+  root.addEventListener("click", () => { holding = false; letGo(0); }, true);
+  host.addEventListener("compositionstart", () => { composing = true; });
+  host.addEventListener("compositionend", () => { composing = false; redrawOwed(); });
+  host.addEventListener("focusout", () => setTimeout(redrawOwed, 0));
   view.setPage(page);
+  let timeSig = J.Flow.timeSignature(bundle, state, clock.now());
   J.Clock.watch(host, {
     clock, bundle, getState: () => state, onLimit: draw,
-    onTick() {
+    onTick(now) {
+      const sig = J.Flow.timeSignature(bundle, state, now);
+      if (sig !== timeSig) { timeSig = sig; refreshScore(); }
       if (!state.ui.capOpen) return;
       const left = Math.max(0, 60 - Math.floor((clock.now() - state.ui.capStart) / 1000));
       if (left === state.ui.capLeft) return;
@@ -192,7 +230,7 @@
   function logged(change) {
     if (readonly()) return false;
     events.apply(change, { system: true });
-    draw();
+    refreshScore(); // rules may read the clock; the Start page only draws
     return true;
   }
   function scoringOpen() {
@@ -233,7 +271,7 @@
   async function navigate(url) { root.location.assign(url); }
 
   async function advance() {
-    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
+    if (!(await events.flush())) return notSaved();
     try {
       const result = await post(run.urls.advance);
       await navigate(result.next || run.urls.scoring);
@@ -273,33 +311,35 @@
   const ui = state.ui;
   const sigText = (role) => (role === "judge" ? [ui.judgeTyped, ui.judgeTypedText] : [ui.capTyped, ui.capTypedText]);
 
-  async function signJudge() {
-    const [typed, text] = sigText("judge");
-    const name = (typed ? text : ui.judgeName).trim();
-    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
+  let signing = false; // a second tap while a signature is on its way would sign again
+  async function sign(body, done) {
+    if (signing) return;
+    signing = true;
     try {
-      const result = await post(run.urls.sign, { role: "judge", name, image: typed ? "" : J.pads.judge.toDataURL() });
+      if (!(await events.flush())) return notSaved();
+      const result = await post(run.urls.sign, body);
       state.signatures = result.signatures;
+      if (done) done();
       draw();
-    } catch (e) { toast(e.message); }
+    } catch (e) { toast(e.message); } finally { signing = false; }
   }
 
-  async function signCaptain() {
+  function signJudge() {
+    const [typed, text] = sigText("judge");
+    const name = (typed ? text : ui.judgeName).trim();
+    sign({ role: "judge", name, image: typed ? "" : J.pads.judge.toDataURL() });
+  }
+
+  function signCaptain() {
     const body = ui.capCannot
       ? { role: "captain", name: (ui.capName || "").trim(), cannot_sign_reason: (ui.capReason || "").trim() }
       : { role: "captain", name: (ui.capTyped ? ui.capTypedText : ui.capName || "").trim(), image: ui.capTyped ? "" : J.pads.captain.toDataURL(), agrees: ui.capAgrees === true, comment: (ui.capComment || "").trim() };
-    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
-    try {
-      const result = await post(run.urls.sign, body);
-      state.signatures = result.signatures;
-      ui.capOpen = false;
-      draw();
-    } catch (e) { toast(e.message); }
+    sign(body, () => { ui.capOpen = false; });
   }
 
   async function unsignCaptain() {
     if (!(await ask({ title: "Remove the captain's signature?", body: "The captain will have to sign again after your changes.", ok: "Remove signature", cancel: "Keep it", danger: true }))) return;
-    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
+    if (!(await events.flush())) return notSaved();
     try {
       const result = await post(run.urls.unsign_captain);
       events.adopt(result.draft);
@@ -313,7 +353,7 @@
 
   async function submit() {
     if (!(await ask({ title: "Submit this run?", body: "Submit locks the run. Only the committee or an organizer can reopen it.", ok: "Submit run" }))) return;
-    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
+    if (!(await events.flush())) return notSaved();
     try {
       await post(run.urls.submit, { log: events.log() });
       events.forget();
@@ -355,7 +395,7 @@
       }
       case "check-again":
         logged({ label: `${checkName(a.k)}: checked again`, edits: checkEdits(a.k, null) });
-        events.flush().then(() => root.location.reload());
+        events.flush().then((saved) => (saved ? root.location.reload() : notSaved()));
         return;
       case "insp-again": root.location.reload(); return;
       case "edit": ui.edit[a.id] = !ui.edit[a.id]; draw(); return;
@@ -382,6 +422,8 @@
     if (UI_TEXT.includes(a.key)) { if (a.kind === "input") { ui[a.key] = a.value; draw(); } return; }
     if (a.key === "capCannot") { ui.capCannot = a.value; draw(); return; }
     if (a.key === "time" && a.kind === "change") {
+      const field = host.querySelector('[data-in="time"]');
+      if (field) field.defaultValue = field.value; // taken in: the page may draw again
       const seconds = parseTime(a.value);
       if (seconds == null) { toast("Enter the time as mm:ss."); draw(); return; }
       const capped = bundle.limit != null ? Math.min(seconds, bundle.limit) : seconds;

@@ -14,6 +14,7 @@ from django.views.generic import View
 
 from core.archive import locks_tournament
 from rescue.judge import bundle, flow, layouts, points, screen, signing
+from rescue.judge import log as judge_log
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route, schedule_url
 from rescue.models import RescueRun
@@ -104,9 +105,16 @@ class JudgePreviewView(JudgeJsonView):
     def post(self, request, *args, **kwargs):
         run = self.run
         flow.require_map(run)
-        fields = compute_from_inputs(
-            run, flow.flow_log(run, self.body().get("log"), bundle.flow_inputs(self.judge_stage))
-        )
+        raw = self.body().get("log")
+        flow_inputs = bundle.flow_inputs(self.judge_stage)
+        if run.status == RescueRun.Status.SCORED:
+            # Scored by hand or on an older page: the stored score stands until the judge enters
+            # something.
+            sent = judge_log.clean(raw)
+            entered = set(sent["inputs"]) - set(flow_inputs)
+            if not (entered or sent["controls"] or sent["clock"]):
+                return self.ok(**flow.result_of(run, flow.current(run)))
+        fields = compute_from_inputs(run, flow.flow_log(run, raw, flow_inputs))
         if run.status == RescueRun.Status.PENDING:  # nothing scores before the judge's Advance
             return self.ok(score=0, raw_score=0, time_seconds=None, breakdown=[])
         return self.ok(

@@ -75,6 +75,9 @@
 
   const groupOfBlock = (b, id) => b.screen.groups.find((g) => g.members.includes(id)) || null;
 
+  // The server's time: the caller's, else the page's clock (the judge page puts it on the state).
+  const nowOf = (s, now) => (now != null ? now : s.nowMs ? s.nowMs() : Date.now());
+
   const secondsIn = (b, s, now) => {
     const clock = s.clock || {};
     if (clock.seconds != null) return clock.seconds;
@@ -86,13 +89,13 @@
     const rounds = M().rounds(b);
     const r = c.round;
     const clock = s.clock || {};
-    const now = c.now != null ? c.now : Date.now();
+    const now = nowOf(s, c.now);
     return {
       map: { kind: c.tile ? tileFact(b, c.tile, "kind") : undefined, linear: c.tile ? tileFact(b, c.tile, "linear") : undefined, zone: !!(r && r.zone), hasZone: rounds.some((x) => x.zone), victims: ((b.map && b.map.facts) || {}).victims },
       run: {
         clock: !!clock.started_ms && clock.seconds == null,
         left: b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now)),
-        round: r ? rounds.findIndex((x) => x.id === r.id) + 1 : undefined,
+        round: roundNo(b),
         last: !!r && (r.last != null ? !!r.last : M().isLastRound(b, r)),
       },
     };
@@ -415,6 +418,27 @@
   // The competition round number of the run ("Round 2" -> 2).
   const roundNo = (b) => Number(/\d+/.exec(((b.run || {}).round) || "")) || 1;
 
+  // Whether a row's entry holds anything: a tap taken back (false, 0, "", {}, or an object of only those) does not.
+  const filled = (v) => (v && typeof v === "object" ? Object.values(v).some(filled) : v != null && v !== false && v !== 0 && v !== "");
+
+  // Which side of each time-left comparison of the flows and the score rules the run is on: the page
+  // draws again (and asks for the score) when this changes.
+  function timeSignature(b, s, now) {
+    const left = b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now));
+    const out = [];
+    const test = (e) => {
+      if (!e) return;
+      if (e.cmp && e.cmp.run === "left") out.push(expr(e, () => left));
+      (e.all || e.any || []).forEach(test);
+      test(e.not);
+    };
+    Object.values(flowsOf(b)).forEach((f) => (f.nodes || []).forEach((n) => {
+      if (n.type === "cmp" && ins(f, n.id).some((x) => x.type === "src" && x.key === "r_left")) test({ cmp: { run: "left" }, op: n.op, n: Number(n.n) });
+    }));
+    (b.score_rules || []).forEach((rule) => test(rule.if));
+    return out.join();
+  }
+
   // The rows a score rule of `scope` runs for: the run, each stretch, each tile the judge entered rows for
   // (or answered a tile question on).
   function rowsOf(b, s, scope, o) {
@@ -422,9 +446,9 @@
     if (scope === "run") return [{ scope, number }];
     if (scope === "stretch") {
       const all = M().rounds(b);
-      return all.map((r, i) => ({ scope, round: r, number: i + 1, last: i === all.length - 1 }));
+      return all.map((r, i) => ({ scope, round: r, number, last: i === all.length - 1 }));
     }
-    const entered = o.entered || M().mapRows(b).filter((row) => row.tile && M().rowEntry(s, row) != null).map((row) => row.tile);
+    const entered = o.entered || M().mapRows(b).filter((row) => row.tile && filled(M().rowEntry(s, row))).map((row) => row.tile);
     const answered = Object.keys(b.controls).filter((id) => b.controls[id].per === "tile").flatMap((id) => Object.keys((s.controls || {})[id] || {}).filter((k) => s.controls[id][k] != null));
     return [...new Set([...entered, ...answered])].map((tile) => ({ scope, tile, number }));
   }
@@ -432,7 +456,7 @@
   // `read` of a score rule's sources at `row`: { answer: control id } at the row the control lives on,
   // { map: zone|last|victims|kind|linear }, { run: clock|left|round }.
   function reader(b, s, row, o) {
-    const now = o.now != null ? o.now : Date.now();
+    const now = nowOf(s, o.now);
     return (src) => {
       const [group, name] = Object.entries(src)[0];
       if (group === "answer") {
@@ -555,6 +579,6 @@
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
     repeatOf, runShows, showActs, slotOf, placedGroups, sharers, stateGroup, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
-    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields,
+    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields, timeSignature,
   };
 })(window);

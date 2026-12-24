@@ -24,6 +24,7 @@ from rescue.inspection_gate import KIND
 from rescue.judge import flow, signing
 from rescue.models import RescueRun
 from rescue.run_writes import judge_locked
+from rescue.team_notes import judge_notes
 
 #: ``rescue:stage_run_judge_<name>`` of every endpoint of the judge pages, by the key the page reads.
 ROUTES = {
@@ -122,11 +123,8 @@ def inspection(run, caps) -> dict:
 def build(stage, run, caps, csrf: str) -> dict:
     tournament = stage.league.tournament
     draft = flow.current(run)
-    result = (
-        flow.result_of(run, draft)
-        if "breakdown" in draft and run.status in (RescueRun.Status.SCORED, RescueRun.Status.SIGNED)
-        else None
-    )
+    # The stored score of a finished run: what a locked run's Review shows, never a fresh one.
+    result = flow.result_of(run, draft) if run.status in RescueRun.FINISHED_STATUSES else None
     signatures = signing.dump_all(run)
     team_photo, robot_photo = photos(stage, run)
     return {
@@ -148,6 +146,7 @@ def build(stage, run, caps, csrf: str) -> dict:
         "draft": draft,
         "signatures": signatures,
         "result": result,
+        "notes": [review.note for review in judge_notes(run)],
         "urls": urls(stage, run, caps),
         "csrf": csrf,
         "now_ms": int(time.time() * 1000),

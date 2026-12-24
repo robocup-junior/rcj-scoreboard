@@ -42,7 +42,10 @@
     switch (el.kind) {
       case "counter": {
         const fx = M.controlEffect(b, s, el, r);
-        if (fx && fx.set != null) return `${fx.set} · set by the checkpoint`;
+        if (fx && fx.set != null) {
+          const control = fx.by ? M.control(b, fx.by) : null;
+          return `${fx.set} · set by ${!control ? "a rule" : control.checkpoint ? "the checkpoint" : `“${control.label}”`}`;
+        }
         if (fx && fx.atLeast != null) {
           const shown = Math.max(v + fx.add, fx.atLeast);
           return shown > v + fx.add ? `${shown} · at least ${fx.atLeast}` : String(shown);
@@ -195,7 +198,8 @@
     const value = ctx.design ? "112" : scoreText(sc);
     const lines = (list) => `<table class="rj-lines">${list.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>`;
     const table = !rows.length ? "" : lines(rows); // every step, the build-up to the total last; the tile scrolls when they do not fit
-    const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : "Checked by the server ✓";
+    // A locked run shows what was stored for it: nothing is calculated again.
+    const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : ctx.run && ctx.run.locked ? "Stored result" : "Checked by the server ✓";
     return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${table}</div>`;
   }
 

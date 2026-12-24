@@ -88,8 +88,8 @@ class JudgedRun:
 
     def started(self, log=None):
         """Advanced, with ``log`` (default :data:`LOG`) saved as the draft."""
-        assert self.put(log or LOG).status_code == 200
         assert self.advance().status_code == 200
+        assert self.put(log or LOG).status_code == 200
 
 
 def saved(run) -> dict:

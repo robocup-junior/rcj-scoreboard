@@ -7,9 +7,10 @@ from django.urls import reverse
 from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, RobotFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judge import flow, screen
-from rescue.models import RescueRun
+from rescue.models import RescueRun, RunNoteReview
 from rescue.rules.rescore import plan
 from rescue.rules.service import time_limit
+from rescue.tests.factories import RescueRunFactory
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url, saved, send
 from rescue.tests.views_helpers import _run_stage, _simulation_run, _staff
 
@@ -57,6 +58,15 @@ def test_the_bundle_carries_the_run_its_photos_the_gate_and_the_endpoints(
     world = JudgedRun(client)
     PhotoFactory(robot=None, team=world.team)
     PhotoFactory(robot=RobotFactory(team=world.team, number=1))
+    earlier = RescueRunFactory(
+        stage=world.stage,
+        team=world.team,
+        status=RescueRun.Status.SCORED,
+        comment="Lost a wheel.",
+    )
+    RunNoteReview.objects.create(
+        run=earlier, team=world.team, reviewed_comment=earlier.comment, note="Check the wheels."
+    )
     LeagueInspectionFactory(
         league=world.stage.league, mode="every_game", robots_per_team=1, on_missing="block"
     )
@@ -76,6 +86,7 @@ def test_the_bundle_carries_the_run_its_photos_the_gate_and_the_endpoints(
     assert "cannot play" in run["inspection"]["message"]
     assert run["signatures"] == {"judge": None, "captain": None}
     assert run["draft"]["v"] == 2 and run["result"] is None
+    assert run["notes"] == ["Check the wheels."]
     assert run["urls"]["draft"] == judge_url("draft", world.stage, world.run)
     assert run["urls"]["schedule"] == reverse("tournament:my_matches", args=[world.tournament.slug])
     assert run["urls"]["run_page"] is None  # a judge without the Runs page gets no link to it
@@ -106,8 +117,8 @@ def test_the_map_png_is_cached_per_map_version(client):
 # --- the draft ------------------------------------------------------------------------------
 
 
-def test_a_draft_is_stored_without_scoring_and_a_repeat_or_a_late_one_changes_nothing(client):
-    world = JudgedRun(client)
+def test_a_draft_is_stored_without_scoring_and_one_that_lacks_stored_events_is_refused(client):
+    world = JudgedRun(client, status=RUNNING)
     later = {**LOG, "events": [*LOG["events"], {"seq": 2, "label": "Exit bonus"}], "inputs": {}}
 
     assert world.put(LOG).json()["seq"] == 1
@@ -116,9 +127,22 @@ def test_a_draft_is_stored_without_scoring_and_a_repeat_or_a_late_one_changes_no
     assert world.refresh().version == version
     assert world.put(later).json()["seq"] == 2
     stored = world.refresh().judge_log
-    assert world.put(LOG).json()["seq"] == 2  # a late request answers the stored number
+    other = {**LOG, "events": [*LOG["events"], {"seq": 2, "label": "Other tablet"}]}
+    ahead = {**other, "events": [*other["events"], {"seq": 3, "label": "And on"}]}
+    for late in (LOG, other, ahead):  # behind, level and ahead of the stored number
+        refused = world.put(late)
+        assert (refused.status_code, refused.json()["error"]) == (409, "moved")
     assert world.refresh().judge_log == stored
-    assert (world.run.score, world.run.status) == (0, PENDING)
+    assert (world.run.score, world.run.status) == (0, RUNNING)
+
+
+def test_a_run_not_started_takes_the_start_page_but_no_entries(client):
+    """A tablet left open on Scoring must not undo a staff reset."""
+    world = JudgedRun(client)
+    refused = world.put(LOG)
+    assert (refused.status_code, refused.json()["error"]) == (409, "moved")
+    start = {"v": 2, "start": LOG["start"], "clock": {"started_ms": 1_700_000_000_000}}
+    assert world.put(start).status_code == 200
 
 
 def test_a_draft_never_takes_the_servers_sections_from_the_browser(client):
@@ -183,6 +207,12 @@ def test_the_preview_scores_the_log_and_stores_nothing(client):
     answer = world.post("preview", {"log": LOG}).json()
     assert answer["time_seconds"] == 120 and answer["breakdown"]
     assert world.refresh().judge_log == {} and world.run.score == 0
+    # a run scored by hand or on an older page keeps its number until the judge enters something
+    world.run.status, world.run.score = RescueRun.Status.SCORED, 120
+    world.run.save()
+    untouched = {"v": 2, "start": {"checks": {}}, "clock": {}, "inputs": {}, "controls": {}}
+    assert world.post("preview", {"log": untouched}).json()["score"] == 120
+    assert world.post("preview", {"log": LOG}).json()["score"] != 120
     assert (
         world.post(
             "preview", {"log": {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}}}
@@ -223,7 +253,7 @@ def test_advance_sets_the_flow_input_of_the_line_entry_rules(client, monkeypatch
 
 def test_advance_is_refused_with_a_check_that_is_not_correct(client):
     world = JudgedRun(client)
-    world.put({**LOG, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
+    world.put({"v": 2, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
     answer = world.advance()
     assert (answer.status_code, answer.json()["error"]) == (409, "check")
     assert "robot photo" in answer.json()["message"]
@@ -265,6 +295,10 @@ def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, 
     )
     assert run.time_seconds == time_limit(world.stage.pk) > 0
     assert world.put(LOG).status_code == 409
+    # the locked run's Review shows the stored 0, not what the rules give a blank log
+    page = client.get(judge_url("review", world.stage, run))
+    assert page["Cache-Control"] == "no-store"
+    assert page.context["bundle"]["run"]["result"]["score"] == 0
     [kept] = plan(world.stage, judged=True)  # a re-score leaves it at 0 and the limit
     assert kept.new is None
 
@@ -274,11 +308,6 @@ def test_no_show_is_refused_once_the_run_is_scored_or_locked(client, status):
     world = JudgedRun(client, status=status, score=40, time_seconds=90)
     assert world.post("no_show").status_code == 409
     assert (world.refresh().status, world.run.score) == (status, 40)
-
-
-def test_a_started_clock_with_no_team_present_is_no_obstacle_to_a_draft(client):
-    world = JudgedRun(client)
-    assert world.put({**LOG, "clock": {"started_ms": 1_700_000_000_000}}).status_code == 200
 
 
 def test_the_last_event_number_is_the_highest_even_out_of_order():
@@ -317,7 +346,7 @@ def test_a_scored_run_never_advanced_counts_what_advance_counts_in_draft_and_pre
 
 def test_a_photo_check_left_not_correct_no_longer_stops_advance_once_its_tile_is_gone(client):
     world = JudgedRun(client)
-    world.put({**LOG, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
+    world.put({"v": 2, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
     row = screen.for_stage(world.stage)
     for arr in row.layout["layouts"]["start"].values():
         arr[:] = [t for t in arr if t["ref"] != "f:st_robot_photo"]
@@ -327,7 +356,6 @@ def test_a_photo_check_left_not_correct_no_longer_stops_advance_once_its_tile_is
 
 def test_advance_reads_a_screen_stored_in_an_older_format(client):
     world = JudgedRun(client)
-    world.put(LOG)
     row = screen.for_stage(world.stage)
     row.layout = {"format": "rcj-judge-screen", "version": 1, "pages": {}}
     row.save()

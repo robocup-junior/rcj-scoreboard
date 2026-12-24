@@ -20,6 +20,7 @@ from rescue.judge.values import exit_ticks
 from rescue.maps import model as map_model
 from rescue.rules.layout.model import CHECKPOINT, FINISHED
 
+_STATES = ("show", "hide", "enable", "disable")
 _CMP = {
     "<": lambda v, n: v < n,
     "≤": lambda v, n: v <= n,
@@ -33,7 +34,6 @@ _CMP = {
 class Stretch:
     """What is known of one stretch before a run; None: it depends on the map or the run."""
 
-    number: int | None = None
     last: bool = False
     zone: bool | None = None
     has_zone: bool | None = None
@@ -78,7 +78,6 @@ class _Screen:
         if kind == "src":
             return {
                 "r_last": _yn(at.last),
-                "r_round": at.number,
                 "m_zone": _yn(at.zone),
                 "m_has_zone": _yn(at.has_zone),
                 "m_victims": at.victims,
@@ -123,56 +122,84 @@ class _Screen:
                 continue
             yield target, self.active(key, act, at), act["id"]
 
+    def state(self, key: str, at: Stretch) -> tuple[list[str], tuple[str, str] | None]:
+        """What the state switches of ``key`` may draw: the targets of those the run decides, up
+        to the first certain one ``(target, act id)`` (the judge's page takes the first that
+        holds; None: none certainly does)."""
+        maybe = []
+        for to, on, node in self.switches(key, at, state_only=True):
+            if on is True:
+                return maybe, (to, node)
+            if on is None:
+                maybe.append(to)
+        return maybe, None
+
     def drawn(self, slot: str, at: Stretch) -> tuple[set[str], tuple[str, str] | None]:
         """The groups the judge can get to see in ``slot``'s tile at ``at``, and the switch
         ``(flow, node)`` that certainly draws another group there (None: none does)."""
         shows = [self.active(RUN, a, at) for a in flows.run_shows(self.layout, slot, self.ins[RUN])]
-        from_run = list(self.switches(RUN, at, state_only=True)) if slot == self.run_host else []
+        run_maybe, run_sure = self.state(RUN, at) if slot == self.run_host else ([], None)
         hidden = any(
             act["do"] == "hide" and act["tgt"] == f"g:{slot}" and self.active(key, act, at) is True
             for key, flow in self.flows.items()
             for act in flows.acts(flow)
         )
-        if hidden or _any(shows + [on for _, on, _ in from_run]) is False:
+        switched_in = True if run_sure else None if run_maybe else False
+        if hidden or _any([*shows, switched_in]) is False:
             return set(), None
-        queue, replaced = [slot], None
-        if sure := next(((to, node) for to, on, node in from_run if on is True), None):
-            queue, replaced = [sure[0]], (RUN, sure[1])
-        else:
-            queue += [to for to, on, _ in from_run if on is None]
+        queue, replaced = [run_sure[0] if run_sure else slot, *run_maybe], None
+        if run_sure:
+            replaced = (RUN, run_sure[1])
         found, seen = set(), set()
         while queue:
             group = queue.pop()
             if group in seen:
                 continue
             seen.add(group)
-            state = self.switches(group, at, state_only=True)
-            if sure := next(((to, node) for to, on, node in state if on is True), None):
+            maybe, sure = self.state(group, at)
+            queue += maybe
+            if sure:
                 queue.append(sure[0])
                 replaced = replaced or (group, sure[1])
                 continue
             found.add(group)
-            queue += [to for to, on, _ in self.switches(group, at) if on is not False]
+            # a certain Run-flow switch takes the tile back from whatever a tap put there
+            if not run_sure:
+                queue += [to for to, on, _ in self.switches(group, at) if on is not False]
         return found, replaced
 
-    def usable(self, block_id: str, at: Stretch) -> bool:
-        """Not certainly hidden or disabled at ``at``."""
+    def blocked(self, block_id: str, at: Stretch) -> tuple[str, str] | None:
+        """``(why, where)`` when the block is certainly hidden or disabled at ``at``: the actions
+        apply in flow order, a later one that holds wins, one the run decides leaves it unknown."""
         hidden, off = bool(self.blocks[block_id].get("start_hidden")), False
-        shown = False
+        off_by = None
         for key, flow in self.flows.items():
             for act in flows.acts(flow):
-                if act["tgt"] != f"b:{block_id}":
+                do = act["do"]
+                if act["tgt"] != f"b:{block_id}" or do not in _STATES:
                     continue
                 on = self.active(key, act, at)
-                if act["do"] == "show" and on is not False:
-                    shown = True
-                elif act["do"] in ("hide", "disable") and on is True:
-                    off = True
-        return not off and (shown or not hidden)
+                if on is False:
+                    continue
+                new = do in ("hide", "disable")
+                if do in ("show", "hide"):
+                    hidden = new if on or hidden is new else None
+                else:
+                    off = new if on or off is new else None
+                    off_by = f"node:{key}:{act['id']}" if off else off_by
+        if hidden:
+            return "it is hidden there and nothing shows it", f"blk:{block_id}#hidden"
+        if off:
+            return "it is disabled there and nothing enables it", off_by
+        return None
 
-    def missing(self, blocks: list[str], at: Stretch) -> tuple[str, str | None] | None:
+    def missing(
+        self, blocks: list[str], at: Stretch, *, stretch_question: bool = True
+    ) -> tuple[str, str | None] | None:
         """None when one of ``blocks`` can be tapped at ``at`` on every device, else ``(why,
-        where)``: the reason and the designer region that shows it."""
+        where)``: the reason and the designer region that shows it. A ``stretch_question`` is
+        answered on the Scoring page, outside the groups that repeat per tile (not the run's exit
+        tick: any page, a tile's pop-up too)."""
         if not blocks:
             return "no block on the screen asks it", _add_here(self.layout)
         pages = self.layout["layouts"]
@@ -182,9 +209,19 @@ class _Screen:
         ref = f"g:{flows.root_slot(self.layout, group, self.placed)}" if group else f"b:{block_id}"
         if not on_page & set(blocks):
             return "it is on no page", f"pal:{ref}"
-        usable = [b for b in blocks if self.usable(b, at)]
+        if stretch_question:
+            pages = {"scoring": pages["scoring"]}
+            blocks = [
+                b
+                for b in blocks
+                if b not in self.group_of
+                or flows.repeat_of(self.layout, self.group_of[b]) != "tile"
+            ]
+            if not blocks:
+                return "its group repeats for each tile, not for each stretch", f"flow:{RUN}"
+        usable = [b for b in blocks if not self.blocked(b, at)]
         if not usable:
-            return "it is hidden there and nothing shows it", f"blk:{block_id}#hidden"
+            return self.blocked(blocks[0], at)
         for device in tiles.DEVICES:
             refs = {t["ref"] for page in pages.values() for t in page.get(device, page["land"])}
             groups, switched = set(), None
@@ -199,7 +236,8 @@ class _Screen:
                 continue
             if ref not in refs:
                 name = tiles.DEVICE_NAMES[device]
-                return f"it is not on the {name} arrangement", f"pal:{ref}@{device}/scoring"
+                where = "the Scoring page of " if stretch_question else ""
+                return f"it is not on {where}the {name} arrangement", f"pal:{ref}@{device}/scoring"
             if switched:
                 return "a switch draws another group there", f"node:{switched[0]}:{switched[1]}"
             return "the Run flow does not show its group there", "flow:run"
@@ -213,7 +251,6 @@ def _map_stretches(doc: dict, entry: bool) -> list[tuple[Stretch, int]]:
     return [
         (
             Stretch(
-                number=i + 1,
                 last=row["id"] == "last",
                 zone=row["id"] == zone,
                 has_zone=map_model.has_zone(doc),
@@ -222,7 +259,7 @@ def _map_stretches(doc: dict, entry: bool) -> list[tuple[Stretch, int]]:
             ),
             row["tiles"],
         )
-        for i, row in enumerate(rows)
+        for row in rows
     ]
 
 
@@ -244,7 +281,7 @@ def checks(
     if not counted:
         return []
     view = _Screen(layout)
-    exits = exit_ticks(targets.nodes, targets.types)
+    stage_exits = exit_ticks(targets.nodes, targets.types)
     linked = [(b["id"], b["link"]) for b in layout["blocks"] if b["link"]]
     asks = [
         i
@@ -253,8 +290,6 @@ def checks(
         or (link.get("field") == "reached" and link.get("input") in targets.rounds())
     ]
     ends = [i for i, link in linked if link.get("control") == FINISHED]
-    exit_blocks = [i for i, link in linked if targets.fed(link) in exits]
-    tapped_on_map = any(targets.inputs.get(i, {}).get("enter") == "map" for i in exits)
     label = {b["id"]: b["label"] for b in layout["blocks"]}
 
     def question(blocks: list[str], control: str, default: str) -> str:
@@ -262,9 +297,11 @@ def checks(
             return label[blocks[0]]
         return (targets.controls.get(control) or {}).get("label") or default
 
-    maps = [_map_stretches(doc, entry) for doc in docs] or [
-        [(Stretch(), 1), (Stretch(last=True), 1)]
-    ]
+    # scoring reads the types each map embeds, which may be older than the stage's
+    maps = [
+        (_map_stretches(doc, entry), exit_ticks(targets.nodes, map_model.types(doc)))
+        for doc in docs
+    ] or [([(Stretch(), 1), (Stretch(last=True), 1)], stage_exits)]
     found: dict[str, dict] = {}
 
     def must(kind: str, asked: str, why: str, sel: str | None, at: Stretch, **more):
@@ -272,7 +309,9 @@ def checks(
         text = f"{kind} never counts{on}: the judge cannot answer “{asked}” there, because {why}."
         found.setdefault(kind, {"level": "must", "text": text, "sel": sel, **more})
 
-    for stretches in maps:
+    for stretches, exits in maps:
+        exit_blocks = [i for i, link in linked if targets.fed(link) in exits]
+        tapped_on_map = any(targets.inputs.get(i, {}).get("enter") == "map" for i in exits)
         for at, length in stretches:
             if not length:
                 continue
@@ -289,7 +328,8 @@ def checks(
                 continue
             # the exit tick is the run's: shown on any stretch of the map, it counts the last one
             if tapped_on_map or any(
-                view.missing(exit_blocks, other) is None for other, _ in stretches
+                view.missing(exit_blocks, other, stretch_question=False) is None
+                for other, _ in stretches
             ):
                 continue
             # only a map without an evacuation zone asks Reached the end
@@ -302,6 +342,15 @@ def checks(
                     "The last stretch of a map without an evacuation zone",
                     question(ends, FINISHED, "Reached the end"),
                     *no_end,
+                    at,
+                )
+            elif not exits and stage_exits:
+                must(
+                    "The last stretch",
+                    exit_asked,
+                    "the map's element types do not link the exit tick yet: update the map's "
+                    "element types to the stage's",
+                    None,
                     at,
                 )
             elif not exits:
@@ -321,7 +370,8 @@ def checks(
                 asked = exit_asked
                 if at.has_zone is None:
                     asked += f"” or “{question(ends, FINISHED, 'Reached the end')}"
-                must("The last stretch", asked, *view.missing(exit_blocks, at), at)
+                lack = view.missing(exit_blocks, at, stretch_question=False)
+                must("The last stretch", asked, *lack, at)
     return list(found.values())
 
 

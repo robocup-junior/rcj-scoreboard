@@ -145,12 +145,13 @@ class _Reader:
         }
 
     def _entered_tiles(self) -> tuple[str, ...]:
-        """The tiles the judge entered rows for: the rows of the map-read inputs in the log."""
+        """The tiles the judge entered rows for: the rows of the map-read inputs in the log that
+        hold something (a tick or a number taken back is nothing entered)."""
         tiles = {}
         for node_id, raw in self.inputs.items():
             if isinstance(raw, dict):
                 rows = {r["id"]: r["tile"] for r in self.placed.of_input(node_id) if r["tile"]}
-                tiles.update({rows[i]: None for i in raw if i in rows})
+                tiles.update({rows[i]: None for i, v in raw.items() if i in rows and _entered(v)})
         return tuple(tiles)
 
     def finished(self) -> bool:
@@ -245,7 +246,8 @@ class _Reader:
                     if computed is not None:
                         out[key] = computed
             else:
-                out[key] = self._judged(node_id, row["id"], key, fields[key], judged.get(key))
+                value = judged.get(key)
+                out[key] = self._judged(node_id, row["id"], key, fields[key], value, row["tile"])
         return out
 
     def _added(self, node_id, entry, given, fields, sides):
@@ -261,20 +263,21 @@ class _Reader:
                     raise InvalidJudgeLog
         return rows
 
-    def _judged(self, node_id, row_id, key, field, value):
+    def _judged(self, node_id, row_id, key, field, value, tile=None):
         """One value the judge entered for ``field`` (``None``: nothing entered yet), checked and
-        after the controls' rules."""
+        after the controls' rules (``tile``: the tile the row is on, for the tile-scoped ones)."""
         kind = field["kind"]
         if kind == "tick":
             entered = False if value is None else _bool(value)
-            return controls_module.resolve(self.effects, (node_id, row_id, key), entered)
+            return controls_module.resolve(self.effects, (node_id, row_id, key), entered, tile=tile)
         if kind == "choice":
             if value is not None and value not in [o["key"] for o in field.get("options") or ()]:
                 raise InvalidJudgeLog
             return value
         low, high = field_bounds(field)
         entered = 0 if value is None else number(value, low, high)
-        return controls_module.resolve(self.effects, (node_id, row_id, key), entered, low, high)
+        at = (node_id, row_id, key)
+        return controls_module.resolve(self.effects, at, entered, low, high, tile=tile)
 
     # derived counts --------------------------------------------------------------------------
 
@@ -295,6 +298,13 @@ class _Reader:
         raw = self.inputs.get(node_id)
         entered = 0 if raw is None else number(raw, low, high)
         return controls_module.resolve(self.effects, (node_id, None, None), entered, low, high)
+
+
+def _entered(value) -> bool:
+    """Whether a row's entry in the log holds anything."""
+    if isinstance(value, dict):
+        return any(map(_entered, value.values()))
+    return value not in (None, False, 0, "")
 
 
 def _bool(value) -> bool:

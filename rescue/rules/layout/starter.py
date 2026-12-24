@@ -127,6 +127,21 @@ def _round_rules(graph: dict, inputs: dict) -> list[dict]:
 
 def starter(graph: dict) -> dict:
     """The layout of ``graph`` as a deep, valid document. Never reads anything stored."""
+    inputs = starter_inputs(graph)
+    return model.canonical(
+        {
+            "format": model.FORMAT,
+            "version": model.VERSION,
+            "graph_hash": model.graph_hash(graph),
+            "controls": _round_controls(graph, inputs),
+            "score_rules": _round_rules(graph, inputs),
+            "inputs": inputs,
+        }
+    )
+
+
+def starter_inputs(graph: dict) -> dict:
+    """How each input of ``graph`` is entered when nothing says otherwise."""
     inputs: dict[str, dict] = {}
     for node in graph["nodes"]:
         kind, bind = node.get("type"), node.get("binds") or ""
@@ -155,13 +170,4 @@ def starter(graph: dict) -> dict:
                     inputs[node["id"]] = {"enter": "derived", "derived": DERIVED_BINDS[bind]}
                 else:
                     inputs[node["id"]] = {"enter": "panel"}
-    return model.canonical(
-        {
-            "format": model.FORMAT,
-            "version": model.VERSION,
-            "graph_hash": model.graph_hash(graph),
-            "controls": _round_controls(graph, inputs),
-            "score_rules": _round_rules(graph, inputs),
-            "inputs": inputs,
-        }
-    )
+    return inputs

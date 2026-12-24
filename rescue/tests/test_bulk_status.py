@@ -109,6 +109,11 @@ def test_the_status_transition_rules(world):
         SCORED_RESULT["judge_log"],
     )
 
+    # a run the judge submitted stays locked for the judge: only Reopen hands it back
+    submitted = scored()
+    submitted.judge_log = {"v": 2, "submitted": {"by": 1}}
+    assert "Reopen" in plan_status(submitted, S.RUNNING)[0]
+
     # reopening a scored run as running keeps the result; a run already there is left alone
     reopened = scored()
     assert plan_status(reopened, S.RUNNING) == (None, False)
@@ -235,6 +240,14 @@ def test_the_run_edit_page_follows_the_same_rules(client, world):
     response = edit(signed, status="pending", score=0, time_seconds=0)
     assert response.status_code == 400 and signed.status == S.SIGNED
     assert signed.score == 55 and "signed off" in response.content.decode().lower()
+
+    # a wrong No show corrected to a real run of 0 points: the typed time is its result
+    no_show = RescueRunFactory(
+        stage=stage, status=S.NO_SHOW, time_seconds=480, judge_log={"no_show": True}
+    )
+    assert edit(no_show, status="scored", time_seconds=300).status_code == 302
+    assert (no_show.status, no_show.score, no_show.time_seconds) == (S.SCORED, 0, 300)
+    assert no_show.judge_log == {}
 
     # clearing the score in the form wipes what the form does not show
     run = RescueRunFactory(stage=stage, status=S.SCORED, **SCORED_RESULT)

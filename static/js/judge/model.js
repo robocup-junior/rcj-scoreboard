@@ -136,7 +136,8 @@
     const path = ["controls", id, controlRow(b, id, r)];
     if (get(s, path) == null) return null;
     const edits = [{ path, to: null }];
-    return { label: `${control(b, id).label} (stretch ${roundNumber(b, r)}): answer cleared`, edits };
+    const where = control(b, id).per === "round" && r ? ` (stretch ${roundNumber(b, r)})` : "";
+    return { label: `${control(b, id).label}${where}: answer cleared`, edits };
   }
 
   // --- elements -----------------------------------------------------------------------------------
@@ -392,7 +393,7 @@
         return { change: out.change, strip: out.strip, toast: out.toast };
       }
       case "unswitch": return { change: J.Flow.unswitch(b, s, a.slot, a.tile || null) };
-      case "clear-answer": return { change: clearAnswer(b, s, a.id, r(a.round)) };
+      case "clear-answer": return { change: clearAnswer(b, s, a.id, a.tile ? { id: a.tile, tile: true } : r(a.round)) };
       case "floor": return { set: { floor: Number(a.id), selected_row: null } };
       case "select-tile": return { set: { selected_row: a.id || null } };
       // A number of the stretch strip: look at (and correct) that stretch; the run's own stretch shows again by

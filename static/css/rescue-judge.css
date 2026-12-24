@@ -191,6 +191,8 @@
 .rj-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rj-score b { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 26px; }
 .rj-then { color: var(--ink-2); font-size: 16px; }
+.rj-notes { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.rj-notes ul { margin: 4px 0 0; padding-left: 20px; white-space: pre-line; }
 
 /* review and signing */
 .rj-grp h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

@@ -435,6 +435,8 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
                 cleaned.get("score") or 0,
                 cleaned.get("time_seconds") or 0,
             )
+            if probe.status == RescueRun.Status.NO_SHOW and "time_seconds" in self.changed_data:
+                probe.judge_log = {}  # a typed time is a result: a wrong No show, a run of 0
             refusal, _wipes = plan_status(probe, status)
             if refusal:
                 self.add_error("status", refusal[:1].upper() + refusal[1:] + ".")

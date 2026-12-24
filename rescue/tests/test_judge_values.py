@@ -571,3 +571,50 @@ def test_an_answer_to_a_question_that_scores_nothing_is_kept_and_does_not_refuse
     log = {"v": 2, "controls": {"ctl_1": {"run": True}}, "clock": {"seconds": 60}}
     stored = service.compute_from_inputs(run, log)["judge_log"]
     assert stored["controls"] == {"ctl_1": {"run": True}}
+
+
+@pytest.mark.parametrize(("visits", "expect"), [(1, 3), (0, 0)])
+def test_a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(visits, expect):
+    layout = layout_of(MAZE)
+    blue = {"is": {"map": "kind"}, "value": "blue"}
+    layout["score_rules"] = [
+        {"id": "a", "if": blue, "op": "add", "input": "in_blue", "field": "visits", "n": 2}
+        | {"scope": "tile"}
+    ]
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": visits}}}  # 0: entered, then taken back
+    values = build_values(layout, MAZE, maze_map(("blue", 1, 0, 0)), inputs)
+    assert values["in_blue"] == [{"visits": expect}]
+
+
+def _with_exit_gate(graph):
+    """The Entry graph as it was: the last stretch counts only with the exit tick."""
+    gated = copy.deepcopy(graph)
+    gated["nodes"] += [
+        {"id": "zero", "type": "number", "settings": {"value": "0"}},
+        {"id": "gate", "type": "if", "settings": {}},
+    ]
+    wire = next(e for e in gated["links"] if e["from"]["node"] == "t_last.out")
+    total, wire["to"] = wire["to"], {"node": "gate", "port": "then"}
+    gated["links"] += [
+        {"id": "g1", "from": {"node": "zero", "port": "value"}, "type": "number"}
+        | {"to": {"node": "gate", "port": "else"}},
+        {"id": "g2", "from": {"node": "in_exit", "port": "value"}, "type": "yesno"}
+        | {"to": {"node": "gate", "port": "condition"}},
+        {"id": "g3", "from": {"node": "gate", "port": "out"}, "to": total, "type": "number"},
+    ]
+    return gated
+
+
+def test_entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before():
+    def total(graph, doc, inputs, controls=None):
+        values = build_values(layout_of(ENTRY), graph, doc, inputs, controls=controls, entry=True)
+        return evaluate(graph, values).score
+
+    checkpoint = {(1, 0): {"checkpoint": True}}
+    flat = line_doc(["h* h h h"], checkpoint)
+    yes = {"finished": {"last": True}}
+    assert total(ENTRY, flat, {}, yes) > total(ENTRY, flat, {})
+    zoned = line_doc(["h* h h h"], checkpoint | {(0, 0): {"zone_entrance": "south"}})
+    for exit_ in (False, True):
+        inputs = {"in_exit": exit_}
+        assert total(ENTRY, zoned, inputs) == total(_with_exit_gate(ENTRY), zoned, inputs)

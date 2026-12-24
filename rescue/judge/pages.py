@@ -53,7 +53,10 @@ class JudgePageView(JudgeRunAccess, View):
             data = bundle.for_run(stage, run, self.page, self.caps, get_token(request))
         except NoRuleSet:
             return render(request, "rescue/judge/notice.html", {**context, "notice": "no_rules"})
-        return render(request, self.template_name, {**context, "bundle": data})
+        response = render(request, self.template_name, {**context, "bundle": data})
+        # A tab restored from cache would run its clock late and hold an outdated status and draft.
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class JudgeEntryView(JudgeRunAccess, View):

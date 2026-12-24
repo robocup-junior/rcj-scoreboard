@@ -16,7 +16,7 @@ from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.people.service import user_names
 from core.roles import Cap
-from rescue.judge import flow
+from rescue.judge import bundle, flow
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
 from rescue.rules.rescore import REASON_MAX
@@ -25,7 +25,7 @@ from rescue.run_writes import lock_run
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
 
-def reopen(run, user, reason: str) -> None:
+def reopen(run, user, reason: str, flow_inputs=()) -> None:
     """Hand ``run`` (locked by the caller) back to the judge. Raises :class:`flow.JudgeError` for a
     run that is not finished or a missing reason."""
     reason = " ".join(reason.split())
@@ -37,6 +37,10 @@ def reopen(run, user, reason: str) -> None:
         raise flow.JudgeError("reason_long", f"The reason is too long (at most {REASON_MAX}).", 400)
     log = flow.current(run)
     log.pop("submitted", None)
+    # A finished run counts as advanced, also one an older page or staff scored without Advance:
+    # without the mark and what Advance counts (Showed up) the correction would lose those points.
+    log["start"] = {**log["start"], "advanced": True}
+    log["inputs"] = {**log["inputs"], **dict.fromkeys(flow_inputs, True)}
     log["reopened"] = [
         *log.get("reopened", []),
         {
@@ -67,7 +71,7 @@ class RescueRunReopenView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         run = lock_run(stage, kwargs["run_pk"])
         try:
-            reopen(run, request.user, request.POST.get("reason", ""))
+            reopen(run, request.user, request.POST.get("reason", ""), bundle.flow_inputs(stage))
         except flow.JudgeError as error:
             messages.error(request, error.message)
         else:
