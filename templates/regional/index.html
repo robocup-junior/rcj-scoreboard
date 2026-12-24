@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}Regions · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><span class="cur">Regions</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">regions</div>
+    <h1>Regions</h1>
+    <div class="sub">
+      A region is run by its regional committee: people elected by the region's teams and
+      board members. Founders start a region here, gather the institutions and teams behind it
+      and hold its first elections.
+    </div>
+  </div>
+  {% if request.user.is_authenticated %}
+    <div class="main-head-actions">
+      <a class="btn btn-primary" href="{% url 'regional:start' %}">Start a region</a>
+    </div>
+  {% endif %}
+</div>
+
+<div class="page">
+  {% if request.user.is_authenticated %}
+    {% if mine %}
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Your regions <span class="muted">· {{ mine|length }}</span></div>
+        </div>
+        <table class="table table-sm table-borderless" aria-label="Your regions">
+          <thead><tr><th>Region</th><th>Countries</th><th>State</th></tr></thead>
+          <tbody>
+            {% for region in mine %}
+              <tr>
+                <td><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a></td>
+                <td>{{ region.country_names|join:", " }}</td>
+                <td>{% include "regional/_founding_state.html" %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Regions being founded <span class="muted">· {{ forming|length }}</span></div>
+      </div>
+      {% if forming %}
+        <table class="table table-sm table-borderless" aria-label="Regions being founded">
+          <thead><tr><th>Region</th><th>Countries</th><th>Take part</th></tr></thead>
+          <tbody>
+            {% for region in forming %}
+              <tr>
+                <td>{{ region.name }}</td>
+                <td>{{ region.country_names|join:", " }}</td>
+                <td>
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register a team</a>
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <div class="panel-empty">No other region is being founded right now.</div>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Accredited regions <span class="muted">· {{ accredited|length }}</span></div>
+    </div>
+    {% if accredited %}
+      <table class="table table-sm table-borderless" aria-label="Accredited regions">
+        <thead><tr><th>Region</th><th>Countries</th></tr></thead>
+        <tbody>
+          {% for region in accredited %}
+            <tr>
+              <td><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a></td>
+              <td>{{ region.country_names|join:", " }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">The Federation has not accredited a region here yet.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,2 @@
+{# The state of ``region`` as a pill. #}
+<span class="pill {% if region.state == 'accredited' %}ok{% elif region.state == 'admitted' %}accent{% elif region.state == 'declined' %}danger{% else %}warn{% endif %}">{{ region.get_state_display }}</span>

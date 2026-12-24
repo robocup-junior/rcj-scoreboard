@@ -1,0 +1,61 @@
+{# The outcome of a closed election; expects ``election``, ``outcome``, ``result_rows``, ``stands`` and ``seat``. #}
+<div class="panel" id="result">
+  <div class="panel-head"><div class="panel-title">Result</div></div>
+  <div class="panel-body">
+    <p>
+      {% if stands %}<span class="pill ok">Stands</span>{% else %}<span class="pill warn">Does not stand</span>{% endif %}
+      {% if election.kind == "motion" %}
+        {% if not stands %}
+          {{ outcome.reason }} Nothing changes; the motion has to be put again.
+        {% elif outcome.passed %}
+          The motion passed.
+          {% if election.bylaws %}Version {{ election.bylaws.number }} of the bylaws is in force from {{ election.bylaws.adopted_on|date:"j M Y" }}.{% endif %}
+        {% else %}
+          The motion did not pass.
+        {% endif %}
+      {% elif stands %}
+        {% for row in result_rows %}{% if row.won %}{{ row.option.label }} is elected.{% endif %}{% endfor %}
+        {% if seat %}The term runs from {{ seat.starts_on|date:"j M Y" }} to {{ seat.last_day|date:"j M Y" }}.{% endif %}
+      {% else %}
+        {{ outcome.reason }} Nobody takes the seat; the election has to be called again.
+      {% endif %}
+    </p>
+  </div>
+  <table class="table table-sm table-borderless" aria-label="Ballots for each choice">
+    <thead><tr><th scope="col">Choice</th><th scope="col" class="text-end">Ballots</th></tr></thead>
+    <tbody>
+      {% for row in result_rows %}
+        <tr>
+          <td>{{ row.option.label }}{% if row.won %} <span class="pill ok">Most ballots</span>{% endif %}</td>
+          <td class="text-end mono" data-count-for="{{ row.option.pk }}">{{ row.count }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="panel-body">
+    <dl class="kv">
+      <dt>Ballots counted</dt><dd>{{ outcome.ballots }} of {{ outcome.electorate }} vote{{ outcome.electorate|pluralize }}</dd>
+      <dt>Keys on the roll</dt><dd>{{ outcome.keys }}</dd>
+      <dt>Keys replaced</dt>
+      <dd>
+        {{ outcome.reissues }}{% if outcome.reissues %}, of which {{ outcome.contestable }} while ballots came in{% endif %}
+        <details class="info-tip d-inline-block">
+          <summary aria-label="About replaced keys" title="About replaced keys">i</summary>
+          <div class="info-tip-body">A voter who lost a key gets a second one. If ballots came in while the first key still counted, nobody can rule out that it voted too. The result only stands if it stays the same with one ballot taken from the leading side for each such key.</div>
+        </details>
+      </dd>
+    </dl>
+  </div>
+  <div class="panel-body" data-check>
+    <p>
+      Every ballot is published with its proof. Your browser can check each proof against the roll
+      and count again, without relying on this site's count.
+    </p>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-outline-secondary" data-check-count>Check the count in this browser</button>
+      {% if page_data.votes %}<a class="btn btn-outline-secondary" href="{% url 'regional:election_key' region.slug election.pk %}">Manage your key</a>{% endif %}
+    </div>
+    <p class="mt-2 mb-0" data-check-output role="status"></p>
+    <p class="mt-2 mb-0" data-own-ballot role="status"></p>
+  </div>
+</div>

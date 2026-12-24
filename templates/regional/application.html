@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}Application of {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><span class="cur">Application</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">Application to the RoboCup Federation</div>
+    <h1>Regional Committee {{ region.name }}</h1>
+    <div class="sub">{{ region.country_names|join:", " }} · as of {{ today|date:"j M Y" }}</div>
+  </div>
+  <div class="main-head-actions">
+    <a class="btn" href="{% url 'regional:committee' region.slug %}">Board</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print or save as PDF</button>
+  </div>
+</div>
+
+<div class="panel d-print-none">
+  <div class="panel-head">
+    <div class="panel-title">What the Federation asks for</div>
+  </div>
+  <table class="table table-sm table-borderless" aria-label="What the Federation asks for">
+    <thead><tr><th scope="col">Requirement</th><th scope="col">State</th></tr></thead>
+    <tbody>
+      {% for item in checklist %}
+        <tr>
+          <td>{{ item.label }}</td>
+          <td>{% if item.ok %}<span class="pill ok">Met</span>{% else %}<span class="pill warn">Open</span> <span class="muted">{{ item.detail }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="panel-body muted">
+    This page is the application. Print it or save it as a PDF and send it yourself;
+    this site sends nothing to the Federation.
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{% if seats %}Board{% else %}Preliminary board{% endif %}</div>
+  </div>
+  {% if seats %}
+    <table class="table table-sm table-borderless" aria-label="Board">
+      <thead><tr><th scope="col">Role</th><th scope="col">Name</th><th scope="col">Affiliation</th><th scope="col">Email</th></tr></thead>
+      <tbody>
+        {% for seat in seats %}
+          <tr><td>{{ seat.title }}</td><td>{{ seat.member.name }}</td><td>{{ seat.member.affiliation }}</td><td>{{ seat.member.user.email }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif founders %}
+    <div class="panel-body">Nobody has been elected yet. Until the first election the founders act as the board.</div>
+    {% include "regional/_board_founders.html" with founders=founders with_email=True %}
+  {% else %}
+    <div class="panel-empty">Nobody sits on the board yet.</div>
+  {% endif %}
+</div>
+
+{% if "Junior" in branch_names %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Junior league representatives <span class="muted">· {{ junior_reps|length }}</span></div>
+    </div>
+    {% if junior_reps %}
+      <table class="table table-sm table-borderless" aria-label="Junior league representatives">
+        <thead><tr><th scope="col">League</th><th scope="col">Name</th><th scope="col">Affiliation</th></tr></thead>
+        <tbody>
+          {% for seat in junior_reps %}
+            <tr><td>{{ seat.title }}</td><td>{{ seat.member.name }}</td><td>{{ seat.member.affiliation }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">No Junior league representative has been elected yet.</div>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if "Major" in branch_names %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Major league representatives and team leaders <span class="muted">· {{ major_seats|length }}</span></div>
+    </div>
+    {% if major_seats %}
+      <table class="table table-sm table-borderless" aria-label="Major league representatives and team leaders">
+        <thead><tr><th scope="col">Seat</th><th scope="col">Name</th><th scope="col">Affiliation</th></tr></thead>
+        <tbody>
+          {% for seat in major_seats %}
+            <tr><td>{{ seat.title }}</td><td>{{ seat.member.name }}</td><td>{{ seat.member.affiliation }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">No Major member has been entered yet.</div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Institutions and their letters of intent <span class="muted">· {{ institutions|length }}</span></div>
+  </div>
+  {% for institution in institutions %}
+    <div class="panel-body">
+      <div class="fw-semibold">{{ institution.name }}</div>
+      <div class="muted">{{ institution.get_kind_display }} · {{ institution.country_name }}{% if institution.website %} · {{ institution.website }}{% endif %}</div>
+      {% if institution.has_letter %}
+        <dl class="kv">
+          <dt>Leagues</dt><dd>{{ institution.letter_league_names|join:", "|default:"None named" }}</dd>
+          <dt>Resources</dt><dd>{{ institution.letter_resources|default:"None named"|linebreaksbr }}</dd>
+          <dt>Roadmap</dt><dd>{{ institution.letter_roadmap|default:"None named"|linebreaksbr }}</dd>
+          <dt>Signed</dt>
+          <dd>
+            {% if institution.letter_signed_at %}
+              {{ institution.letter_signed_name }}, {{ institution.letter_signed_at|date:"j M Y" }}
+            {% else %}
+              Signed scan on file
+            {% endif %}
+          </dd>
+        </dl>
+      {% else %}
+        <div><span class="pill warn">No letter yet</span></div>
+      {% endif %}
+    </div>
+  {% empty %}
+    <div class="panel-empty">No institution has joined yet.</div>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Active teams</div>
+  </div>
+  {% if teams %}
+    <table class="table table-sm table-borderless" aria-label="Active teams">
+      <thead><tr><th scope="col">League</th><th scope="col">Teams</th><th scope="col">Names</th></tr></thead>
+      <tbody>
+        {% for league_name, league_teams in teams %}
+          <tr>
+            <td>{{ league_name }}</td>
+            <td class="mono">{{ league_teams|length }}</td>
+            <td>{% for team in league_teams %}{{ team.name }} ({{ team.institution.name }}){% if not forloop.last %}, {% endif %}{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">No team has been confirmed by its institution yet.</div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Our answers</div>
+  </div>
+  <dl class="kv">
+    {% for label, answer in answers %}
+      <dt>{{ label }}</dt><dd>{{ answer|default:"Not answered yet"|linebreaksbr }}</dd>
+    {% endfor %}
+  </dl>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Bylaws and website</div>
+  </div>
+  <dl class="kv">
+    <dt>Bylaws</dt>
+    <dd>
+      {% if bylaws_version %}
+        Version {{ bylaws_version.number }}, adopted by the Board on {{ bylaws_version.adopted_on|date:"j M Y" }}.
+      {% else %}
+        The Federation's default settings apply; the Board has not adopted bylaws of its own yet.
+      {% endif %}
+      {% if bylaws_url %}{{ bylaws_url }}{% else %}Attached as a PDF.{% endif %}
+    </dd>
+    <dt>Website</dt><dd>{{ region.website|default:"Not entered yet" }}</dd>
+  </dl>
+</div>
+
+<div class="panel d-print-none">
+  <div class="panel-head">
+    <div class="panel-title">Email to send</div>
+  </div>
+  <div class="panel-body">
+    <p>
+      The chair sends this from their own e-mail program, with two PDFs attached: this page and
+      the <a href="{% url 'regional:bylaws' region.slug %}">bylaws</a>, each printed or saved
+      from its Print button. The Federation aims to answer within four weeks. This site sends
+      nothing.
+    </p>
+    <dl class="kv">
+      <dt>To</dt><dd class="mono">{{ email_to }}</dd>
+      {% for subject, source in email_subjects %}
+        <dt>Subject, {{ source }}</dt><dd class="mono">{{ subject }}</dd>
+      {% endfor %}
+    </dl>
+    <p class="muted">The Federation names two subject lines in two places. Use either one.</p>
+    <label class="form-label" for="application-email">Text</label>
+    <textarea class="form-control mb-2" id="application-email" rows="14" readonly>{{ email_body }}</textarea>
+    <button type="button" class="btn btn-sm" data-copy-target="application-email" hidden>Copy</button>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Board of {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><span class="cur">Board</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · regional committee</div>
+    <h1>Board</h1>
+    <div class="sub">
+      The chairs and the league representatives of the region. Junior representatives are
+      elected by the teams of their league, the chairs by the Board members of their branch.
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if standing.insider %}
+      <a class="btn" href="{% url 'regional:application' region.slug %}">Application to the Federation</a>
+    {% endif %}
+    {% if standing.manager %}
+      <a class="btn btn-primary" href="{% url 'regional:seat_add' region.slug %}">Add a Major member by hand</a>
+    {% endif %}
+  </div>
+</div>
+
+{% for branch_name, seats in branches %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">{{ branch_name }} <span class="muted">· {{ seats|length }}</span></div>
+    </div>
+    {% include "regional/_board_seats.html" with seats=seats label=branch_name|add:" board members" can_end=standing.manager %}
+  </div>
+{% empty %}
+  {% if founders %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Preliminary board <span class="muted">· {{ founders|length }}</span></div>
+      </div>
+      <div class="panel-body">
+        Nobody has been elected yet. Until the first election the founders act as the board.
+      </div>
+      {% include "regional/_board_founders.html" with founders=founders show_contact=show_contact %}
+    </div>
+  {% else %}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Board</div></div>
+      <div class="panel-empty">Nobody sits on the board today.</div>
+    </div>
+  {% endif %}
+{% endfor %}
+
+{% if upcoming %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Terms not yet started <span class="muted">· {{ upcoming|length }}</span></div>
+    </div>
+    {% include "regional/_board_seats.html" with seats=upcoming label="Terms not yet started" can_end=False %}
+  </div>
+{% endif %}
+
+{% if ended %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Ended terms <span class="muted">· {{ ended|length }}</span></div>
+    </div>
+    {% include "regional/_board_seats.html" with seats=ended label="Ended terms" can_end=False %}
+  </div>
+{% endif %}
+{% endblock %}

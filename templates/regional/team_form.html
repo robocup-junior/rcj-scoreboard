@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Register a team · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Register a team" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Register a team</h1>
+    <div class="sub">This is a stand-in until team profiles exist: a name, a league and you as the mentor, which is as much of a team as an election needs. The institution's account confirms the team; a confirmed team has one vote for its league's representative, cast by you.{% if form.profile_name %} The last fields are your own profile in the region.{% endif %}</div>
+  </div>
+</div>
+
+{% if not form.fields.institution.queryset.exists or not form.fields.league.choices %}
+<div class="page" style="max-width:720px">
+  <div class="panel"><div class="panel-empty">
+    {% if not form.fields.league.choices %}{{ region.name }} has no Junior league yet, so there is no league a team could enter.
+    {% else %}No institution is registered in {{ region.name }} yet. <a href="{% url 'regional:institution_add' region.slug %}">Register the team's institution</a> first.{% endif %}
+  </div></div>
+</div>
+{% endif %}
+{% if standing.participant %}{% url 'regional:region' region.slug as cancel_url %}{% else %}{% url 'regional:index' as cancel_url %}{% endif %}
+{% include "regional/_founding_form.html" with submit_label="Register the team" %}
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Propose a change to the bylaws · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><a href="{% url 'regional:bylaws' region.slug %}">Bylaws</a><span class="sep">/</span><span class="cur">Propose a change</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · bylaws</div>
+    <h1>Propose a change to the bylaws</h1>
+    <div class="sub">
+      The form shows the settings in force. Change what you want to change and send it.
+      This calls a motion of the Board. Nothing changes until the Board has voted and the
+      motion has passed; if it does not pass, the bylaws stay as they are.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" with title="Not proposed" intro="Fix the problems below and propose again." %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Propose and call the motion</button>
+      <a href="{% url 'regional:bylaws' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

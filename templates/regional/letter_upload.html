@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Upload a scan · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Upload a scan" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ institution.name }}</div>
+    <h1>Upload a scan of the signed letter</h1>
+    <div class="sub">
+      For an institution that signed its letter of intent on paper. The scan counts like a
+      letter signed here. Founders, board members, site admins and the institution's account
+      can open it; nobody else can.{% if institution.letter_scan %} The scan uploaded earlier is replaced and deleted.{% endif %}
+    </div>
+  </div>
+</div>
+
+{% url 'regional:region' region.slug as cancel_url %}
+{% include "regional/_founding_form.html" with submit_label="Upload the scan" %}
+{% endblock %}

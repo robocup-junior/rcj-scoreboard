@@ -1,0 +1,65 @@
+from django.urls import path
+
+from regional.views import ballots, bylaws, committee, elections, founding, keys, review
+
+app_name = "regional"
+
+_ELECTION = "<slug:slug>/elections/<int:pk>/"
+_INSTITUTION = "<slug:slug>/institutions/<int:pk>/"
+
+urlpatterns = [
+    path("", founding.IndexView.as_view(), name="index"),
+    path("start/", founding.StartView.as_view(), name="start"),
+    # Where a ballot is fetched, sent and checked. Addressed by the election's public id and
+    # answered without looking at who asks (regional.views.ballots).
+    path("ballot/<uuid:uid>/roll/", ballots.roll, name="ballot_roll"),
+    path("ballot/<uuid:uid>/cast/", ballots.cast, name="ballot_cast"),
+    path("ballot/<uuid:uid>/ballots/", ballots.ballots, name="ballot_list"),
+    path("<slug:slug>/", founding.RegionView.as_view(), name="region"),
+    path("<slug:slug>/edit/", founding.RegionEditView.as_view(), name="edit"),
+    path("<slug:slug>/join/", founding.JoinView.as_view(), name="join"),
+    path(
+        "<slug:slug>/founders/<int:pk>/accept/",
+        founding.FounderAcceptView.as_view(),
+        name="founder_accept",
+    ),
+    path("<slug:slug>/profile/", founding.ProfileView.as_view(), name="profile"),
+    path(
+        "<slug:slug>/institutions/add/",
+        founding.InstitutionAddView.as_view(),
+        name="institution_add",
+    ),
+    path(_INSTITUTION + "letter/", founding.LetterSignView.as_view(), name="institution_letter"),
+    path(
+        _INSTITUTION + "letter/upload/",
+        founding.LetterScanUploadView.as_view(),
+        name="institution_scan_upload",
+    ),
+    path(_INSTITUTION + "letter/scan/", founding.LetterScanView.as_view(), name="institution_scan"),
+    path(
+        _INSTITUTION + "confirm/",
+        review.InstitutionConfirmView.as_view(),
+        name="institution_confirm",
+    ),
+    path("<slug:slug>/teams/add/", founding.TeamAddView.as_view(), name="team_add"),
+    path(
+        "<slug:slug>/teams/<int:pk>/confirm/",
+        founding.TeamConfirmView.as_view(),
+        name="team_confirm",
+    ),
+    path("<slug:slug>/review/", review.ReviewView.as_view(), name="review"),
+    path("<slug:slug>/committee/", committee.CommitteeView.as_view(), name="committee"),
+    path("<slug:slug>/committee/add/", committee.SeatAddView.as_view(), name="seat_add"),
+    path("<slug:slug>/committee/<int:pk>/end/", committee.SeatEndView.as_view(), name="seat_end"),
+    path("<slug:slug>/application/", committee.ApplicationView.as_view(), name="application"),
+    path("<slug:slug>/bylaws/", bylaws.BylawsView.as_view(), name="bylaws"),
+    path("<slug:slug>/bylaws/propose/", bylaws.ProposeView.as_view(), name="bylaws_propose"),
+    path("<slug:slug>/elections/new/", elections.NewView.as_view(), name="election_new"),
+    path(_ELECTION, elections.ElectionView.as_view(), name="election"),
+    path(_ELECTION + "stand/", elections.StandView.as_view(), name="election_stand"),
+    path(_ELECTION + "open/", elections.OpenView.as_view(), name="election_open"),
+    path(_ELECTION + "close/", elections.CloseView.as_view(), name="election_close"),
+    path(_ELECTION + "key/", keys.KeyView.as_view(), name="election_key"),
+    path(_ELECTION + "key/register/", keys.RegisterView.as_view(), name="election_key_register"),
+    path(_ELECTION + "key/copy/", keys.CopyView.as_view(), name="election_key_copy"),
+]

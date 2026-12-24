@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+
+{% block title %}{{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">{{ region.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">region</div>
+    <h1>{{ region.name }}</h1>
+    <div class="meta-row">
+      {% include "regional/_founding_state.html" %}
+      <span>{{ region.country_names|join:", " }}</span>
+      {% if region.website %}<a href="{{ region.website }}" rel="noopener">{{ region.website }}</a>{% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if standing.admin %}<a class="btn btn-outline-secondary" href="{% url 'regional:review' region.slug %}">Review the region</a>{% endif %}
+    {% if standing.manager %}<a class="btn btn-outline-secondary" href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
+    {% if standing.member %}<a class="btn btn-outline-secondary" href="{% url 'regional:profile' region.slug %}">Your profile</a>{% endif %}
+  </div>
+</div>
+
+<div class="page">
+{% if not standing.participant %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Board</div>
+      <a href="{% url 'regional:committee' region.slug %}">The regional committee</a>
+    </div>
+    {% if seats %}
+      {% include "regional/_board_seats.html" with label="Board" show_contact=False can_end=False %}
+    {% else %}
+      <div class="panel-empty">Nobody sits on the board yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Closed elections</div></div>
+    {% if elections %}
+      <table class="table table-sm table-borderless" aria-label="Closed elections">
+        <tbody>
+          {% for election in elections %}
+            <tr><td><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">No election has closed yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Rules and taking part</div></div>
+    <div class="panel-body">
+      <p><a href="{% url 'regional:bylaws' region.slug %}">Read the bylaws</a></p>
+      {% if request.user.is_authenticated %}
+        <div class="d-flex gap-2">
+          <a class="btn btn-outline-secondary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+          <a class="btn btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register a team</a>
+          <a class="btn btn-outline-secondary" href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  {% if insider %}
+    {% if region.state == "declined" %}
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Declined by a site admin</div></div>
+        <div class="panel-body">
+          <p>{{ region.review_note|linebreaksbr }}</p>
+          <p class="mb-0 muted">Change what the note asks for; a site admin can then let the region in.</p>
+        </div>
+      </div>
+    {% elif region.state == "founding" %}
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Before a site admin can let the region in</div></div>
+        {% if missing %}
+          <div class="panel-body">
+            <ul class="mb-0">{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
+          </div>
+        {% else %}
+          <div class="panel-empty">Everything is in place. A site admin reviews the proposal next; you are told here.</div>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Founders</div>
+        <a href="{% url 'regional:committee' region.slug %}">The regional committee</a>
+      </div>
+      <table class="table table-sm table-borderless" aria-label="Founders">
+        <thead><tr><th scope="col">Person</th><th scope="col">Account</th><th scope="col">Founder</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for member in founders %}
+            <tr>
+              <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div></td>
+              <td>{{ member.user.email }}</td>
+              <td><span class="pill ok">Founder</span></td>
+              <td></td>
+            </tr>
+          {% endfor %}
+          {% for member in asked %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ member.name }}</div>
+                <div class="muted">{{ member.affiliation }}</div>
+                {% if member.bio %}<div class="small">{{ member.bio|linebreaksbr }}</div>{% endif %}
+              </td>
+              <td>{{ member.user.email }}</td>
+              <td><span class="pill warn">Asked to join</span></td>
+              <td class="text-end">
+                {% if standing.manager %}
+                  <form method="post" action="{% url 'regional:founder_accept' region.slug member.pk %}" class="d-inline">{% csrf_token %}<input type="hidden" name="token" value="{{ member.token }}"><button type="submit" class="btn btn-sm btn-outline-secondary">Accept</button></form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">{% if insider %}Institutions{% else %}Your institutions{% endif %} <span class="muted">· {{ institutions|length }}</span></div>
+      <a href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+    </div>
+    {% if institutions %}
+      {% include "regional/_founding_institutions.html" %}
+    {% else %}
+      <div class="panel-empty">{% if insider %}No institution is registered yet. The region needs three, each confirmed and with a letter of intent.{% else %}You have not registered an institution.{% endif %}</div>
+    {% endif %}
+  </div>
+
+  {% if to_confirm %}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Teams waiting for you to confirm</div></div>
+      {% include "regional/_founding_teams.html" with teams=to_confirm %}
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">{% if insider %}Teams{% else %}Your teams{% endif %} <span class="muted">· {{ teams|length }}</span></div>
+      <a href="{% url 'regional:team_add' region.slug %}">Register a team</a>
+    </div>
+    {% if teams %}
+      {% include "regional/_founding_teams.html" %}
+    {% else %}
+      <div class="panel-empty">{% if insider %}No team is registered yet. The region needs one confirmed team.{% else %}You have not registered a team.{% endif %}</div>
+    {% endif %}
+  </div>
+
+  {% if insider %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">The proposal</div>
+        {% if standing.manager %}<a href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
+      </div>
+      <div class="panel-body">{% include "regional/_founding_answers.html" %}</div>
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Elections</div>
+      {% if standing.manager and region.may_hold_elections %}<a href="{% url 'regional:election_new' region.slug %}">Call an election</a>{% endif %}
+    </div>
+    {% if elections %}
+      <table class="table table-sm table-borderless" aria-label="Elections">
+        <tbody>
+          {% for election in elections %}
+            <tr>
+              <td><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a></td>
+              <td><span class="pill {% if election.is_closed %}mute{% else %}accent{% endif %}">{{ election.get_state_display }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% elif region.may_hold_elections %}
+      <div class="panel-empty">No election has been called yet.</div>
+    {% else %}
+      <div class="panel-empty">The region holds elections once a site admin has let it in.</div>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">More</div></div>
+    <div class="panel-body">
+      <a href="{% url 'regional:bylaws' region.slug %}">Bylaws</a>
+      {% if insider %} · <a href="{% url 'regional:application' region.slug %}">Accreditation application</a>{% endif %}
+      {% if standing.member.founder == "asked" %}
+        · <span class="muted">You asked to join the founders.</span>
+      {% elif not standing.founder %}
+        · <a href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

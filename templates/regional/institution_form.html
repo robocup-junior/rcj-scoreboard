@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Register an institution · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Register an institution" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Register an institution</h1>
+    <div class="sub">A school, university, club or company that backs {{ region.name }} and vouches for its teams. You become the institution's account: you sign its letter of intent and confirm its teams. A site admin confirms the institution during the review.{% if form.profile_name %} The last fields are your own profile in the region.{% endif %}</div>
+  </div>
+</div>
+
+{% if standing.participant %}{% url 'regional:region' region.slug as cancel_url %}{% else %}{% url 'regional:index' as cancel_url %}{% endif %}
+{% include "regional/_founding_form.html" with submit_label="Register the institution" %}
+{% endblock %}

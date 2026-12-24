@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% load static picklist_tags %}
+
+{% block title %}{{ election.title }} · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page=election.title %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · {% if election.kind == "motion" %}motion{% else %}election{% endif %}</div>
+    <h1>{{ election.title }}</h1>
+    <div class="meta-row">
+      <span class="pill {% if election.is_open %}ok{% elif election.is_closed %}mute{% else %}accent{% endif %}">{{ election.get_state_display }}</span>
+      <span>{{ voters }} vote{{ voters|pluralize }}</span>
+      {% if election.is_open %}<span>{{ ballots_so_far }} ballot{{ ballots_so_far|pluralize }} in the box</span>{% endif %}
+      {% if election.opened_at %}<span>Opened {{ election.opened_at|date:"j M Y, H:i" }} UTC</span>{% endif %}
+      {% if election.closed_at %}<span>Closed {{ election.closed_at|date:"j M Y, H:i" }} UTC</span>{% endif %}
+    </div>
+    <div class="sub">
+      {{ who_votes }}
+      {% if election.kind != "motion" %}The term is {{ election.term_years }} year{{ election.term_years|pluralize }} from the day the election closes.{% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if standing.manager and election.state == "announced" %}
+      <form method="post" action="{% url 'regional:election_open' region.slug election.pk %}" data-confirm="Open voting on “{{ election.title }}”? {% if election.kind != 'motion' %}Nobody can stand or withdraw after this.{% else %}Voters can cast their ballots from then on.{% endif %}" data-confirm-label="Open voting">
+        {% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+        <button type="submit" class="btn btn-primary">Open voting…</button>
+      </form>
+    {% elif standing.manager and election.is_open %}
+      <form method="post" action="{% url 'regional:election_close' region.slug election.pk %}" data-confirm="Close “{{ election.title }}” and count? No ballot is taken after this, and the ballots are published for everyone to count again." data-confirm-label="Close and count" data-confirm-danger>
+        {% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+        <button type="submit" class="btn btn-outline-danger">Close and count…</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="page">
+{% if election.is_closed %}
+  {% include "regional/_election_result.html" %}
+{% endif %}
+
+{% if election.kind == "motion" %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">The motion</div>
+      {% if election.bylaws %}<a href="{% url 'regional:bylaws' region.slug %}">The bylaws</a>{% endif %}
+    </div>
+    <div class="panel-body">
+      {% if election.bylaws %}
+        <p>
+          The board decides whether version {{ election.bylaws.number }} of the bylaws comes into force.
+          It needs {{ majority }} of the Yes and No ballots.
+        </p>
+      {% endif %}
+      <div class="bylaws-text" style="white-space:pre-wrap">{{ election.text }}</div>
+    </div>
+  </div>
+{% else %}
+  <div class="panel" id="candidates">
+    <div class="panel-head">
+      <div class="panel-title">Candidates <span class="muted">· {{ options|length }}</span></div>
+    </div>
+    {% if options %}
+      <table class="table table-sm table-borderless" aria-label="Candidates">
+        <thead><tr><th scope="col">Candidate</th><th scope="col">Why they stand</th></tr></thead>
+        <tbody>
+          {% for option in options %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ option.label }}</div>
+                {% if option.member %}
+                  <div class="muted">{{ option.member.affiliation }}</div>
+                  {% if option.member.bio %}<div class="small">{{ option.member.bio|linebreaksbr }}</div>{% endif %}
+                {% endif %}
+              </td>
+              <td>{% if option.statement %}{{ option.statement|linebreaksbr }}{% else %}<span class="muted">No statement</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">Nobody stands yet.</div>
+    {% endif %}
+    {% if stand_form %}
+      <div class="panel-body">
+        {% if standing_bar %}
+          <p class="muted mb-0">{{ standing_bar }}</p>
+        {% else %}
+          <form method="post" action="{% url 'regional:election_stand' region.slug election.pk %}" novalidate style="max-width:720px">
+            {% csrf_token %}
+            {% include "tournament/_form_field.html" with field=stand_form.statement %}
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-outline-secondary">{% if my_candidacy %}Save{% else %}Stand as a candidate{% endif %}</button>
+              {% if my_candidacy %}<button type="submit" name="withdraw" value="1" class="btn btn-outline-danger">Withdraw</button>{% endif %}
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if page_data.votes and not election.is_closed %}
+  <div class="panel" id="your-vote">
+    <div class="panel-head">
+      <div class="panel-title">Your vote{{ page_data.votes|length|pluralize }}</div>
+      <a href="{% url 'regional:election_key' region.slug election.pk %}">Manage your key</a>
+    </div>
+    <div class="panel-body">
+      <p>
+        Your ballot is secret. This browser holds a key made for this election alone; with it the
+        ballot proves that it comes from somebody on the roll below, without showing from whom.
+        The ballot is sent without your sign-in, and nothing is stored with it that names you.
+      </p>
+      <p class="mb-0">
+        The key lives in this browser's storage for this site. Clearing the site's data removes it.
+        To vote from another device, or to be safe, keep a copy under “Manage your key”.
+      </p>
+      {% if small %}
+        <p class="mt-2 mb-0"><span class="pill warn">Small vote</span> With {{ voters }} vote{{ voters|pluralize }}, the counts alone can show how somebody voted.</p>
+      {% endif %}
+    </div>
+    {% for vote in page_data.votes %}
+      <div class="panel-body" data-vote="{{ vote.slot }}">
+        <div class="fw-semibold">{{ vote.name }}</div>
+        <p data-vote-status role="status">Checking the key in this browser…</p>
+        {% if election.is_open %}
+          <form data-vote-form hidden style="max-width:720px">
+            {% with name="option-"|add:vote.slot %}
+              {% picklist name option_choices single=True label="Your choice" id=name %}
+            {% endwith %}
+            <div class="d-flex gap-2 mt-3">
+              <button type="submit" class="btn btn-primary">Cast ballot…</button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    {% endfor %}
+    <noscript><div class="panel-body">Voting needs JavaScript: the ballot is signed in your browser.</div></noscript>
+  </div>
+{% endif %}
+
+{% if standing.participant %}
+  {% include "regional/_election_roll.html" %}
+{% endif %}
+</div>
+
+{{ page_data|json_script:"election-data" }}
+<script src="{% static 'vendor/noble/noble-ristretto.min.js' %}" defer></script>
+<script src="{% static 'js/regional_ballot.js' %}" defer></script>
+<script src="{% static 'js/regional_election.js' %}" defer></script>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Start a region · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">Start a region</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">regions</div>
+    <h1>Start a region</h1>
+    <div class="sub">
+      You become the region's first founder. After this page you register institutions and
+      teams; once three institutions have signed a letter of intent and one team is confirmed,
+      a site admin reviews the proposal and lets the region in. Only then can it hold elections.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+
+    {% if similar %}
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Already being founded</div></div>
+        <div class="panel-body">
+          <p>These regions have the same name or cover one of your countries. One region per area is easier to get accredited than two.</p>
+          <ul>
+            {% for other in similar %}
+              <li>{{ other.name }} ({{ other.country_names|join:", " }}) · <a href="{% url 'regional:join' other.slug %}">Ask to join them</a></li>
+            {% endfor %}
+          </ul>
+          {% include "tournament/_form_field.html" with field=form.separate %}
+        </div>
+      </div>
+    {% endif %}
+
+    {% for title, text, fields in form.sections %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">{{ title }}</h2></div>
+        <div class="panel-body">
+          <p class="muted">{{ text }}</p>
+          {% for field in fields %}
+            {% include "tournament/_form_field.html" with field=field %}
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Start the region</button>
+      <a href="{% url 'regional:index' %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

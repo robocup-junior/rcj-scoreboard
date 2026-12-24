@@ -1,0 +1,23 @@
+{# Stand-in teams. Expects ``teams``, ``region``, ``standing``; ``insider`` adds the mentor's address. #}
+<table class="table table-sm table-borderless" aria-label="Teams">
+  <thead><tr><th scope="col">Team</th><th scope="col">League</th><th scope="col">Institution</th>{% if insider %}<th scope="col">Mentor</th>{% endif %}<th scope="col">Confirmed</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+  <tbody>
+    {% for team in teams %}
+      <tr>
+        <td class="fw-semibold">{{ team.name }}</td>
+        <td>{{ team.league_name }}</td>
+        <td>{{ team.institution.name }}</td>
+        {% if insider %}<td>{{ team.mentor.email }}</td>{% endif %}
+        <td>
+          {% if team.confirmed_at %}<span class="pill ok">Confirmed</span>
+          {% else %}<span class="pill warn">Waiting for the institution</span>{% endif %}
+        </td>
+        <td class="text-end">
+          {% if not team.confirmed_at %}{% if team.institution.account_id == request.user.pk or standing.admin %}
+            <form method="post" action="{% url 'regional:team_confirm' region.slug team.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Confirm</button></form>
+          {% endif %}{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>

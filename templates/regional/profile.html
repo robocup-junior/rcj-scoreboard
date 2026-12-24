@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Your profile · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Your profile" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Your profile</h1>
+    <div class="sub">Who you are in this region. The founders and the reviewers see all of it; the public sees your name, affiliation and bio once you sit on the board, and the contact line only when you tick the box.</div>
+  </div>
+</div>
+
+{% url 'regional:region' region.slug as cancel_url %}
+{% include "regional/_founding_form.html" with submit_label="Save" %}
+{% endblock %}

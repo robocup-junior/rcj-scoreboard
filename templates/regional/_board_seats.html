@@ -1,0 +1,37 @@
+{# A table of board seats; expects ``seats``, ``label`` (the table's accessible name), ``show_contact``, and ``can_end`` to offer "End term" on seats entered by hand. #}
+<table class="table table-sm table-borderless" aria-label="{{ label }}">
+  <thead><tr><th scope="col">Seat</th><th scope="col">Person</th><th scope="col">Term</th><th scope="col">How</th>{% if can_end %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+  <tbody>
+    {% for seat in seats %}
+      <tr>
+        <td>{{ seat.title }}</td>
+        <td>
+          <div class="fw-semibold">{{ seat.member.name }}</div>
+          <div class="muted">{{ seat.member.affiliation }}</div>
+          {% if seat.member.bio %}<div class="small">{{ seat.member.bio|linebreaksbr }}</div>{% endif %}
+          {% if seat.member.contact %}{% if seat.member.contact_public or show_contact %}<div class="small">Contact: {{ seat.member.contact }}</div>{% endif %}{% endif %}
+        </td>
+        <td>
+          {{ seat.starts_on|date:"j M Y" }} to {{ seat.last_day|date:"j M Y" }}
+          {% with state=seat.term_state %}
+            <span class="pill {% if state == 'Running' %}ok{% elif state == 'Not started' %}accent{% else %}mute{% endif %}">{{ state }}</span>
+          {% endwith %}
+        </td>
+        <td>
+          {% if seat.election %}
+            <a href="{% url 'regional:election' region.slug seat.election.pk %}">Elected</a>
+          {% else %}
+            Entered by hand
+          {% endif %}
+        </td>
+        {% if can_end %}
+          <td class="text-end">
+            {% if seat.by_hand %}
+              <form method="post" action="{% url 'regional:seat_end' region.slug seat.pk %}" class="d-inline" data-confirm="End the term of {{ seat.member.name }} ({{ seat.title }}) now? They leave the board at once." data-confirm-label="End term" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">End term…</button></form>
+            {% endif %}
+          </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
