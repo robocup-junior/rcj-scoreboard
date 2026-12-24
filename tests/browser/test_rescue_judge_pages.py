@@ -254,9 +254,10 @@ def keep_copy(page, judged, **copy):
 def test_a_reset_run_drops_a_tablets_acknowledged_entries(page, judged):
     judged.started(FRESH)  # no events: staff reset the run and another tablet advanced it
     open_page(page, judged, "scoring")
-    keep_copy(page, judged, events=[{"seq": 1, "label": "Before the reset", "at": "old"}], acked=1)
+    events = [{"seq": n, "label": "Before the reset", "at": "old"} for n in (1, 2)]
+    keep_copy(page, judged, events=events, acked=1)  # the second never reached the server
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
     key = f"rcj-judge-log:{judged.run.pk}"
     assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
     assert saved(judged.refresh())["events"] == []

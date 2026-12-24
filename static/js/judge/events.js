@@ -73,8 +73,10 @@
     try {
       const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
       // acknowledged events the server no longer has: staff reset the run
-      if (kept && kept.acked > served) root.sessionStorage.removeItem(key);
-      else if (kept && kept.v === 2) {
+      if (kept && kept.acked > served) {
+        lost = (kept.events || []).some((e) => e.seq > kept.acked);
+        root.sessionStorage.removeItem(key);
+      } else if (kept && kept.v === 2) {
         const same = (a, b) => !!a && !!b && a.seq === b.seq && a.at === b.at;
         // only a copy that starts with every event the server has: another tablet's entry at the same
         // number would else be shown over, and "Saved" said of an entry the server does not have

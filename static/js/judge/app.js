@@ -345,8 +345,8 @@
     const body = ui.capCannot
       ? { role: "captain", name: (ui.capName || "").trim(), cannot_sign_reason: (ui.capReason || "").trim() }
       : { role: "captain", name: (ui.capTyped ? ui.capTypedText : ui.capName || "").trim(), image: ui.capTyped ? "" : J.pads.captain.toDataURL(), agrees: ui.capAgrees === true, comment: (ui.capComment || "").trim() };
-    // the number the captain read: a typed score staff change meanwhile is refused
-    sign({ ...body, score: (state.score || {}).value }, () => { ui.capOpen = false; });
+    // the numbers the captain read: a typed score or time staff change meanwhile is refused
+    sign({ ...body, score: (state.score || {}).value, time_seconds: (state.result || {}).time_seconds }, () => { ui.capOpen = false; });
   }
 
   async function unsignCaptain() {

@@ -167,9 +167,12 @@ class JudgeSignView(JudgeJsonView):
         # a hand-typed score has its time on the run, not in the log
         if not flow.hand_scored(run, log, bundle.flow_inputs(self.judge_stage)):
             flow.require_time(run, log)
-        elif body.get("role") == "captain" and body.get("score", run.score) != run.score:
+        elif body.get("role") == "captain" and any(
+            body.get(name, getattr(run, name)) != getattr(run, name)
+            for name in ("score", "time_seconds")
+        ):
             raise flow.JudgeError(
-                "score_changed", "The score was changed. Check the new one, then sign."
+                "score_changed", "The score or time was changed. Check the new one, then sign."
             )
         signing.sign(run, body)
         return self.ok(signatures=signing.dump_all(run))
