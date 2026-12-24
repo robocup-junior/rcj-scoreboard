@@ -699,8 +699,8 @@ EXCEPTIONS: dict[str, Rule] = {
         "the caller is a team contact, linked referee, or an organizer/staff account eligible to run a calendar item",
     ),
     "tournament:my_matches_calendar": Rule(
-        lambda c, w: c.referee_linked or "rescue.judge" in c.roles,
-        "the caller is a referee or holds the Rescue judge role (404 for everyone else, organizers too)",
+        lambda c, w: c.referee_linked,
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
     # The old "My matches" address: a redirect to My schedule, which gates the page, for whoever

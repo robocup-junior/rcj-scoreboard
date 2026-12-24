@@ -234,9 +234,9 @@ def load_bundled_templates(only: str = "") -> int:
     return written
 
 
-def template_for(rule_set: RescueRuleSet):
+def template_for(rule_set: RescueRuleSet, *, load: bool = True):
     """The judge screen template that matches ``rule_set`` (league type, year, variant), loading the
-    bundled templates when none does yet; None when no template matches."""
+    bundled templates when none does yet (``load``); None when no template matches."""
     from rescue.judge.models import RescueJudgeScreenTemplate
 
     if rule_set.kind != RescueRuleSet.Kind.STANDARD:
@@ -255,7 +255,7 @@ def template_for(rule_set: RescueRuleSet):
         ).values_list("name", flat=True)
     )
     for name in bundled:
-        if name not in have:  # never rewrites a row a site admin edited
+        if load and name not in have:  # never rewrites a row a site admin edited
             load_bundled_templates(only=name)
     template = rows.filter(name__in=bundled).first() or rows.first()
     return template

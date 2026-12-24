@@ -459,6 +459,11 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         if "status" in self.changed_data:
             # Leave the data consistent for the state moved to, as the bulk action does (a result
             # cleared in the form but not the raw score or judge log, the no-show marker).
+            if (
+                self.initial.get("status") == RescueRun.Status.SCORED
+                and self.instance.status == RescueRun.Status.RUNNING
+            ):
+                _keep_typed_score(self.stage, self.instance)
             status_change(self.instance, self.instance.status, save=False)
         elif self.instance.status == RescueRun.Status.NO_SHOW:
             set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
@@ -467,7 +472,6 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         # The captain signed for the score that stood then; a new one needs their answer again.
         if (
             self.instance.pk
-            and self.instance.status == RescueRun.Status.SCORED
             and not is_submitted(self.instance)
             and {"score", "time_seconds", "adjustment"} & set(self.changed_data)
         ):
@@ -477,6 +481,19 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
                 role=RunSignature.Role.CAPTAIN,
             )
         return super().save(commit=commit)
+
+
+def _keep_typed_score(stage, run) -> None:
+    """A Scored run staff move back to Running keeps its typed score on the judge pages."""
+    from rescue.judge import bundle, flow
+    from rescue.rules.service import NoRuleSet
+
+    try:
+        flow_inputs = bundle.flow_inputs(stage)
+    except NoRuleSet:
+        return
+    if flow.typed_score(run, flow_inputs):
+        run.judge_log = {**(run.judge_log or {}), "hand_scored": True}
 
 
 #: Schedule-mode choices for the generator (the names are the source CMS's, ``games_bulk.js``):

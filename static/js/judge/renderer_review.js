@@ -196,8 +196,8 @@
 
   function timeGroup(ctx) {
     const { b, s } = ctx;
-    // A locked run's log may hold no time (a No show, a typed time): the stored result does.
-    const secs = ctx.design ? 252 : (s.clock || {}).seconds ?? (ctx.run.locked ? (s.result || {}).time_seconds : null);
+    // The log may hold no time (a No show, a typed score that stands): the result does.
+    const secs = ctx.design ? 252 : (s.clock || {}).seconds ?? (s.result || {}).time_seconds;
     return group(ctx, "time", "Time", (open) => {
       const mark = badge(corrected(ctx, ["clock", "seconds"]));
       if (open && !ctx.design) return `<div class="rj-row"><input type="text" class="rj-input rj-time-in" data-in="time" data-fk="time" value="${ctx.mmss(secs || 0)}" inputmode="numeric" aria-label="Run time, mm:ss"><span class="rj-note">mm:ss${b.limit != null ? `, at most ${ctx.mmss(b.limit)}` : ""}</span> ${mark}</div>`;

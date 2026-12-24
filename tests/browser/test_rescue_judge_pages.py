@@ -226,6 +226,20 @@ def test_a_clock_started_offline_is_kept_and_sent_after_a_reload(page, judged):
     assert saved(judged.refresh())["clock"]["started_ms"]
 
 
+@pytest.mark.console_errors_ok("the save is made to fail while offline")
+def test_unsent_entries_that_lost_to_another_tablet_are_said_not_kept(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.route("**/judge/draft/", lambda route: route.abort())
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.locator(".rj-sync")).to_contain_text("retrying")
+    other = {**FRESH, "events": [{"seq": 1, "label": "Other tablet", "at": "other"}]}
+    assert judged.put(other).status_code == 200
+    page.unroute("**/judge/draft/")
+    page.reload()
+    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
+
+
 def test_a_score_reply_waits_while_a_button_is_held_down_so_the_tap_is_not_lost(page, judged):
     held = []
     page.route("**/judge/preview/", lambda route: held.append(route))

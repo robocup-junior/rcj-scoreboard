@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from django.contrib import messages
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -129,7 +129,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             raise Http404 from None
         action = request.POST.get("action")
         if action != "update" or row.template is None:
-            raise Http404
+            return HttpResponseBadRequest()
         template = row.template
         try:
             posted = {k: request.POST.get(f"token_{k}", "") for k in ("screen", "rules")}

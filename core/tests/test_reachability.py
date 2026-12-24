@@ -123,6 +123,12 @@ UNLINKED: dict[str, str] = {
     "portal:cabinet_file": (
         "file download: linked from the team's Files page per file (templates/portal/files.html)"
     ),
+    **{
+        f"rescue:stage_run_judge_{name}": (
+            "image of the judge pages: its URL is in the page's JSON bundle and the script shows it"
+        )
+        for name in ("map_png", "team_photo", "robot_photo")
+    },
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:public_calendar": (
         "data feed: JSON of the read-only calendar on the dashboard and league page "

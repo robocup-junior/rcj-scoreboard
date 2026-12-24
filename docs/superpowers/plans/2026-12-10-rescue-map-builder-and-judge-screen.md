@@ -264,3 +264,7 @@ Spec: D151-D154. Code: `flow_eval.js` `stateGroup`/`drawnGroup`, `renderer_revie
 ## Round 25: main merged; stretches nobody can answer; Reached the end
 
 Spec: D155-D157. `origin/main` merged (no new Rescue migration; `0009_judge_screens` keeps its number; the old Line and Maze judge tests main had consolidated stay deleted with their pages). Code: `rescue/judge/stretch_checks.py`, `values.py` `exit_ticks` / `reached`, control `finished`, map fact `m_has_zone`, `points.py`. Limits: a stored rule layout saved by an earlier head of this branch has no `finished` control, so a no-zone map gets the Must fix there with no way to add it (none exists outside demos); the review's nit (an old stored layout still lists *The run ended here* in the designer) is left.
+
+## Round 26: review round 3 findings and the nightly sweep tests
+
+Spec: D162. The sweep files (`core/tests/test_access_matrix.py`, `test_archive_lock.py`, `test_choosers_are_picklists.py`, `test_reachability.py`, `-m sweep`) failed on the branch and only run nightly on main: run them when adding a route or a form. Changes they asked for: judge *Sign* refuses wrong URL ids before reading the body; a bad designer POST is a 400; an archived tournament loads no bundled judge screen template; the judge pages' three images are in `UNLINKED`.

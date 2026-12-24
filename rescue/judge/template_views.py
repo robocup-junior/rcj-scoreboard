@@ -31,7 +31,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from core.web.widgets import PickGroup
+from core.web.widgets import PickGroup, PickList
 from rescue.judge import (
     designer_state,
     flow_checks,
@@ -72,6 +72,7 @@ class FactsForm(ModelForm):
     class Meta:
         model = RescueJudgeScreenTemplate
         fields = ("name", "league_type", "year", "variant", "notes")
+        widgets = {"league_type": PickList(single=True, label="League")}
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())

@@ -36,6 +36,8 @@ def reopen(run, user, reason: str, flow_inputs=()) -> None:
     if len(reason) > REASON_MAX:
         raise flow.JudgeError("reason_long", f"The reason is too long (at most {REASON_MAX}).", 400)
     log = flow.current(run)
+    if flow.typed_score(run, flow_inputs):  # before the flow inputs are added below
+        log["hand_scored"] = True
     log.pop("submitted", None)
     # A finished run counts as advanced, also one an older page or staff scored without Advance:
     # without the mark and what Advance counts (Showed up) the correction would lose those points.

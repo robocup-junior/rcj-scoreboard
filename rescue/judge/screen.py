@@ -450,7 +450,10 @@ def new_for(stage):
     from rescue.judge.models import RescueJudgeScreen
     from rescue.rules.service import rule_set_for
 
-    template = library.template_for(rule_set_for(stage))
+    # An archived tournament is read-only, even to a GET: it loads no bundled template either.
+    template = library.template_for(
+        rule_set_for(stage), load=not stage.league.tournament.is_archived
+    )
     row = RescueJudgeScreen(stage=stage)
     targets = targets_for(stage)
     _apply(row, template, targets)

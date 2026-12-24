@@ -120,6 +120,55 @@ def test_reopening_a_run_scored_without_advance_counts_it_as_advanced(client):
     assert saved(world.refresh())["start"]["advanced"] is True
 
 
+def staff_edit(client, world, **changes):
+    """The host saves the run form with ``changes``."""
+    stage = world.stage
+    url = reverse(
+        "rescue:stage_run_edit",
+        kwargs={
+            "slug": world.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": world.run.pk,
+        },
+    )
+    run = world.refresh()
+    client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
+    data = {
+        "round": run.round_id or "",
+        "team": run.team_id,
+        "field": run.field_id or "",
+        "map": run.map_id,
+        "status": run.status,
+        "score": run.score,
+        "time_seconds": run.time_seconds,
+        "adjustment": 0,
+        "version": client.get(url).context["run_version"],
+        **changes,
+    }
+    assert client.post(url, data).status_code == 302
+    client.force_login(world.judge)
+
+
+@pytest.mark.parametrize("back", ["reopen", "staff"])
+def test_a_typed_never_submitted_score_survives_going_back_to_running(client, back):
+    world = JudgedRun(client, status=RescueRun.Status.SCORED, score=120, raw_score=120)
+    if back == "reopen":
+        client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
+        client.post(reopen_url(world), {"reason": "x"})
+        client.force_login(world.judge)
+    else:
+        staff_edit(client, world, status=RescueRun.Status.RUNNING)
+    assert world.refresh().status == RescueRun.Status.RUNNING
+    world.sign_both()
+    # a new score on a Running run needs the captain's answer again
+    staff_edit(client, world, score=90)
+    assert not RunSignature.objects.filter(run=world.run, role=RunSignature.Role.CAPTAIN).exists()
+    world.sign_both()
+    assert world.post("submit", {"log": {"v": 2}}).status_code == 200
+    assert world.refresh().score == 90
+
+
 def test_disputed_is_read_from_the_captains_row_for_the_run_page_and_the_runs_list(client):
     world = submitted(client, disagree=True)
     client.force_login(world.host)

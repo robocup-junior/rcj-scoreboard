@@ -89,6 +89,13 @@ def hand_scored(run, log: dict, flow_inputs) -> bool:
     return bool(scored) and not any(_has_entries(side, flow_inputs) for side in (stored, log))
 
 
+def typed_score(run, flow_inputs) -> bool:
+    """A finished run the judge never submitted nor entered anything for: its score was typed, so
+    it is marked ``hand_scored`` when it goes back to Running."""
+    log = current(run)
+    return "submitted" not in log and not _has_entries(log, flow_inputs)
+
+
 def _has_entries(side: dict, flow_inputs) -> bool:
     """Whether the judge entered anything in the log ``side``: what an Undo leaves (empty
     containers) is nothing; No is an answer."""

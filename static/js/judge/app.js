@@ -58,6 +58,7 @@
   state.selected_row = null;
   state.floor = 0;
   state.signatures = run.signatures || {};
+  if (events.lost) ask({ title: "Entries not kept", body: "Another tablet or tab saved other entries for this run, so this tablet's unsent entries were not kept. Check the run.", ok: "OK", cancel: false });
   state.result = run.result || null;
   state.score = { value: run.result ? run.result.score : null, pending: false };
   state.ui = { edit: {}, asking: null, judgeName: (run.signatures.judge || {}).name || "", capLeft: 60 };
