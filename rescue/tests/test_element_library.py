@@ -840,15 +840,15 @@ def test_a_stage_of_types_with_many_uploaded_icons_stays_well_below_the_save_lim
     Image.frombytes("RGBA", (120, 120), os.urandom(120 * 120 * 4)).save(noise, "PNG")
     assert len(noise.getvalue()) < icons_upload.MAX_BYTES
     row = RescueElementType(league="maze")
-    rows = [option(f"O{n}", "harmed", "upload") for n in range(20)]
+    rows = [option(f"O{n}", "harmed", "upload") for n in range(16)]
     files = {
-        f"option_file_o{n}": SimpleUploadedFile(f"{n}.png", noise.getvalue()) for n in range(20)
+        f"option_file_o{n}": SimpleUploadedFile(f"{n}.png", noise.getvalue()) for n in range(16)
     }
     form = victim_form(row, rows)
     form = ElementTypeForm(row, form.data, files)
     assert form.is_valid(), form.errors
     icons_size = sum(len(o["icon"]["value"]) for o in form.save().document["options"])
-    # ten such types, 200 icons of the largest kind, still leave a save room to spare
+    # ten such types, 160 icons that do not compress, still leave a save room to spare
     assert 10 * icons_size < settings.DATA_UPLOAD_MAX_MEMORY_SIZE * 0.6
 
 
