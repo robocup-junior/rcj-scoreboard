@@ -28,8 +28,6 @@ from django.utils import timezone
 from core.publish import items as publish_items
 from core.roles import Cap  # noqa: F401
 
-DEFAULT_SHORT_NOTICE_MINUTES = 60
-
 
 @dataclass(frozen=True)
 class Waiting:
@@ -86,12 +84,6 @@ class PublishBar:
         if self.urgent_minutes is not None:
             text += f" (starts in {self.urgent_minutes} min)"
         return text
-
-
-def short_notice_minutes(tournament) -> int:
-    """The tournament's short-notice warning (P-S16a); 60 until that field is forward."""
-    template = getattr(tournament, "schedule_template", None)
-    return getattr(template, "short_notice_minutes", DEFAULT_SHORT_NOTICE_MINUTES)
 
 
 def match_changes(tournament, league_ids):
@@ -246,7 +238,8 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
         start = bar.urgent.start
         if start is not None:
             bar.urgent_when = f"{start.astimezone(tz):%a %H:%M %Z}"
-            if now <= start <= now + dt.timedelta(minutes=short_notice_minutes(tournament)):
+            limit = dt.timedelta(minutes=tournament.schedule_template.short_notice_minutes)
+            if now <= start <= now + limit:
                 bar.urgent_minutes = int((start - now).total_seconds() // 60)
     calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
     bar.review_url = f"{calendar}?{urlencode(query)}"

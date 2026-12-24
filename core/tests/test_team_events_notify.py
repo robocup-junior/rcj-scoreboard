@@ -9,7 +9,7 @@ pytest.importorskip("core.notifications.items")  # needs #184
 from django.urls import reverse
 
 from core.fields.locations import room
-from core.models import OutboundEmail, TeamEvent
+from core.models import NotifiedItemState, OutboundEmail, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
 from core.notifications.render import render_delivery
@@ -56,13 +56,13 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         plan(world, at(13, 30))
         assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
-    with facet("a reminder reads by kind with the place, never the staff note", world):
+    with facet("a reminder has the name, the start and the place, never the staff note", world):
         make(world)
         plan(world, at(8))  # baseline
         plan(world, at(13, 30))
         (reminder,) = deliveries("reminder")
-        assert reminder.subject == "Reminder: Interview in 30 minutes, Room B"
-        assert reminder.payload["lines"] == ["Interview in 30 minutes, Room B."]
+        assert reminder.subject == "Reminder: Interview at Thu 14 Mar 14:00 UTC"
+        assert reminder.payload["lines"] == ["Interview, Thu 14 Mar 14:00 UTC, Room B."]
         assert SECRET not in str(reminder.payload) and SECRET not in reminder.subject
         # An archived tournament plans nothing more.
         world.tournament.is_archived = True
@@ -77,7 +77,7 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         assert not deliveries("reminder")
         plan(world, at(13, 45))
         (reminder,) = deliveries("reminder")
-        assert reminder.subject == "Reminder: Interview in 15 minutes, Room B"
+        assert reminder.subject == "Reminder: Interview at Thu 14 Mar 14:00 UTC"
 
 
 @pytest.mark.sweep
@@ -134,6 +134,24 @@ def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings)
         assert notice.payload["lines"][0].startswith("Cancelled: Interview")
         plan(world, at(13, 30))
         assert not deliveries("reminder")
+
+
+def test_a_changed_end_is_told_but_not_to_a_state_from_before_ends_were_tracked(world):
+    row = make(world)
+    plan(world, at(8))
+    state = NotifiedItemState.objects.get()
+    for fp in (state.notified_fp, state.current_fp):
+        fp.pop("end", None)
+    state.save()
+    plan(world, at(8, 1))
+    plan(world, at(8, 12))
+    assert not deliveries("change")
+    row.ends_at = at(16)
+    row.save()
+    plan(world, at(9))
+    plan(world, at(9, 11))
+    (line,) = deliveries("change").get().payload["lines"]
+    assert line.endswith("Ends: Thu 14 Mar 14:15 UTC → Thu 14 Mar 16:00 UTC")
 
 
 def test_publish_counts_and_the_confirm_page(client, world):
@@ -228,7 +246,7 @@ def test_staff_running_an_event_are_items_get_reminders_and_changes_by_their_opt
         reminders = {d.to_email: d for d in deliveries("reminder")}
         assert set(reminders) == {"a@example.test", "ref@example.test", "vol@example.test"}
         mine = reminders["ref@example.test"]
-        assert mine.for_referee and mine.subject == "Reminder: Interview in 30 minutes, Room B"
+        assert mine.for_referee and mine.subject == "Reminder: Interview at Thu 14 Mar 14:00 UTC"
         assert SECRET not in str(mine.payload) and "Alpha" not in str(mine.payload)
         row.fields.set([room(world.tournament, "Room C")])
         row.save()

@@ -39,6 +39,17 @@ def role_check(fn: Callable) -> Callable:
     return fn
 
 
+def extra_scopes(tournament, email: str) -> set[tuple[str, int]]:
+    """The seats ``AUDIENCE_SOURCES`` give an address here, whether or not it opted in."""
+    email = email.strip().lower()
+    return {
+        scope
+        for source in AUDIENCE_SOURCES
+        for found, scope in source(tournament)
+        if (found or "").lower() == email
+    }
+
+
 def has_extra_role(user, tournament) -> bool:
     return any(check(user, tournament) for check in ROLE_CHECKS)
 

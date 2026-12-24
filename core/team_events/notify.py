@@ -12,7 +12,7 @@ the whole competition, as of now):
   by the planner, so a first publish of 150 interview slots is one message per contact.
 * the reminders are the event's own item rule (``event:<pk>``) when it has one, else the reminder
   rules of its event category (``core.notifications.reminders``; an item rule ``event:<pk>`` adds fixed
-  times); the wording reads "Interview in 15 minutes, Room B".
+  times); the wording is that of any item: its name, its start and its place.
 * the people running an event (its linked referees, and referees linked to its accounts) get
   the same items on their own referee seat: a reminder and the same change lines ("when
   assigned to referee, to interview etc."). They need their own #184 opt-in, like anyone, and
@@ -32,7 +32,6 @@ from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.notifications.reminders_describe import scope_target
-from core.team_events.categories import attach_labels
 from core.team_events.display import published_view
 from core.team_events.models import SEAT_ROWS, VENUE_KINDS, TeamEvent
 
@@ -122,13 +121,14 @@ def team_event_items(tournament) -> list[Item]:
     team_ids = set().union(*(r.teams for r in reach.values()))
     league_of = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     items = []
-    events = published_view(attach_labels(tournament, events))
+    events = published_view(events)
     for event in events:
         # Category changes take effect at Publish, including becoming a venue-only item.
         if event.kind in VENUE_KINDS:
             continue
         fp = {
             "start": event.starts_at.isoformat(),
+            "end": event.ends_at.isoformat(),
             "field": event.place_label,
             "name": event.name,
             "status": event.status,
@@ -172,7 +172,6 @@ def team_event_items(tournament) -> list[Item]:
                     fp=fp,
                     finished=event.ends_at < now,
                     cancelled=event.is_cancelled,
-                    extra={"kind_label": event.get_kind_display()},
                     public=event.public,
                     category=event.kind,
                     discipline=discipline,

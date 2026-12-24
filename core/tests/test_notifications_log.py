@@ -193,6 +193,50 @@ def test_lookup_explains_each_reason_and_shows_tracked_items(client, world):
     assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %-d %b %H:%M} JST" in html
 
 
+def test_lookup_finds_staff_and_the_items_of_custom_contact_kinds(client, world):
+    import datetime as dt
+
+    from django.utils import timezone
+
+    from core import audience as aud
+    from core.models import TeamEvent
+    from core.team_events.writes import publish_events
+    from core.teams import contact_kinds
+
+    tournament, email = world.tournament, "staff@example.test"
+    contact_kinds.add_kind(tournament, "Coach")
+    world.soccer.contacts.create(email="coach@example.test", kind="coach")
+    optins.record_optin(tournament, "coach@example.test", source="host")
+    staff = make_caller("soccer.committee", tournament)
+    staff.email = email
+    staff.save(update_fields=["email"])
+    start = timezone.now() + dt.timedelta(hours=5)
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Coaches meeting",
+        kind="interview",
+        starts_at=start,
+        ends_at=start + dt.timedelta(hours=1),
+        audience=aud.from_values(["s:teams:soccer", "c:soccer:coach", f"u:{staff.pk}"], tournament),
+    )
+    publish_events(tournament, [event])
+
+    def lookup(role, address):
+        login(client, role, world)
+        return client.get(world.lookup, {"email": address})
+
+    assert lookup("host", email).context["reasons"] == [
+        "They have not opted in: nobody recorded their consent."
+    ]
+    optins.record_optin(tournament, email, source="self")
+    response = lookup("host", email)
+    assert response.context["reasons"] == []
+    assert [row["title"] for row in response.context["rows"]] == ["Coaches meeting"]
+
+    response = lookup("soccer.committee", "coach@example.test")
+    assert [row["title"] for row in response.context["rows"]] == ["Coaches meeting"]
+
+
 def test_lookup_stays_inside_the_committees_scope(client, world):
     import datetime as dt
 

@@ -710,7 +710,7 @@ def step_panel(tournament, level: dict, category: str) -> dict:
     names = _names(tournament)
     labels = category_labels(tournament)
     if category not in labels:
-        raise PanelError("Choose an calendar item category.")
+        raise PanelError("Choose a calendar item category.")
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
     all_items = _counted_items(tournament)

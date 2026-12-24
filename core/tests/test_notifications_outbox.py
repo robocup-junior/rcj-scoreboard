@@ -2,6 +2,7 @@
 
 import datetime
 import smtplib
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.core import mail
@@ -233,6 +234,8 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
     def boom(self, *a, **k):
         raise smtplib.SMTPException("down")
 
+    tourney.timezone = "Asia/Tokyo"
+    tourney.save(update_fields=["timezone"])
     delivery = queue(tourney)
     now = timezone.now()
     with monkeypatch.context() as patch:
@@ -243,6 +246,8 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
             assert result.retried == 1 and delivery.status == "queued"
             assert delivery.attempts == attempt
             assert delivery.send_after == now + datetime.timedelta(minutes=wait)
+            local = delivery.send_after.astimezone(ZoneInfo("Asia/Tokyo"))
+            assert f"trying again at {local:%a %-d %b %H:%M} JST." in delivery.reason
             now = delivery.send_after
         result = outbox.drain(now)
     delivery.refresh_from_db()

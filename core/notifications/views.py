@@ -46,7 +46,13 @@ from core.models import (
 )
 from core.notifications import optin as optins
 from core.notifications import reminders
-from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
+from core.notifications.audience import (
+    audience,
+    enable_counts,
+    extra_scopes,
+    follows_on,
+    has_extra_role,
+)
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
 from core.people.models import Person
@@ -351,13 +357,13 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 
     def _row_in_scope(self, state, visible_teams: set[int]) -> bool:
         """A tracked item shows to a committee only through its own sport: a team item of a
-        league it may mail (to the whole team, or only its members or mentors), a referee item
+        league it may mail (to the whole team, or only its contacts of one kind), a referee item
         with ``referees.manage``."""
         scope = (state.current_fp or state.notified_fp or {}).get("_scope") or ()
         if len(scope) != 2:
             return False
         kind, pk = scope
-        if kind in ("team", "team_member", "team_mentor"):
+        if kind == "team" or kind.startswith("team_"):
             return pk in visible_teams
         return kind == "referee" and self.sees_referees()
 
@@ -401,6 +407,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         recipient = (
             audience(self.tournament, conf=conf).get(email) if self.staff.everything else None
         )
+        seats = extra_scopes(self.tournament, email) if self.staff.everything else set()
         can_view_consent = self.staff.everything or bool(teams) or bool(referees)
         optin = None
         if can_view_consent:
@@ -410,10 +417,14 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         reasons = []
         if conf is None or not conf.enabled:
             reasons.append("Notifications are switched off for this tournament.")
-        if not teams and not referees and not follows:
+        if not teams and not referees and not follows and not seats:
             reasons.append(
-                "This address is not a team contact or an active referee sign-in in this "
-                "tournament (a removed contact or inactive referee stops getting messages)."
+                "This address is not a team contact, an active referee sign-in or a staff or "
+                "volunteer account in this tournament (a removed contact or inactive referee "
+                "stops getting messages)."
+                if self.staff.everything
+                else "This address is not a team contact or referee in your part of the "
+                "tournament. It may have another role that only a host can look up."
             )
         if (
             follows
@@ -455,6 +466,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             teams=teams,
             referees=referees,
             follows=follows,
+            staff_account=any(kind == "user" for kind, _ in seats),
             optin=optin,
             preferences=recipient.optin if recipient else optin,
             can_view_consent=can_view_consent,

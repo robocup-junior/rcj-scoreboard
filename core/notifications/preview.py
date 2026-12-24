@@ -19,9 +19,7 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
-from core.notifications.audience import audience
-from core.notifications.items import all_items
-from core.notifications.outbox import _drop_reason
+from core.notifications.outbox import TournamentReads, _drop_reason
 from core.notifications.planner import fmt_when, plan_tournament, tournament_tz
 
 SHOWN = 5  # subjects named in the confirmation
@@ -55,12 +53,11 @@ def _plans(tournament, now, conf):
 def _eligible_queued(tournament, now, conf, rows):
     if conf is None or not conf.enabled or not rows:
         return {}
-    recipients = audience(tournament, conf=conf)
-    items = {item.key: item for item in all_items(tournament)}
+    reads = TournamentReads()
     ready = {}
     for original in rows:
         delivery = deepcopy(original)
-        if not _drop_reason(delivery, now, conf=conf, recipients=recipients, items=items):
+        if not _drop_reason(delivery, now, reads, conf=conf):
             ready[delivery.pk] = delivery
     return ready
 

@@ -242,7 +242,7 @@ def rescue_runs(tournament, *, drafts: bool = False):
         runs = runs.filter(stage__status=Stage.Status.DRAFT)
     else:
         runs = runs.exclude(stage__status=Stage.Status.DRAFT)
-    return runs.select_related("field", "round", "stage")
+    return runs.select_related("field", "round", "stage", "team")
 
 
 def rescue_run_item(run) -> Item:
@@ -257,6 +257,7 @@ def rescue_run_item(run) -> Item:
             "start": _iso(run.start_time),
             "field": run.field.name,
             "round": run.round.name if run.round else "",
+            "team": run.team.name,
             "status": run.status,
         },
         finished=run.status in RescueRun.FINISHED_STATUSES,

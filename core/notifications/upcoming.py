@@ -18,7 +18,7 @@ from django.conf import settings
 
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
-from core.notifications.planner import fmt_when, plan_tournament, short_notice_minutes
+from core.notifications.planner import fmt_when, plan_tournament
 
 HORIZON = datetime.timedelta(days=7)
 
@@ -124,8 +124,10 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
     return rows
 
 
-def mailing_rows(mailings, tz) -> list[MailRow]:
-    mailings = list(mailings)
+def mailing_rows(tournament, mailings, tz) -> list[MailRow]:
+    from core.mail.recipients import People
+
+    mailings, people = list(mailings), People(tournament)
     recipient_team_ids = {
         r["team_id"] for mailing in mailings for r in mailing.fixed_recipients if r.get("team_id")
     }
@@ -134,7 +136,7 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
     )
     rows = []
     for mailing in mailings:
-        who = mailing.who
+        who = mailing.who(people)
         team_ids = {r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")}
         rows.append(
             MailRow(
@@ -165,7 +167,7 @@ def planned_rows(
     conf = getattr(tournament, "notification_settings", None)
     if conf is None or not conf.enabled:
         return []
-    warn = datetime.timedelta(minutes=short_notice_minutes(conf))
+    warn = datetime.timedelta(minutes=tournament.schedule_template.short_notice_minutes)
     team_leagues = dict(
         Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
     )

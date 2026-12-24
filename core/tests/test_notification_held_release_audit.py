@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
@@ -70,6 +71,8 @@ def test_explicit_held_release_records_the_actor_and_normal_planning_stays_unaud
     assert response.status_code == 302
     assert not OutboundEmail.objects.filter(to_email=EMAIL).exists()
     assert mail_audits.count() == before, "a capped release invents no action audit"
+    (said,) = get_messages(response.wsgi_request)
+    assert "not queued: change notices per hour reached" in said.message
 
     settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR = 6
     response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})

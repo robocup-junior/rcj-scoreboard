@@ -276,6 +276,10 @@ def after_publish(tournament) -> int:
     return queue_pending_welcomes(tournament)
 
 
+def _welcome_key(optin: NotificationOptIn) -> str:
+    return f"welcome:{optin.pk}:{optin.opted_in_at:%s}"
+
+
 def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundEmail | None:
     """Queue the one welcome mail of a host-recorded opt-in; ``None`` if not due or queued.
 
@@ -287,11 +291,16 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
         return None  # sent when notifications are switched on (queue_pending_welcomes)
     if not force and not has_published_anything(optin.tournament_id):
         return None  # sent at the first publish (after_publish)
+    return _create_welcome(optin)
+
+
+def _create_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
+    """The row of a welcome mail that is due; ``None`` if there is one already."""
     # Team-scoped like every notification: committees see the welcome mail of their contacts.
     teams, is_referee = _contact_teams_and_referee(optin)
     sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
     delivery, created = OutboundEmail.objects.get_or_create(
-        dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
+        dedupe_key=_welcome_key(optin),
         defaults={
             "tournament_id": optin.tournament_id,
             "to_email": optin.email,
@@ -316,20 +325,26 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
 def queue_pending_welcomes(tournament) -> int:
     """At enabling and at a publish: the welcome mails of every active host-recorded opt-in
     that has none yet (each is queued once, whatever the number of calls)."""
-    count = 0
-    for optin in NotificationOptIn.objects.filter(
-        tournament=tournament, opted_out_at__isnull=True
-    ).exclude(source=Source.SELF):
-        count += queue_welcome(optin) is not None
-    return count
-
-
-def welcome_sent(optin: NotificationOptIn) -> bool:
-    return OutboundEmail.objects.filter(
-        tournament_id=optin.tournament_id,
-        kind=OutboundEmail.Kind.WELCOME,
-        dedupe_key__startswith=f"welcome:{optin.pk}:",
-    ).exists()
+    if not (
+        NotificationSettings.objects.filter(tournament=tournament, enabled=True).exists()
+        and has_published_anything(tournament.pk)
+    ):
+        return 0
+    waiting = {
+        _welcome_key(optin): optin
+        for optin in NotificationOptIn.objects.filter(
+            tournament=tournament, opted_out_at__isnull=True
+        )
+        .exclude(source=Source.SELF)
+        .select_related("tournament")
+    }
+    # A publish calls this every time, and nearly always every welcome is queued already.
+    queued = OutboundEmail.objects.filter(dedupe_key__in=list(waiting)).values_list(
+        "dedupe_key", flat=True
+    )
+    for key in queued:
+        del waiting[key]
+    return sum(_create_welcome(optin) is not None for optin in waiting.values())
 
 
 def welcome_candidates(tournament) -> list[tuple[NotificationOptIn, bool]]:
@@ -339,7 +354,16 @@ def welcome_candidates(tournament) -> list[tuple[NotificationOptIn, bool]]:
         .exclude(source=Source.SELF)
         .order_by("email")
     )
-    return [(row, welcome_sent(row)) for row in rows]
+    # Any consent of the opt-in counts, so match its id and not the whole ``_welcome_key``.
+    sent = {
+        int(key.split(":")[1])
+        for key in OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind=OutboundEmail.Kind.WELCOME,
+            dedupe_key__startswith="welcome:",
+        ).values_list("dedupe_key", flat=True)
+    }
+    return [(row, row.pk in sent) for row in rows]
 
 
 def send_welcomes(tournament, optin_ids=None) -> int:

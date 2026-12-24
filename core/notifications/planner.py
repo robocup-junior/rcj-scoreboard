@@ -10,15 +10,17 @@ Rules, in the order they run for one recipient:
    schedule is not reported as "changes".
 2. **Diff.** Each live item is compared with the last thing the person knew. A difference
    sets ``pending_since``; a difference that goes away again (a change and its revert)
-   clears it, so nothing is sent. Items that have started or finished produce nothing.
+   clears it, so nothing is sent. Items that have started or finished produce nothing; what
+   the person knew of a started item is kept until it is over, in case it is delayed.
 3. **Reminders** go out at ``start - lead`` (until the start), once per start time, ignoring
-   caps. A pending change to the same item is merged into the reminder.
+   caps. A pending change to the same item is merged into the reminder, unless that reminder
+   already went out (the item moved away and back): then it stays pending for step 4.
 4. **Change notices** are batched: due once the oldest pending change is ``batch_minutes``
    old, or at once when an item is about to start (urgent). A recipient at ``NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR`` keeps their
    changes pending for the next window. One message lists every pending item's final state.
 
 Nothing is planned for archived tournaments, switched-off tournaments, draft stages (the
-providers skip them) or outside the tournament dates. The planner writes only unaudited
+providers skip them) or outside ``_pass_tournaments``. The planner writes only unaudited
 tables. ``plan_recipient`` is pure (no writes) so the "Why wasn't I notified?" lookup can
 run the very same code.
 """
@@ -28,6 +30,7 @@ import datetime
 import hashlib
 import logging
 from dataclasses import dataclass, field
+from functools import cached_property
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -72,23 +75,9 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %-d %b %H:%M %Z")
 
 
-DEFAULT_SHORT_NOTICE_MINUTES = 60
-
-
-def short_notice_minutes(conf) -> int:
-    """The tournament's short-notice warning time (Scheduling settings), the one number the
-    batching skip, the warnings and the Outgoing mails "urgent" pill share."""
-    from django.core.exceptions import ObjectDoesNotExist
-
-    try:
-        return conf.tournament.schedule_template.short_notice_minutes
-    except ObjectDoesNotExist:
-        return DEFAULT_SHORT_NOTICE_MINUTES
-
-
 def _starts_within_urgent(start, now, conf) -> bool:
     return start is not None and start - now <= datetime.timedelta(
-        minutes=short_notice_minutes(conf)
+        minutes=conf.tournament.schedule_template.short_notice_minutes
     )
 
 
@@ -159,6 +148,16 @@ class TournamentContext:
     with_upcoming: bool = False
     rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
 
+    @cached_property
+    def reminder_keys(self) -> set[str]:
+        """The dedupe keys of every reminder already queued, read when a pass first merges a
+        change into a reminder: a reminder whose key is taken is not written again."""
+        return set(
+            OutboundEmail.objects.filter(
+                tournament=self.tournament, dedupe_key__startswith=f"rem:{self.tournament.pk}:"
+            ).values_list("dedupe_key", flat=True)
+        )
+
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
     found: dict[str, Item] = {}
@@ -181,31 +180,21 @@ NONE_YET = "none yet"
 CHANGED_SINCE = "Changed since your last notice"
 
 
-def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict | None]:
-    """``(line, change)`` for one pending item. ``line`` is the plain text. ``change`` is set
-    when values changed: ``{"item": "Opening ceremony, Fri 9 Apr 09:00", "rows": [{"label",
-    "old", "new"}]}``, which the HTML e-mail shows with the old value struck through and the
-    new one in bold. A new, cancelled or removed item is one sentence and has no ``change``."""
-    old, new, title = state.notified_fp, state.current_fp, state.title
-    if new is None:
-        return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)}).", None
-    when = fmt_when(new.get("start"), tz)
-    place = f", {new['field']}" if new.get("field") else ""
-    word = "Location" if state.item_key.startswith("event:") else "Field"
-    if old is None:
-        return f"New: {title}, {when}{place}.", None
-    if new.get("status") == "cancelled" and old.get("status") != "cancelled":
-        return f"Cancelled: {title} ({fmt_when(old.get('start'), tz)}).", None
+def _change_rows(item_key: str, old: dict, new: dict, tz: ZoneInfo) -> list[dict]:
+    """``[{"label", "old", "new"}]``: the changed facts of an item, as the person reads them."""
     rows = []
 
     def row(label, before, after):
         rows.append({"label": label, "old": before or NONE_YET, "new": after or NONE_YET})
 
+    if new.get("name") != old.get("name"):
+        row("Name", old.get("name"), new.get("name"))
     if new.get("start") != old.get("start"):
-        row("Time", fmt_when(old.get("start"), tz), when)
+        row("Time", fmt_when(old.get("start"), tz), fmt_when(new.get("start"), tz))
     if "end" in old and new.get("end") != old.get("end") and new.get("end"):
         row("Ends", old.get("end") and fmt_when(old["end"], tz), fmt_when(new["end"], tz))
     if new.get("field") != old.get("field"):
+        word = "Location" if item_key.startswith("event:") else "Field"
         row(word, old.get("field"), new.get("field"))
     if "opponent" in new and new.get("opponent") != old.get("opponent"):
         from core.notifications.items import display_opponent
@@ -216,13 +205,54 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict 
             before and display_opponent(before, bool(old.get("opponent_known"))),
             display_opponent(new["opponent"], bool(new.get("opponent_known"))),
         )
+    for key, label in (("home", "Home"), ("away", "Away")):
+        if new.get(key) != old.get(key):
+            row(label, old.get(key), new.get(key))
     if new.get("role") != old.get("role"):
         row("Your role", old.get("role"), new.get("role"))
     if new.get("round") != old.get("round"):
         row("Round", old.get("round"), new.get("round"))
+    # A run given to another team of the same person; a team's new name alone is no news to it.
+    if "team" in old and "team" in new and new.get("_scope") != old.get("_scope"):
+        row("Team", old["team"], new["team"])
+    return rows
+
+
+def _is_cancelled(fp: dict) -> bool:
+    return fp.get("status") == "cancelled"
+
+
+def _has_news(state: NotifiedItemState, tz: ZoneInfo) -> bool:
+    """Whether the item differs from what the person knows in something a notice can say.
+    The rest of a fingerprint (a run that started, the seat an event reaches them through)
+    is no change to them."""
+    old, new = state.notified_fp, state.current_fp
+    if old is None or new is None:
+        return True
+    return old != new and (
+        _is_cancelled(old) != _is_cancelled(new) or bool(_change_rows(state.item_key, old, new, tz))
+    )
+
+
+def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict | None]:
+    """``(line, change)`` for one pending item. ``line`` is the plain text. ``change`` is set
+    when values changed: ``{"item": "Opening ceremony, Fri 9 Apr 09:00", "rows": [{"label",
+    "old", "new"}]}``, which the HTML e-mail shows with the old value struck through and the
+    new one in bold. A new, cancelled, reinstated or removed item is one sentence and has no
+    ``change``."""
+    old, new, title = state.notified_fp, state.current_fp, state.title
+    if new is None:
+        return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)}).", None
+    when = fmt_when(new.get("start"), tz)
+    place = f", {new['field']}" if new.get("field") else ""
+    if old is None:
+        return f"New: {title}, {when}{place}.", None
+    if _is_cancelled(new) and not _is_cancelled(old):
+        return f"Cancelled: {title} ({fmt_when(old.get('start'), tz)}).", None
+    if _is_cancelled(old) and not _is_cancelled(new):
+        return f"Back on: {title}, {when}{place}.", None
+    rows = _change_rows(state.item_key, old, new, tz)
     item = f"{title}, {when}"
-    if not rows:
-        return f"{item}: details changed.", None
     lines = [item] + [f"{r['label']}: {r['old']} → {r['new']}" for r in rows]
     return "\n".join(lines), {"item": item, "rows": rows}
 
@@ -294,11 +324,10 @@ def plan_recipient(
         existed = key in states
         st = state_for(item)
         fingerprint = {**item.fp, "_scope": list(item.scope)}
-        # Existing Soccer fingerprints predate end times. Seed their baseline silently
-        # on first observation so deployment does not announce every existing match.
+        # Existing fingerprints predate end times. Seed their baseline silently on first
+        # observation so deployment does not announce every existing item.
         if (
             existed
-            and key.startswith(("soccer.match:", "soccer.assign:"))
             and st.notified_fp is not None
             and "end" not in st.notified_fp
             and "end" in fingerprint
@@ -309,8 +338,8 @@ def plan_recipient(
             st.notified_fp, st.pending_since = fingerprint, None
         elif not existed:
             st.notified_fp, st.pending_since = None, now
-        elif st.notified_fp == fingerprint:
-            st.pending_since = None
+        elif not _has_news(st, tz):
+            st.notified_fp, st.pending_since = fingerprint, None
         else:
             st.pending_since = st.pending_since or now
     for key, st in list(states.items()):
@@ -318,7 +347,13 @@ def plan_recipient(
             continue
         started = st.notified_fp and st.notified_fp.get("start")
         started = parse_datetime(started) if started else None
-        if key in items or st.notified_fp is None or (started and started <= now):
+        if key in items and not items[key].finished and st.notified_fp is not None:
+            # Started but not over: nothing is sent, and a later delay is a change of the
+            # time they know, not a new item.
+            if st.pending_since:
+                st.pending_since = None
+                touched[key] = st
+        elif key in items or st.notified_fp is None or (started and started <= now):
             plan.delete.append(st)  # finished, started, or never told and now gone
             del states[key]
         else:  # gone from the schedule: tell them once
@@ -460,27 +495,30 @@ def plan_recipient(
         # Reminders that fell due together (a late plan, a skipped pass) go out as one: the
         # closest to the start, so nobody gets "1 day before" an hour before.
         chosen_key = max(due, key=lambda point: point[1])[0]
+        reminder_key = fit_key(f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{stamp}:{chosen_key}")
+        sent |= {k for k, _ in due}
+        st.reminded_points = {"start": stamp, "sent": sorted(sent)}
+        st.reminded_for = item.start
+        merge_change = bool(st.pending_since) and want_changes
+        if merge_change and reminder_key in ctx.reminder_keys:
+            # Reminded of this start before the item moved away and back: that reminder is not
+            # sent twice, so the change goes out as a change notice.
+            plan.notes[key] = f"reminder already sent for {fmt_when(item.start, tz)}"
+            continue
         place = f", {item.fp['field']}" if item.fp.get("field") else ""
-        if item.extra.get("kind_label"):
-            # "Interview in 15 minutes, Room B": a non-game event reads by its kind.
-            minutes = max(int((item.start - now).total_seconds() // 60), 0)
-            lines = [f"{item.extra['kind_label']} in {minutes} minutes{place}."]
-            subject = f"Reminder: {item.extra['kind_label']} in {minutes} minutes{place}"
-        else:
-            lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
-            subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
+        lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
+        subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         types = [Kind.REMINDER]
         change_from, changes = st.notified_fp, None
-        if st.pending_since and want_changes:
+        if merge_change:
             line, change = _describe_change(st, tz)
             lines.append(f"{CHANGED_SINCE}: {line}")
             changes = [None, change and {**change, "lead": CHANGED_SINCE}]
             st.notified_fp, st.pending_since = st.current_fp, None
             types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
-        suffix = f":{chosen_key}"
         delivery = make(
             Kind.REMINDER,
-            f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
+            reminder_key,
             subject,
             lines,
             f"Coming up at {fmt_when(item.start, tz)}",
@@ -491,9 +529,6 @@ def plan_recipient(
         )
         if Kind.CHANGE in types:
             delivery.payload["change_from"] = change_from
-        sent |= {k for k, _ in due}
-        st.reminded_points = {"start": stamp, "sent": sorted(sent)}
-        st.reminded_for = item.start
         plan.notes[key] = f"reminder queued for {fmt_when(item.start, tz)}"
 
     # 4. change notices
@@ -723,13 +758,21 @@ class PlanningFailed(Exception):
 
 
 def _pass_tournaments(now):
+    """Every enabled, unarchived tournament from the first moment a reminder can be due (the
+    longest time before the start, or an earlier fixed time) to one day after its end."""
     candidates = Tournament.objects.filter(
         is_archived=False, notification_settings__enabled=True
     ).select_related("notification_settings")
     for tournament in candidates:
         today = now.astimezone(tournament_tz(tournament)).date()
-        slack = datetime.timedelta(days=1)
-        if not (tournament.start_date - slack <= today <= tournament.end_date + slack):
+        if today > tournament.end_date + datetime.timedelta(days=1):
+            continue
+        opens = tournament.start_date - datetime.timedelta(minutes=reminders.MAX_MINUTES)
+        if today < opens and not any(
+            when <= now
+            for rule in reminders.load_rules(tournament)
+            for when in reminders._at(rule.reminders)
+        ):
             continue
         yield tournament
 
@@ -751,8 +794,7 @@ def preview_all(now) -> tuple[list[OutboundEmail], str]:
 
 
 def plan_all(now=None) -> int:
-    """The pass's planner: every enabled, unarchived tournament within its dates (one day of
-    slack either side). Returns the number of deliveries queued."""
+    """The pass's planner, for ``_pass_tournaments``. Returns the number of deliveries queued."""
     now = now or timezone.now()
     queued = 0
     failed: list[str] = []

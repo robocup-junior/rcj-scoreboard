@@ -20,6 +20,7 @@ settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 import datetime
 import logging
 import secrets
+import time
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -66,6 +67,9 @@ RETRY_DELAYS = (
     datetime.timedelta(minutes=30),
 )
 MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+#: How long one build of a tournament's audience and items serves a pass, in seconds. Mail that
+#: goes out slowly must not use an opt-out or a schedule much older than this.
+READS_MAX_AGE = 30
 
 Status = OutboundEmail.Status
 Kind = OutboundEmail.Kind
@@ -197,7 +201,32 @@ def _claim(
     return claimed, blocked
 
 
-def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, items=None) -> str:
+class TournamentReads:
+    """The audience and the schedule items of each tournament in one pass, built once for all
+    its messages and again after ``READS_MAX_AGE``."""
+
+    def __init__(self):
+        self._built = {}
+
+    def _get(self, key, build):
+        built_at, value = self._built.get(key, (None, None))
+        if built_at is None or time.monotonic() - built_at > READS_MAX_AGE:
+            value = build()
+            self._built[key] = (time.monotonic(), value)
+        return value
+
+    def recipients(self, tournament, conf) -> dict:
+        return self._get(("audience", tournament.pk), lambda: audience(tournament, conf=conf))
+
+    def items(self, tournament) -> dict:
+        """``{key: Item}``; people who share an item share its key, and the first one stands."""
+        return self._get(
+            ("items", tournament.pk),
+            lambda: {item.key: item for item in reversed(all_items(tournament))},
+        )
+
+
+def _drop_reason(delivery: OutboundEmail, now, reads: TournamentReads, *, conf=None) -> str:
     """Check fresh delivery state, or an explicit read-only preview configuration."""
     tournament = (
         conf.tournament if conf is not None else Tournament.objects.get(pk=delivery.tournament_id)
@@ -229,9 +258,9 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
     if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
-        if recipients is None:
-            recipients = audience(tournament, conf=conf)
-        recipient = recipients.get((delivery.to_email or "").strip().lower())
+        recipient = reads.recipients(tournament, conf).get(
+            (delivery.to_email or "").strip().lower()
+        )
         if recipient is None:
             return "The recipient has opted out or no longer has a notification role."
         if delivery.kind == Kind.WELCOME:
@@ -244,13 +273,7 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
             if delivery.item_key and (
                 delivery.kind == Kind.REMINDER or "item_fp" in delivery.payload
             ):
-                item = (
-                    items.get(delivery.item_key)
-                    if items is not None
-                    else next(
-                        (i for i in all_items(tournament) if i.key == delivery.item_key), None
-                    )
-                )
+                item = reads.items(tournament).get(delivery.item_key)
                 if item is None or item.cancelled or item.finished:
                     return "The reminder's item is no longer on the schedule."
                 expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
@@ -267,7 +290,7 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
 
 def _refresh_waiting_reminder(delivery, item, tournament):
     """Update an unsent same-start reminder instead of losing its consumed reminder point."""
-    from core.notifications.planner import CHANGED_SINCE, _describe_change, fmt_when
+    from core.notifications.planner import CHANGED_SINCE, _describe_change, _has_news, fmt_when
 
     payload = dict(delivery.payload)
     tz = tournament_tz(tournament)
@@ -284,11 +307,14 @@ def _refresh_waiting_reminder(delivery, item, tournament):
         )
         delivery.subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"[:255]
         payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
-    if Kind.CHANGE in delivery.types:
-        previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
-        state = NotifiedItemState(
-            title=item.title, item_key=item.key, notified_fp=previous, current_fp=item.fp
-        )
+    state = NotifiedItemState(
+        title=item.title,
+        item_key=item.key,
+        notified_fp=payload["change_from"] if "change_from" in payload else payload["item_fp"],
+        current_fp={**item.fp, "_scope": scope},
+    )
+    # A change taken back while the reminder waited is no longer said.
+    if Kind.CHANGE in delivery.types and _has_news(state, tz):
         line, change = _describe_change(state, tz)
         if Kind.REMINDER in delivery.types:  # as the planner wrote it
             line = f"{CHANGED_SINCE}: {line}"
@@ -390,8 +416,10 @@ def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
     OutboundEmail.objects.filter(pk=mail.pk, status__in=only).update(**fields)
 
 
-def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None:
-    if reason := _drop_reason(mail, now):
+def _send_one(
+    mail: OutboundEmail, connection, now, result: DrainResult, reads: TournamentReads
+) -> None:
+    if reason := _drop_reason(mail, now, reads):
         fields = {"status": Status.DROPPED, "reason": reason}
         with transaction.atomic():
             if (
@@ -456,13 +484,16 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         )
         result.sent += 1
     elif mail.attempts < MAX_ATTEMPTS:
-        wait = _retry_delay(mail.attempts)
+        from core.notifications.planner import fmt_when
+
+        again = now + _retry_delay(mail.attempts)
         _finish(
             mail,
             only=settled,
             status=Status.QUEUED,
-            send_after=now + wait,
-            reason=f"Sending failed (attempt {mail.attempts}); trying again at {(now + wait):%H:%M} UTC.",
+            send_after=again,
+            reason=f"Sending failed (attempt {mail.attempts}); trying again at "
+            f"{fmt_when(again, tournament_tz(mail.tournament))}.",
         )
         result.retried += 1
     else:
@@ -647,8 +678,9 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
         result.requeued_stale = _requeue_stale(now)
     claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
     result.blocked = blocked
+    reads = TournamentReads()
     if dry_run:
-        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]
+        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now, reads)]
         result.would_send = [d.pk for d in eligible if d.pk is not None]
         result.would_send_new = sum(d.pk is None for d in eligible)
         return result
@@ -658,7 +690,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
     try:
         for delivery in claimed:
             try:
-                _send_one(delivery, connection, now, result)
+                _send_one(delivery, connection, now, result, reads)
             except Exception:
                 logger.exception("Notification %s could not be sent", delivery.pk)
                 will_retry = delivery.attempts < MAX_ATTEMPTS

@@ -164,3 +164,23 @@ def test_refreshing_a_mixed_reminder_keeps_its_original_change_baseline(monkeypa
     assert changed.startswith("Changed since your last notice: ")
     assert reminder.payload["parts"][1]["change"]["lead"] == "Changed since your last notice"
     assert "Table updated" in mail.outbox[0].body
+
+
+def test_a_change_taken_back_while_its_reminder_waits_is_left_out(monkeypatch):
+    world = _world(monkeypatch)
+    plan_tournament(world.tournament, at(8))
+    field = world.match.field
+    world.match.field = FieldFactory(tournament=world.tournament, name="Table updated")
+    world.match.save(update_fields=["field"])
+    plan_tournament(world.tournament, at(13, 30))
+    reminder = OutboundEmail.objects.get(kind="reminder")
+    assert reminder.types == ["reminder", "change"]
+    world.match.field = field
+    world.match.save(update_fields=["field"])
+
+    assert outbox.drain(at(13, 31)).sent == 1
+
+    reminder.refresh_from_db()
+    assert reminder.types == ["reminder"]
+    (line,) = reminder.payload["lines"]
+    assert field.name in line

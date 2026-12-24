@@ -14,7 +14,7 @@ from core.models import (
     OutboundEmail,
 )
 from core.notifications import optin as optins
-from core.notifications.planner import fmt_when, plan_all
+from core.notifications.planner import _describe_change, _has_news, fmt_when, plan_all
 from core.notifications.render import render_delivery
 from core.tests.factories import (
     FieldFactory,
@@ -270,6 +270,70 @@ def test_late_changes_wait_for_the_window_unless_they_are_urgent(world):
     assert deliveries("change").count() == 3  # now within the window: urgent
 
 
+def test_a_move_back_to_a_start_already_reminded_about_is_still_told(world):
+    plan(world, at(8))
+    plan(world, at(13, 31))  # reminded of 14:00
+    move(world, 14, 5)
+    plan(world, at(13, 36))
+    assert deliveries("reminder").count() == 2 and not deliveries("change")
+    move(world, 14)
+    plan(world, at(13, 40))
+    plan(world, at(13, 41))
+    assert deliveries("reminder").count() == 2
+    (line,) = deliveries("change").get().payload["lines"]
+    assert re.search(r"Time: .*14:05 UTC → .*14:00 UTC", line)
+
+
+def test_a_match_delayed_after_its_start_is_a_change_of_the_time_people_know(world):
+    set_short_notice(world, 0)
+    plan(world, at(8))
+    plan(world, at(13, 31))
+    other = FieldFactory(tournament=world.tournament, name="Table 9")
+    raw(Match.objects.filter(pk=world.match.pk)).update(field=other)
+    plan(world, at(13, 55))  # collected until 14:05, when the match has started
+    plan(world, at(14, 6))
+    assert not deliveries("change"), "a started item gives nothing"
+    move(world, 15)
+    plan(world, at(14, 7))
+    plan(world, at(14, 17))
+    (line,) = deliveries("change").get().payload["lines"]
+    assert re.search(r"Time: .*14:00 UTC → .*15:00 UTC", line)
+    assert "Field: Table 3 → Table 9" in line
+
+
+@pytest.mark.parametrize(
+    ("item_key", "old", "new", "expected"),
+    [
+        (
+            "soccer.match:1:2",
+            {"status": "cancelled"},
+            {"status": "scheduled", "field": "Table 3"},
+            "Back on: Item, Thu 14 Mar 14:00 UTC, Table 3.",
+        ),
+        ("soccer.assign:1:2", {"home": "A"}, {"home": "B"}, "Home: A → B"),
+        ("soccer.assign:1:2", {"away": "A"}, {"away": "B"}, "Away: A → B"),
+        ("event:1", {"name": "Talk"}, {"name": "Final talk"}, "Name: Talk → Final talk"),
+        (
+            "rescue.run:1",
+            {"team": "A", "_scope": ["team", 1]},
+            {"team": "B", "_scope": ["team", 2]},
+            "Team: A → B",
+        ),
+        ("rescue.run:1", {"team": "A"}, {"team": "B"}, None),  # only renamed
+        ("rescue.run:1", {"status": "pending"}, {"status": "running"}, None),
+        ("event:1", {"_scope": ["team", 1]}, {"_scope": ["referee", 2]}, None),
+    ],
+)
+def test_a_changed_fact_is_named_in_the_notice_or_is_no_change(item_key, old, new, expected):
+    start = {"start": at(14).isoformat()}
+    state = NotifiedItemState(
+        item_key=item_key, title="Item", notified_fp={**start, **old}, current_fp={**start, **new}
+    )
+    assert _has_news(state, dt.UTC) is (expected is not None)
+    if expected is not None:
+        assert _describe_change(state, dt.UTC)[0].splitlines()[-1] == expected
+
+
 @pytest.mark.parametrize(
     ("tracking", "queue_age_minutes"), [("click", 90)]
 )  # an open counts the same
@@ -394,6 +458,22 @@ def test_opting_in_again_baselines_and_a_tournament_without_changes_merges_none(
     assert reminder.types == ["reminder"]
     assert not any("Changed since your last notice" in line for line in reminder.payload["lines"])
     assert NotifiedItemState.objects.get(email="h@example.test").pending_since is None
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_reminder_due_long_before_the_tournament_goes_out_on_time(world, fixed):
+    """A match with a reminder 14 days before it, or at a fixed time earlier still."""
+    from core.models import ReminderRule
+
+    due = at(14) - dt.timedelta(days=30 if fixed else 14)
+    entry = {"at": due.isoformat()} if fixed else {"before": 14 * 24 * 60}
+    ReminderRule.objects.create(
+        tournament=world.tournament,
+        item_key=f"soccer.match:{world.match.pk}",
+        reminders=[entry],
+    )
+    assert plan_all(due - dt.timedelta(minutes=1)) == 0
+    assert plan_all(due) == 1
 
 
 def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
