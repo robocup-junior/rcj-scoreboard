@@ -84,6 +84,7 @@ WRITERS: dict[str, str] = {
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
     "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.UnconfirmedApplication": "tournament:volunteer_form",  # sent without signing in
     "core.PersonComment": "tournament:application_comment",  # the comment form
     "core.ApprovalGroup": "tournament:applications_groups",
     "core.ApprovalGroupMember": "tournament:applications_groups",

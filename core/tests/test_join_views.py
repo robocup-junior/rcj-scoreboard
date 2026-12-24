@@ -104,19 +104,19 @@ class TestEntryPage:
 
 
 class TestJoinPage:
-    def test_the_page_is_for_a_signed_in_user_with_a_live_code(
-        self, client, joiner, tournament, code
-    ):
-        """One scenario of the entry gates: anonymous callers log in first (with the login hint,
-        the same for a valid and an unknown code), a lower-case code is made canonical, and a
-        code that is unknown, malformed, archived or switched off is a 404."""
+    def test_the_page_opens_with_a_live_code_only(self, client, joiner, tournament, code):
+        """One scenario of the entry gates: a signed-out visitor gets the form with a sign-in link
+        (which carries the login hint), a lower-case code is made canonical, and a code that is
+        unknown, malformed, archived or switched off is a 404."""
         client.logout()
         hint = b"Sign in or register to join a tournament as a referee."
-        for url in (_join_url(code), _join_url("ZZZZZZZZ")):
-            response = client.get(url)
-            assert response.status_code == 302
-            assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
-            assert hint in client.get(url, follow=True).content
+        url = _join_url(code)
+        sign_in = f"{reverse('accounts:login')}?next={quote(url)}"
+        response = client.get(url)
+        assert response.status_code == 200
+        assert f'href="{sign_in}"' in response.content.decode()
+        assert hint in client.get(sign_in).content
+        assert client.get(_join_url("ZZZZZZZZ")).status_code == 404
         assert hint not in client.get(reverse("accounts:login"), {"next": "/t/x/"}).content
         client.force_login(joiner)
         assert client.get(_join_url(code.lower()))["Location"] == _join_url(code)

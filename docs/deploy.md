@@ -667,6 +667,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
 
+## Notes for applying without signing in (#849, migration core 0032_unconfirmed_application)
+
+- **Going back:** the migration that reverts this one deletes the applications whose address is not
+  confirmed yet. Their links stop working, and those people have to apply again.
+- `LOGIN_EMAILS_PER_HOUR` also counts applications sent by addresses that have no account.
+
 ## Notes for the profile and past tournaments release (#848, #850; migration core 0031_profile_and_past_tournaments)
 
 - Past RoboCup tournaments are one list for the whole site now. The migration adds 58 of them; site

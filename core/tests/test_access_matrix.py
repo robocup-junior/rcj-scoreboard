@@ -438,14 +438,14 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.ALLOW if caller.site_admin and not caller.anonymous else Outcome.LOGIN
     if kind == G_LOGOUT:
         return Outcome.LOGIN if method == "post" else Outcome.ALLOW
+    if kind == G_JOIN_CODE:
+        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if caller.anonymous:
         return Outcome.LOGIN
     if kind == G_SIGNED_IN:
         return Outcome.ALLOW
     if kind == G_REQUEST_DECIDER:
         return Outcome.NOT_FOUND
-    if kind == G_JOIN_CODE:
-        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind

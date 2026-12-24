@@ -522,6 +522,8 @@ ROOT = {
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
+    "core:apply_sent": R_NONE,
+    "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,

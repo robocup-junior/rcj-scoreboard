@@ -24,6 +24,7 @@
 - **People** Beds have a waiting list of their own. Put a request on it when the beds are taken: the volunteer gets an e-mail, their application stays as it is, and you confirm a bed for them when one becomes free.
 - **People** One contact page for everybody, linked at the bottom of every page. Ask a tournament, or choose "None / other" for a general question. Signed in, you see all your earlier questions and the answers there.
 - **People** Your profile keeps what every volunteer application asks: name, gender, region, age, English, languages and T-shirt size. New applications start with these answers. They are kept when you save the profile, or send an application with "Retain my data" ticked, and you can delete them. The link "Profile" is in the sidebar.
+- **People** You can apply to volunteer, or use a join link, without signing in first. We send you a link to confirm your e-mail address, and opening it sends your application. The link works for 3 days.
 - **People** The application asks for your region, and organizers can filter the applications by region and by age group.
 - **People** Applications and your profile ask which RoboCup tournaments you have been to, from one list for the whole site, and what you were at each: participant, volunteer or organizer. You can add one that is not on the list.
 - **Site admins** The list of past RoboCup tournaments is on Past tournaments.
