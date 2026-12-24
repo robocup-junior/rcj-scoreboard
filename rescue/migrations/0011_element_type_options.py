@@ -18,8 +18,8 @@ what lets the map open:
 * "No victim" on a type without rings gives no state (the old code still counts the victim). With
   rings it gets the rings of a fake and is marked "fake".
 * The old code reads a cognitive target's state from its rings, so rings that no longer give what
-  the option gave are drawn again (another printed target). An option without a state becomes an
-  unharmed target.
+  the option gave are drawn again (another printed target). An option without a state, or with one
+  the ring rule lacks, becomes an unharmed target.
 * "Unharmed" and "no state said" both come back as ``unharmed``, which scores the same unless the
   rules list it.
 * "Ends a stretch" follows the checkpoint input: a type of the organizer's own that had it without
