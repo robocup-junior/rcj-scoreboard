@@ -86,7 +86,7 @@
     <ul class="mb-0">
     {% timezone tournament.timezone %}
     {% for s in withdrawn_signatures %}
-      <li>{{ s.get_role_display }} {{ s.name }}{% if s.agrees is False %} (did not agree){% endif %}, signed {{ s.signed_at|date:"j M H:i" }}, withdrawn {{ s.withdrawn_at|date:"j M H:i" }}{% if s.by_name %} by {{ s.by_name }}{% endif %}: {{ s.withdrawn_reason }}</li>
+      <li>{{ s.get_role_display }} {{ s.name }}{% if s.agrees is False %} (did not agree){% endif %}, signed {{ s.signed_at|date:"j M H:i T" }}, withdrawn {{ s.withdrawn_at|date:"j M H:i T" }}{% if s.by_name %} by {{ s.by_name }}{% endif %}: {{ s.withdrawn_reason }}</li>
     {% endfor %}
     {% endtimezone %}
     </ul>
