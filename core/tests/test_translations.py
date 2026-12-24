@@ -216,7 +216,7 @@ def _reviewed(english, forms, context=None):
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
     monkeypatch.setattr(catalogs, "folder", lambda language: tmp_path)
     nights = _entry(
-        "%(n)s night",
+        "One night",
         msgid_plural="%(n)s nights",
         msgstr_plural={0: "", 1: ""},
         msgctxt="bed",
@@ -231,11 +231,11 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
     taken, refused = catalogs.apply(
         {
             "de": [
-                _reviewed(["%(n)s night", "%(n)s nights"], ["Eine Nacht", "%(n)s Nächte"], "bed"),
+                _reviewed(["One night", "%(n)s nights"], ["Eine Nacht", "%(n)s Nächte"], "bed"),
                 _reviewed(["Saved {date}"], ["Gespeichert {date}"]),
                 _reviewed(["Hello %(name)s"], ["Hallo"]),
                 _reviewed(["Hello there"], ["Hallo Du"]),
-                _reviewed(["%(n)s night"], ["Nacht"], "bed"),
+                _reviewed(["One night"], ["Nacht"], "bed"),
             ],
             "xx": [],
         }
