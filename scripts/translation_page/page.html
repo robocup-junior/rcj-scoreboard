@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Review translations: RCJ Scoreboard</title>
+<style>
+:root{--line:#dfd8d1;--quiet:#6d645c;--accent:#b7410e;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;background:#faf7f4;color:#231a14}
+header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+h1{font-size:17px;margin:0}
+header label{white-space:nowrap}
+select,button,input[type=search]{font:inherit;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit}
+button,select{cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+#count,.hint,.caption,.where{color:var(--quiet)}
+.hint{font-size:13px;flex-basis:100%}
+.row{display:grid;grid-template-columns:minmax(300px,1.25fr) minmax(210px,var(--n,1fr));gap:16px;padding:16px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 380px}
+.english{font-weight:600;font-size:16px;margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-line}
+.english small{display:block;font-size:13px;color:var(--quiet)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.where{font:12px ui-monospace,monospace;margin:0 0 8px;overflow-wrap:anywhere}
+.note{font-size:13px;margin:0 0 8px}
+.shot{display:block;width:100%;padding:0;margin:0 0 4px;overflow:hidden;position:relative;height:200px;cursor:zoom-in}
+.shot img,.full img{position:absolute;max-width:none}
+.box{position:absolute;border:2px solid #d11;border-radius:3px;box-shadow:0 0 0 3px #d113}
+.cell{align-self:start}
+.caption{font-size:13px;margin:0 0 10px}
+.head{font-size:13px;font-weight:600;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:4px}
+textarea{display:block;width:100%;min-height:60px;margin-bottom:6px;font:inherit;padding:8px;border:1px solid #b9aea4;border-radius:6px;resize:vertical;background:#fff;color:inherit;field-sizing:content}
+.form{font-size:13px;color:var(--quiet)}
+.state{font-weight:500;padding:0 7px;border-radius:9px;white-space:nowrap}
+.agent{background:#fdeec2;color:#6b4a00}.reviewed{background:#d9f0df;color:#14532d}.missing{background:#eee;color:#444}.changed{background:#fbdcd4;color:#7a1f08}
+.warn{color:#a11;font-size:13px;margin:0 0 6px}
+.before{font-size:13px;color:#7a1f08;margin:0 0 6px;overflow-wrap:anywhere}
+.none{border:1px dashed #b9aea4;border-radius:6px;padding:12px;color:var(--quiet)}
+dialog{width:min(1140px,96vw);height:92vh;padding:0;border:1px solid var(--line);border-radius:8px}
+.bar{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:8px 12px;display:flex;justify-content:space-between;align-items:center}
+.full{position:relative}
+@media(max-width:640px){header{position:static}.row{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header>
+  <h1>Review translations</h1>
+  <span id="languages"></span>
+  <label>Show <select id="filter">
+    <option value="all">all texts</option>
+    <option value="todo">texts to review</option>
+    <option value="missing">missing translations</option>
+    <option value="none">texts without a picture</option>
+  </select></label>
+  <input type="search" id="search" placeholder="Find a text" aria-label="Find a text">
+  <span id="count" role="status"></span>
+  <button id="download" class="main">Download reviewed translations</button>
+  <span class="hint">Your work stays in this browser. When you are done, download the file and send it back.</span>
+</header>
+<main></main>
+<dialog aria-label="Whole page"><div class="bar"><b></b><button>Close</button></div><div class="full"></div></dialog>
+<script>
+"use strict";
+const DATA = /*DATA*/null;
+const $ = (selector) => document.querySelector(selector);
+const main = $("main"), dialog = $("dialog");
+// How visitors get a text that is not visible itself.
+const UNSEEN = {
+  "aria-label": "You cannot see this text on the page: screen readers read it out for the outlined part.",
+  title: "This text appears when the mouse rests on the outlined part.",
+  alt: "You cannot see this text on the page: screen readers read it out for the outlined picture.",
+};
+const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", changed: "the English changed"};
+const make = (tag, className, text) => {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text != null) element.textContent = text;
+  return element;
+};
+
+// What was reviewed here, kept in the browser until the English or the translation changes.
+const STORE = "rcj-translations";
+let kept = {};
+try { kept = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* no storage: this visit only */ }
+const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* as above */ } };
+for (const text of DATA.texts) {
+  text.key = JSON.stringify([text.domain, text.context, ...text.english]);
+  for (const [code, translation] of Object.entries(text.translations)) {
+    const count = text.english.length > 1 ? DATA.languages[code].forms.length : 1;
+    translation.original = Array.from({length: count}, (_, n) => translation.forms[n] || "");
+    translation.forms = [...translation.original];
+    const saved = kept[code + text.key];
+    if (saved && saved.from === JSON.stringify(translation.original)) {
+      translation.forms = saved.forms;
+      translation.done = saved.done;
+    }
+  }
+}
+
+// The same rule as `lost_placeholders` in core/i18n/catalogs.py.
+const parts = (text) => {
+  text = text.replaceAll("%%", "");
+  const all = (pattern) => (text.match(new RegExp(pattern, "g")) || []).sort();
+  return [...all(DATA.placeholder), ...all(DATA.tag)];
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function lost(text, forms) {
+  const allowed = text.english.map(parts);
+  if (allowed.length === 1) return same(parts(forms[0]), allowed[0]) ? null : allowed[0];
+  const many = allowed[1];
+  const fits = forms.every((form, n) => (n < forms.length - 1 && same(parts(form), allowed[0])) || same(parts(form), many));
+  return fits ? null : many;
+}
+
+function outline([x, y, w, h], scale, left, top) {
+  const box = make("span", "box");
+  box.style.cssText = `left:${(x - left) * scale - 4}px;top:${(y - top) * scale - 4}px;width:${w * scale + 8}px;height:${h * scale + 8}px`;
+  return box;
+}
+function shot([number, boxes]) {
+  const picture = DATA.pictures[number], button = make("button", "shot"), [x, y, w, h] = boxes[0];
+  button.type = "button";
+  button.setAttribute("aria-label", `${picture.name}: show the whole page`);
+  new ResizeObserver(() => {
+    const width = button.clientWidth, height = 200;
+    if (!width) return;
+    const scale = Math.max(0.5, Math.min(0.72, (width - 24) / w));
+    const left = Math.max(0, Math.min(picture.w - width / scale, x + Math.min(w, width / scale) / 2 - width / scale / 2));
+    const top = Math.max(0, Math.min(picture.h - height / scale, y + Math.min(h, height / scale) / 2 - height / scale / 2));
+    const image = make("img");
+    image.alt = "";
+    image.src = picture.src;
+    image.style.cssText = `width:${picture.w * scale}px;left:${-left * scale}px;top:${-top * scale}px`;
+    button.replaceChildren(image, ...boxes.map((box) => outline(box, scale, left, top)));
+  }).observe(button);
+  button.onclick = () => {
+    const full = $(".full"), image = make("img");
+    dialog.querySelector("b").textContent = picture.name;
+    image.src = picture.src;
+    image.alt = `${picture.name}, whole page with the text outlined`;
+    dialog.showModal();
+    const scale = Math.min(1, dialog.clientWidth / picture.w);
+    image.style.width = picture.w * scale + "px";
+    full.style.height = picture.h * scale + "px";
+    full.replaceChildren(image, ...boxes.map((box) => outline(box, scale, 0, 0)));
+    dialog.scrollTop = Math.max(0, y * scale - 200);
+  };
+  return button;
+}
+dialog.querySelector("button").onclick = () => dialog.close();
+
+function field(text, code) {
+  const translation = text.translations[code], language = DATA.languages[code];
+  const cell = make("div", "cell"), head = make("div", "head"), state = make("span");
+  const warning = make("p", "warn"), button = make("button", "main");
+  head.append(make("span", "", language.name), state);
+  cell.append(head);
+  if (translation.before) cell.append(make("p", "before", `Translated from: “${translation.before}”`));
+  const update = () => {
+    const now = translation.done ? "reviewed" : translation.state;
+    const filled = translation.forms.every((form) => form.trim());
+    const needed = filled ? lost(text, translation.forms) : null;
+    state.className = "state " + now;
+    state.textContent = LABELS[now];
+    warning.hidden = !needed;
+    if (needed) warning.textContent = needed.length ? `Keep these parts as they are: ${needed.join(" ")}` : "Leave out the parts in %, {} or <>: the English text has none.";
+    const edited = !same(translation.forms, translation.original);
+    button.hidden = translation.done || (now === "reviewed" && !edited);
+    button.disabled = !filled || !!needed;
+    button.textContent = edited ? "Use my text" : "Looks right";
+    count();
+  };
+  const save = () => {
+    kept[code + text.key] = {from: JSON.stringify(translation.original), forms: translation.forms, done: translation.done};
+    keep();
+    update();
+  };
+  translation.forms.forEach((form, n) => {
+    const area = make("textarea");
+    area.value = form;
+    area.lang = code;
+    const numbers = translation.forms.length > 1 ? `For ${language.forms[n]}` : "";
+    area.setAttribute("aria-label", `${language.name}${numbers && ", " + numbers}: ${text.english.at(-1)}`);
+    area.oninput = () => {
+      translation.forms[n] = area.value;
+      translation.done = false;
+      save();
+    };
+    if (numbers) cell.append(make("div", "form", numbers));
+    cell.append(area);
+  });
+  button.onclick = () => { translation.done = true; save(); };
+  cell.append(warning, button);
+  if (text.context === "consent") cell.append(make("p", "caption", "Visitors read this text in English until a person has reviewed it."));
+  update();
+  return cell;
+}
+
+const chosen = () => [...document.querySelectorAll("#languages input:checked")].map((box) => box.value);
+const reviewed = (translation) => translation.done || (translation.state === "reviewed" && same(translation.forms, translation.original));
+function count() {
+  $("#count").textContent = chosen().map((code) => {
+    const done = DATA.texts.filter((text) => reviewed(text.translations[code])).length;
+    return `${DATA.languages[code].name}: ${done} of ${DATA.texts.length} reviewed`;
+  }).join(" · ");
+  $("#download").disabled = !chosen().some((code) => DATA.texts.some((text) => text.translations[code].done));
+}
+function render() {
+  const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
+  main.style.setProperty("--n", `${Math.max(1, codes.length)}fr`);
+  const rows = [];
+  for (const text of DATA.texts) {
+    const translations = codes.map((code) => text.translations[code]);
+    if (filter === "todo" && translations.every(reviewed)) continue;
+    if (filter === "missing" && !translations.some((one) => one.state === "missing" && !one.done)) continue;
+    if (filter === "none" && text.places.length) continue;
+    if (words && ![...text.english, ...translations.flatMap((one) => one.forms)].some((one) => one.toLowerCase().includes(words))) continue;
+    const row = make("section", "row"), left = make("div");
+    const right = make("div", "cell"), fields = make("div", "fields");
+    text.english.forEach((one, n) => {
+      const english = make("p", "english");
+      english.lang = "en";
+      english.append(make("small", "", text.english.length > 1 ? `English, for ${n ? "0, 2, 3, …" : "1"}` : "English"), one);
+      right.append(english);
+    });
+    if (text.context && text.context !== "consent") right.append(make("p", "note", `Meaning: ${text.context}`));
+    if (text.note) right.append(make("p", "note", text.note));
+    fields.append(...codes.map((code) => field(text, code)));
+    right.append(fields);
+    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file above says where it is used."));
+    const show = (places) => left.append(...places.flatMap((place) => {
+      const times = place[1].length;
+      const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
+      return [
+        shot(place),
+        make("p", "caption", DATA.pictures[place[0]].name + (times > 1 ? `, ${times} times on this page` : "")),
+        ...(how ? [make("p", "note", how)] : []),
+      ];
+    }));
+    show(text.places.slice(0, 2));
+    const rest = text.places.slice(2);
+    if (rest.length) {
+      const more = make("button", "", rest.length > 1 ? `Show ${rest.length} more places` : "Show 1 more place");
+      more.onclick = () => { more.remove(); show(rest); };
+      left.append(more);
+    }
+    left.append(make("p", "where", text.at.join(", ")));
+    row.append(left, right);
+    rows.push(row);
+  }
+  main.replaceChildren(...rows);
+  if (!rows.length) main.append(make("p", "none", "No text matches."));
+  count();
+}
+for (const [code, language] of Object.entries(DATA.languages)) {
+  const label = make("label"), box = make("input");
+  box.type = "checkbox";
+  box.value = code;
+  box.checked = true;
+  box.onchange = render;
+  label.append(box, " " + language.name);
+  $("#languages").append(label, " ");
+}
+$("#filter").onchange = render;
+$("#search").oninput = render;
+$("#download").onclick = () => {
+  const languages = {};
+  for (const code of chosen()) {
+    languages[code] = DATA.texts.filter((text) => text.translations[code].done).map((text) => ({
+      domain: text.domain, context: text.context, english: text.english, forms: text.translations[code].forms,
+    }));
+  }
+  const link = make("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(languages, null, 1)], {type: "application/json"}));
+  link.download = "translations.json";
+  link.click();
+};
+render();
+</script>
+</html>
