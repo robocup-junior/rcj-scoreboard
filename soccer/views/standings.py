@@ -6,6 +6,7 @@ from django.template.defaultfilters import floatformat
 from django.urls import reverse
 from django.views.generic import TemplateView
 
+from core.i18n import choice
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
 from core.roles import Cap
@@ -120,6 +121,8 @@ class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         league = self.league
+        if self.has_staff_role:
+            choice.keep_english(self.request)  # publishing and overrides are not translated yet
         if league.league_type == League.Type.RESCUE:
             from rescue.publishing import public_overall, round_tables
 
@@ -137,6 +140,8 @@ class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
+        if self.has_staff_role:
+            choice.keep_english(self.request)
         card = _soccer_card(self.league, self.stage, self.staff.caps(self.league))
         return super().get_context_data(card=card, **kwargs)
 

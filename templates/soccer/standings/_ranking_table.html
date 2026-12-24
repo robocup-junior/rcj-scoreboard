@@ -1,16 +1,17 @@
 {# Places of a knockout stage. `ranking` is a soccer.results.stage_ranking.FinalRanking. #}
+{% load i18n %}
 {% if ranking.rows %}
   <div class="table-wrap">
   <table class="table standings ranking">
     <thead>
       <tr>
-        <th style="width:48px">Place</th><th>Team</th><th>Decided by</th>
+        <th style="width:48px">{% translate "Place" %}</th><th>{% translate "Team" %}</th><th>{% translate "Decided by" %}</th>
       </tr>
     </thead>
     <tbody>
       {% for row in ranking.rows %}
         <tr{% if row.place is None %} data-playing="true"{% endif %}>
-          <td class="mono st-rank">{% if row.place is None %}–{% else %}{{ row.place }}{% if row.shared %}<abbr title="Shared place: the teams could not be separated on sporting criteria">=</abbr>{% endif %}{% endif %}
+          <td class="mono st-rank">{% if row.place is None %}–{% else %}{{ row.place }}{% if row.shared %}<abbr title="{% translate "Shared place: the teams could not be separated on sporting criteria" %}">=</abbr>{% endif %}{% endif %}
             {% include "soccer/standings/_place_override.html" %}</td>
           <td class="st-team">{{ row.team.name }}</td>
           <td class="muted">{{ row.how }}</td>
@@ -20,5 +21,5 @@
   </table>
   </div>
 {% else %}
-  <div class="panel-empty">No ranking to show.</div>
+  <div class="panel-empty">{% translate "No ranking to show." %}</div>
 {% endif %}

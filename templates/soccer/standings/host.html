@@ -1,20 +1,21 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 {# One soccer stage's standings (soccer.views.standings.StageStandingsView): the stage's card. #}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">{% if card.is_final_table %}Final ranking{% else %}Standings{% endif %}</span>
+  <span class="cur">{% if card.is_final_table %}{% translate "Final ranking" %}{% else %}{% translate "Standings" %}{% endif %}</span>
 {% endblock %}
 
-{% block page_title %}{{ league.abbrev }} Standings · {% endblock %}
+{% block page_title %}{{ league.abbrev }} {% translate "Standings" %} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  {% if card.is_final_table %}Final ranking{% else %}Standings{% endif %}
+  {% if card.is_final_table %}{% translate "Final ranking" %}{% else %}{% translate "Standings" %}{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
   {% include "standings_pdf/_stage_link.html" %}
-  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "All standings" %}</a>
 {% endblock %}
 
 {% block tournament_content %}

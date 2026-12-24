@@ -1,17 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}{# A league's full standings (soccer.views.standings.LeagueStandingsView): one card per stage with results. #}
+{% load i18n ui %}{# A league's full standings (soccer.views.standings.LeagueStandingsView): one card per stage with results. #}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Standings</span>
+  <span class="cur">{% translate "Standings" %}</span>
 {% endblock %}
 
-{% block page_title %}{{ league.abbrev }} Standings · {% endblock %}
-{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Standings{% endblock %}
+{% block page_title %}{{ league.abbrev }} {% translate "Standings" %} · {% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {% translate "Standings" %}{% endblock %}
 
 {% block tournament_actions %}
   {% if "tournament.settings" in nav_caps and league.league_type != "onstage" %}
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:league_standings_pdf' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+    <a class="btn btn-outline-secondary" translate="no" href="{% url 'tournament:league_standings_pdf' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
   {% endif %}
 {% endblock %}
 
@@ -25,7 +25,7 @@
     {% endif %}
   {% empty %}
     {% if overall_rows is None %}
-      {% card title="Standings" flush=True %}{% card_empty "Nothing published yet. Standings appear here once results are published." %}{% endcard %}
+      {% card title=_("Standings") flush=True %}{% card_empty _("Nothing published yet. Standings appear here once results are published.") %}{% endcard %}
     {% endif %}
   {% endfor %}
 {% endblock %}

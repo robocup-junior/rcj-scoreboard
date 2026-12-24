@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models.functions import Upper
+from django.utils.translation import gettext_noop
 
 from core.models.hours import (
     TimeWindow,
@@ -40,9 +41,9 @@ SOCCER_GOAL_DIFF_CAP_DEFAULT = 10
 # Standings tiebreak criteria, applied after points in the league's order (#432). The last
 # resort (start number, seed, id) is not listed: it only orders teams that must be ordered.
 TIEBREAK_CRITERIA = {
-    "goal_difference": "goal difference",
-    "goals_scored": "goals scored",
-    "head_to_head": "head-to-head",
+    "goal_difference": gettext_noop("goal difference"),
+    "goals_scored": gettext_noop("goals scored"),
+    "head_to_head": gettext_noop("head-to-head"),
 }
 TIEBREAK_ORDER_DEFAULT = ["goal_difference", "head_to_head"]
 

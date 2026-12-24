@@ -1,4 +1,5 @@
-"""Home, the tournament page, the team list and the soccer schedule in German, on a wide and a narrow screen."""
+"""Home, the tournament page, the team list, the soccer schedule
+and the results in German, on a wide and a narrow screen."""
 
 import datetime
 
@@ -9,6 +10,7 @@ from core.tests.factories import StageFactory
 from core.visibility import Visibility
 from documents.tests.factories import team_contact
 from soccer.tests.factories import MatchFactory
+from soccer.tests.standings_views_helpers import completed, entered_teams
 from tests.browser.conftest import sign_in
 
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
@@ -58,4 +60,31 @@ def test_a_team_contact_reads_teams_and_the_soccer_schedule_in_german(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         shot = name.split(":")[1]
         page.screenshot(path=f"test-results/browser/german-{shot}-{width}.png", full_page=True)
+    context.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_visitor_reads_the_results_in_german(browser, live_server, public_tournament, width):
+    stage = StageFactory(league__tournament=public_tournament, name="Groups")
+    alpha, bravo, charlie = entered_teams(stage, "Alpha", "Bravo", "Charlie")
+    completed(stage, alpha, bravo, 15, 3)
+    completed(stage, alpha, charlie, 12, 0)
+    kickoff = datetime.datetime(2099, 3, 3, 9, 0, tzinfo=datetime.UTC)
+    MatchFactory(stage=stage, scheduled_start=kickoff, visibility=Visibility.PUBLISHED)
+    context = browser.new_context(locale="de-DE", viewport={"width": width, "height": 900})
+    page = context.new_page()
+    slug = {"slug": public_tournament.slug}
+    league = {**slug, "abbrev": stage.league.abbrev}
+    for name, kwargs, seen in (
+        ("tournament:league_detail", league, "Phasen"),
+        ("soccer:league_standings", league, "Reihenfolge der Teams"),
+        ("soccer:landing", slug, "Alle Soccer-Spiele nach Tag"),
+        ("soccer:next_matches", slug, "Nächste Spiele"),
+    ):
+        page.goto(live_server.url + reverse(name, kwargs=kwargs))
+        page.get_by_text(seen).first.wait_for()
+        assert page.locator("html").get_attribute("lang") == "de"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+        shot = f"{name.replace(':', '-')}-{width}"
+        page.screenshot(path=f"test-results/browser/german-{shot}.png", full_page=True)
     context.close()

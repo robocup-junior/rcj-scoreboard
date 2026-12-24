@@ -27,10 +27,14 @@ def tiebreak_phrase(league) -> str:
     """The league's own tiebreak order in words: "points, goal difference, then head-to-head"."""
     from core.models import TIEBREAK_CRITERIA
 
-    names = ["points"] + [TIEBREAK_CRITERIA[k] for k in league.scoring().tiebreak_order]
+    criteria = [TIEBREAK_CRITERIA[key] for key in league.scoring().tiebreak_order]
+    names = [_("points"), *(_(name) for name in criteria)]
     if len(names) == 1:
         return names[0]
-    return ", ".join(names[:-1]) + f", then {names[-1]}"
+    return _("%(criteria)s, then %(last)s") % {
+        "criteria": ", ".join(names[:-1]),
+        "last": names[-1],
+    }
 
 
 def counted_note_context(cap: int | None, league=None) -> dict:
@@ -41,7 +45,11 @@ def counted_note_context(cap: int | None, league=None) -> dict:
     """
     ctx = {"goal_diff_cap": None, "cap_example": "", "tie_phrase": ""}
     if cap is not None:
-        ctx.update(goal_diff_cap=cap, cap_example=f"{cap + 5}:3 counts as {cap + 3}:3")
+        example = _("%(score)s counts as %(counted)s") % {
+            "score": f"{cap + 5}:3",
+            "counted": f"{cap + 3}:3",
+        }
+        ctx.update(goal_diff_cap=cap, cap_example=example)
     if league is not None and league.league_type == "soccer":
         ctx["tie_phrase"] = tiebreak_phrase(league)
     return ctx

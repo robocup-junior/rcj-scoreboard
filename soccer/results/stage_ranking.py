@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from itertools import groupby
 
+from django.utils.translation import gettext as _
+
 from core.models import Stage, Team
 from soccer.fixtures.resolve import winner_loser
 from soccer.fixtures.single_elim import round_bucket
@@ -58,7 +60,7 @@ def stage_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> list[
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return final_ranking(stage, _seen=_seen).rows
     return [
-        PlaceRow(row.place, row.team, f"Rank {row.rank}", shared=row.shared)
+        PlaceRow(row.place, row.team, _("Rank %(rank)s") % {"rank": row.rank}, shared=row.shared)
         for row in standings.compute(stage)
     ]
 
@@ -90,13 +92,14 @@ def final_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> Final
         blocks.setdefault(order, []).append((team, how, outcome))
 
     rows = [
-        PlaceRow(None, team, "Still playing", prior.display(team))
+        PlaceRow(None, team, _("Still playing"), prior.display(team))
         for team in sorted(playing, key=prior.sort_key)
     ]
     counter = len(rows)
     for order in sorted(blocks):
         counter = _number_block(rows, blocks[order], counter, prior)
-    unplayed = [(e.team, "Did not play", "decided") for e in entries if e.team_id not in terminal]
+    did_not_play = _("Did not play")
+    unplayed = [(e.team, did_not_play, "decided") for e in entries if e.team_id not in terminal]
     counter = _number_block(rows, unplayed, counter, prior)
     rows.extend(_non_qualifiers(source, {e.team_id for e in entries}, counter))
     return FinalRanking(
@@ -146,9 +149,12 @@ class _PriorRanking:
     def reason(self, team):
         tier, value = self.key(team)
         if tier == _FROM_SOURCE:
-            return f"ranked by {self.source_name} position {value}"
+            return _("ranked by %(stage)s position %(place)s") % {
+                "stage": self.source_name,
+                "place": value,
+            }
         if tier == _FROM_SEED:
-            return f"ranked by seed {value}"
+            return _("ranked by seed %(seed)s") % {"seed": value}
         return None
 
 
@@ -194,27 +200,27 @@ def _round_size(code):
 
 def _round_name(code):
     bucket = _bucket(code)
-    names = {"F": "the final", "3RD": "the third-place match", "PO": "the play-off"}
-    names |= {"SF": "the semi-finals", "QF": "the quarter-finals"}
-    return names.get(bucket, f"the round of {bucket[1:]}")
+    names = {"F": _("the final"), "3RD": _("the third-place match"), "PO": _("the play-off")}
+    names |= {"SF": _("the semi-finals"), "QF": _("the quarter-finals")}
+    return names.get(bucket) or _("the round of %(teams)s") % {"teams": bucket[1:]}
 
 
 def _block(match, outcome, one_round=False):
     """``(sort order, how)`` of the block of places a team's last match decides."""
     bucket = _bucket(match.code)
-    name = _round_name(match.code)
+    name = {"round": _round_name(match.code)}
     if one_round and outcome == "won":
         # A one-round stage: the winners are the first block, above every loser.
-        return (_FINAL_ORDER, 0), f"Won {name}"
+        return (_FINAL_ORDER, 0), _("Won %(round)s") % name
     if bucket in ("F", "3RD"):
         base = _FINAL_ORDER if bucket == "F" else _THIRD_ORDER
-        verb = {"won": "Won", "lost": "Lost"}.get(outcome)
-        return (base, 0 if outcome == "won" else 1 if outcome == "lost" else 2), (
-            f"{verb} {name}" if verb else f"Played {name}"
-        )
-    return (_LOSERS_ORDER, _round_size(match.code)), (
-        f"Lost in {name}" if outcome == "lost" else f"Played in {name}"
-    )
+        if outcome == "won":
+            return (base, 0), _("Won %(round)s") % name
+        if outcome == "lost":
+            return (base, 1), _("Lost %(round)s") % name
+        return (base, 2), _("Played %(round)s") % name
+    how = _("Lost in %(round)s") if outcome == "lost" else _("Played in %(round)s")
+    return (_LOSERS_ORDER, _round_size(match.code)), how % name
 
 
 def _number_block(rows, members, counter, prior):
@@ -225,7 +231,7 @@ def _number_block(rows, members, counter, prior):
         for team, how, outcome in tied:
             reason = prior.reason(team) if len(members) > 1 else None
             if outcome == "undecided":
-                how += " · no winner recorded"
+                how += " · " + _("no winner recorded")
             rows.append(
                 PlaceRow(
                     counter + 1,
@@ -257,7 +263,8 @@ def _non_qualifiers(source, entry_ids, counter):
             PlaceRow(
                 place,
                 row.team,
-                f"Did not qualify · {source.name} position {row.place}",
+                _("Did not qualify · %(stage)s position %(place)s")
+                % {"stage": source.name, "place": row.place},
                 row.place,
                 shared=row.shared,
             )

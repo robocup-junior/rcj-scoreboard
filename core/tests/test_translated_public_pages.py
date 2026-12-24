@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import translation
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -18,7 +19,10 @@ from core.tests.factories import (
 from core.tests.test_translated_team_pages import GERMAN_BROWSER
 from core.visibility import Visibility
 from documents.tests.factories import team_contact
-from soccer.tests.factories import MatchFactory
+from soccer.fixtures import generate_single_elim
+from soccer.results.stage_ranking import stage_ranking
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from soccer.tests.standings_views_helpers import completed, entered_teams
 
 pytestmark = pytest.mark.django_db
 
@@ -115,3 +119,64 @@ def test_an_organizers_lists_stay_in_english_as_a_whole(client, team):
     for url in (_team_list(tournament), schedule):
         text = client.get(url, **GERMAN_BROWSER).content.decode()
         assert '<html lang="en">' in text and "Filtern" not in text and "Liga" not in text
+
+
+@pytest.fixture
+def played():
+    """A soccer stage with one published result, Alpha 15:3 Bravo; Charlie has not played."""
+    stage = StageFactory(league__tournament=TournamentFactory(is_public=True), name="Groups")
+    alpha, bravo, _charlie = entered_teams(stage, "Alpha", "Bravo", "Charlie")
+    completed(stage, alpha, bravo, 15, 3)
+    return stage
+
+
+def _result_pages(stage):
+    league = stage.league
+    slug = {"slug": league.tournament.slug}
+    of_league = {**slug, "abbrev": league.abbrev}
+    return {
+        "league": reverse("tournament:league_detail", kwargs=of_league),
+        "standings": reverse("soccer:league_standings", kwargs=of_league),
+        "stage": reverse("soccer:stage_standings", kwargs={**of_league, "pk": stage.pk}),
+        "sport": reverse("soccer:landing", kwargs=slug),
+        "display": reverse("soccer:next_matches", kwargs=slug),
+    }
+
+
+def test_the_results_open_in_german(client, played):
+    client.force_login(team_contact(played.entries.first().team))
+    texts = {
+        name: client.get(url, **GERMAN_BROWSER).content.decode()
+        for name, url in _result_pages(played).items()
+    }
+    assert all('<html lang="de">' in text for text in texts.values())
+    assert "Phasen" in texts["league"]
+    for name in ("standings", "stage"):
+        assert "Punkte, Tordifferenz, dann direkter Vergleich" in texts[name]
+        assert "zum Beispiel 15:3 zählt als 13:3" in texts[name]
+        assert "Zuletzt geändert: 0\xa0Minuten her" in texts[name]
+    assert "Alle Soccer-Spiele nach Tag" in texts["sport"]
+    assert "Nächste Spiele" in texts["display"]
+
+
+def test_a_knockout_ranking_says_in_german_how_a_place_was_reached():
+    stage = StageFactory(stage_type="single_elim")
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    entered_teams(stage, "Alpha", "Beta")
+    (final,) = generate_single_elim(stage)
+    report_match(final, 3, 1)
+    with translation.override("de"):
+        assert [row.how for row in stage_ranking(stage)] == ["Finale gewonnen", "Finale verloren"]
+
+
+def test_an_organizers_results_stay_in_english_as_a_whole(client, played):
+    host = UserFactory()
+    TournamentMembershipFactory(
+        tournament=played.league.tournament, user=host, role=TournamentMembership.Role.HOST
+    )
+    client.force_login(host)
+    pages = _result_pages(played)
+    del pages["display"]  # a screen for the hall: nothing on it is for organizers
+    for url in pages.values():
+        text = client.get(url, **GERMAN_BROWSER).content.decode()
+        assert '<html lang="en">' in text and "Tabelle" not in text and "Phase" not in text

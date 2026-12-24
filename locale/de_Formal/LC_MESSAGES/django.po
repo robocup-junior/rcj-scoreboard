@@ -68,6 +68,16 @@ msgid "Choose a home region first."
 msgstr "Wählen Sie zuerst eine Heimatregion."
 
 # same-as-parent
+#: core/sports.py templates/league/detail.html templates/soccer/schedule.html
+msgid "Schedule"
+msgstr ""
+
+# same-as-parent
+#: core/sports.py
+msgid "Every soccer match by day, with fields and referees. Prints cleanly."
+msgstr ""
+
+# same-as-parent
 #: core/calendar/hours.py core/calendar/page.py
 #: soccer/views/public_schedule.py templates/soccer/schedule.html
 msgctxt "date format"
@@ -101,7 +111,7 @@ msgid "No team"
 msgstr ""
 
 # same-as-parent
-#: core/calendar/ready_displays.py
+#: core/calendar/ready_displays.py templates/soccer/display.html
 msgid "Next matches"
 msgstr ""
 
@@ -932,6 +942,21 @@ msgid "Other locations"
 msgstr ""
 
 # same-as-parent
+#: core/models/league.py
+msgid "goal difference"
+msgstr ""
+
+# same-as-parent
+#: core/models/league.py
+msgid "goals scored"
+msgstr ""
+
+# same-as-parent
+#: core/models/league.py
+msgid "head-to-head"
+msgstr ""
+
+# same-as-parent
 #: core/notifications/archive_prompt.py
 msgid "Ready to archive %(tournament)s?"
 msgstr ""
@@ -986,6 +1011,7 @@ msgstr ""
 
 # same-as-parent
 #: core/notifications/items.py soccer/fixtures/labels.py
+#: templates/league/detail.html
 msgid "TBD"
 msgstr ""
 
@@ -2295,13 +2321,14 @@ msgstr ""
 # same-as-parent
 #: core/web/nav_sections.py templates/_filter_league_name.html
 #: templates/soccer/_schedule_filter_controls.html
-#: templates/tournament/_dashboard_public.html
+#: templates/sport/overview.html templates/tournament/_dashboard_public.html
 msgid "Leagues"
 msgstr ""
 
 # same-as-parent
 #: core/web/nav_sections.py templates/soccer/schedule.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/sport/overview.html templates/team/list.html
+#: templates/team/list_all.html
 msgid "Teams"
 msgstr ""
 
@@ -2335,7 +2362,8 @@ msgstr[1] ""
 
 # same-as-parent
 #: core/web/saved_filters.py templates/_filter_league_name.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/league/detail.html templates/team/list.html
+#: templates/team/list_all.html
 msgid "Name"
 msgstr ""
 
@@ -2795,6 +2823,21 @@ msgid "Reserve"
 msgstr ""
 
 # same-as-parent
+#: soccer/results/scoring.py templates/soccer/standings/_rescue_card.html
+msgid "points"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/scoring.py
+msgid "%(criteria)s, then %(last)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/scoring.py
+msgid "%(score)s counts as %(counted)s"
+msgstr ""
+
+# same-as-parent
 #: soccer/results/scoring.py
 msgid ""
 "The league counts at most %(cap)s goals of difference per match in the "
@@ -2805,6 +2848,101 @@ msgstr ""
 # same-as-parent
 #: soccer/results/scoring.py
 msgid "%(score)s (counts as %(counted)s)"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Rank %(rank)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Still playing"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Did not play"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "ranked by %(stage)s position %(place)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "ranked by seed %(seed)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the final"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the third-place match"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the play-off"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the semi-finals"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the quarter-finals"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "the round of %(teams)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Won %(round)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Lost %(round)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Played %(round)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Lost in %(round)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Played in %(round)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "no winner recorded"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "Did not qualify · %(stage)s position %(place)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/stages/run_state.py
+msgid "start number / seed (a forced tiebreak)"
 msgstr ""
 
 # same-as-parent
@@ -4012,6 +4150,177 @@ msgid ""
 msgstr ""
 "Bei %(tournament)s kann niemand über einen Beitrittslink oder Code "
 "beitreten. Fragen Sie das Organisationsteam, wo Sie sich anmelden können."
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+#: templates/soccer/standings/host.html
+msgid "Final ranking"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+msgid "Ranking so far"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+msgid "Full standings"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+msgid "Full ranking"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+msgid "Ranking"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+msgid "The ranking shows here once it is published."
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html templates/soccer/standings/full.html
+#: templates/soccer/standings/host.html
+#: templates/tournament/_dashboard_public.html
+msgid "Standings"
+msgstr ""
+
+# same-as-parent
+#: templates/league/_standings_panel.html
+msgid "Published round scores and ranking are on the full standings page."
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Venue screen"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Stages"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Status"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "This stage has no fixtures yet"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Pending fixtures"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "%(n)s match still scheduled"
+msgid_plural "%(n)s matches still scheduled"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "%(done)s/%(total)s done"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "%(n)s round still to generate"
+msgid_plural "%(n)s rounds still to generate"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Round %(done)s of %(total)s done"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "This Swiss stage has no round count yet"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Rounds unknown"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Every match in this stage has a result"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Complete"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Every match in this stage was cancelled"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "No results"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html templates/sport/overview.html
+msgid "No stages yet."
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Up next"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "times in %(zone)s"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "next %(shown)s of %(total)s"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "%(total)s to play"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgid "Full schedule"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html
+msgctxt "date format"
+msgid "l j M"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html templates/soccer/schedule.html
+msgid "Time to be scheduled"
+msgstr ""
+
+# same-as-parent
+#: templates/league/detail.html templates/soccer/_display_row.html
+msgid "v"
+msgstr ""
 
 # same-as-parent
 #: templates/notifications/_toggle.html
@@ -5300,13 +5609,23 @@ msgid "Print"
 msgstr ""
 
 # same-as-parent
-#: templates/soccer/schedule.html
-msgid "Schedule"
+#: templates/soccer/display.html
+msgid "updated %(time)s"
 msgstr ""
 
 # same-as-parent
-#: templates/soccer/schedule.html
-msgid "Time to be scheduled"
+#: templates/soccer/display.html
+msgid "Now playing"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/display.html
+msgid "No field yet"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/display.html
+msgid "No matches scheduled."
 msgstr ""
 
 # same-as-parent
@@ -5360,6 +5679,338 @@ msgstr ""
 # same-as-parent
 #: templates/soccer/schedule.html
 msgid "No matches scheduled yet."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_cap_note.html
+msgid ""
+"Goals in this table are the counted ones: a match counts for at most %(cap)s"
+" goals of difference, so a bigger win is rounded down (for example "
+"%(example)s). Goal-based tiebreaks use these counted goals too. Match pages "
+"show the actual score."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_cap_note.html
+msgid ""
+"Teams are ordered by %(criteria)s. Teams still level share the place and are"
+" listed by start number."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_place_override.html
+msgid "An organizer set this place by hand"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_place_override.html
+#: templates/soccer/standings/_qualify_override.html
+msgid "Reason: %(reason)s"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_place_override.html
+msgid "overridden"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_place_override.html
+msgid "computed %(place)s"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "An organizer marked this team not qualified by hand"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "An organizer marked this team qualified by hand"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "overridden: not qualified"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "overridden: qualified"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "computed qualified"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "computed not qualified"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_qualify_override.html
+msgid "Qualification"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_ranking_table.html
+msgid "Place"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_ranking_table.html
+#: templates/soccer/standings/_rescue_card.html
+#: templates/soccer/standings/_rescue_overall_card.html
+#: templates/soccer/standings/_table.html
+msgid "Team"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_ranking_table.html
+msgid "Decided by"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_ranking_table.html
+msgid "Shared place: the teams could not be separated on sporting criteria"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_ranking_table.html
+msgid "No ranking to show."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_card.html
+msgid "Scores"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_card.html
+msgid "normalized per group, 0 to 1"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_card.html
+msgid "No runs in the published rounds yet."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Overall ranking"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Rank"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Total"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "This league has no teams."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "Updated %(age)s ago"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "No fixtures yet for this stage, so there is nothing to rank."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "No results recorded yet."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "Standings fill in as matches are reported."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "this is the last stage, so this table decides the places"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "Group %(number)s"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_soccer_card.html
+msgid "Overall"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "every tiebreak criterion"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Played"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "P"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Won"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "W"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Drawn"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "D"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Lost"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "L"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Goals for"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GF"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Goals against"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GA"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Goal difference"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GD"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Points"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "Pts"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Level with another team on %(criteria)s: they share this place"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "shared place"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid ""
+"Level on %(criteria)s, so the place is shared; this team is listed after the"
+" one above by start number / seed / id"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "listed by start no."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgctxt "after a number"
+msgid "pts"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "tie-break"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "Qualification line decided by %(criterion)s."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/_table.html
+msgid "No standings to show."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/full.html
+msgid ""
+"Nothing published yet. Standings appear here once results are published."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/standings/host.html
+msgid "All standings"
+msgstr ""
+
+# same-as-parent
+#: templates/sport/overview.html
+msgid "Shared by every %(sport)s league"
+msgstr ""
+
+# same-as-parent
+#: templates/sport/overview.html
+msgid "View"
+msgstr ""
+
+# same-as-parent
+#: templates/sport/overview.html
+msgid "No %(sport)s leagues yet."
 msgstr ""
 
 # same-as-parent
@@ -5691,11 +6342,6 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
 msgid "Open the team's page"
-msgstr ""
-
-# same-as-parent
-#: templates/tournament/_dashboard_public.html
-msgid "Standings"
 msgstr ""
 
 # same-as-parent

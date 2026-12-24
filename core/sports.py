@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from django.db.models import Prefetch
 from django.urls import reverse
+from django.utils.translation import gettext, gettext_noop
 
 from core.models import Field, League, Stage
 from core.roles import Cap
@@ -132,6 +133,19 @@ def _teams() -> Tool:
         Cap.SCHEDULE_VIEW,  # the Teams page is for staff, as the sidebar's Teams entry (VA-01)
         league_query=lambda leagues: _query(league=_pks(leagues)),
         by_league=True,
+    )
+
+
+# The open tools: a visitor reads them in their language, the others are for organizers.
+def _soccer_schedule() -> Tool:
+    return Tool(
+        gettext_noop("Schedule"),
+        "▤",
+        gettext_noop("Every soccer match by day, with fields and referees. Prints cleanly."),
+        "soccer:schedule",
+        ("soccer:schedule", "soccer:match_schedule"),
+        # The schedule filters by abbreviation.
+        league_query=lambda leagues: _query(league=[lg.abbrev for lg in leagues]),
     )
 
 
@@ -304,15 +318,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("soccer:results_entry", "soccer:dashboard_jump_to_match", "soccer:match_"),
                 Cap.RESULTS_ENTER,
             ),
-            Tool(
-                "Schedule",
-                "▤",
-                "Every soccer match by day, with fields and referees. Prints cleanly.",
-                "soccer:schedule",
-                ("soccer:schedule", "soccer:match_schedule"),
-                # The schedule filters by abbreviation.
-                league_query=lambda leagues: _query(league=[lg.abbrev for lg in leagues]),
-            ),
+            _soccer_schedule(),
             Tool(
                 "Standings",
                 "▦",
@@ -393,9 +399,9 @@ def tool_links(
     owner = owning_tool(sport, view_name, page_sport)
     return [
         ToolLink(
-            tool.label,
+            gettext(tool.label),
             tool.icon,
-            tool.description,
+            gettext(tool.description),
             tool.url(slug, leagues),
             tool is owner,
             tool.filter_key,

@@ -1,18 +1,19 @@
 {# The league page's standings panel. Staff link the stage's own table from the head; the public view (public_view) links the league's full standings there. A knockout's ranking is internal until the final ranking is published (ranking_hidden). #}
+{% load i18n %}
 {% if featured_stage and featured_ranking %}
   <div class="panel" id="league-standings">
     <div class="panel-head">
       <div class="panel-title">
-        {% if final_ready and final_visible %}Final ranking{% else %}Ranking so far{% endif %}{% if not final_published %} <span class="pill mute" data-ranking-internal>internal</span>{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+        {% if final_ready and final_visible %}{% translate "Final ranking" %}{% else %}{% translate "Ranking so far" %}{% endif %}{% if not final_published %} <span class="pill mute" data-ranking-internal translate="no">internal</span>{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
       </div>
       <span class="d-inline-flex gap-2 align-items-center">
         {% include "soccer/standings/_publish_final.html" %}
         {% if public_view %}
-          <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+          <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Full standings" %}</a>
         {% else %}
           <a class="btn btn-sm"
              href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-            Full ranking
+            {% translate "Full ranking" %}
           </a>
         {% endif %}
       </span>
@@ -22,23 +23,23 @@
 {% elif featured_stage and ranking_hidden %}
   <div class="panel" id="league-standings">
     <div class="panel-head">
-      <div class="panel-title">Ranking <span class="muted">· {{ featured_stage.name }}</span></div>
-      <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+      <div class="panel-title">{% translate "Ranking" %} <span class="muted">· {{ featured_stage.name }}</span></div>
+      <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Full standings" %}</a>
     </div>
-    <p class="panel-empty">The ranking shows here once it is published.</p>
+    <p class="panel-empty">{% translate "The ranking shows here once it is published." %}</p>
   </div>
 {% elif featured_stage and featured_stage.stage_type != "single_elim" %}
   <div class="panel" id="league-standings">
     <div class="panel-head">
       <div class="panel-title">
-        {% if final_ranking_shown %}Final ranking{% else %}Standings{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+        {% if final_ranking_shown %}{% translate "Final ranking" %}{% else %}{% translate "Standings" %}{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
       </div>
       {% if public_view %}
-        <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+        <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Full standings" %}</a>
       {% else %}
         <a class="btn btn-sm"
            href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-          Full standings
+          {% translate "Full standings" %}
         </a>
       {% endif %}
     </div>
@@ -48,9 +49,9 @@
 {% elif rescue_published %}
   <div class="panel" id="league-standings">
     <div class="panel-head">
-      <div class="panel-title">Standings</div>
-      <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+      <div class="panel-title">{% translate "Standings" %}</div>
+      <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Full standings" %}</a>
     </div>
-    <p class="panel-empty">Published round scores and ranking are on the full standings page.</p>
+    <p class="panel-empty">{% translate "Published round scores and ranking are on the full standings page." %}</p>
   </div>
 {% endif %}

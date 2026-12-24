@@ -188,6 +188,8 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
     the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
 
     def get(self, request, *args, **kwargs):
+        if self.has_staff_role:
+            choice.keep_english(request)  # like the pages that show it
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())

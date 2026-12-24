@@ -68,6 +68,18 @@ msgid "Choose a home region first."
 msgstr "Wähl zuerst eine Heimatregion."
 
 # agent-translated
+#: core/sports.py templates/league/detail.html templates/soccer/schedule.html
+msgid "Schedule"
+msgstr "Zeitplan"
+
+# agent-translated
+#: core/sports.py
+msgid "Every soccer match by day, with fields and referees. Prints cleanly."
+msgstr ""
+"Alle Soccer-Spiele nach Tag, mit Feldern und Spielleitung. Gut zum "
+"Ausdrucken."
+
+# agent-translated
 #: core/calendar/hours.py core/calendar/page.py
 #: soccer/views/public_schedule.py templates/soccer/schedule.html
 msgctxt "date format"
@@ -101,7 +113,7 @@ msgid "No team"
 msgstr "Kein Team"
 
 # agent-translated
-#: core/calendar/ready_displays.py
+#: core/calendar/ready_displays.py templates/soccer/display.html
 msgid "Next matches"
 msgstr "Nächste Spiele"
 
@@ -937,6 +949,21 @@ msgid "Other locations"
 msgstr "Andere Orte"
 
 # agent-translated
+#: core/models/league.py
+msgid "goal difference"
+msgstr "Tordifferenz"
+
+# agent-translated
+#: core/models/league.py
+msgid "goals scored"
+msgstr "erzielte Tore"
+
+# agent-translated
+#: core/models/league.py
+msgid "head-to-head"
+msgstr "direkter Vergleich"
+
+# agent-translated
 #: core/notifications/archive_prompt.py
 msgid "Ready to archive %(tournament)s?"
 msgstr "%(tournament)s jetzt archivieren?"
@@ -991,6 +1018,7 @@ msgstr "Gegner noch offen"
 
 # agent-translated
 #: core/notifications/items.py soccer/fixtures/labels.py
+#: templates/league/detail.html
 msgid "TBD"
 msgstr "noch offen"
 
@@ -2303,13 +2331,14 @@ msgstr "Übersicht"
 # agent-translated
 #: core/web/nav_sections.py templates/_filter_league_name.html
 #: templates/soccer/_schedule_filter_controls.html
-#: templates/tournament/_dashboard_public.html
+#: templates/sport/overview.html templates/tournament/_dashboard_public.html
 msgid "Leagues"
 msgstr "Ligen"
 
 # agent-translated
 #: core/web/nav_sections.py templates/soccer/schedule.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/sport/overview.html templates/team/list.html
+#: templates/team/list_all.html
 msgid "Teams"
 msgstr "Teams"
 
@@ -2343,7 +2372,8 @@ msgstr[1] "%(total)s Spiele"
 
 # agent-translated
 #: core/web/saved_filters.py templates/_filter_league_name.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/league/detail.html templates/team/list.html
+#: templates/team/list_all.html
 msgid "Name"
 msgstr "Name"
 
@@ -2810,6 +2840,21 @@ msgid "Reserve"
 msgstr "Reserve"
 
 # agent-translated
+#: soccer/results/scoring.py templates/soccer/standings/_rescue_card.html
+msgid "points"
+msgstr "Punkte"
+
+# agent-translated
+#: soccer/results/scoring.py
+msgid "%(criteria)s, then %(last)s"
+msgstr "%(criteria)s, dann %(last)s"
+
+# agent-translated
+#: soccer/results/scoring.py
+msgid "%(score)s counts as %(counted)s"
+msgstr "%(score)s zählt als %(counted)s"
+
+# agent-translated
 #: soccer/results/scoring.py
 msgid ""
 "The league counts at most %(cap)s goals of difference per match in the "
@@ -2824,6 +2869,101 @@ msgstr ""
 #: soccer/results/scoring.py
 msgid "%(score)s (counts as %(counted)s)"
 msgstr "%(score)s (zählt als %(counted)s)"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Rank %(rank)s"
+msgstr "Rang %(rank)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Still playing"
+msgstr "Spielt noch"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Did not play"
+msgstr "Nicht gespielt"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "ranked by %(stage)s position %(place)s"
+msgstr "Reihenfolge nach Platz %(place)s in %(stage)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "ranked by seed %(seed)s"
+msgstr "Reihenfolge nach Setzplatz %(seed)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the final"
+msgstr "Finale"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the third-place match"
+msgstr "Spiel um Platz 3"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the play-off"
+msgstr "Play-off"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the semi-finals"
+msgstr "Halbfinale"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the quarter-finals"
+msgstr "Viertelfinale"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "the round of %(teams)s"
+msgstr "Runde der letzten %(teams)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Won %(round)s"
+msgstr "%(round)s gewonnen"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Lost %(round)s"
+msgstr "%(round)s verloren"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Played %(round)s"
+msgstr "%(round)s gespielt"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Lost in %(round)s"
+msgstr "Ausgeschieden: %(round)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Played in %(round)s"
+msgstr "Zuletzt gespielt: %(round)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "no winner recorded"
+msgstr "keine Entscheidung eingetragen"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "Did not qualify · %(stage)s position %(place)s"
+msgstr "Nicht qualifiziert · Platz %(place)s in %(stage)s"
+
+# agent-translated
+#: soccer/stages/run_state.py
+msgid "start number / seed (a forced tiebreak)"
+msgstr "Startnummer / Setzplatz (erzwungene Entscheidung)"
 
 # agent-translated
 #: soccer/views/public_schedule.py templates/calendar/_export.html
@@ -4031,6 +4171,181 @@ msgid ""
 msgstr ""
 "Bei %(tournament)s kann niemand über einen Beitrittslink oder Code "
 "beitreten. Frag das Organisationsteam, wo Du Dich anmelden kannst."
+
+# agent-translated
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+#: templates/soccer/standings/host.html
+msgid "Final ranking"
+msgstr "Endplatzierung"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+msgid "Ranking so far"
+msgstr "Platzierung bisher"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+msgid "Full standings"
+msgstr "Ganze Tabelle"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+msgid "Full ranking"
+msgstr "Alle Platzierungen"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+msgid "Ranking"
+msgstr "Platzierung"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+#: templates/soccer/standings/_soccer_card.html
+msgid "The ranking shows here once it is published."
+msgstr "Die Platzierung steht hier, sobald sie veröffentlicht ist."
+
+# agent-translated
+#: templates/league/_standings_panel.html templates/soccer/standings/full.html
+#: templates/soccer/standings/host.html
+#: templates/tournament/_dashboard_public.html
+msgid "Standings"
+msgstr "Tabelle"
+
+# agent-translated
+#: templates/league/_standings_panel.html
+msgid "Published round scores and ranking are on the full standings page."
+msgstr ""
+"Die veröffentlichten Punkte je Runde und die Platzierung stehen auf der "
+"Seite mit der ganzen Tabelle."
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Venue screen"
+msgstr "Anzeige für die Halle"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Stages"
+msgstr "Phasen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Status"
+msgstr "Status"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "This stage has no fixtures yet"
+msgstr "Diese Phase hat noch keine Paarungen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Pending fixtures"
+msgstr "Paarungen fehlen noch"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(n)s match still scheduled"
+msgid_plural "%(n)s matches still scheduled"
+msgstr[0] "%(n)s Spiel steht noch aus"
+msgstr[1] "%(n)s Spiele stehen noch aus"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(done)s/%(total)s done"
+msgstr "%(done)s/%(total)s fertig"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(n)s round still to generate"
+msgid_plural "%(n)s rounds still to generate"
+msgstr[0] "%(n)s Runde muss noch angelegt werden"
+msgstr[1] "%(n)s Runden müssen noch angelegt werden"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Round %(done)s of %(total)s done"
+msgstr "Runde %(done)s von %(total)s fertig"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "This Swiss stage has no round count yet"
+msgstr ""
+"Für diese Phase im Schweizer System steht die Zahl der Runden noch nicht "
+"fest"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Rounds unknown"
+msgstr "Rundenzahl offen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Every match in this stage has a result"
+msgstr "Jedes Spiel in dieser Phase hat ein Ergebnis"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Complete"
+msgstr "Fertig"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Every match in this stage was cancelled"
+msgstr "Alle Spiele in dieser Phase wurden abgesagt"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "No results"
+msgstr "Keine Ergebnisse"
+
+# agent-translated
+#: templates/league/detail.html templates/sport/overview.html
+msgid "No stages yet."
+msgstr "Noch keine Phasen."
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Up next"
+msgstr "Als Nächstes"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "times in %(zone)s"
+msgstr "Zeiten in %(zone)s"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "next %(shown)s of %(total)s"
+msgstr "die nächsten %(shown)s von %(total)s"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(total)s to play"
+msgstr "noch %(total)s zu spielen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Full schedule"
+msgstr "Ganzer Zeitplan"
+
+# agent-translated
+#: templates/league/detail.html
+msgctxt "date format"
+msgid "l j M"
+msgstr "l, j. M"
+
+# agent-translated
+#: templates/league/detail.html templates/soccer/schedule.html
+msgid "Time to be scheduled"
+msgstr "Zeit noch offen"
+
+# agent-translated
+#: templates/league/detail.html templates/soccer/_display_row.html
+msgid "v"
+msgstr "–"
 
 # agent-translated
 #: templates/notifications/_toggle.html
@@ -5334,14 +5649,24 @@ msgid "Print"
 msgstr "Drucken"
 
 # agent-translated
-#: templates/soccer/schedule.html
-msgid "Schedule"
-msgstr "Zeitplan"
+#: templates/soccer/display.html
+msgid "updated %(time)s"
+msgstr "Stand: %(time)s"
 
 # agent-translated
-#: templates/soccer/schedule.html
-msgid "Time to be scheduled"
-msgstr "Zeit noch offen"
+#: templates/soccer/display.html
+msgid "Now playing"
+msgstr "Läuft gerade"
+
+# agent-translated
+#: templates/soccer/display.html
+msgid "No field yet"
+msgstr "Noch kein Feld"
+
+# agent-translated
+#: templates/soccer/display.html
+msgid "No matches scheduled."
+msgstr "Keine Spiele angesetzt."
 
 # agent-translated
 #: templates/soccer/schedule.html
@@ -5395,6 +5720,353 @@ msgstr "Keine Spiele passen zu diesen Filtern."
 #: templates/soccer/schedule.html
 msgid "No matches scheduled yet."
 msgstr "Es sind noch keine Spiele angesetzt."
+
+# agent-translated
+#: templates/soccer/standings/_cap_note.html
+msgid ""
+"Goals in this table are the counted ones: a match counts for at most %(cap)s"
+" goals of difference, so a bigger win is rounded down (for example "
+"%(example)s). Goal-based tiebreaks use these counted goals too. Match pages "
+"show the actual score."
+msgstr ""
+"Diese Tabelle zeigt die gewerteten Tore: Ein Spiel zählt mit höchstens "
+"%(cap)s Toren Unterschied, ein höherer Sieg wird gekürzt (zum Beispiel "
+"%(example)s). Auch bei Punktgleichheit zählen die gewerteten Tore. Das echte"
+" Ergebnis steht auf der Seite des Spiels."
+
+# agent-translated
+#: templates/soccer/standings/_cap_note.html
+msgid ""
+"Teams are ordered by %(criteria)s. Teams still level share the place and are"
+" listed by start number."
+msgstr ""
+"Reihenfolge der Teams: %(criteria)s. Teams, die danach noch gleichauf sind, "
+"teilen sich den Platz und stehen nach Startnummer in der Liste."
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "An organizer set this place by hand"
+msgstr "Diesen Platz hat das Organisationsteam von Hand festgelegt"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+#: templates/soccer/standings/_qualify_override.html
+msgid "Reason: %(reason)s"
+msgstr "Grund: %(reason)s"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "overridden"
+msgstr "von Hand geändert"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "computed %(place)s"
+msgstr "berechnet: %(place)s"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "An organizer marked this team not qualified by hand"
+msgstr ""
+"Das Organisationsteam hat dieses Team von Hand als nicht qualifiziert "
+"markiert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "An organizer marked this team qualified by hand"
+msgstr ""
+"Das Organisationsteam hat dieses Team von Hand als qualifiziert markiert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "overridden: not qualified"
+msgstr "von Hand geändert: nicht qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "overridden: qualified"
+msgstr "von Hand geändert: qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "computed qualified"
+msgstr "berechnet: qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "computed not qualified"
+msgstr "berechnet: nicht qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "Qualification"
+msgstr "Qualifikation"
+
+# agent-translated
+#: templates/soccer/standings/_ranking_table.html
+msgid "Place"
+msgstr "Platz"
+
+# agent-translated
+#: templates/soccer/standings/_ranking_table.html
+#: templates/soccer/standings/_rescue_card.html
+#: templates/soccer/standings/_rescue_overall_card.html
+#: templates/soccer/standings/_table.html
+msgid "Team"
+msgstr "Team"
+
+# agent-translated
+#: templates/soccer/standings/_ranking_table.html
+msgid "Decided by"
+msgstr "Entscheidung"
+
+# agent-translated
+#: templates/soccer/standings/_ranking_table.html
+msgid "Shared place: the teams could not be separated on sporting criteria"
+msgstr "Geteilter Platz: Die Teams waren sportlich nicht zu trennen"
+
+# agent-translated
+#: templates/soccer/standings/_ranking_table.html
+msgid "No ranking to show."
+msgstr "Keine Platzierung vorhanden."
+
+# agent-translated
+#: templates/soccer/standings/_rescue_card.html
+msgid "Scores"
+msgstr "Punkte je Runde"
+
+# agent-translated
+#: templates/soccer/standings/_rescue_card.html
+msgid "normalized per group, 0 to 1"
+msgstr "je Gruppe umgerechnet, 0 bis 1"
+
+# agent-translated
+#: templates/soccer/standings/_rescue_card.html
+msgid "No runs in the published rounds yet."
+msgstr "In den veröffentlichten Runden gibt es noch keine Läufe."
+
+# agent-translated
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Overall ranking"
+msgstr "Gesamtwertung"
+
+# agent-translated
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Rank"
+msgstr "Rang"
+
+# agent-translated
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "Total"
+msgstr "Gesamt"
+
+# agent-translated
+#: templates/soccer/standings/_rescue_overall_card.html
+msgid "This league has no teams."
+msgstr "Diese Liga hat keine Teams."
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "Updated %(age)s ago"
+msgstr "Zuletzt geändert: %(age)s her"
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "No fixtures yet for this stage, so there is nothing to rank."
+msgstr ""
+"Diese Phase hat noch keine Paarungen, deshalb gibt es noch keine Tabelle."
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "No results recorded yet."
+msgstr "Noch keine Ergebnisse eingetragen."
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "Standings fill in as matches are reported."
+msgstr "Die Tabelle füllt sich, sobald Ergebnisse gemeldet sind."
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "this is the last stage, so this table decides the places"
+msgstr "das ist die letzte Phase, diese Tabelle entscheidet über die Plätze"
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "Group %(number)s"
+msgstr "Gruppe %(number)s"
+
+# agent-translated
+#: templates/soccer/standings/_soccer_card.html
+msgid "Overall"
+msgstr "Gesamt"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "every tiebreak criterion"
+msgstr "alle Kriterien"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Played"
+msgstr "Gespielt"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "P"
+msgstr "Sp"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Won"
+msgstr "Gewonnen"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "W"
+msgstr "S"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Drawn"
+msgstr "Unentschieden"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "D"
+msgstr "U"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Lost"
+msgstr "Verloren"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "L"
+msgstr "N"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Goals for"
+msgstr "Erzielte Tore"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GF"
+msgstr "T"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Goals against"
+msgstr "Gegentore"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GA"
+msgstr "GT"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Goal difference"
+msgstr "Tordifferenz"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "GD"
+msgstr "TD"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Points"
+msgstr "Punkte"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "standings column"
+msgid "Pts"
+msgstr "Pkt"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Level with another team on %(criteria)s: they share this place"
+msgstr ""
+"Gleichauf mit einem anderen Team (%(criteria)s): Beide teilen sich den Platz"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "shared place"
+msgstr "geteilter Platz"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid ""
+"Level on %(criteria)s, so the place is shared; this team is listed after the"
+" one above by start number / seed / id"
+msgstr ""
+"Gleichauf (%(criteria)s), deshalb ist der Platz geteilt; dieses Team steht "
+"nur nach Startnummer / Setzplatz / ID unter dem anderen"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "listed by start no."
+msgstr "nach Startnr. gelistet"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgctxt "after a number"
+msgid "pts"
+msgstr "Pkt"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "tie-break"
+msgstr "Gleichstand"
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "Qualification line decided by %(criterion)s."
+msgstr "Über die Qualifikation entscheidet: %(criterion)s."
+
+# agent-translated
+#: templates/soccer/standings/_table.html
+msgid "No standings to show."
+msgstr "Keine Tabelle vorhanden."
+
+# agent-translated
+#: templates/soccer/standings/full.html
+msgid ""
+"Nothing published yet. Standings appear here once results are published."
+msgstr ""
+"Noch nichts veröffentlicht. Die Tabelle steht hier, sobald Ergebnisse "
+"veröffentlicht sind."
+
+# agent-translated
+#: templates/soccer/standings/host.html
+msgid "All standings"
+msgstr "Alle Tabellen"
+
+# agent-translated
+#: templates/sport/overview.html
+msgid "Shared by every %(sport)s league"
+msgstr "Gemeinsam für alle %(sport)s-Ligen"
+
+# agent-translated
+#: templates/sport/overview.html
+msgid "View"
+msgstr "Ansehen"
+
+# agent-translated
+#: templates/sport/overview.html
+msgid "No %(sport)s leagues yet."
+msgstr "Noch keine %(sport)s-Ligen."
 
 # agent-translated
 #: templates/team/_appointment.html
@@ -5730,11 +6402,6 @@ msgstr "Team oder Liga eingeben"
 #: templates/tournament/_dashboard_public.html
 msgid "Open the team's page"
 msgstr "Seite des Teams öffnen"
-
-# agent-translated
-#: templates/tournament/_dashboard_public.html
-msgid "Standings"
-msgstr "Tabelle"
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html

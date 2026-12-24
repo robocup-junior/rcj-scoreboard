@@ -18,6 +18,7 @@
 - **Languages** The team portal, a team's schedule, the contact form and the pages behind schedule mails can be read in German. They open in your browser's language until you choose one. Exported files keep their English column names.
 - **Languages** Home, a tournament's public page and the "page not found" page open in German when your browser is set to German. For organizers the tournament page stays in English for now.
 - **Languages** The team lists and the soccer schedule open in German too when your browser is set to German. Region, league and stage names stay as they are. Organizers still see both pages in English.
+- **Languages** The league pages, the standings and the sport overviews open in German too when your browser is set to German. Organizers still see them in English.
 
 ## 2026-12-14
 
