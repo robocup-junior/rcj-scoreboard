@@ -10,7 +10,7 @@
     root, $, $$, VENUE, WINDOW, RO, PUB_WORDS, S, bulk, hhmm, h, realMatches, realEvents, mkey, realKey, hue,
     matchState, eventState, selLeague, gridFor, toast, ask, post, shownDays, Y, sliceTables, inLane, columns,
     laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
-    teamsText, peopleTitle, cardBody,
+    teamsText, roleMark, peopleTitle, cardBody,
   } = C;
 
   /* ---- rendering the grid ---- */
@@ -129,7 +129,7 @@
           }
           return h('div', { class: cls,
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
-          c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
+          c.col ? '' : h('span', {}, t.short || t.name, roleMark(t.mark)), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (C.LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + C.LW + 'px' }));

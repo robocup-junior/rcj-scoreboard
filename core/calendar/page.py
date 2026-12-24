@@ -43,15 +43,18 @@ def event_days(tournament) -> list[datetime.date]:
     return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def day_list(days, outside=frozenset()) -> list[dict]:
+def day_list(days, tz_name: str, outside=frozenset()) -> list[dict]:
     """The days as the calendar's script reads them (``data["days"]``). A day in ``outside`` is
-    not a tournament day but holds a placed item: it is listed and marked ``outside``."""
+    not a tournament day but holds a placed item: it is listed and marked ``outside``. ``zone``
+    is the zone's name at noon, because summer time starts and ends at night."""
+    noon = datetime.time(12, tzinfo=zoneinfo.ZoneInfo(tz_name))
     out = []
     for d in days:
         row = {
             "date": d.isoformat(),
             "short": f"{d:%a} {d.day} {d:%b}",
             "full": f"{d:%A} {d.day} {d:%B}",
+            "zone": f"{datetime.datetime.combine(d, noon):%Z}",
         }
         if d in outside:
             row["outside"] = True
@@ -83,9 +86,10 @@ def default_day(tournament, dates: list[str]) -> str:
 class CalendarData:
     """Builds the dict for one tournament and one caller (``staff``)."""
 
-    def __init__(self, tournament, staff):
+    def __init__(self, tournament, staff, shortfalls=None):
         self.tournament = tournament
         self.staff = staff
+        self.shortfalls = shortfalls
         self.days = event_days(tournament)
         self.slug = tournament.slug
 
@@ -293,6 +297,7 @@ class CalendarData:
             all_leagues=self.all_leagues,
             locations=self._fields_raw,
             days=self.days,
+            shortfalls=self.shortfalls,
         )
 
     def build(self) -> dict:
@@ -324,7 +329,7 @@ class CalendarData:
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": day_list(sorted({*self.days, *outside}), outside),
+            "days": day_list(sorted({*self.days, *outside}), self.tournament.timezone, outside),
             "from": first,
             "to": last,
             "disciplines": [
@@ -350,8 +355,9 @@ class CalendarData:
         }
 
 
-def build_calendar_data(tournament, staff) -> dict:
-    return CalendarData(tournament, staff).build()
+def build_calendar_data(tournament, staff, shortfalls=None) -> dict:
+    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again."""
+    return CalendarData(tournament, staff, shortfalls).build()
 
 
 # --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------

@@ -13,7 +13,7 @@
     <div class="eyebrow">{% if link.approves_at_once and not link.gives_referee or not link.enlists_referee %}Join{% else %}join as referee{% endif %}</div>
     <h1>{{ join_tournament.name }}</h1>
     <div class="sub">
-      {{ join_tournament.start_date|date:"Y-m-d" }} → {{ join_tournament.end_date|date:"Y-m-d" }}
+      {{ join_tournament.start_date|date:"j M Y" }} → {{ join_tournament.end_date|date:"j M Y" }}
       · {{ join_tournament.get_region_display }}
     </div>
   </div>

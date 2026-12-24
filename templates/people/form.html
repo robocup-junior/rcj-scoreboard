@@ -1,5 +1,5 @@
 {% extends "crud/form.html" %}
-{% load static ui %}
+{% load static ui role_marks %}
 {% comment %}
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
   section, Save and Cancel at the end. Header (name, status, who decided and when, the count of updated fields),
@@ -17,7 +17,7 @@
 <div class="person-page">
 {% if object.pk %}
   <header class="person-header">
-    <h2 class="h4 mb-1">{{ object.full_name }}
+    <h2 class="h4 mb-1">{{ object.full_name }}{% role_mark object %}
       <span class="person-pills">
         {% if object.status == "approved" %}<span class="pill ok">Approved</span>
         {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
@@ -96,6 +96,7 @@
       {% endif %}
       <div>
         {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+        {% if held_role_warnings %}<div class="alert alert-warning py-2" role="status" data-role-warnings>{% for text in held_role_warnings %}<div>{{ text }}</div>{% endfor %}</div>{% endif %}
         {% if form.confirm_referee.errors or form.confirm_referee.value %}{% include "tournament/_form_field.html" with field=form.confirm_referee %}{% endif %}
         {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
       </div>

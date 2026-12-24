@@ -3,7 +3,7 @@
   {% for slot in slots %}
     <div>
       <strong>{{ slot.teams }}</strong>
-      {% if slot.start.date != now.date %}{{ slot.start|date:"D j M" }} · {% endif %}{{ slot.start|date:"H:i" }}–{{ slot.end|date:"H:i" }}
+      {% if slot.start.date != now.date %}{{ slot.start|date:"D j M" }} · {% endif %}{{ slot.start|date:"H:i" }}–{{ slot.end|date:"H:i T" }}
     </div>
   {% empty %}
     <div>{{ empty }}</div>

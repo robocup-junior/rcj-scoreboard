@@ -190,7 +190,7 @@ def _manual_move_into_a_blocked_period_needs_confirmation(stage):
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([_move(match, field, 9, 30)], persist=False)
     assert error.value.needs_confirm
-    assert "Ceremony (09:00-09:45)" in error.value.errors[0]
+    assert f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})" in error.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
@@ -231,7 +231,10 @@ def _confirmed_move_is_saved_and_logged(stage, host):
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
     entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
-    assert entry.changes_dict["confirmed_blocked_period"][1] == "Ceremony (09:00-09:45)"
+    assert (
+        entry.changes_dict["confirmed_blocked_period"][1]
+        == f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})"
+    )
 
 
 def _other_conflicts_are_not_waved_through_by_the_confirmation(stage):

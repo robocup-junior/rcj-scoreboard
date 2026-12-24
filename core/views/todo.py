@@ -17,7 +17,8 @@ from core.setup.todo import State, can_dismiss, tournament_todo
 
 
 class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
-    # Hosts dismiss anywhere, committees in their own sport's leagues (``can_dismiss``);
+    # Hosts dismiss anywhere, committees in their own sport's leagues and the unmet role
+    # requirements they see (``can_dismiss``);
     # the gate lets in anyone who configures some league, the item decides the rest.
     required_caps = Cap.LEAGUE_CONFIGURE
     http_method_names = ["post", "options"]

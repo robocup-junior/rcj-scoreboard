@@ -423,7 +423,7 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(host_
         r = _add(host_client, w.t, people, key=key, tables=[location.pk], audience=teams)
         assert r.status_code == 400
         text = r.content.decode()
-        assert "Bob has a Rescue run at 10:00" in text
+        assert f"Bob has a Rescue run at {at(w.t, 10):%H:%M %Z}" in text
         if warned:
             assert warned.format(run=w.other.reference) in text
         assert not_warned.format(run=w.other.reference) not in text

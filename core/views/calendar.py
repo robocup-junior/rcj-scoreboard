@@ -31,6 +31,7 @@ from core.concurrency import token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, UserPreference
+from core.people.role_shortfalls import RoleShortfalls
 from core.referees import calendar as rc
 from core.roles import Cap, Sport
 from core.setup import breaks as breaks_setup
@@ -47,7 +48,8 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
     page's own data; People (``core.referees.calendar``) and Team (``core.calendar.page``) show
     the same items in other columns, read only, while the list keeps the items once each."""
     by = get.get("by") if get.get("by") in SHOW_BY else "location"
-    base = build_calendar_data(tournament, staff)
+    shortfalls = RoleShortfalls(tournament, staff)
+    base = build_calendar_data(tournament, staff, shortfalls)
     extra = {"by": by}
     if by == "location":
         return base, base, extra
@@ -65,6 +67,7 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
         tournament,
         staff,
         base=base,
+        shortfalls=shortfalls,
         may_paint=may,
         per_url=reverse("tournament:calendar", kwargs=slug) + "?" + urlencode(query),
         **params,

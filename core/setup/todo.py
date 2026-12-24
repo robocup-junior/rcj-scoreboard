@@ -84,6 +84,9 @@ class TodoItem:
     #: is dismissed while every one of them is. A clash notice has one per clash, so it stays
     #: dismissed when one of its clashes goes away, and comes back with a new one.
     covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    #: Whoever sees the item may dismiss it: ``covers`` name the viewer, so it hides from nobody
+    #: else. Without it an item of no league is the hosts' to dismiss.
+    own_dismissal: bool = field(default=False, compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
@@ -430,11 +433,14 @@ def all_done(items: Iterable[TodoItem]) -> bool:
 def can_dismiss(staff, item: TodoItem) -> bool:
     """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
 
-    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
-    the league's ``league.configure`` capability, which a committee holds per sport.
+    Items no league owns (referees, rescue fields and rounds) stay host-only, except those whose
+    dismissal is the viewer's own (``TodoItem.own_dismissal``). The check is the league's
+    ``league.configure`` capability, which a committee holds per sport.
     """
     if item.requires_confirmation or item.key.startswith("wizard:"):
         return False  # Only the owning workflow can resolve this item.
+    if item.own_dismissal:
+        return Cap.LEAGUE_CONFIGURE in staff.caps()  # what the dismiss view itself asks for
     if item.league is None:
         return Cap.TOURNAMENT_SETTINGS in staff.caps()
     return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)

@@ -55,7 +55,8 @@ def _dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tourn
     )
     _data, found = marks(host_client, w, w.m)
     amber = found[(w.f2.pk, minutes(10, 15))]
-    assert amber["level"] == "amber" and "Overlaps Lunch (10:00-10:40)" in amber["reasons"]
+    lunch = f"Overlaps Lunch (10:00-{at(tournament, 10, 40):%H:%M %Z})"
+    assert amber["level"] == "amber" and lunch in amber["reasons"]
     url = api("calendar_move", tournament)
     payload = move_payload(w, w.m, "10:15", w.f2)
     asked = post(host_client, url, payload)

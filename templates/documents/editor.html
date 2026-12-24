@@ -93,6 +93,8 @@
 <script src="{% static 'js/quill.min.js' %}"></script>
 {% if is_document %}<script src="{% static 'js/cabinet_picker.js' %}"></script>{% endif %}
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
+{# base.html loads local_time.js deferred, too late for the scripts here that draw at once. #}
+<script src="{% static 'js/local_time.js' %}"></script>
 <script src="{% static 'js/team_import.js' %}"></script>
 <script src="{% static 'js/builder_common.js' %}"></script>
 <script src="{% static 'js/document_builder.js' %}"></script>

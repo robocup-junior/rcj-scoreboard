@@ -81,7 +81,7 @@
               <td>
                 {% if row.state == "changed" %}{% with changes=m.unpublished_changes|join:", " %}{% publish_pill "changed" title="Differs from what teams see: "|add:changes %}{% endwith %}
                   <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
-                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.public_home_label }} vs {{ p.public_away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
+                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i T" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.public_home_label }} vs {{ p.public_away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
                 {% else %}{% publish_pill row.state %}{% endif %}
               </td>
               <td><span class="small text-muted">{% if m.hide_placeholders %}hidden{% else %}shown{% endif %}{% if row.open_slot %} (empty slot){% endif %}</span></td>
