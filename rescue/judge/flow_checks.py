@@ -362,19 +362,26 @@ def _group_checks(d: _Doc) -> list[dict]:
                 }
             )
     found += _placed_switch_checks(d)
-    revealed = set()
+    revealed, filled = set(), set()  # blocks a flow shows, and blocks a score action fills
     for flow in d.doc["flows"].values():
         ix = flows.in_index(flow)
-        revealed |= {
-            a["tgt"][2:]
-            for a in flows.acts(flow, "show")
-            if (a["tgt"] or "")[:2] == "b:" and flows.ins(flow, a["id"], ix)
-        }
+        for a in flows.acts(flow):
+            if (a["tgt"] or "")[:2] == "b:" and flows.ins(flow, a["id"], ix):
+                if a["do"] == "show":
+                    revealed.add(a["tgt"][2:])
+                elif a["do"] in flows.SCORE_ACTS:
+                    filled.add(a["tgt"][2:])
     for b in d.doc["blocks"]:
         if b.get("start_hidden") and b["id"] not in revealed:
             label = b["label"] or b["id"]
             role = (
-                "scores" if b.get("link") else "is read by a flow" if b["id"] in answers else None
+                None  # the flow enters it, so nothing is lost
+                if b["id"] in filled
+                else "scores"
+                if b.get("link")
+                else "is read by a flow"
+                if b["id"] in answers
+                else None
             )
             found.append(
                 {

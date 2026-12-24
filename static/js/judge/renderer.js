@@ -277,7 +277,6 @@
       const y = window.scrollY;
       // The boxes that scroll by themselves (the captain's screen, a tile's list) are drawn anew: keep their place.
       const scrolled = [...rootEl.querySelectorAll(".rj-cap, .rj-tilepop")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : ".rj-cap", n.scrollTop]);
-      const picture = rootEl.querySelector(".rj-img"); // kept, so the map does not blink at every tap
       const c = ctx();
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
@@ -295,8 +294,6 @@
         rootEl.innerHTML = `<div class="rj rj-judge"${windowDevice() === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px">${html}</div>`;
       }
       layout();
-      const fresh = rootEl.querySelector(".rj-img");
-      if (picture && fresh && picture.src === fresh.src) fresh.replaceWith(picture);
       if (J.afterRender) J.afterRender(rootEl, c);
       scrolled.forEach(([sel, top]) => { const n = top && rootEl.querySelector(sel); if (n) n.scrollTop = top; });
       let found = null;
@@ -352,7 +349,7 @@
       rootEl.querySelectorAll(".rj-grid[data-fit] > .rj-tile").forEach(fitTile);
     }
     // Lays out every grid now, and again (a frame later) whenever its size or a stacked tile's content changes: the window
-    // resized, a font or a picture arrived, a text wrapped. Only what changed is written, so the second pass is a no-op.
+    // resized, a font arrived, a text wrapped. Only what changed is written, so the second pass is a no-op.
     function layout() {
       place();
       if (!root.ResizeObserver) return;

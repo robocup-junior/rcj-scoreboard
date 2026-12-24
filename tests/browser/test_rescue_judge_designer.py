@@ -549,6 +549,8 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     ).click()  # the pick list of the overlay's header
     overlay.get_by_label("Short").check()
     expect(overlay.locator(".rj-rounds .rj-dot")).to_have_count(2)
+    # the picture follows the map, not only the buttons over it
+    assert overlay.locator("svg.rj-img").inner_html() != in_try_it["picture"]
     assert page.evaluate(frame) == first  # the frame does not move or resize
     page.keyboard.press("Escape")
     expect(pick).to_have_text("Map: Short")  # the toolbar's pick list follows the overlay's

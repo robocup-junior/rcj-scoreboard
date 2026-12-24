@@ -278,7 +278,7 @@
 .rj-grid[data-fit] .rj-mapscroll { overflow: visible; }
 .rj-grid[data-fit] .rj-tilepop { max-height: min(480px, 100cqh); }
 /* a map's buttons are its cells: a minimum would lay them over each other on a small map */
-.rj-grid[data-fit] .rj-maptile { min-width: 0; min-height: 0; }
+.rj-grid[data-fit] .rj-maptile, .rj-cap .rj-maptile { min-width: 0; min-height: 0; }
 /* a tile shown smaller keeps its controls at touch size while it can (fitTile) */
 .rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x) { min-height: var(--rj-target); }
 .rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x) { min-width: var(--rj-target); }

@@ -257,6 +257,13 @@ def test_a_hidden_block_that_scores_and_no_flow_shows_is_a_must_fix():
     ]
 
 
+def test_a_hidden_block_a_score_action_fills_is_only_a_note():
+    doc, targets = line()
+    next(b for b in doc["blocks"] if b["id"] == "in_stretches.lop")["start_hidden"] = True
+    found = [c for c in checks_of(doc, targets) if c["sel"] == "blk:in_stretches.lop#hidden"]
+    assert [c["level"] for c in found] == ["note"]
+
+
 # --- where a click on a Check goes -----------------------------------------------------------------
 
 
