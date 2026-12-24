@@ -373,7 +373,9 @@ def _group_checks(d: _Doc) -> list[dict]:
     for b in d.doc["blocks"]:
         if b.get("start_hidden") and b["id"] not in revealed:
             label = b["label"] or b["id"]
-            role = "scores" if b.get("link") else "is read by a flow" if b["id"] in answers else None
+            role = (
+                "scores" if b.get("link") else "is read by a flow" if b["id"] in answers else None
+            )
             found.append(
                 {
                     "level": LEVEL_MUST if role else LEVEL_NOTE,
