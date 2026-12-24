@@ -18,13 +18,22 @@ from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.overdue import REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
+from core.models import RoleRequirement
 from core.people import response_times
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person
+from core.people.service import assign_role
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
 from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
-from core.tests.factories import LeagueFactory, UserFactory, group_member, make_applicant
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    UserFactory,
+    group_member,
+    make_applicant,
+)
 from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
@@ -661,6 +670,63 @@ def test_changed_applications_are_items_for_those_who_decide_them(tour, host, vo
     )
 
 
+def _role_asking_age(tournament, name, minimum, **fields):
+    role = RoleFactory(tournament=tournament, name=name, **fields)
+    age = tournament.qualifications.get(name="Age")
+    RoleRequirement.objects.create(role=role, qualification=age, minimum=minimum)
+    return role
+
+
+def facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them(tournament, host):
+    person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
+    unknown = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=None)
+    judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
+    driver = _role_asking_age(tournament, "Driver", "18")
+    for role in (judge, driver):
+        assign_role(person, role, by=host)
+        assign_role(unknown, role, by=host)
+
+    [item] = _volunteer_items(tournament, host).values()
+    assert item.key == _key("requirements", person)
+    assert item.url == _url("person_edit", tournament, pk=person.pk)
+    assert "IR Judge" in item.title and "Driver" in item.title
+    # A committee: only the roles of its sport.
+    [item] = _volunteer_items(tournament, make_caller("soccer.committee", tournament)).values()
+    assert "IR Judge" in item.title and "Driver" not in item.title + item.hint
+    assert not _volunteer_items(tournament, make_caller("rescue.committee", tournament))
+
+    person.age = 18
+    person.save(update_fields=["age"])
+    assert not _volunteer_items(tournament, host)
+
+
+def facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short(
+    tournament, host, host_client
+):
+    person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
+    judge = _role_asking_age(tournament, "IR Judge", "16")
+    driver = _role_asking_age(tournament, "Driver", "18")
+    for role in (judge, driver):
+        assign_role(person, role, by=host)
+    key = _key("requirements", person)
+    assert key in _dashboard_keys(host_client, tournament, todo="requirements")
+    _dismiss(host_client, tournament, key)
+    assert _volunteer_items(tournament, host)[key].dismissed
+
+    person.assignments.filter(role=driver).delete()  # one of two solved
+    assert _volunteer_items(tournament, host)[key].dismissed
+
+    requirement = judge.requirements.get()
+    requirement.minimum = "17"
+    requirement.save()
+    assert not _volunteer_items(tournament, host)[key].dismissed
+    requirement.minimum = "16"
+    requirement.save()
+    person.age = 13
+    person.save(update_fields=["age"])
+    assert not _volunteer_items(tournament, host)[key].dismissed
+
+
 def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
     tournament, host, host_client, monkeypatch, client
 ):
@@ -687,4 +753,6 @@ def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
         facet_a_request_to_retract_is_an_item_for_those_who_may_delete_the_application,
         facet_the_applications_page_links_to_the_viewers_volunteer_items,
         facet_a_follow_up_on_a_tournament_day_keeps_the_assignee,
+        facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them,
+        facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short,
     )

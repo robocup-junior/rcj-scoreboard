@@ -26,6 +26,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
 
 from core.people import service as people
+from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 
 
@@ -68,10 +69,15 @@ class FeedContext:
         """Who runs an item is staff information: names only for those who see the schedule."""
         return Cap.SCHEDULE_VIEW in self.staff.caps()
 
+    @cached_property
+    def role_marks(self) -> dict[str, str]:
+        """``{SeatPerson.key: text}`` of the "!" after a name (``core.people.role_shortfalls``)."""
+        return RoleShortfalls(self.tournament, self.staff).by_seat
+
     def people(self, needs, assigned) -> list[dict]:
         """The item's people (``core.people.service.staffing``): nothing for a caller who does not see
         the schedule, so no name and no count of missing people reaches them."""
-        return people.staffing(needs, assigned) if self.people_ok else []
+        return people.staffing(needs, assigned, self.role_marks) if self.people_ok else []
 
     def url(self, name: str, **kwargs) -> str:
         return reverse(name, kwargs={"slug": self.tournament.slug, **kwargs})

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static role_marks %}
 {# One enquiry (core.enquiries.views.EnquiryDetailView). Every text a person wrote is shown as text (escaped, line breaks kept), never as HTML: an e-mail is not trusted. #}
 
 {% block title %}{{ enquiry.subject }} · Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -22,7 +22,7 @@
         {% if enquiry.from_name %}{{ enquiry.from_name }}, {% endif %}{{ enquiry.from_email }}
         {% if enquiry.person %}
           <br><span class="small">{% if enquiry.asker_id %}Volunteer{% else %}The address is the one of the volunteer{% endif %}
-          <a href="{% url 'tournament:person_edit' slug=tournament.slug pk=enquiry.person.pk %}">{{ enquiry.person.first_name }} {{ enquiry.person.last_name }}</a>{% if not enquiry.asker_id %}. A sender's address can be forged: it does not prove who wrote.{% endif %}</span>
+          <a href="{% url 'tournament:person_edit' slug=tournament.slug pk=enquiry.person.pk %}">{{ enquiry.person.first_name }} {{ enquiry.person.last_name }}</a>{% role_mark enquiry.person %}{% if not enquiry.asker_id %}. A sender's address can be forged: it does not prove who wrote.{% endif %}</span>
         {% elif enquiry.asker_id %}
           <br><span class="small">Asked while signed in. They have not applied as a volunteer.</span>
         {% elif enquiry.unknown_sender %}
@@ -36,7 +36,7 @@
         <dd class="col-sm-9">{{ about }} <span class="muted small">(a step of the volunteer checklist)</span></dd>
       {% endif %}
       <dt class="col-sm-3">Assigned to</dt>
-      <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}Nobody{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }}: the reply was overdue)</span>{% endif %}{% endif %}</dd>
+      <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% role_mark enquiry.assignee %}{% else %}Nobody{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }}: the reply was overdue)</span>{% endif %}{% endif %}</dd>
       <dt class="col-sm-3">Opened</dt>
       <dd class="col-sm-9">{{ enquiry.created_at|date:"j M Y, H:i T" }}, {{ enquiry.get_source_display|lower }}</dd>
     </dl>

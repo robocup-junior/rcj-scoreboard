@@ -3,8 +3,10 @@ A requirement never blocks; the warnings show beside an approval, an inline assi
 person, and a committee member sets the requirements of their sport's roles
 (``core.people.role_edit``)."""
 
+import datetime
 import importlib
 import re
+import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
@@ -13,6 +15,7 @@ from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
@@ -31,6 +34,7 @@ from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     PersonFactory,
     RoleFactory,
@@ -42,6 +46,7 @@ from core.tests.factories import (
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import TICK
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.facets import run_facets
 from tests.helpers import decide_data, give_permission
 
@@ -617,7 +622,7 @@ def _saving_a_person_warns(host_client, tournament, page):
     person = tournament.people.get(first_name="Ada")
     assert person.assignments.filter(role=role).exists()
     [warning] = [str(m) for m in get_messages(response.wsgi_request) if m.level == messages.WARNING]
-    assert warning.startswith("IR Judge asks for Age 16 or more")
+    assert warning.startswith("Ada Lovelace: IR Judge asks for Age 16 or more")
 
     host_client.get(response.url)  # shows the message, so it is gone
     again = host_client.post(_url("person_edit", tournament, pk=person.pk), data)
@@ -631,6 +636,94 @@ def facet_creating_a_person_warns_about_the_roles_it_gives(host_client, tourname
 
 def facet_editing_a_person_warns_about_the_roles_it_newly_gives(host_client, tournament):
     _saving_a_person_warns(host_client, tournament, "person_edit")
+
+
+def _young_judge(tournament, host):
+    person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
+    assign_role(person, _judge(tournament, Age="16"), by=host)
+    return person
+
+
+def _refereed_match(tournament, person):
+    match = MatchFactory(
+        stage__league__tournament=tournament,
+        field=FieldFactory(tournament=tournament),
+        scheduled_start=datetime.datetime.combine(
+            tournament.start_date,
+            datetime.time(10),
+            tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
+        ),
+    )
+    referee = RefereeFactory(tournament=tournament, person=person)
+    MatchRefereeFactory(match=match, referee=referee)
+
+
+def facet_a_persons_page_warns_about_the_roles_they_hold_until_they_meet_them(
+    host_client, host, tournament
+):
+    person = _young_judge(tournament, host)
+    url = _url("person_edit", tournament, pk=person.pk)
+    assert b"data-role-warnings" in host_client.get(url).content
+
+    person.age = None  # not given: here, and no mark
+    person.save(update_fields=["age"])
+    shown = host_client.get(url).content
+    assert b"Age is not given" in shown
+    assert b"data-role-mark=" not in shown
+
+    person.age = 16
+    person.save(update_fields=["age"])
+    assert b"data-role-warnings" not in host_client.get(url).content
+
+
+def facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role(
+    host_client, host, tournament, chair
+):
+    person = _young_judge(tournament, host)
+    _refereed_match(tournament, person)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    people = _url("people", tournament)
+    schedule = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
+    mark = b'data-role-mark="IR Judge asks for Age 16 or more; this person has 14."'
+
+    assert mark in host_client.get(people).content
+    assert mark in host_client.get(schedule).content
+
+    client = Client()
+    public = client.get(schedule).content
+    assert person.full_name.encode() in public
+    assert mark not in public
+
+    client.force_login(chair)  # the soccer committee, while the role is of no sport
+    assert mark not in client.get(schedule).content
+    role = person.assignments.get().role
+    role.sport = "soccer"
+    role.save(update_fields=["sport"])
+    assert mark in client.get(schedule).content
+
+
+def facet_the_calendar_marks_a_referee_who_falls_short(host_client, host, tournament):
+    person = _young_judge(tournament, host)
+    _refereed_match(tournament, person)
+
+    data = host_client.get(_url("calendar_data", tournament)).json()
+
+    rows = [row for item in data["matches"] for row in item["people"]]
+    [marked] = [row for row in rows if "marks" in row]
+    [(index, text)] = marked["marks"].items()
+    assert marked["names"][int(index)] == person.full_name
+    assert "this person has 14" in text
+
+
+def test_who_sees_that_a_person_falls_short_of_a_role(host_client, host, tournament, chair):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_persons_page_warns_about_the_roles_they_hold_until_they_meet_them,
+        facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role,
+        facet_the_calendar_marks_a_referee_who_falls_short,
+    )
 
 
 def test_what_a_roles_requirements_warn_and_how_a_person_meets_them(tournament, host):

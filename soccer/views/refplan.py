@@ -158,7 +158,8 @@ class RefereePlanPreviewView(_PlanMixin, View):
         changes = [(pk, row) for pk, row in rows if row["add"] or row["remove"]]
         unchanged = [(pk, row) for pk, row in rows if not (row["add"] or row["remove"])]
         referees = sorted(
-            draft.result.get("referees", {}).values(), key=lambda r: (-r["matches"], r["name"])
+            ({**row, "referee": int(pk)} for pk, row in draft.result.get("referees", {}).items()),
+            key=lambda r: (-r["matches"], r["name"]),
         )
         return render(
             request,

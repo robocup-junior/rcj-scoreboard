@@ -294,6 +294,7 @@ def build_data(
     filters: a count block links to it with ``&referee=`` for each referee it counts."""
     from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
     from core.people import service as people
+    from core.people.role_shortfalls import RoleShortfalls
 
     data = base if base is not None else build_calendar_data(tournament, staff)
     tz = _tz(tournament)
@@ -395,6 +396,9 @@ def build_data(
         others.items(), key=lambda kv: (kv[1][0], kv[1][1].casefold())
     ):
         columns[key] = {**column(key, name, group[1], group[2]), "roles": roles}
+    for key, text in RoleShortfalls(tournament, staff).by_seat.items():
+        if key in columns:
+            columns[key]["mark"] = text
 
     copies = Copies()
     missing = []

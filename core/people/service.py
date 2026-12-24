@@ -1094,12 +1094,20 @@ def run_people(tournament, run_ids) -> dict[int, list[tuple[str, SeatPerson]]]:
     return out
 
 
-def staffing(item_needs, assigned) -> list[dict]:
+def staffing(item_needs, assigned, marks) -> list[dict]:
     """One row per need (``names`` of who fills it, ``missing`` seats), then one per other
-    role someone holds on the item (nothing missing)."""
+    role someone holds on the item (nothing missing).
+
+    ``marks`` is ``{SeatPerson.key: text}`` of the people whose name gets a "!"
+    (``core.people.role_shortfalls``); a row with one of them has ``marks``, ``{index in names:
+    text}``."""
     by_role: dict[str, list[str]] = {}
+    marked: dict[str, dict[int, str]] = {}
     for role, person in assigned:
-        by_role.setdefault(role, []).append(person.name)
+        names = by_role.setdefault(role, [])
+        if text := marks.get(person.key):
+            marked.setdefault(role, {})[len(names)] = text
+        names.append(person.name)
     out = []
     for need in item_needs:
         names = by_role.pop(need["role"], [])
@@ -1113,4 +1121,7 @@ def staffing(item_needs, assigned) -> list[dict]:
         )
     for role, names in by_role.items():
         out.append({"role": role, "label": role_label(role), "names": names, "missing": 0})
+    for row in out:
+        if row["role"] in marked:
+            row["marks"] = marked[row["role"]]
     return out

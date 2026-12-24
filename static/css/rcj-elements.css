@@ -323,6 +323,11 @@ textarea.form-control { line-height: 1.5; }
 .info-tip[open] > summary { background: var(--line); }
 .info-tip-body { position: absolute; right: 0; top: 26px; z-index: 20; width: min(360px, 80vw); padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.08); font-size: 12px; line-height: 1.45; text-align: left; }
 
+/* The "!" after a volunteer's name, and the bubble that says why (role_mark.js). */
+.role-mark { display: inline-block; border: 0; border-radius: 3px; margin-left: .2em; padding: 0 .4em; background: #fff3d6; color: #b26a00; font: inherit; font-weight: 800; line-height: 1.3; cursor: help; }
+.role-mark-bubble { position: fixed; z-index: 2000; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.12); font-size: 12px; line-height: 1.45; white-space: normal; pointer-events: none; }
+@media print { .role-mark, .role-mark-bubble { display: none; } }
+
 /* Key-value grid */
 dl.kv { display: grid; grid-template-columns: 160px 1fr; gap: 0; margin: 0; font-size: 13px; }
 dl.kv dt {

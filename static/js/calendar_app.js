@@ -515,6 +515,9 @@
     if (sc.teams.length) return sc.teams.map((t) => (TEAM[t] || { name: 'a team' }).name).join(', ');
     return sc.kind === 'competition' ? '' : scopeText(sc);
   }
+  // The "!" next to the name of someone who does not meet what a role asks for (role_mark.js shows
+  // why). No button: a card is one already. The empty title keeps the card's own from opening too.
+  const roleMark = (text) => text ? h('b', { class: 'role-mark', 'data-role-mark': text, title: '' }, '!') : null;
   function peopleLine(list) {
     const out = [];
     for (const p of list || []) {
@@ -522,13 +525,14 @@
       if (out.length) out.push(' · ');
       const label = p.label;
       if (label) out.push(label + ': ');
-      p.names.forEach((n, i) => { out.push((i ? ', ' : '') + n); });
+      // The mark before the name: a narrow card cuts off the end of the line.
+      p.names.forEach((n, i) => { out.push(i ? ', ' : '', roleMark((p.marks || {})[i]), n); });
       for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
     }
     return out.length ? out : null;
   }
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
-    .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
+    .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ') + Object.values(p.marks || {}).map((text) => ' (! ' + text + ')').join('')).join('');
   function cardBody(it, start, title, px, w = 99) {
     // A run reads "Line Followers · #37 · RL#1:05 · R2" on one line: the team first, so a narrow
     // card clips the reference, not the team.
@@ -658,7 +662,7 @@
           }
           return h('div', { class: cls,
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
-          c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
+          c.col ? '' : h('span', {}, t.short || t.name, roleMark(t.mark)), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));

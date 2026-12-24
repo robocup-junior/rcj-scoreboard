@@ -198,6 +198,13 @@ An "i" button that opens a short explanation in a popover, for help too long to 
 field: `<details class="info-tip"><summary aria-label="About …" title="About …">i</summary>
 <div class="info-tip-body">…</div></details>`. Put it in a card's `{% card_actions %}`.
 
+### `.role-mark`
+The amber "!" after the name of a volunteer who does not meet what one of their roles asks for,
+with the reason in a bubble on hover, focus or tap (`js/role_mark.js`). Write
+`{% load role_marks %}{% role_mark who %}` after the name, with a person, a referee or a user; it
+draws nothing for a viewer who may not see the reason. Use it wherever a page shows a volunteer's
+name to staff. In a calendar card it stands before the name, so a narrow card does not cut it off.
+
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
@@ -578,6 +585,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `＋`  | Add                           |
 | `●`  | Active dot                    |
 | `○`  | Inactive dot                  |
+| `!`  | Role requirement not met (`.role-mark`) |
 
 ---
 

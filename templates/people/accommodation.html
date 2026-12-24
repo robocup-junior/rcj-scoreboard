@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui tz %}
+{% load ui tz role_marks %}
 {# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, waiting, side, max_files, max_file_mb. #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -59,7 +59,7 @@
       <tbody>
         {% for row in rows %}{% with bed=row.request %}
         <tr id="accommodation-{{ bed.person.pk }}">
-          <td class="stack-title">{{ bed.person.full_name }}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
+          <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
           <td data-label="Block">{{ row.block|default:"—" }}</td>
           <td data-label="Nights">{{ row.nights|default:"—" }}{% if row.confirmed_now %}<div><small class="text-muted">confirmed now: {{ row.confirmed_now }}</small></div>{% endif %}{% if row.asked %}<div><small class="text-muted">asked {{ row.asked }}</small></div>{% endif %}{% if bed.arrival_at or bed.departure_at %}<div><small class="text-muted">{% if bed.arrival_at %}arrives {{ bed.arrival_at|date:"D j M, H:i T" }}{% endif %}{% if bed.arrival_at and bed.departure_at %}, {% endif %}{% if bed.departure_at %}leaves {{ bed.departure_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
           <td data-label="Proof">

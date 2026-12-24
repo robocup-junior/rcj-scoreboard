@@ -91,7 +91,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
   Age, English level and qualification values show only in a role's warning (#683): under a
   pre-ticked role, after approving, and after giving a role on the People list or by saving the
-  person, when the person falls short of what the role asks.
+  person, when the person falls short of what the role asks. For a role they hold, the same
+  warning stays on their page, on the dashboard's to-do list and behind the "!" next to their
+  name (#696); only organizers see it, and the committee of the role's sport.
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the

@@ -13,9 +13,11 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.consent import consent_record
-from core.people.models import Person
+from core.people.models import Person, Role
 from core.people.referee_answers import keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email, retractable
+from core.people.role_rules import role_warnings
+from core.people.role_shortfalls import decides_on
 from core.people.updates import (
     application_rows,
     note_unread,
@@ -185,6 +187,11 @@ class PersonUpdateView(
             consent=consent_record(person),
         )
         ctx.update(self.referee_context())
+        # As stored, like the panels below: what they hold now against what they have now.
+        held_roles = Role.objects.filter(assignments__person=person).select_related("league")
+        ctx["held_role_warnings"] = role_warnings(
+            stored_person, filter(decides_on(self.staff), held_roles)
+        )
         # The approvers' decisions and comments: their forms decide the application as stored,
         # not the fields a failed save posted.
         ctx.update(person_panels(self, stored_person), stored_person=stored_person)
