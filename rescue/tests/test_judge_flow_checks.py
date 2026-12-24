@@ -11,7 +11,7 @@ from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.judge_designer_helpers import LOOP_SCREENS
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import design, line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 from tests.facets import run_facets
@@ -103,9 +103,6 @@ def _a_questions_answers_are_kept_per_stretch_per_tile_or_per_run_as_its_group_i
 
 
 # --- the Checks ---------------------------------------------------------------------------------
-
-
-A_BUNDLED_TEMPLATE_HAS_NO_PROBLEM_IN_ITS_FLOWS_CASES = list(BUNDLED)
 
 
 def _a_bundled_template_has_no_problem_in_its_flows(name):
@@ -315,6 +312,19 @@ def _the_designer_data_names_what_the_flows_can_read_and_what_the_map_has():
     assert state["facts_info"] == {"kind": False, "stretches": 3, "tiles": False}
     assert state["bundle"]["score_rules"] == starter(RULES["Rescue Line 2027"])["score_rules"]
     assert [c for c in state["checks"] if c["level"] == "must"] == []
+
+
+def _the_map_rows_are_the_elements_and_tile_graphics_that_link_to_an_input():
+    stage = _run_stage()
+    straight = design({"west": "east", "east": "west"}, links=[{"input": "in_gap", "count": 1}])
+    RescueMapFactory(
+        stage=stage,
+        definition=line_doc(
+            ["h* h gap h"], {(1, 0): {"speedbump": True}}, extra_designs={"gap": straight}
+        ),
+    )
+    rows = {(r["type"], r["input"], r["tile"]) for r in bundle.build(stage)["map"]["rows"]}
+    assert rows == {("speedbump", "in_speedbump", "1,0,0"), (None, "in_gap", "2,0,0")}
 
 
 def _a_line_map_gives_the_flows_its_stretches_with_the_zone_and_the_last_and_its_victims():
@@ -736,6 +746,7 @@ def test_the_designer_and_the_bundle_give_the_flows_what_the_map_has():
     run_facets(
         {},
         _the_designer_data_names_what_the_flows_can_read_and_what_the_map_has,
+        _the_map_rows_are_the_elements_and_tile_graphics_that_link_to_an_input,
         _a_line_map_gives_the_flows_its_stretches_with_the_zone_and_the_last_and_its_victims,
         _a_maze_map_gives_the_flows_the_kind_and_the_linearity_of_each_tile,
         _a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_rows,

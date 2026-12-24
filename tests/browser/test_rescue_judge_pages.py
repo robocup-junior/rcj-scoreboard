@@ -90,10 +90,9 @@ def keep_copy(page, judged, **copy):
     page.reload()
 
 
-def server_number(judged, controls=None, **inputs):
-    """What the server says for a log that holds ``inputs`` and the answers ``controls`` (the rules
-    decide, not the page)."""
-    log = {**FRESH, "inputs": inputs, "controls": controls or {}}
+def server_number(judged, **inputs):
+    """What the server says for a log that holds ``inputs`` (the rules decide, not the page)."""
+    log = {**FRESH, "inputs": inputs, "controls": {}}
     return str(judged.post("preview", {"log": log}).json()["score"])
 
 

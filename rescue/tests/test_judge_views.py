@@ -290,8 +290,11 @@ def test_what_advance_counted_survives_a_tablet_that_never_saw_it(client):
     run.judge_log = {"v": 2, "start": {"advanced": True}, "inputs": {"in_showed": True}}
     run.status = RUNNING
     run.save()
+    assert flow.last_seq({"events": [{"seq": 3}, {"seq": 1}, {"seq": True}, {"seq": "9"}]}) == 3
     tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
     assert not flow.changes_scores(flow.current(run), tablet)
+    flow.save_draft(run, {"v": 2, "inputs": {}}, ["in_showed"])
+    assert saved(world.refresh())["inputs"]["in_showed"] is True
 
     run = world.run
     run.judge_log = {"v": 2, "inputs": {"in_showed": True}}

@@ -204,6 +204,9 @@ def test_a_score_action_or_a_new_clock_link_asks_for_a_re_score(client):
     body = save_body(opened(client, stage))
     assert post_json(client, stage, body).json()["scores_changed"] is False
     body = save_body(opened(client, stage))
+    body["layout"]["clock"] = {"link": {"input": "time1"}}  # what it follows already
+    assert post_json(client, stage, body).json()["scores_changed"] is False
+    body = save_body(opened(client, stage))
     body["layout"]["clock"] = {"link": {"input": "time2"}}
     answer = post_json(client, stage, body).json()
     assert answer["scores_changed"] is True

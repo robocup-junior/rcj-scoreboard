@@ -196,6 +196,9 @@ def test_a_templates_flows_are_saved_but_its_score_actions_are_not_edited_there(
     row = row_of()
     body = save_body(row)
     body["layout"]["flows"]["sc_stretch"]["nodes"][3].update(do="back")  # Yes goes back, not on
+    stuck = json.loads(json.dumps(body))
+    stuck["layout"]["flows"]["run"]["nodes"][0].update(until="never")  # a Must fix
+    assert "has no exit" in post_json(admin_client, row, stuck).json()["error"]
     body["layout"]["flows"]["run"]["nodes"][0].update(over="once", until="sign")
 
     assert post_json(admin_client, row, body).status_code == 200
