@@ -4,7 +4,7 @@ from django.db.models import Q
 
 from core.people.models import Role
 from core.people.role_rules import role_warnings
-from core.people.service import assigned_tokens
+from core.people.role_tokens import assigned_tokens
 
 
 def gained_warnings(tournament, people, held) -> list[str]:

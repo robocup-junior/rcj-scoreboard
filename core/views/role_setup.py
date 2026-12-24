@@ -12,13 +12,8 @@ from core.forms.volunteer import VolunteerEventForm, VolunteerRoleCreateForm
 from core.models import Person, Role, VolunteerEvent
 from core.people.applications import rename_role_wishes
 from core.people.role_rules import requirements_prefetch
-from core.people.service import (
-    REFEREE_ROLE,
-    REFEREE_SUMMARY,
-    merge_into_builtin,
-    permission_role,
-    role_names,
-)
+from core.people.role_tokens import merge_into_builtin, role_names
+from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, permission_role
 from core.roles import ROLES, Sport
 from core.views.people import _notify, _PeopleManagerMixin
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate

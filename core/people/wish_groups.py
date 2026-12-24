@@ -7,7 +7,7 @@ role of no sport, or that has no wish, is in the group "General Volunteers".
 
 from dataclasses import dataclass
 
-from core.people.service import GENERAL_GROUP_LABEL
+from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.roles import SPORTS_ORDERED, Sport
 
 

@@ -6,7 +6,8 @@ heading on every one (docs/DESIGN.md, ``{% page_tabs %}``).
 
 from django.views.generic import TemplateView
 
-from core.people.service import may_edit_roles, role_names
+from core.people.role_tokens import role_names
+from core.people.service import may_edit_roles
 from core.roles import CAP_LABELS, ROLES, SPORTS_ORDERED, Cap
 from core.views.role_gates import RolesPageGate
 from core.web.ui import tab_items
