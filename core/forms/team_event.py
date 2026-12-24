@@ -15,7 +15,7 @@ from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
 from core.numbering import natural_name_key
 from core.people import audience as people_audience
-from core.people import service as people
+from core.people import seats as people
 from core.team_events.categories import categories_of, default_scheduling
 from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
 from core.web.widgets import PickList, team_league_group

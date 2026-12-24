@@ -47,7 +47,7 @@ def to_names(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0021_user_language"),
+        ("core", "0022_user_language"),
     ]
 
     operations = [migrations.RunPython(to_codes, to_names)]

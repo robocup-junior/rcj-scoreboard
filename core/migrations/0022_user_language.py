@@ -5,13 +5,13 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0020_backuprun"),
+        ("core", "0021_drop_artwork_blobs"),
     ]
 
     operations = [
         migrations.AddField(
             model_name="user",
             name="language",
-            field=models.CharField(blank=True, default="", max_length=20),
+            field=models.CharField(blank=True, db_default="", default="", max_length=20),
         ),
     ]

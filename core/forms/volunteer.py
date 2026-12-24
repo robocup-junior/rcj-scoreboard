@@ -4,7 +4,7 @@
 assigned roles (built-in and custom, addressed by token), the days and times they can help, an
 opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
+inside its transaction; assignments go through ``core.people.role_tokens.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
 """
 
@@ -30,19 +30,21 @@ from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
-from core.people.service import (
-    BUILTIN_BY_LABEL,
-    account_for_email,
+from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
-    builtin_role_names,
     editable_options,
     group_options,
     guarded_tokens,
     league_label,
+    role_names,
+)
+from core.people.service import (
+    BUILTIN_BY_LABEL,
+    account_for_email,
+    builtin_role_names,
     may_edit_roles,
     review_drop_warning,
-    role_names,
     set_account,
 )
 from core.roles import ROLES
@@ -145,7 +147,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.people.service.merge_into_builtin``. A built-in role (one carrying a
+    by the view through ``core.people.role_tokens.merge_into_builtin``. A built-in role (one carrying a
     permission, or the referee role) only gets a new name or position: what it carries
     (``permission``, ``is_referee``), its sport and league stay. Organizers only.
     """
@@ -781,7 +783,7 @@ class VolunteerForm(
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.people.service.assign_roles``).
+        Returns the staff role keys newly granted (``core.people.role_tokens.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])

@@ -29,13 +29,8 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.service import (
-    assign_roles,
-    builtin_role_names,
-    grant_staff_defaults,
-    grantable_keys,
-    role_names,
-)
+from core.people.role_tokens import assign_roles, grant_staff_defaults, role_names
+from core.people.service import builtin_role_names, grantable_keys
 from core.roles import ROLES
 from core.teams.csv_import import MAX_ROWS
 from core.views.people import _notify, _PeopleManagerMixin

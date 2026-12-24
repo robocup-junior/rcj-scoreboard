@@ -39,7 +39,7 @@ from core.calendar.hours import TournamentHours, move_text, tournament_days
 from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.team_events.service import events_overlapping, field_event_spans, seats_overlapping
 from core.team_events.writes import band_warnings

@@ -19,13 +19,8 @@ from core.mail.volunteer_texts import address, notify_grant
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
 from core.people.qualification_service import ensure_builtin_qualifications
-from core.people.service import (
-    assignable_roles,
-    give_role,
-    grantable_keys,
-    permission_role,
-    role_names,
-)
+from core.people.role_tokens import role_names
+from core.people.service import assignable_roles, give_role, grantable_keys, permission_role
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 
@@ -157,7 +152,7 @@ def role_ticks(
 
     Pre-ticked: the tournament's default roles that ``actor`` may give, or ``ticked`` (the
     permission keys of a link's roles or of a re-rendered form's own choice). Each role by the
-    name it has here: ``names`` is ``core.people.service.role_names(tournament)``, passed in by callers
+    name it has here: ``names`` is ``core.people.role_tokens.role_names(tournament)``, passed in by callers
     that build many lists.
     """
     if allowed is None:

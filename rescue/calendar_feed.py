@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from core.calendar.feed import FeedContext, minutes, register
 from core.models import Stage
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from rescue.models import RescueRun
 from rescue.rules.service import time_limits

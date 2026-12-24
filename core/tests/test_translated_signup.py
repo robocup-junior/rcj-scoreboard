@@ -92,7 +92,7 @@ def test_the_pages_after_applying_open_in_german(client, german, public_tourname
 
 @pytest.mark.django_db
 def test_the_migration_turns_stored_names_into_codes_and_back(public_tournament):
-    migration = importlib.import_module("core.migrations.0022_language_codes")
+    migration = importlib.import_module("core.migrations.0023_language_codes")
     person = make_applicant(tournament=public_tournament, languages="German, English, Elvish")
     draft = ApplicationDraft.objects.create(
         tournament=public_tournament,

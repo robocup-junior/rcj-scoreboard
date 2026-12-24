@@ -82,7 +82,7 @@ from core.people.rejection_notice import (
     skip_rejection_notice,
 )
 from core.people.retract import application_email, markers_by_email
-from core.people.service import GENERAL_GROUP_LABEL
+from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
 from core.people.wish_groups import wish_groups

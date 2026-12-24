@@ -1,7 +1,7 @@
 """Visible roles on the People list, its grid and printed badges."""
 
 from core.models import League
-from core.people.service import assigned_tokens, group_options
+from core.people.role_tokens import assigned_tokens, group_options
 
 
 def attach_role_summaries(people, options):
