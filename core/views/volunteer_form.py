@@ -35,7 +35,7 @@ from core.models import PendingToast
 from core.people.accommodation import night_words, record_bed_request, request_of
 from core.people.applications import (
     DETAILS,
-    WAITING,
+    UNDECIDED,
     applicant_person,
     applications_closed,
     record_application,
@@ -59,7 +59,7 @@ from core.views.volunteer_page import bed_context, open_sections, section_facts
 from documents.review_offers import offer_counts
 
 #: An application that can be changed: it waits, or it was accepted.
-SENT = (*WAITING, Person.Status.APPROVED)
+SENT = (*UNDECIDED, Person.Status.APPROVED)
 SUBMIT_RATE = "10/h"
 SUBMIT_RATELIMIT_GROUP = "core.volunteer.submit"
 
@@ -146,7 +146,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         status = person.status if person is not None else None
         if tournament.uses_slot_manager:
             return self._slot_manager()
-        if status in WAITING:
+        if status in UNDECIDED:
             if tournament.accepts_volunteer_requests:
                 return None
             return self._render(volunteer_request=person)
@@ -278,7 +278,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         )
         if kwargs.get("volunteer_request") is not None:
             kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
-        if shown is not None and shown.status not in WAITING:
+        if shown is not None and shown.status not in UNDECIDED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
         if self.request.user.is_authenticated:
@@ -299,7 +299,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         bed = request_of(person)
         return {
             "sent_request": person,
-            "waiting_request": person if person.status in WAITING else None,
+            "waiting_request": person if person.status in UNDECIDED else None,
             "rows": rows,
             "done": sum(row["state"] == DONE for row in rows),
             "folds": True,
@@ -337,7 +337,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 blank = VolunteerForm.application_token(tournament, None)
                 if (
                     earlier is not None
-                    and earlier.status in WAITING
+                    and earlier.status in UNDECIDED
                     and posted_token_matches(blank, form.data)
                 ):
                     # A double submit: the first POST already left the application.
@@ -367,7 +367,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 delete_draft(tournament, user)
                 if changing:
                     record_change(person, before)
-                elif person.status in WAITING:
+                elif person.status in UNDECIDED:
                     notify_hosts(
                         tournament,
                         f"{person.full_name} asked to volunteer "  # not translated
@@ -379,7 +379,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return redirect("tournament:volunteer_form", slug=tournament.slug)
         except TournamentArchived as exc:
             return archived_response(self.request, exc.tournament)
-        if person.status in WAITING and changing:
+        if person.status in UNDECIDED and changing:
             messages.success(self.request, _("Your changes are saved."))
             return redirect("tournament:volunteer_form", slug=tournament.slug)
         if person.status == Person.Status.APPLIED:

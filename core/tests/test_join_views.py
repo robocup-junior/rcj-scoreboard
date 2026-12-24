@@ -389,7 +389,7 @@ class TestJoinThroughALink:
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
-        assert page.status_code == 200 and b"on the wait list" in page.content
+        assert page.status_code == 200 and b"waiting for a decision" in page.content
         client.post(_join_url(request_code), data)
         assert Person.objects.filter(user=joiner).count() == 1, "a second request while pending"
         monkeypatch.setattr(JoinView, "pending_request", None)

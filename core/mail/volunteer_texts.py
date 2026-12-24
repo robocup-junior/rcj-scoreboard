@@ -48,6 +48,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ACCEPTED,
     Purpose.ROLE_ASSIGNED,
     Purpose.REJECTED,
+    Purpose.WAITLISTED,
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,

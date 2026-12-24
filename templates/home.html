@@ -63,8 +63,13 @@
           {% endif %}
           {% for pending in pending_requests %}
             <li data-pending-request>
-              <span class="pill warn">Waiting for approval</span>
-              <span>Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for an organizer; you get an email when it is decided.</span>
+              {% if pending.status == "waitlist" %}
+                <span class="pill warn">On the waiting list</span>
+                <span>You are on the waiting list for volunteers of <strong>{{ pending.tournament.name }}</strong>; you get an email if a place opens.</span>
+              {% else %}
+                <span class="pill warn">Waiting for approval</span>
+                <span>Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for an organizer; you get an email when it is decided.</span>
+              {% endif %}
             </li>
           {% endfor %}
           {% if requests_to_review %}

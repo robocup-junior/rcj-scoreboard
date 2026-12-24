@@ -121,6 +121,11 @@ def _accepted(tournament, user, person) -> State:
         return State(DONE, _("Accepted on %(day)s.") % {"day": day})
     if person.status == Person.Status.DECLINED:
         return State(CLOSED, _("Your application was not accepted."))
+    if person.status == Person.Status.WAITLISTED:
+        since = _("You have been on the waiting list since %(day)s.") % {
+            "day": _day(tournament, person.decided_at)
+        }
+        return State(WAITING, f"{since} {_('We write to you if a place opens.')}")
     return State(WAITING, _("The organizers have not decided yet."))
 
 

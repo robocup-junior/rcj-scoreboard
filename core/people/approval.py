@@ -124,13 +124,15 @@ STEP_NAMES = {
     A.CONFIRM: "confirm",
     A.VETO: "decline",
     A.LIFT_VETO: "lift",
+    A.WAITLIST: "waitlist",
+    A.UNLIST: "unlist",
 }
 
 
 def step_name(move) -> str:
     """The ``decision`` a button posts for the step ``move`` takes: ``approve`` when an approval
-    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline`` or ``lift``. The decide
-    view refuses a decision whose button named another step than the one it would take now."""
+    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline``, ``lift``, ``waitlist`` or
+    ``unlist``. The decide view refuses a decision whose button named another step than the one it would take now."""
     if move.action == A.APPROVE:
         return "hold" if move.status == S.HELD else "approve"
     return STEP_NAMES[move.action]
@@ -228,7 +230,7 @@ def plan(
 
     # The next hold check accepts these roles. A late confirmation must not replace them.
     if (
-        action in (A.APPROVE, A.VETO)
+        action in (A.APPROVE, A.VETO, A.WAITLIST)
         and status == S.HELD
         and person.hold_until is not None
         and now >= person.hold_until
@@ -238,7 +240,7 @@ def plan(
         raise Refused("The hold has run out. The next hold check will accept the application.")
 
     if action == A.APPROVE:
-        if status == S.APPLIED:
+        if status in (S.APPLIED, S.WAITLISTED):
             if not international:
                 return to(S.APPROVED)
             side = _pick(sides)
@@ -256,10 +258,21 @@ def plan(
         return to(S.APPROVED, side=side, step=A.CONFIRM)
 
     if action == A.VETO:
-        if status not in (S.APPLIED, S.HELD):
+        if status not in (S.APPLIED, S.HELD, S.WAITLISTED):
             raise Refused(DECIDED)
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
+
+    if action == A.WAITLIST:
+        if status not in (S.APPLIED, S.HELD):
+            raise Refused(DECIDED)
+        # A hold ends here: from the list, an approval starts a new one.
+        return to(S.WAITLISTED, side=_pick((sides - {held}) or sides) if international else "")
+
+    if action == A.UNLIST:
+        if status != S.WAITLISTED:
+            raise Refused("Only an application on the waiting list can be put back to Waiting.")
+        return to(S.APPLIED, side=_pick(sides) if international else "")
 
     if action == A.LIFT_VETO:
         if status != S.DECLINED:

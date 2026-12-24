@@ -66,13 +66,20 @@ def _the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
     assert _tabs(host_client.get(waiting)) == [
         "Drafts (1)",
         "Waiting",
+        "Waiting list",
         "Accepted",
         "Declined",
         "Settings",
     ]
     # A committee manages its sport's volunteers and sets no tournament rules.
     committee = client_for("soccer.committee")
-    assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Declined"]
+    assert _tabs(committee.get(waiting)) == [
+        "Drafts (1)",
+        "Waiting",
+        "Waiting list",
+        "Accepted",
+        "Declined",
+    ]
 
 
 def _an_approval_under_peer_approval_moves_the_application_to_the_held_tab(tournament, host_client):

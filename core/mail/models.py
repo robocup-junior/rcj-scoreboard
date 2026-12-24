@@ -400,6 +400,7 @@ class MailTemplate(models.Model):
         ACCEPTED = "accepted", "Accepted"
         ROLE_ASSIGNED = "role_assigned", "Role assigned"
         REJECTED = "rejected", "Declined"
+        WAITLISTED = "waitlisted", "Waiting list"
         PENDING_APPROVALS = "pending_approvals", "Pending approvals"
         NEW_COMMENT = "new_comment", "New comment"
         DRAFT_REMINDER = "draft_reminder", "Draft reminder"

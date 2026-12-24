@@ -36,7 +36,7 @@ from core.models import (
     normalize_join_code,
 )
 from core.people.accommodation import record_bed_request
-from core.people.applications import WAITING, applicant_person, record_application
+from core.people.applications import UNDECIDED, applicant_person, record_application
 from core.people.approval import Rejected
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import (
@@ -177,7 +177,11 @@ class JoinView(FormView):
             return render(
                 request,
                 "join/requested.html",
-                {"join_tournament": self.tournament, "link": pending.join_link},
+                {
+                    "join_tournament": self.tournament,
+                    "link": pending.join_link,
+                    "waitlisted": pending.status == Person.Status.WAITLISTED,
+                },
             )
         return super().dispatch(request, *args, **kwargs)
 
@@ -221,7 +225,7 @@ class JoinView(FormView):
     def pending_request(self) -> Person | None:
         """The caller's waiting application here, if any."""
         return (
-            self.tournament.people.filter(user=self.request.user, status__in=WAITING)
+            self.tournament.people.filter(user=self.request.user, status__in=UNDECIDED)
             .select_related("join_link")
             .first()
         )
@@ -281,10 +285,10 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                if tournament.people.filter(user=user, status__in=WAITING).exists():
+                if tournament.people.filter(user=user, status__in=UNDECIDED).exists():
                     # An application waits (a double submit, or one sent or held since the page
                     # checked): it stays with its deciders, and not even an auto-approve link
-                    # accepts it past a hold. The page says it is on the wait list.
+                    # accepts it past a hold. The page says it is waiting.
                     return redirect("core:join_code", code=link.code)
                 if not form.check_application(tournament, user):
                     return self.render_to_response(self.get_context_data(form=form), status=409)

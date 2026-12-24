@@ -328,6 +328,11 @@ people_patterns = [
         name="applications_held",
     ),
     path(
+        "applications/waiting-list/",
+        applications.ApplicationListView.as_view(tab="waitlist"),
+        name="applications_waitlist",
+    ),
+    path(
         "applications/approved/",
         applications.ApplicationListView.as_view(tab="approved"),
         name="applications_approved",
