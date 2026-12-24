@@ -138,7 +138,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client, world):
             "name": definition["name"],
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
-            "league_type": "standard",
             "definition_json": json.dumps(definition),
         },
     )
@@ -181,7 +180,6 @@ def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client, world):
         {
             "token": token,
             "name": "My draft",
-            "league_type": "standard",
             "live_victims": 0,
             "dead_victims": 0,
             "definition_json": json.dumps(definition),
@@ -241,7 +239,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(
             "name": replacement_definition["name"],
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
-            "league_type": "standard",
             "definition_json": json.dumps(replacement_definition),
         },
     )

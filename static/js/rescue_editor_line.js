@@ -1,6 +1,6 @@
 /*
  * Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements, the
- * start tile and walls. The twin of rescue/maps/line_placement.py
+ * start (the first start-role tile) and walls. The twin of rescue/maps/line_placement.py
  * (same rules, same sentences), proven on rescue/tests/fixtures/line_placement.json.
  *
  * A palette design is what the editor offers from the tile set: the design as the server reads it
@@ -78,6 +78,7 @@
       old.design = designId;
     }
     pruneDesigns(doc);
+    syncStart(doc);
     return tileAt(doc, [x, y, z]);
   }
 
@@ -95,26 +96,23 @@
     return found.mirror;
   }
 
-  // Take the tile off the map with what is placed on it and its start mark.
+  // Take the tile off the map with what is placed on it.
   function removeTile(doc, tile) {
     const found = tileAt(doc, D.spotOf(doc, tile));
     if (!found) throw new PlacementError("There is no tile there.");
     const spot = [found.x, found.y, found.z];
     doc.tiles.splice(doc.tiles.indexOf(found), 1);
     doc.elements = doc.elements.filter((e) => !(e.tile[0] === spot[0] && e.tile[1] === spot[1] && e.tile[2] === spot[2]));
-    const mark = doc.start;
-    if (mark && mark.x === spot[0] && mark.y === spot[1] && mark.z === spot[2]) doc.start = null;
     pruneDesigns(doc);
+    syncStart(doc);
   }
 
-  // Make `tile` the start tile; the tile must be placed.
-  function setStart(doc, tile) {
-    const found = existing(doc, tile);
-    doc.start = { x: found.x, y: found.y, z: found.z };
-  }
-
-  function clearStart(doc) {
-    doc.start = null;
+  // The map's start is its first start-role tile (floor, row, column): no other way sets it.
+  function syncStart(doc) {
+    const first = doc.tiles
+      .filter((t) => (doc.tile_set.designs[t.design] || {}).role === "start")
+      .sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x)[0];
+    doc.start = first ? { x: first.x, y: first.y, z: first.z } : null;
   }
 
   // --- elements -------------------------------------------------------------------------------
@@ -205,10 +203,10 @@
   E.line = {
     ops: {
       place_tile: (doc, palette, ...a) => placeTile(doc, palette, ...a),
-      rotate_tile: rotateTile, remove_tile: removeTile, set_start: setStart, clear_start: clearStart,
+      rotate_tile: rotateTile, remove_tile: removeTile,
       mirror_tile: mirrorTile, place_element: placeElement, remove_element: removeElement, set_wall: setWall,
     },
-    tileAt, canonicalDesign, placeTile, rotateTile, mirrorTile, removeTile, setStart, clearStart,
+    tileAt, canonicalDesign, placeTile, rotateTile, mirrorTile, removeTile, syncStart,
     placeElement, removeElement, hasWall, setWall, pruneDesigns, MAX_ROTATION,
   };
 })(this);

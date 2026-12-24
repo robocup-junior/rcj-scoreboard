@@ -20,10 +20,10 @@
             <label>Live victims {{ form.live_victims }}</label>
             <label>Dead victims {{ form.dead_victims }}</label>
           {% endif %}
-          {# What the map is for: the league and the rule set the palette comes from. The league type of a map (standard or entry) changes its checks and, on a Line map, where its route ends, so it stays a choice. #}
+          {# What the map is for: the league and the rule set the palette comes from. The league type of a map (standard or entry) is its league's; only the public builder, with no league, lets it be chosen. #}
           <p class="med-for" data-map-for>
-            <span class="pill mute" data-map-league>Rescue {{ kind|title }}</span>
-            {{ form.league_type }}
+            <span class="pill mute" data-map-league>Rescue {{ kind|title }}{% if not public and map_document.league_type == "entry" %} Entry{% endif %}</span>
+            {% if public %}{{ form.league_type }}{% endif %}
             <span class="med-for-rules">{% if builder_environment.ruleSetName %}{{ builder_environment.ruleSetName }}{% else %}no rule set: the site's element types{% endif %}</span>
           </p>
         </div>
@@ -45,7 +45,8 @@
           {% endif %}
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
           {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save"{% if locked %} disabled{% endif %}>Save map</button>
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save" data-builder-save{% if locked %} disabled{% endif %}>Save map</button>
+          {% if not locked %}<span class="pill mute" role="status" data-builder-state></span>{% endif %}
           {% endif %}
         </div>
       </div>
@@ -87,7 +88,6 @@
           {% else %}
             <div class="panel-title mt-3 mb-2">Route</div>
             <p class="map-editor-status mt-0" role="status" data-line-end></p>
-            <ol class="line-route" data-line-route aria-label="The tiles the line passes, in order"></ol>
           {% endif %}
           <section class="med-palette" aria-label="What to place">
             <div class="panel-title mt-3 mb-2">Types</div>
@@ -96,6 +96,10 @@
             {% if kind == "line" %}
               <div data-palette-designs-box hidden>
                 <div class="panel-title mt-3 mb-2">Tiles</div>
+                <div class="d-flex gap-2 mb-2">
+                  <input type="search" class="form-control form-control-sm" data-tile-search placeholder="Search by name" aria-label="Search tiles by name" autocomplete="off">
+                  <button type="button" class="btn btn-sm" data-tile-search-clear hidden>Clear</button>
+                </div>
                 <div class="mb-2" data-tile-labels>{% picklist "tile_labels" tile_label_choices selected=tile_labels label="Tile labels" id="tile-labels" select_all=True submit=False noun="labels" %}</div>
                 <div data-palette-designs></div>
                 {% if tile_set_url %}<p class="inspector-note"><a href="{{ tile_set_url }}">Edit the tile set</a></p>{% endif %}

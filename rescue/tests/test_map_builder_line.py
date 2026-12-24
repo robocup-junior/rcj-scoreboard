@@ -263,7 +263,11 @@ def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_p
 
 @pytest.mark.sweep
 def test_the_form_works_out_the_path_from_the_route(host_client, tournament, stage):
-    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
+    doc = line_doc(
+        [ZONE_ROWS[0].replace("h*", "begin*"), *ZONE_ROWS[1:]],
+        {(0, 0): {"checkpoint": True}, **ZONE_MARKS},
+        walls=ZONE_WALLS,
+    )
     _stage, map_, url = line_map(tournament, doc, stage=stage)
     sent = {**doc, "path": {"count": 99, "evacuation_lop_index": 9}}
     resp = host_client.post(
@@ -273,7 +277,6 @@ def test_the_form_works_out_the_path_from_the_route(host_client, tournament, sta
             "name": "Final",
             "live_victims": 3,
             "dead_victims": 2,
-            "league_type": "standard",
             "definition_json": json.dumps(sent),
         },
     )
@@ -319,7 +322,7 @@ def test_a_map_with_judged_runs_is_locked_and_can_be_duplicated(host_client, tou
     assert host_client.get(url).context["locked"] is True
     assert host_client.post(url, {"action": "duplicate", "name": "Changed"}).status_code == 302
     copy_ = RescueMap.objects.exclude(pk=map_.pk).get(stage=stage)
-    assert (copy_.name, copy_.definition) == ("Played copy", map_.definition)
+    assert (copy_.name, copy_.definition["tiles"]) == ("Played copy", map_.definition["tiles"])
 
 
 def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
@@ -338,7 +341,6 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
             "name": "Round trip",
             "live_victims": 2,
             "dead_victims": 1,
-            "league_type": "standard",
             "definition_json": json.dumps(sent),
         },
     )

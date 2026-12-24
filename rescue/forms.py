@@ -15,7 +15,6 @@ from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, de
 from core.web.widgets import PickList
 from rescue.constants import (
     RESCUE_LEAGUE_TYPE_CHOICES,
-    RESCUE_LEAGUE_TYPE_ENTRY,
     RESCUE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
@@ -205,15 +204,8 @@ class _MapEditorForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        existing = self.instance.definition if self.instance.pk else {}
-        if isinstance(existing, dict) and existing.get("league_type"):
-            self.fields["league_type"].initial = existing["league_type"]
-        elif self.instance.stage_id and self._league_is_entry():  # a new map: its league's type
-            self.fields["league_type"].initial = RESCUE_LEAGUE_TYPE_ENTRY
-
-    def _league_is_entry(self) -> bool:
-        config = getattr(self.instance.stage.league, "rescue_config", None)
-        return bool(config) and config.subleague.endswith("_entry")
+        if self.instance.stage_id:  # a league's map takes its league's type; the public one chooses
+            del self.fields["league_type"]
 
     def clean_definition_json(self):
         raw = self.cleaned_data.get("definition_json") or "{}"
@@ -240,8 +232,9 @@ class _MapEditorForm(ModelForm):
 
 
 class RescueMapEditorForm(_MapEditorForm):
-    """Save the Line builder's map document. The form's own fields (name, league type, live and dead
-    victims) are authoritative and replace the document's; the size is the document's (the row's width,
+    """Save the Line builder's map document. The form's own fields (name, live and dead
+    victims) are authoritative and replace the document's; the league type is the league's and the
+    start is the first start tile; the size is the document's (the row's width,
     length and height follow it); the path summary (how many
     passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
     route. The document embeds its element types."""
@@ -265,7 +258,6 @@ class RescueMapEditorForm(_MapEditorForm):
             or "name" not in cleaned
             or "live_victims" not in cleaned
             or "dead_victims" not in cleaned
-            or "league_type" not in cleaned
         ):
             return cleaned
         try:
@@ -275,11 +267,11 @@ class RescueMapEditorForm(_MapEditorForm):
                     "league": "line",
                     "name": cleaned["name"],
                     "finished": False,
-                    "league_type": cleaned["league_type"],
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 }
             )
             document = embed.up_to_date(document, self.instance.stage)
+            document = map_model.for_stage(document, self.instance.stage)
             document["path"] = line_route.path_summary(document["route"]["passages"])
             document = map_format.read(document)
         except MapFormatError as exc:
@@ -340,7 +332,7 @@ class RescueMapImportForm(TokenFormMixin, forms.Form):
 class RescueMazeMapEditorForm(_MapEditorForm):
     """Save the Maze builder's map document (``definition_json``, an ``rcj-rescue-map`` document).
 
-    The form's own fields (name, league type) are authoritative and replace the document's; the
+    The form's name is authoritative and replaces the document's, the league type is the league's; the
     size is the document's (the row's width, length and height follow it). Maze maps don't use the Line-only live/dead victim capsule columns:
     victims are elements of the document, so those columns stay at their unused model defaults."""
 
@@ -350,8 +342,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        fields = ("name", "league_type")
-        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
+        if "definition_json" not in cleaned or "name" not in cleaned:
             return cleaned
         try:
             document = map_format.read(
@@ -360,10 +351,10 @@ class RescueMazeMapEditorForm(_MapEditorForm):
                     "league": "maze",
                     "name": cleaned["name"],
                     "finished": False,
-                    "league_type": cleaned["league_type"],
                 }
             )
             document = embed.up_to_date(document, self.instance.stage)
+            document = map_model.for_stage(document, self.instance.stage)
         except MapFormatError as exc:
             self.add_error("definition_json", str(exc))
             return cleaned

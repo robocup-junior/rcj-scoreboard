@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 from rescue.maps.tile_library import palette, stage_tiles
 from rescue.models import RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.line_map_helpers import drawn, library_designs, line_doc
+from rescue.tests.line_map_helpers import DESIGNS, drawn, library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
 from tests.browser.conftest import open_picklist
 from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
@@ -27,6 +27,14 @@ def line(host_page, smoke):
         labels=["Extras"],
     )
     start = line_doc([". . . .", ". . . .", ". . . ."], {(2, 2): {"zone_entrance": "east"}})
+    designs["begin"] = RescueTileDesign.objects.create(
+        stage=stage,
+        name="Begin",
+        kind="drawing",
+        role="start",
+        shapes=DESIGNS["begin"]["shapes"],
+        labels=designs["straight"].labels,
+    )
     map_ = RescueMapFactory(stage=stage, definition=start, width=4, length=3)
     open_editor(host_page, stage, map_)
     return host_page, {k: palette.key_of(d) for k, d in designs.items()}, stage
@@ -35,12 +43,6 @@ def line(host_page, smoke):
 def pick(page, design):
     tool(page, "tile")
     page.locator(f'[data-design="{design}"]').click()
-
-
-def start_at(page, x, y):
-    tool(page, "select")
-    click(page, x + 0.5, y + 0.5)
-    page.locator("[data-set-start]").click()
 
 
 def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_closes_the_zone(
@@ -54,20 +56,20 @@ def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_clos
     assert walls(page) == [(3, 2, 0, "north")]
     expect(page.locator(".med-zone")).to_have_count(1)  # the cell is closed: the tint follows
     # stage: the tile tool places a design and a second click turns it
-    pick(page, ids["straight"])
+    pick(page, ids["begin"])
     click(page, 0.5, 0.5)
     assert [(t["x"], t["y"], t["rotation"]) for t in doc(page)["tiles"]] == [(0, 0, 0)]
-    assert ids["straight"] in doc(page)["tile_set"]["designs"]  # the map embeds the design
+    assert ids["begin"] in doc(page)["tile_set"]["designs"]  # the map embeds the design
+    assert doc(page)["start"] == {"x": 0, "y": 0, "z": 0}  # a start tile starts the map
     click(page, 0.5, 0.5)
     assert doc(page)["tiles"][0]["rotation"] == 90
     for _ in range(3):
         click(page, 0.5, 0.5)  # round to 0 again: the route can run along it
     assert doc(page)["tiles"][0]["rotation"] == 0
     # stage: the route is numbered on the tiles from the start tile
+    pick(page, ids["straight"])
     click(page, 1.5, 0.5)
-    start_at(page, 0, 0)
     expect(page.locator(".med-badge")).to_have_count(2)
-    expect(page.locator("[data-line-route] .line-passage")).to_have_count(2)
     # stage: tiles whose line points do not meet are a problem in the checks
     tool(page, "select")
     click(page, 1.5, 0.5)
@@ -103,6 +105,14 @@ def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_clos
     tool(page, "tile")
     chips = page.locator("[data-palette-designs] button[data-design]")
     expect(chips).to_have_count(len(ids))  # the stage's loaded tiles, not Seesaw
+    search = page.get_by_role("searchbox", name="Search tiles by name")
+    search.fill("corn")
+    expect(chips).to_have_count(1)
+    search.press("Enter")  # must not submit the builder's form
+    search.fill("seesaw")
+    expect(chips).to_have_count(0)  # its label is not ticked
+    page.locator("[data-tile-search-clear]").click()
+    expect(chips).to_have_count(len(ids))
     pop = open_picklist(page, 'input[name="tile_labels"]')
     pop.get_by_label("Extras", exact=True).check()
     expect(chips).to_have_count(len(ids) + 1)

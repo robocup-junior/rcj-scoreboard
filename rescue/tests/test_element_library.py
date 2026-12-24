@@ -662,7 +662,7 @@ def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_open
     assert type_of(offered)["name"] == "Arch"
 
     form = page.context["form"]
-    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
     assert client.post(editor, post).status_code == 409
     assert type_of(stored(open_map))["name"] == "Arch"
@@ -680,7 +680,7 @@ def test_a_save_takes_newer_types_and_keeps_what_the_map_changed_in_its_copy(cli
     changed(gate, colour="#000000")  # behind the map's back: nothing updated it
     editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
     form = client.get(editor).context["form"]
-    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(old)}
     assert client.post(editor, post).status_code == 302
     after = stored(map_)

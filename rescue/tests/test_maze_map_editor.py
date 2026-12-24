@@ -14,7 +14,7 @@ import pytest
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.maps import format as map_format
-from rescue.models import RescueMap, RescueRun
+from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.maze_map_editor_helpers import (
     _document_post_data,
@@ -70,16 +70,14 @@ def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(clien
     tournament, stage, map_ = new_map(world, name="Old Name")
     columns = (map_.live_victims, map_.dead_victims)
     document = {**maze_document(placed=[("phi", 1, 0, 0, "north")]), "name": "The document's"}
-    resp = post_editor(
-        client, tournament, stage, map_, document, name="Form name", league_type="entry"
-    )
+    resp = post_editor(client, tournament, stage, map_, document, name="Form name")
     assert resp.status_code in (302, 303)
     map_.refresh_from_db()
     # The row's size follows the document (the builder has no size fields); finished is not the builder's.
     assert (map_.name, map_.width, map_.length, map_.height) == ("Form name", 3, 1, 1)
     assert map_.is_finished is False
     stored = map_.definition
-    assert (stored["name"], stored["league_type"]) == ("Form name", "entry")
+    assert stored["name"] == "Form name"
     assert [e["id"] for e in stored["elements"]] == ["start@0,0,0#0", "phi@1,0,0#north"]
     assert (map_.live_victims, map_.dead_victims) == columns  # Line-only columns stay as they were
 
@@ -112,23 +110,6 @@ def test_a_document_the_map_cannot_hold_is_refused_and_nothing_is_stored(
     assert sentence in resp.content.decode().replace("&#x27;", "'")
     map_.refresh_from_db()
     assert map_.name == "Kept"
-
-
-@pytest.mark.sweep
-def test_duplicating_carries_the_league_type(client, world):
-    tournament, stage, map_ = new_map(world, name="Original")
-    resp = post_editor(
-        client,
-        tournament,
-        stage,
-        map_,
-        maze_document(league_type="entry"),
-        action="duplicate",
-        league_type="entry",
-    )
-    assert resp.status_code in (302, 303)
-    duplicate = RescueMap.objects.exclude(pk=map_.pk).get(stage=stage)
-    assert (duplicate.name, duplicate.definition["league_type"]) == ("Maze Final copy", "entry")
 
 
 @pytest.mark.sweep
