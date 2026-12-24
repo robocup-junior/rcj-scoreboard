@@ -253,7 +253,7 @@ def update():
         for domain in DOMAINS:
             path = folder(language) / f"{domain}.po"
             catalog = merge(load(path) if path.exists() else _new_file(language), messages[domain])
-            _write(path, (str(catalog) + "\n").encode())
+            _write(path, str(catalog).encode())
             still_open += sum(e.fuzzy or not is_translated(e) for e in catalog)
     return still_open
 
