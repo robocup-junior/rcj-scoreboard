@@ -1,7 +1,8 @@
 /*
  * What the editor draws, as SVG nodes: a Line tile design from its shapes, the glyph
- * of an element (an icon, a letter, a smiley's face, the rings of a cognitive target), and the dial.
- * Pure drawing: nothing here knows the document or the editor.
+ * of an element (an icon, a letter, the rings of a cognitive target), and the dial.
+ * Pure drawing: nothing here knows the document or the editor (the option of an
+ * element comes from rescue_editor_doc.js).
  *
  * Browser: window.RCJEditor.draw.
  */
@@ -81,25 +82,6 @@
 
   // --- element glyphs -------------------------------------------------------------------------
 
-  const FACE = {
-    harmed: { fill: "#fca5a5", mouth: "M-6 7Q0 0 6 7" },
-    stable: { fill: "#fde68a", mouth: "M-6 5H6" },
-    unharmed: { fill: "#bbf7d0", mouth: "M-6 3Q0 10 6 3" },
-  };
-
-  // A smiley's face (sad harmed, neutral stable, happy unharmed) of radius r around (0, 0).
-  function face(state, r) {
-    const f = FACE[state] || { fill: "#e5e7eb", mouth: "M-6 5H6" };
-    const g = svg("g", { class: "med-face", "data-state": state || "" });
-    const k = r / 14;
-    const inner = svg("g", { transform: "scale(" + k + ")" }, g);
-    svg("circle", { r: 14, fill: f.fill, stroke: "#1f2937", "stroke-width": 1.4 }, inner);
-    svg("circle", { cx: -4.5, cy: -4, r: 1.7, fill: "#1f2937" }, inner);
-    svg("circle", { cx: 4.5, cy: -4, r: 1.7, fill: "#1f2937" }, inner);
-    svg("path", { d: f.mouth, fill: "none", stroke: "#1f2937", "stroke-width": 1.6, "stroke-linecap": "round" }, inner);
-    return g;
-  }
-
   // The rings of a cognitive target as concentric discs, ring 1 in the centre.
   function rings(pattern, r) {
     const g = svg("g", { class: "med-rings" });
@@ -141,32 +123,30 @@
     return g;
   }
 
-  function isSmiley(type) {
-    return !!(type.link && type.link.values && type.link.values.type === "smiley") && !(type.icon && type.icon.kind === "text");
-  }
-
   function ringsField(type) {
     return (type.fields || []).find((f) => f.kind === "rings") || null;
   }
 
-  // The glyph of one placed element (or of a type, for the palette): a node around (0, 0) of radius r.
-  function glyph(type, element, r, state) {
+  // The glyph of one placed element (or of a type, for the palette): a node around (0, 0) of radius
+  // r. The picture is its option's (without an element: the first option's), else the type's. An
+  // option's own picture that paints itself (a face, a file) is drawn whole, without the disc.
+  function glyph(type, element, r) {
     const g = svg("g", { class: "med-glyph" });
+    const option = E.doc.optionOf(type, element);
     const rf = ringsField(type);
-    if (rf && element && Array.isArray(element.attrs[rf.key])) {
-      g.appendChild(rings(element.attrs[rf.key], r));
+    const ic = option && option.icon;
+    if (rf && (ic ? ic.kind === "rings" : !option)) {
+      const set = element && Array.isArray(element.attrs[rf.key]) ? element.attrs[rf.key] : E.doc.ringsOf(type, option) || root.RCJRings.blank(rf.rings);
+      g.appendChild(rings(set, r));
       return g;
     }
-    if (rf) {
-      g.appendChild(rings(root.RCJRings.blank(rf.rings), r));
-      return g;
-    }
-    if (isSmiley(type)) {
-      g.appendChild(face(state || (element && element.attrs.state), r));
+    const src = ic && (ic.kind === "png" || (ic.kind === "svg" && !ic.value.includes("currentColor"))) ? iconSrc(ic, type.colour) : null;
+    if (src) {
+      svg("image", { href: src, x: -r, y: -r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid meet" }, g);
       return g;
     }
     svg("circle", { r, fill: "#fff", stroke: type.colour, "stroke-width": 2.2 }, g);
-    g.appendChild(icon(type, r * 0.62, type.colour));
+    g.appendChild(icon(ic && ic.kind !== "rings" ? { ...type, icon: ic } : type, r * 0.62, type.colour));
     return g;
   }
 
@@ -186,5 +166,5 @@
     return g;
   }
 
-  E.draw = { svg, shapeD, design, placement, face, rings, icon, glyph, dial, isSmiley, ringsField, initials, TILE_MM };
+  E.draw = { svg, shapeD, design, placement, rings, icon, glyph, dial, ringsField, initials, TILE_MM };
 })(this);

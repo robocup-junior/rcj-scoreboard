@@ -19,14 +19,19 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import re
 import struct
 import zlib
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
+from PIL import Image
+
 MAX_BYTES = 64 * 1024
 PNG_MAX_SIDE = 256
+#: An uploaded PNG is stored at most this large: a map holds a copy of every type, icons included.
+PNG_STORED_SIDE = 64
 MAX_TEXT = 200
 _MAX_ELEMENTS, _MAX_DEPTH = 500, 12
 _SVG_NS = "http://www.w3.org/2000/svg"
@@ -200,10 +205,26 @@ def png_uri(data: bytes) -> str:
     return _PNG_PREFIX + base64.b64encode(data).decode("ascii")
 
 
+def _shrink(data: bytes) -> bytes:
+    """``data`` (a PNG whose header was checked) at :data:`PNG_STORED_SIDE` pixels in 256 colours."""
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+            small = image.convert("RGBA")
+        small.thumbnail((PNG_STORED_SIDE, PNG_STORED_SIDE))
+        out = io.BytesIO()
+        small.quantize(256, method=Image.Quantize.FASTOCTREE).save(out, "PNG", optimize=True)
+    except OSError, SyntaxError, ValueError:
+        raise IconError("The PNG is not readable.") from None
+    return out.getvalue() if out.tell() < len(data) else data
+
+
 def from_upload(data: bytes) -> dict:
     """The icon of an uploaded file, found from its content (the name and the declared type are
     not trusted): ``{"kind": "png" | "svg", "value": ...}`` or :class:`IconError`."""
     if data[:8] == _PNG_SIGNATURE:
+        png_uri(data)  # size and header, before anything decodes it
+        if max(struct.unpack(">II", data[16:24])) > PNG_STORED_SIDE:
+            data = _shrink(data)
         return {"kind": "png", "value": png_uri(data)}
     if len(data) > MAX_BYTES:
         raise IconError(f"The file is larger than {MAX_BYTES // 1024} KB.")

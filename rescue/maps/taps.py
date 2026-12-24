@@ -68,7 +68,7 @@ def _row(layout: dict, node: dict, victim: dict, state: str, linear: bool) -> di
         key = field["key"]
         if key in victim["values"]:
             row[key] = victim["values"][key]
-        elif key == "state":
+        elif key == "state" and state is not None:
             row[key] = state
         elif entry.get(key) == "map-computed":
             row[key] = "linear" if linear else "floating"
@@ -91,7 +91,8 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
         node = nodes.get(row["input"])
         if baseline is None or node is None or node["type"] != "list":
             return None
-        key = (node["id"], row["type"], row["state"], linear)
+        values = tuple(sorted(row["values"].items()))
+        key = (node["id"], row["type"], row["state"], values, linear)
         if key not in cache:
             try:
                 value = {node["id"]: [_row(layout, node, row, row["state"], linear)]}

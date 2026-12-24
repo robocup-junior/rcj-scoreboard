@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from functools import cached_property
 
+from rescue.elements import options as element_options
 from rescue.maps import line_zone, maze_linear
 from rescue.maps import model as map_model
-from rescue.maps.rings import rings_state
 
 
 def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
@@ -45,25 +45,37 @@ def _tile_key(element: dict) -> str:
 
 
 def element_facts(element_type: dict, element: dict | None) -> dict:
-    """What a placement gives the row of the list it feeds, by list field name: the state its rings
-    decide, and every attribute the organizer set that is not a hand field of the type (a hand field
-    never scores)."""
-    hand = {f["key"] for f in element_type["fields"]}
+    """What a placement gives the row of the list it feeds, by list field name: every attribute the
+    organizer set that is not a hand field of the type (a hand field never scores). Nothing for a
+    type with options: its option says it all, also what is not in the rules."""
+    if element_type.get("options"):
+        return {}
+    skip = {f["key"] for f in element_type["fields"]}
     attrs = (element or {}).get("attrs") or {}
-    facts = {
-        k: v for k, v in attrs.items() if k not in hand and isinstance(v, (str, int, float, bool))
+    return {
+        k: v for k, v in attrs.items() if k not in skip and isinstance(v, (str, int, float, bool))
     }
-    for field in element_type["fields"]:
-        if field["kind"] == "rings" and field.get("decides"):
-            state = rings_state(attrs.get(field["key"]), field["rings"])
-            facts[field["decides"]] = state if state is not None else field["rings"]["other"]
-    return facts
+
+
+def element_values(element_type: dict, element: dict | None) -> dict:
+    """What the type fixes for a placement: its link's values and those of its option."""
+    option = element_options.option_of(element_type, element)
+    return {
+        **((element_type["link"] or {}).get("values") or {}),
+        **(option["values"] if option else {}),
+    }
+
+
+def _no_victim(element_type: dict, element: dict) -> bool:
+    option = element_options.option_of(element_type, element)
+    return bool(option and option["none"])
 
 
 class Placed:
     """The placements that feed each input of one map document, as rows ``{"id", "tile", "weight",
     "type", "values", "facts"}``: the placements of the types whose ``link`` names the input, plus
-    (Line) the links of the tile designs on the route. ``values``: what the type's link fixes;
+    (Line) the links of the tile designs on the route. A placement whose option scores nothing has
+    no row (:meth:`unscored`). ``values``: :func:`element_values`;
     ``facts``: :func:`element_facts`. ``inputs``: the layout's ``inputs`` (an input with
     ``weights`` gives a placement that counts n n rows)."""
 
@@ -118,8 +130,19 @@ class Placed:
         if self.league == "line":
             return self._of_line(input_id)
         return [
-            self._row(e, 1) for e in map_model.ordered(map_model.elements_for(self.doc, input_id))
+            self._row(e, 1)
+            for e in map_model.ordered(map_model.elements_for(self.doc, input_id))
+            if not _no_victim(self.types[e["type"]], e)
         ]
+
+    def unscored(self, input_id: str) -> set[str]:
+        """The placements of ``input_id`` that score nothing: what a judge log holds for one (the
+        option changed since) is left out, not refused."""
+        return {
+            e["id"]
+            for e in map_model.elements_for(self.doc, input_id)
+            if _no_victim(self.types[e["type"]], e)
+        }
 
     def _row(self, element: dict, weight: int) -> dict:
         element_type = self.types[element["type"]]
@@ -128,7 +151,7 @@ class Placed:
             "tile": _tile_key(element),
             "weight": weight,
             "type": element["type"],
-            "values": (element_type["link"] or {}).get("values") or {},
+            "values": element_values(element_type, element),
             "facts": element_facts(element_type, element),
         }
 
@@ -165,13 +188,13 @@ class Placed:
 def maze_victims(doc: dict) -> list[dict]:
     """One row per placement of a type placed on a wall (a victim) of a Maze map, in the judge's
     order: ``{"id", "tile", "wall", "type", "name", "input", "values", "state", "linear"}``. ``state`` is what the
-    placement's attributes, its rings or its type's link values give the ``state`` field (None when
-    none does); ``linear`` whether the walls make the tile linear."""
+    placement's attributes, its option or its type's link values give the ``state`` field (None when
+    none does); ``linear`` whether the walls make the tile linear. A "no victim" option is none."""
     placed = Placed("maze", doc, {})
     rows = []
     for e in map_model.ordered(doc["elements"]):
         element_type = placed.types[e["type"]]
-        if element_type["placement"] != "wall":
+        if element_type["placement"] != "wall" or _no_victim(element_type, e):
             continue
         row = placed._row(e, 1)
         rows.append(

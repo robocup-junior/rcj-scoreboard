@@ -100,6 +100,7 @@
     const element = { id: D.elementId(doc, typeId, spot, where), type: typeId, tile: spot };
     if (k) element[k] = where;
     element.attrs = attrs;
+    if (D.optionOf(type, null)) element.option = D.optionOf(type, null).id;
     if (type.role) { // a map has one of each role: this one moves it
       const same = new Set(doc.types.filter((t) => t.role === type.role).map((t) => t.id));
       doc.elements = doc.elements.filter((e) => !same.has(e.type));

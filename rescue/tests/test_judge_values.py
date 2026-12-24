@@ -102,7 +102,7 @@ def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_or
     }
     values = build_values(layout_of(MAZE), MAZE, definition, inputs)
     assert values["in_blue"] == [{"visits": 2}]
-    assert [r["state"] for r in values["in_victims"]] == ["stable", "unharmed"]
+    assert [r.get("state") for r in values["in_victims"]] == ["stable", None]
     assert [r["scored"] for r in values["in_victims"]] == [True, False]
     assert values["in_victims"][0]["kits"] == 1
     assert values["in_checkpoint"] == [{"done": True}]
@@ -154,12 +154,12 @@ def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
     assert (row["type"], row["state"], row["kits"]) == ("smiley", "harmed", 2)
 
 
-def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
+def test_a_cognitive_target_takes_its_state_from_its_option_and_the_tile_kind_from_the_walls():
     rings = {"rings": ["G", "G", "Y", "Y", "Y"]}
     # a 5 x 5 maze with the start in the corner: the tile beside the border is linear, the middle floats
     definition = maze_map(
         ("cognitive", 2, 2, 0, "north", rings), ("cognitive", 4, 2, 0, "north", rings), size=5
-    )
+    )  # the option the map names says the state: the first is Harmed, what these rings give
     rows = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert [(r["type"], r["state"], r["tile"]) for r in rows] == [
         ("other", "harmed", "floating"),
@@ -177,12 +177,15 @@ def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
 
 
 @pytest.mark.sweep
-def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    definition = maze_map(("smiley", 0, 0, 0, "north"))
+def test_a_smiley_row_takes_its_state_from_the_option_and_never_from_an_old_attribute():
+    definition = maze_map(("smiley", 0, 0, 0, "north", {"state": "harmed"}))
     victim = next(e for e in definition["elements"] if e["type"] == "smiley")
-    victim["attrs"]["state"] = "unharmed"
+    victim["option"] = "stable"
     (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
-    assert (row["type"], row["state"]) == ("smiley", "unharmed")
+    assert (row["type"], row["state"]) == ("smiley", "stable")
+    victim["option"] = "unharmed"  # not in the rules: no state at all, whatever an attribute says
+    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
+    assert "state" not in row
 
 
 # --- limits and unknown ids ------------------------------------------------------------------

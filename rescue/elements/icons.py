@@ -31,10 +31,31 @@ _SHAPES = {
 #: key -> the full svg, in the order the form lists them.
 #: Canonical (as :func:`rescue.elements.icons_upload.sanitize_svg` writes them), so a stored one
 #: sanitises to itself and :func:`key_of` still finds it.
-ICONS: dict[str, str] = {
-    k: sanitize_svg(f"{_HEAD}{shape}</svg>") for k, (_label, shape) in _SHAPES.items()
+#: key -> (label, face colour, mouth): the victims' faces paint themselves (no ``currentColor``), so
+#: an option that has one is drawn as it is, without a disc round it.
+_FACES = {
+    "face_sad": ("Sad face", "#fca5a5", "M-6 7Q0 0 6 7"),
+    "face_neutral": ("Neutral face", "#fde68a", "M-6 5H6"),
+    "face_happy": ("Happy face", "#bbf7d0", "M-6 3Q0 10 6 3"),
 }
-LABELS: dict[str, str] = {k: label for k, (label, _shape) in _SHAPES.items()}
+
+
+def _face(colour: str, mouth: str) -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">'
+        f'<circle r="14" fill="{colour}" stroke="#1f2937" stroke-width="1.4"/>'
+        '<circle cx="-4.5" cy="-4" r="1.7" fill="#1f2937"/>'
+        '<circle cx="4.5" cy="-4" r="1.7" fill="#1f2937"/>'
+        f'<path d="{mouth}" fill="none" stroke="#1f2937" stroke-width="1.6" '
+        'stroke-linecap="round"/></svg>'
+    )
+
+
+ICONS: dict[str, str] = {
+    **{k: sanitize_svg(f"{_HEAD}{shape}</svg>") for k, (_label, shape) in _SHAPES.items()},
+    **{k: sanitize_svg(_face(colour, mouth)) for k, (_label, colour, mouth) in _FACES.items()},
+}
+LABELS: dict[str, str] = {k: v[0] for k, v in {**_SHAPES, **_FACES}.items()}
 
 
 def key_of(svg: str) -> str | None:

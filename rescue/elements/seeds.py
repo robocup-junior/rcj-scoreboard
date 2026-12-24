@@ -7,6 +7,7 @@ editors' bridge. Nothing here is read by an algorithm by name: a map embeds the 
 
 from __future__ import annotations
 
+from rescue.elements.icons import ICONS
 from rescue.elements.schema import validate_type
 
 #: The cognitive target rule: ring colour -> value, the sum that gives each state, the state of any
@@ -22,17 +23,40 @@ MAZE_COMMON, LINE_COMMON = "Maze common", "Line common"
 COUNT = {"key": "count", "label": "How many", "kind": "number", "min": 1}
 
 
-def _victim(id_, name, group, colour, values, *, glyph="", fields=()):
+def _option(id_, name, icon, *, state="", none=False):
+    return {
+        "id": id_,
+        "name": name,
+        "values": {"state": state} if state else {},
+        "none": none,
+        "icon": icon,
+    }
+
+
+def _glyph(text):
+    return {"kind": "text", "value": text}
+
+
+def _face(key):
+    return {"kind": "svg", "value": ICONS[key]}
+
+
+def _ringed(total):
+    return {"kind": "rings", "sum": total}
+
+
+def _victim(id_, name, group, colour, kind, options, *, glyph="", fields=()):
     return {
         "id": id_,
         "name": name,
         "group": group,
         "league": "maze",
-        "icon": {"kind": "text", "value": glyph} if glyph else None,
+        "icon": _glyph(glyph) if glyph else None,
         "placement": "wall",
         "colour": colour,
-        "link": {"input": "in_victims", "values": values},
+        "link": {"input": "in_victims", "values": {"type": kind}},
         "fields": list(fields),
+        "options": options,
     }
 
 
@@ -56,7 +80,8 @@ def _maze() -> list[dict]:
             "PHI victim",
             VICTIMS_2026,
             "#c2410c",
-            {"type": "smiley", "state": "harmed"},
+            "smiley",
+            [_option("harmed", "Harmed", _glyph("Φ"), state="harmed")],
             glyph="Φ",
         ),
         _victim(
@@ -64,7 +89,8 @@ def _maze() -> list[dict]:
             "PSI victim",
             VICTIMS_2026,
             "#a16207",
-            {"type": "smiley", "state": "stable"},
+            "smiley",
+            [_option("stable", "Stable", _glyph("Ψ"), state="stable")],
             glyph="Ψ",
         ),
         _victim(
@@ -72,25 +98,35 @@ def _maze() -> list[dict]:
             "OMEGA victim",
             VICTIMS_2026,
             "#4d7c0f",
-            {"type": "smiley", "state": "unharmed"},
+            "smiley",
+            [_option("unharmed", "Unharmed", _glyph("Ω"))],
             glyph="Ω",
         ),
-        _victim("smiley", "Smiley victim", VICTIMS_2027, "#b45309", {"type": "smiley"}),
+        _victim(
+            "smiley",
+            "Smiley victim",
+            VICTIMS_2027,
+            "#b45309",
+            "smiley",
+            [
+                _option("harmed", "Harmed", _face("face_sad"), state="harmed"),
+                _option("stable", "Stable", _face("face_neutral"), state="stable"),
+                _option("unharmed", "Unharmed", _face("face_happy")),
+            ],
+        ),
         _victim(
             "cognitive",
             "Cognitive target",
             VICTIMS_2027,
             "#7c3aed",
-            {"type": "other"},
-            fields=[
-                {
-                    "key": "rings",
-                    "label": "Rings",
-                    "kind": "rings",
-                    "rings": COGNITIVE_RINGS,
-                    "decides": "state",
-                }
+            "other",
+            [
+                _option("harmed", "Harmed", _ringed(2), state="harmed"),
+                _option("stable", "Stable", _ringed(1), state="stable"),
+                _option("unharmed", "Unharmed", _ringed(0)),
+                _option("fake", "Fake", _ringed("other"), none=True),
             ],
+            fields=[{"key": "rings", "label": "Rings", "kind": "rings", "rings": COGNITIVE_RINGS}],
         ),
         _object(
             "black",
@@ -112,7 +148,6 @@ def _maze() -> list[dict]:
             "#15803d",
             "in_checkpoint",
             placement="fill",
-            effects={"ends_stretch": True},
         ),
         _object("speedbump", "Speed bump", MAZE_COMMON, "maze", "#6b7280", "in_speedbump"),
         _object("ramp", "Ramp", MAZE_COMMON, "maze", "#e8710a", "in_ramp"),

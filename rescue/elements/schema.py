@@ -11,10 +11,14 @@ One pure module, used by the map format, the library pages and the public builde
      "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
                  "show_on_map": false, ...}],
+     "options": [{"id", "name", "values": {"state": "harmed"}, "none": false,
+                  "icon": None | {"kind": "svg" | "png" | "text", "value"} |
+                          {"kind": "rings", "sum": 2 | "other"}}],   (left out when empty)
      "source": "library:cognitive" | "stage:12" | "builtin" | "", "hash": ""}
 
 ``link`` names the rule set input a placement feeds (``values``: the field values the type fixes);
-None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
+None: a map-only type. ``options`` (:mod:`rescue.elements.options`; a Maze type) are what an
+organizer picks from on the map. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
 does not know is kept as it is. Each effect and role says where it applies (:data:`EFFECT_SCOPE`,
 :data:`ROLE_SCOPE`: leagues and placements); :func:`validate_type` refuses one on a type outside that
 (the evacuation zone's entrance and exit are Line types placed on a tile edge, D101; "Blocks the tile" is
@@ -58,10 +62,10 @@ WHOLE_TILE = ("icon", "fill")
 #: anywhere). The type form offers an effect only for the type's league and enables it only on its
 #: placements; :func:`validate_type` refuses it elsewhere. What the algorithms read: ``no_entry`` is
 #: the Maze tile a robot may not enter (the placement rules treat a type on a whole tile only),
-#: ``ends_stretch`` the Line route's and the Maze path's checkpoint.
+#: ``ends_stretch`` the Line route's checkpoint.
 EFFECT_SCOPE = {
     "no_entry": {"leagues": ("maze",), "placements": WHOLE_TILE},
-    "ends_stretch": {"leagues": ("line", "maze"), "placements": PLACEMENTS},
+    "ends_stretch": {"leagues": ("line",), "placements": PLACEMENTS},
     "zone_entrance": {"leagues": ("line",), "placements": ("wall",)},
     "zone_exit": {"leagues": ("line",), "placements": ("wall",)},
 }
@@ -79,6 +83,9 @@ ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
 
 MAX_TEXT, MAX_LIST, MAX_FIELDS = 200, 64, 24
+MAX_RINGS, MAX_RING_COLOURS = 6, 6
+#: A map holds a copy of every type of its stage, and a save carries about 2.6 MB.
+MAX_OPTION_ICONS = 128 * 1024
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
 _COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -246,11 +253,15 @@ def _rings(value, where):
         raise ElementTypeError(f"{where}: rings need colours and states to read a state from.")
     colours = {str(k): int(_number(v, where)) for k, v in value["colours"].items()}
     states = {str(k): int(_number(v, where)) for k, v in value["states"].items()}
+    count = int(_number(value.get("count", 5), where))
+    # a builder page lists every pattern: colours ** count of them
+    if not 0 < count <= MAX_RINGS or len(colours) > MAX_RING_COLOURS:
+        raise ElementTypeError(f"{where}: at most {MAX_RINGS} rings of {MAX_RING_COLOURS} colours.")
     return {
         "colours": colours,
         "states": states,
         "other": _text(value.get("other", ""), f"{where}: other", empty=True),
-        "count": int(_number(value.get("count", 5), where)),
+        "count": count,
     }
 
 
@@ -294,6 +305,58 @@ def _field(raw, n, type_id):
     return out
 
 
+def _option_icon(value, where):
+    if isinstance(value, dict) and value.get("kind") == "rings":
+        total = value.get("sum")
+        if total != "other":
+            total = int(_number(total, f"{where}: the ring total"))
+        return {"kind": "rings", "sum": total}
+    return _icon(value, where)
+
+
+def _option(raw, n, type_id):
+    where = f"Type {type_id}: option {n}"
+    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not _ID.match(raw["id"]):
+        raise ElementTypeError(f"{where} needs an id that is a plain word.")
+    values = raw.get("values") or {}
+    if not isinstance(values, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and len(v) <= MAX_TEXT for k, v in values.items()
+    ):
+        raise ElementTypeError(f"{where}: its values must be text by field.")
+    return {
+        "id": raw["id"],
+        "name": _text(raw.get("name"), f"{where}: the name"),
+        "values": dict(sorted(values.items())),
+        "none": bool(raw.get("none")),
+        "icon": _option_icon(raw.get("icon"), where),
+    }
+
+
+def _options(value, league, fields, type_id):
+    where = f"Type {type_id}"
+    raw = [] if value is None else value
+    if not isinstance(raw, list) or len(raw) > MAX_LIST:
+        raise ElementTypeError(f"{where}: options must be a list of at most {MAX_LIST}.")
+    out = [_option(o, n, type_id) for n, o in enumerate(raw, 1)]
+    if out and league == "line":
+        raise ElementTypeError(f"{where}: options are for a Maze type.")
+    if len({o["id"] for o in out}) != len(out):
+        raise ElementTypeError(f"{where}: two options have the same id.")
+    if len({o["name"].casefold() for o in out}) != len(out):
+        raise ElementTypeError(f"{where}: two options have the same name.")
+    sums = [o["icon"]["sum"] for o in out if o["icon"] and o["icon"]["kind"] == "rings"]
+    if len(set(sums)) != len(sums):
+        raise ElementTypeError(f"{where}: two options have the same ring total.")
+    if sums and not any(f["kind"] == "rings" for f in fields):
+        raise ElementTypeError(f"{where}: an option with rings needs the rings.")
+    if sum(len((o["icon"] or {}).get("value", "")) for o in out) > MAX_OPTION_ICONS:
+        raise ElementTypeError(
+            f"{where}: the icons of the options are larger than "
+            f"{MAX_OPTION_ICONS // 1024} KB together."
+        )
+    return out
+
+
 def validate_type(t) -> dict:
     """``t`` as a canonical element type, or :class:`ElementTypeError`. Unknown field kinds and
     effects are kept; the placement, link and shapes of the parts are checked."""
@@ -325,7 +388,9 @@ def validate_type(t) -> dict:
         for f in clean_fields
     ):
         raise ElementTypeError(f"{where}: the rings of a cognitive target are for a Maze type.")
+    options = _options(t.get("options"), league, clean_fields, id_)
     return {
+        **({"options": options} if options else {}),
         "id": id_,
         "name": _text(t.get("name"), f"{where}: the name"),
         "group": _text(t.get("group", ""), f"{where}: the group", empty=True),

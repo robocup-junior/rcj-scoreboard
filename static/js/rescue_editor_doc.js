@@ -160,16 +160,59 @@
     return out;
   }
 
+  // --- the options of a type (the twin of rescue/elements/options.py) --------------------------
+
+  // The option the placement names, else the type's first; null when the type has none.
+  function optionOf(type, element) {
+    const options = type.options || [];
+    return options.find((o) => element && o.id === element.option) || options[0] || null;
+  }
+
+  function hasRings(option) {
+    return !!(option && option.icon && option.icon.kind === "rings");
+  }
+
+  // {key, rule}: the type's rings attribute and the rule its options make of it, so that the state
+  // of a pattern is the name of the option it gives; null when no option has rings.
+  function ringRule(type) {
+    const field = (type.fields || []).find((f) => f.kind === "rings");
+    const ringed = (type.options || []).filter(hasRings);
+    if (!field || !ringed.length) return null;
+    const colours = {};
+    Object.keys(field.rings.colours).sort().forEach((c) => { colours[c] = field.rings.colours[c]; });
+    const states = {};
+    ringed.forEach((o) => { if (o.icon.sum !== "other") states[o.name] = o.icon.sum; });
+    const other = ringed.find((o) => o.icon.sum === "other");
+    return { key: field.key, rule: { colours, count: field.rings.count, states, other: other ? other.name : "" } };
+  }
+
+  // A ring pattern that gives `option` (rng: which one; none: always the same, the lowest); null
+  // when the option has no rings.
+  function ringsOf(type, option, rng, previous) {
+    const ring = ringRule(type);
+    if (!ring || !hasRings(option)) return null;
+    return root.RCJRings.pattern(option.name, ring.rule, rng || (() => 0), previous);
+  }
+
+  // The option a ring pattern gives, or null.
+  function optionOfRings(type, pattern) {
+    const ring = ringRule(type);
+    const name = ring && root.RCJRings.state(pattern, ring.rule);
+    return (name && type.options.find((o) => o.name === name)) || null;
+  }
+
   // What a new placement of the type starts with: the first option of a choice, a number's minimum,
-  // a tick off, empty text, rings that are all the colour worth nothing.
+  // a tick off, empty text, rings that give the type's first option (else all the colour worth
+  // nothing).
   function defaultAttrs(type) {
     const attrs = {};
+    const first = optionOf(type, null);
     type.fields.forEach((f) => {
       if (f.kind === "choice") attrs[f.key] = f.options[0];
       else if (f.kind === "number") attrs[f.key] = f.default !== undefined ? f.default : f.min !== undefined ? f.min : 0;
       else if (f.kind === "tick") attrs[f.key] = false;
       else if (f.kind === "text") attrs[f.key] = "";
-      else if (f.kind === "rings") attrs[f.key] = root.RCJRings.blank(f.rings);
+      else if (f.kind === "rings") attrs[f.key] = (first && ringsOf(type, first)) || root.RCJRings.blank(f.rings);
     });
     return attrs;
   }
@@ -203,6 +246,6 @@
     SIDES, CORNERS, DELTA, OPPOSITE, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
     clone, key, parseKey, stable, size, isHole, holeSet, inside, spotOf, canonicalEdge, isBorder,
     wallIndex, sortWalls, typesOf, effect, roleTiles, whereOf, whereKey, elementsOn, sortElements, floorLinks, partners,
-    defaultAttrs, elementId, empty,
+    optionOf, hasRings, ringRule, ringsOf, optionOfRings, defaultAttrs, elementId, empty,
   };
 })(this);

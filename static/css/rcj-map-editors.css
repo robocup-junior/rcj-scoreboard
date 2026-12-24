@@ -201,8 +201,6 @@
 .rings-ring:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 2; }
 .rings-readout { margin: 0; }
 .rings-state { text-transform: none; }
-.rings-generator { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rings-generator-label { font-size: 12px; color: var(--ink-2); }
 
 /* The guide. */
 .builder-guide {
@@ -300,7 +298,7 @@
 .med-card-close { min-width: 32px; min-height: 32px; line-height: 1; }
 .med-card-body { padding: 10px; overflow: auto; }
 .med-card .inspector-field { margin-bottom: 8px; }
-.med-face-icon { width: 22px; height: 22px; }
+.inspector-picture { width: 26px; height: 26px; flex: none; }
 .rings-picker { display: flex; gap: 6px; }
 .rings-swatch { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .35); border-radius: 50%; padding: 0; cursor: pointer; }
 .rings-swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }

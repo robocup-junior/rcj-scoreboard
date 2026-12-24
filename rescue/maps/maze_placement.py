@@ -14,6 +14,7 @@ tile, a stair, a ramp or a speed bump) are *checks*, not refusals: :mod:`rescue.
 
 from __future__ import annotations
 
+from rescue.elements import options as element_options
 from rescue.elements import schema
 from rescue.maps import format as map_format
 from rescue.maps.elements import ENTRY_REFUSED, PlacementError
@@ -112,6 +113,7 @@ def default_attrs(element_type: dict) -> dict:
     """What a new placement of the type starts with: the first option of a choice, a number's
     minimum, a tick off, empty text, rings that are all the colour worth nothing."""
     attrs: dict = {}
+    first = element_options.option_of(element_type, None)
     for field in element_type["fields"]:
         kind, key = field["kind"], field["key"]
         if kind == "choice":
@@ -127,7 +129,9 @@ def default_attrs(element_type: dict) -> dict:
             zero = next(
                 (c for c, v in rule["colours"].items() if v == 0), next(iter(rule["colours"]))
             )
-            attrs[key] = [zero] * rule["count"]  # the state is the rings' (never stored)
+            attrs[key] = (first and element_options.rings_of(element_type, first)) or (
+                [zero] * rule["count"]
+            )
     return attrs
 
 
@@ -206,6 +210,8 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
         **({key: where} if key else {}),
         "attrs": attrs,
     }
+    if first := element_options.option_of(element_type, None):
+        element["option"] = first["id"]
     if element_type.get("role"):  # a map has one of each role: this one moves it
         same = {t["id"] for t in types.values() if t.get("role") == element_type["role"]}
         doc["elements"] = [e for e in doc["elements"] if e["type"] not in same]

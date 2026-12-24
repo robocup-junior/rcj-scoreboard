@@ -2,21 +2,26 @@
 how it is updated, and the re-score step that updates a locked map's types."""
 
 import importlib
+import io
 import json
+import os
 
 import pytest
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from PIL import Image
 
 from core.tests.factories import UserFactory
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.elements import copies, embed, icons, library
+from rescue.elements import copies, embed, icons_upload, library
 from rescue.elements.forms import ElementTypeForm
 from rescue.elements.schema import ElementTypeError, content_hash, validate_type
 from rescue.elements.seeds import seed_types
+from rescue.judge.perfect import maximum_score
 from rescue.maps import format as map_format
-from rescue.maps.checks import check_line
+from rescue.maps.checks import check_line, check_maze
 from rescue.models import RescueElementType, RescueRun
 from rescue.rules import library as rule_library
 from rescue.rules import rescore
@@ -280,94 +285,103 @@ def new_row(stage=None):
     return RescueElementType(stage=stage, league="line")
 
 
-def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields():
+def option(name, state="", shown="", **more):
+    """A posted option row of the form."""
+    values = {"state": state} if state else {}
+    return {"id": name.lower(), "name": name, "values": values, "shown": shown, **more}
+
+
+def victim_form(row, options, **data):
+    base = {
+        "name": "Hazmat",
+        "placement": "wall",
+        "colour": "#b45309",
+        "link_input": "in_victims",
+        "lv__in_victims__type": "smiley",
+        "options_json": json.dumps(options),
+    }
+    return ElementTypeForm(row, {**base, **data})
+
+
+def test_a_victim_type_made_from_scratch_stores_its_options_and_scores_without_code():
     rule_library.load_bundled()
     row = RescueElementType(league="maze")
-    fields = [
-        {"label": "Weight", "kind": "number", "show_on_map": True},
-        {"label": "Colour", "kind": "choice", "options": ["red", "blue", " "]},
+    options = [
+        option("Fire", "harmed", "text", text="F"),
+        option("Water", "stable", "face_sad"),
+        option("Decoy", shown="triangle", none=True),
     ]
-    form = form_for(
-        row,
-        icon="flag",
-        link_input="in_victims",
-        effect_ends_stretch="on",
-        cognitive_rings="on",
-        fields_json=json.dumps(fields),
-    )
+    form = victim_form(row, options)
     assert form.is_valid(), form.errors
     doc = form.save().document
-    assert doc["id"] == "cone" and doc["icon"] == {"kind": "svg", "value": icons.ICONS["flag"]}
-    assert doc["link"] == {"input": "in_victims", "values": {}}
-    assert [n for n, on in doc["effects"].items() if on] == ["ends_stretch"]
-    assert [f["key"] for f in doc["fields"]] == ["rings", "weight", "colour"]
-    assert doc["fields"][2]["options"] == ["red", "blue"] and doc["fields"][1]["show_on_map"]
-    assert (row.league, row.group, row.name) == ("maze", "Mine", "Cone")
-    assert library.free_id("Cone", "maze", None) == "cone-2"
+    assert doc["link"] == {"input": "in_victims", "values": {"type": "smiley"}}
+    assert [(o["name"], o["values"], o["none"]) for o in doc["options"]] == [
+        ("Fire", {"state": "harmed"}, False),
+        ("Water", {"state": "stable"}, False),
+        ("Decoy", {}, True),
+    ]
+    assert [o["icon"]["kind"] for o in doc["options"]] == ["text", "svg", "svg"]
+    # and the form shows what it stored, so a second save changes nothing
+    again = ElementTypeForm(row)
+    assert victim_form(row, json.loads(again.initial["options_json"])).is_valid()
+
+    rules = rule_library.library_rows().get(name="Rescue Maze 2027")
+    types = [*seed_types("maze").values(), embed.embedded(row)]
+
+    def score(chosen):
+        document = map_format.read(
+            {
+                **map_format.empty("maze", width=2, length=2),
+                "types": types,
+                "elements": [
+                    {
+                        "id": "v",
+                        "type": row.document["id"],
+                        "tile": [1, 0, 0],
+                        "wall": "north",
+                        "option": chosen,
+                    },
+                    {"id": "s", "type": "start", "tile": [0, 0, 0]},
+                ],
+            }
+        )
+        return maximum_score(rules, document)["score"]
+
+    assert score("fire") > score("water") > score("decoy")
+
+
+def test_the_form_keeps_how_many_and_its_range_and_the_rings_follow_the_options():
+    rule_library.load_bundled()
+    stage = _run_stage()
+    count = {"key": "count", "label": "Count", "kind": "number", "min": 1, "max": 4}
+    gate = own_type(stage, fields=[count])
+    form = form_for(gate, colour="#000000", counted="on")
+    assert form.is_valid(), form.errors
+    assert form.save().document["fields"] == [{**count, "show_on_map": False}]
+    assert form_for(gate, colour="#000000").is_valid()
+    row = RescueElementType(league="maze")
+    ringed = victim_form(row, [option("Red", "harmed", "rings", sum="2")])
+    assert ringed.is_valid(), ringed.errors
+    assert [f["kind"] for f in ringed.save().document["fields"]] == ["rings"]
+    plain = victim_form(row, [option("Red", "harmed")])
+    assert plain.is_valid() and plain.save().document["fields"] == []
 
 
 def test_the_form_offers_only_what_applies_to_the_league_and_refuses_both_zone_doors():
     line, maze = form_for(new_row()), form_for(RescueElementType(league="maze"))
     assert line.effect_names == ["ends_stretch", "zone_entrance", "zone_exit"]
-    assert maze.effect_names == ["no_entry", "ends_stretch"]
-    assert "role" not in line.fields and "cognitive_rings" not in line.fields
-    assert "role" in maze.fields and "cognitive_rings" in maze.fields
+    assert maze.effect_names == ["no_entry"]
+    assert "role" not in line.fields and "options_json" not in line.fields
+    assert "role" in maze.fields and "counted" not in maze.fields
     both = form_for(new_row(), placement="wall", effect_zone_entrance="on", effect_zone_exit="on")
     assert not both.is_valid() and "not both" in " ".join(both.non_field_errors())
     off_the_edge = form_for(new_row(), placement="icon", effect_zone_exit="on")
     assert not off_the_edge.is_valid() and "tile edge" in " ".join(off_the_edge.non_field_errors())
 
 
-def test_a_link_fixes_the_values_picked_and_a_stored_one_the_rules_no_longer_offer_stays():
-    rule_library.load_bundled()
-    maze = RescueElementType(league="maze")
-    form = ElementTypeForm(
-        maze,
-        {
-            "name": "Sad smiley",
-            "placement": "wall",
-            "colour": "#b45309",
-            "link_input": "in_victims",
-            "lv__in_victims__type": "smiley",
-            "lv__in_victims__state": "harmed",
-        },
-    )
-    assert form.is_valid(), form.errors
-    assert form.save().document["link"]["values"] == {"state": "harmed", "type": "smiley"}
-    omega = seed_types("maze")["omega"]  # its state, unharmed, is not one the graph lists
-    stored = RescueElementType()
-    stored.set_document(omega)
-    stored.save()
-    data = {
-        "name": omega["name"],
-        "group": omega["group"],
-        "placement": "wall",
-        "colour": omega["colour"],
-    }
-    again = ElementTypeForm(
-        stored,
-        {
-            **data,
-            "link_input": "in_victims",
-            "icon": "text",
-            "icon_text": "Ω",
-            "lv__in_victims__type": "smiley",
-            "lv__in_victims__state": "unharmed",
-        },
-    )
-    assert again.is_valid(), again.errors
-    assert again.save().document["link"]["values"]["state"] == "unharmed"
-
-
 @pytest.mark.parametrize(
     ("change", "field", "said"),
     [
-        (
-            {"fields_json": json.dumps([{"label": " ", "kind": "text"}])},
-            "fields_json",
-            "needs a name",
-        ),
-        ({"fields_json": "not json"}, "fields_json", "not readable"),
         ({"icon": "text"}, "icon_text", None),
         ({"colour": "blue"}, None, "colour must look like"),
         ({"name": "Taken"}, "name", "already in this group"),
@@ -383,6 +397,22 @@ def test_the_form_says_in_a_sentence_what_is_wrong(change, field, said):
         assert said in " ".join(errors)
     else:
         assert field in form.errors
+
+
+@pytest.mark.parametrize(
+    ("options", "said"),
+    [
+        ([], "at least one option"),
+        ([option(" ")], "needs a name"),
+        ([option("A", shown="upload")], "choose an SVG or PNG file"),
+        ([option("A"), option("a")], "same"),
+    ],
+)
+def test_the_form_says_what_is_wrong_with_an_option(options, said):
+    rule_library.load_bundled()
+    form = victim_form(RescueElementType(league="maze"), options)
+    assert not form.is_valid()
+    assert said in " ".join(form.errors.get("options_json", []) + form.non_field_errors())
 
 
 SVG_FILE = (
@@ -751,13 +781,75 @@ def test_a_value_the_type_no_longer_takes_is_reset_and_named_until_the_organizer
     assert "reset" not in map_format.read(after)["elements"][0]
 
 
-def test_saving_a_type_on_its_form_keeps_a_number_fields_range():
-    stage = _run_stage()
-    count = {"key": "count", "label": "Count", "kind": "number", "min": 1, "show_on_map": False}
-    gate = own_type(stage, fields=[count])
-    form = form_for(gate, colour="#000000", fields_json=json.dumps([count]))
+def test_removing_renaming_and_moving_options_carries_the_placed_elements():
+    cognitive, smiley = seed_types("maze")["cognitive"], seed_types("maze")["smiley"]
+    doc = map_format.read(
+        {
+            **map_format.empty("maze", width=3, length=2),
+            "types": [cognitive],
+            "elements": [
+                {
+                    "id": f"v{x}",
+                    "type": "cognitive",
+                    "tile": [x, 0, 0],
+                    "wall": "north",
+                    "option": chosen,
+                    "attrs": {"rings": rings},
+                }
+                for x, (chosen, rings) in enumerate(
+                    [("stable", ["G", "Y", "Y", "Y", "Y"]), ("harmed", ["B", "Y", "Y", "Y", "Y"])]
+                )
+            ],
+        }
+    )
+    harmed, stable, unharmed, fake = cognitive["options"]
+    moved = {**cognitive, "options": [fake, {**stable, "name": "Calm"}, harmed, unharmed]}
+    after = embed.update_embedded(doc, "cognitive", moved)
+    assert [e["option"] for e in after["elements"]] == ["stable", "harmed"]
+    assert after["elements"] == doc["elements"]  # nothing on the map changes
+
+    gone = {**cognitive, "options": [unharmed, harmed, fake]}
+    after = embed.update_embedded(doc, "cognitive", gone)
+    first, second = after["elements"]
+    assert (first["option"], first["reset"]) == ("unharmed", {"option": "unharmed"})
+    assert "reset" not in second and second["attrs"] == doc["elements"][1]["attrs"]
+    assert sum({"B": 2, "G": 1, "Y": 0, "R": -1, "K": -2}[c] for c in first["attrs"]["rings"]) == 0
+    (note,) = [p for p in check_maze(map_format.read(after), None, None) if p.code == "value-reset"]
+    assert note.message.endswith("the element type changed, so it is now Unharmed.")
+
+    after = embed.update_embedded(after, "cognitive", {**smiley, "options": []})
+    assert not any("option" in e for e in after["elements"])
+
+
+def test_loading_the_bundled_types_leaves_one_an_admin_saved_on_the_form():
+    library.load_bundled()
+    ramp = library.site_rows("line").get(name="Ramp")
+    form = form_for(
+        ramp, name="Ramp", group=ramp.group, placement="icon", link_input="", colour="#000000"
+    )
     assert form.is_valid(), form.errors
-    assert form.save().document["fields"] == [count]
+    form.save()
+    assert library.load_bundled() == 0
+    ramp.refresh_from_db()
+    assert ramp.document["colour"] == "#000000"
+
+
+def test_a_stage_of_types_with_many_uploaded_icons_stays_well_below_the_save_limit():
+    rule_library.load_bundled()
+    noise = io.BytesIO()
+    Image.frombytes("RGBA", (120, 120), os.urandom(120 * 120 * 4)).save(noise, "PNG")
+    assert len(noise.getvalue()) < icons_upload.MAX_BYTES
+    row = RescueElementType(league="maze")
+    rows = [option(f"O{n}", "harmed", "upload") for n in range(16)]
+    files = {
+        f"option_file_o{n}": SimpleUploadedFile(f"{n}.png", noise.getvalue()) for n in range(16)
+    }
+    form = victim_form(row, rows)
+    form = ElementTypeForm(row, form.data, files)
+    assert form.is_valid(), form.errors
+    icons_size = sum(len(o["icon"]["value"]) for o in form.save().document["options"])
+    # ten such types, 160 icons that do not compress, still leave a save room to spare
+    assert 10 * icons_size < settings.DATA_UPLOAD_MAX_MEMORY_SIZE * 0.6
 
 
 def test_update_from_the_site_library_reaches_the_maps_one_type_or_all_at_once(client):

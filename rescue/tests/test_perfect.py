@@ -186,7 +186,8 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
 @pytest.mark.sweep
 def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
     rules = rule_set("Rescue Maze 2027")
-    doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
+    doc = maze_map(("smiley", {}), ("smiley", {}))
+    doc["elements"][1]["option"] = "stable"
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
     assert kits == {"smiley@0,0,0#north": 2, "smiley@1,0,0#north": 1}
@@ -197,7 +198,8 @@ def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
 def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     # The bundled state field lists harmed and stable only: unharmed matches neither, with no error
     rules = rule_set("Rescue Maze 2027")
-    doc = maze_map(("smiley", {"state": "unharmed"}))
+    doc = maze_map(("smiley", {}))
+    doc["elements"][0]["option"] = "unharmed"
     key = "smiley@0,0,0#north"
 
     def score(**row):
@@ -208,6 +210,19 @@ def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     assert score(scored=True, kits=2) == found
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     assert log["inputs"]["in_victims"][key] == {"scored": True, "kits": 0}
+
+
+def test_a_fake_target_scores_nothing_even_when_the_judge_marks_it_identified():
+    rules = rule_set("Rescue Maze 2027")
+    doc = maze_map(("cognitive", {"rings": ["Y"] * 4 + ["K"]}))
+    doc["elements"][0]["option"] = "fake"
+    key = "cognitive@0,0,0#north"
+    ticked = {"in_victims": {key: {"scored": True, "kits": 0}}}  # a log from before the change
+    assert score_of(rules, doc, ticked) == score_of(rules, doc, {})
+    assert not perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"].get(
+        "in_victims"
+    )
+    assert maximum_score(rules, doc)["score"] == maximum_score(rules, maze_map())["score"]
 
 
 @pytest.mark.sweep

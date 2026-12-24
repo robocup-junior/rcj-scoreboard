@@ -40,7 +40,7 @@
         svg.appendChild(ic);
       }
     } else {
-      svg.appendChild(E.draw.glyph(type, null, 15, type.link && type.link.values && type.link.values.state));
+      svg.appendChild(E.draw.glyph(type, null, 15));
     }
     return svg;
   }

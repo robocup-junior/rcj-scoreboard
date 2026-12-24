@@ -286,11 +286,10 @@ def test_a_checkpoint_and_a_victim_behind_a_wall_cannot_be_reached():
         elements=[("checkpoint", (2, 0, 0), None), ("phi", (1, 0, 0), "north")],
     )
     found = codes(maze_path_problems(doc))
-    assert set(found) == {"no-way-to-checkpoint", "no-way-to-victim"}
-    assert found["no-way-to-checkpoint"].level == MUST
-    assert found["no-way-to-checkpoint"].tiles == ("2,0,0",)
+    assert set(found) == {"no-way-to-victim"}  # a checkpoint is a type like any other
+    assert found["no-way-to-victim"].level == MUST
     assert found["no-way-to-victim"].tiles == ("1,0,0",)
-    assert "(3, 1)" in found["no-way-to-checkpoint"].message
+    assert "(2, 1)" in found["no-way-to-victim"].message
 
 
 # the stair up from floor 1 goes on to floor 2 and does not lead back down: nothing leads down to 0
@@ -316,9 +315,9 @@ def test_a_floor_change_leads_both_ways_so_the_way_back_exists():
 
 
 def test_a_hole_is_no_way_through():
-    doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None)])
+    doc = maze_doc(elements=[("phi", (2, 0, 0), "north")])
     doc["holes"] = [[1, 0]]
-    assert set(codes(maze_path_problems(doc))) == {"no-way-to-checkpoint"}
+    assert set(codes(maze_path_problems(doc))) == {"no-way-to-victim"}
 
 
 @pytest.mark.sweep

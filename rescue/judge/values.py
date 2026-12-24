@@ -205,6 +205,8 @@ class _Reader:
             return self._added(node["id"], entry, _container(raw, list), fields, sides)
         given = _container(raw, dict)
         out, known = [], set()
+        if source == "element":
+            known |= self.placed.unscored(node["id"])
         for row in self._base_rows(node["id"], source):
             known.add(row["id"])
             judged = _container(given.get(row["id"]), dict)
