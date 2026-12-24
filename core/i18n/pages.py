@@ -26,7 +26,10 @@ FOLLOW_BROWSER = frozenset(
         "portal:home",
         "portal:share",
         "portal:submit",
+        "soccer:schedule",
         "tournament:contact",
+        "tournament:team_list",
+        "tournament:team_list_all",
         "tournament:dashboard",
         "tournament:team_follow",
         "tournament:team_schedule",
@@ -87,6 +90,9 @@ TEMPLATES = (
     "portal/overview.html",
     "portal/_upload_file.html",
     "portal/_view_as_banner.html",
+    "soccer/schedule.html",
+    "team/list.html",
+    "team/list_all.html",
     "team/schedule.html",
     "team/_schedule.html",
     "team/_appointment.html",
@@ -104,6 +110,8 @@ TEMPLATES = (
 TEMPLATES_LATER = frozenset(
     {
         "_sidebar.html",
+        "team/_list_actions.html",
+        "team/_portal_actions.html",
         "tournament/_dashboard_approvals.html",
         "tournament/_dashboard_staff.html",
         "tournament/_dashboard_todo.html",
@@ -159,9 +167,13 @@ PYTHON = (
     "core/templatetags/ui.py::publish_words",
     "core/views/accommodation.py::STATE_PILLS,VolunteerAccommodationView,AccommodationFileView",
     "core/views/application_retract.py::VolunteerRetractView",
+    "core/templatetags/saved_filter_extras.py",
+    "core/web/nav_sections.py::_DASHBOARD,_LEAGUES,_TEAMS",
+    "core/web/saved_filters.py::count_label,filter_bar_context",
     "core/views/auth.py",
     "core/views/errors.py",
     "core/views/join.py::JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",
+    "core/views/team.py::TeamListView,TournamentTeamListView",
     "core/views/tournament.py::TournamentDashboardView.get_context_data,"
     "TournamentDashboardView._public_context,TournamentDashboardView._my_tasks",
     "core/views/volunteer_checklist.py",
@@ -180,6 +192,10 @@ PYTHON = (
     "rescue/calendar_feed.py::RescueFeed.ical",
     "soccer/calendar/ical.py",
     "soccer/fixtures/labels.py",
+    "soccer/models/match.py::Match.Status,Match.status_label",
+    "soccer/models/referee.py::MatchReferee.Role",
+    "soccer/results/scoring.py::cap_rule_text,result_text",
+    "soccer/views/public_schedule.py::ScheduleView",
 )
 
 # The same for scripts, with "// not translated".

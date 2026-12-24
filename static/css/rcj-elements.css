@@ -551,6 +551,8 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   }
   .progress-table td::before {
     content: attr(data-label);
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--mute);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
     font-size: 10.5px;

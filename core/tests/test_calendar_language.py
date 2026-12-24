@@ -58,7 +58,7 @@ def test_a_referee_chooses_the_language_of_their_calendar(tournament, match):
     # A new link starts in the language of the account.
     name, summaries = entries(link)
     assert name.endswith("- Mein Zeitplan")
-    assert summaries == ["Schiedsrichter*in (Haupt): Mine gegen Sieger SF1 (SIR)"]
+    assert summaries == ["Schiedsrichter*in (Leitung): Mine gegen Sieger SF1 (SIR)"]
     page = client.get(reverse("tournament:my_matches", kwargs=where)).content.decode()
     assert 'value="de" lang="de" aria-pressed="true"' in page
 

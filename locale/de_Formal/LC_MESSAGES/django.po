@@ -69,12 +69,13 @@ msgstr "Wählen Sie zuerst eine Heimatregion."
 
 # same-as-parent
 #: core/calendar/hours.py core/calendar/page.py
+#: soccer/views/public_schedule.py templates/soccer/schedule.html
 msgctxt "date format"
 msgid "D j M"
 msgstr ""
 
 # same-as-parent
-#: core/calendar/page.py
+#: core/calendar/page.py templates/soccer/schedule.html
 msgctxt "date format"
 msgid "l j F"
 msgstr ""
@@ -85,7 +86,7 @@ msgid "%(day)s (outside the tournament dates)"
 msgstr ""
 
 # same-as-parent
-#: core/calendar/page.py
+#: core/calendar/page.py templates/soccer/schedule.html
 msgid "No field"
 msgstr ""
 
@@ -1230,7 +1231,9 @@ msgid "Location"
 msgstr ""
 
 # same-as-parent
-#: core/notifications/wording.py
+#: core/notifications/wording.py soccer/views/public_schedule.py
+#: templates/soccer/_schedule_filter_controls.html
+#: templates/soccer/schedule.html
 msgid "Field"
 msgstr ""
 
@@ -1946,6 +1949,33 @@ msgid "Round %(number)s · between %(start)s and %(end)s"
 msgstr ""
 
 # same-as-parent
+#: core/templatetags/saved_filter_extras.py
+msgid "just now"
+msgstr ""
+
+# same-as-parent
+#: core/templatetags/saved_filter_extras.py
+msgid "from today, %(time)s"
+msgstr ""
+
+# same-as-parent
+#: core/templatetags/saved_filter_extras.py
+msgid "from yesterday, %(time)s"
+msgstr ""
+
+# same-as-parent
+#: core/templatetags/saved_filter_extras.py
+#: templates/people/volunteer_form.html
+msgctxt "date format"
+msgid "j M"
+msgstr ""
+
+# same-as-parent
+#: core/templatetags/saved_filter_extras.py
+msgid "from %(day)s, %(time)s"
+msgstr ""
+
+# same-as-parent
 #: core/views/accommodation.py
 msgctxt "bed request"
 msgid "asked"
@@ -2155,6 +2185,16 @@ msgstr ""
 " zu ändern."
 
 # same-as-parent
+#: core/views/team.py templates/team/_filter_controls.html
+msgid "Region"
+msgstr ""
+
+# same-as-parent
+#: core/views/team.py templates/team/_filter_controls.html
+msgid "Inspection"
+msgstr ""
+
+# same-as-parent
 #: core/views/tournament.py templates/tournament/_dashboard_public.html
 msgid "Choose a team"
 msgstr ""
@@ -2245,6 +2285,66 @@ msgstr ""
 #: core/web/landing.py
 msgctxt "role"
 msgid "Team contact"
+msgstr ""
+
+# same-as-parent
+#: core/web/nav_sections.py templates/_sidebar.html
+msgid "Dashboard"
+msgstr ""
+
+# same-as-parent
+#: core/web/nav_sections.py templates/_filter_league_name.html
+#: templates/soccer/_schedule_filter_controls.html
+#: templates/tournament/_dashboard_public.html
+msgid "Leagues"
+msgstr ""
+
+# same-as-parent
+#: core/web/nav_sections.py templates/soccer/schedule.html
+#: templates/team/list.html templates/team/list_all.html
+msgid "Teams"
+msgstr ""
+
+# same-as-parent
+#: core/web/saved_filters.py
+msgid "%(shown)s of %(total)s team"
+msgid_plural "%(shown)s of %(total)s teams"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: core/web/saved_filters.py
+msgid "%(total)s team"
+msgid_plural "%(total)s teams"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: core/web/saved_filters.py
+msgid "%(shown)s of %(total)s match"
+msgid_plural "%(shown)s of %(total)s matches"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: core/web/saved_filters.py
+msgid "%(total)s match"
+msgid_plural "%(total)s matches"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: core/web/saved_filters.py templates/_filter_league_name.html
+#: templates/team/list.html templates/team/list_all.html
+msgid "Name"
+msgstr ""
+
+# same-as-parent
+#: core/web/saved_filters.py soccer/views/public_schedule.py
+#: templates/_filter_league_name.html
+#: templates/soccer/_schedule_filter_controls.html
+#: templates/soccer/schedule.html
+msgid "League"
 msgstr ""
 
 # same-as-parent
@@ -2620,7 +2720,7 @@ msgstr ""
 
 # same-as-parent
 #: soccer/calendar/ical.py templates/base.html
-#: templates/calendar/_readonly_list.html
+#: templates/calendar/_readonly_list.html templates/soccer/schedule.html
 msgid "Match"
 msgstr ""
 
@@ -2632,6 +2732,86 @@ msgstr ""
 # same-as-parent
 #: soccer/fixtures/labels.py
 msgid "Loser %(match)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Scheduled"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Completed"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Forfeited"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Cancelled"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Withdrawn forfeit"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Not scheduled"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/match.py
+msgctxt "match"
+msgid "Pairing pending"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/referee.py
+msgctxt "referee"
+msgid "Main"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/referee.py
+msgctxt "referee"
+msgid "Assistant"
+msgstr ""
+
+# same-as-parent
+#: soccer/models/referee.py
+msgctxt "referee"
+msgid "Reserve"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/scoring.py
+msgid ""
+"The league counts at most %(cap)s goals of difference per match in the "
+"standings, so a bigger win counts as a smaller one there. The actual score "
+"is kept."
+msgstr ""
+
+# same-as-parent
+#: soccer/results/scoring.py
+msgid "%(score)s (counts as %(counted)s)"
+msgstr ""
+
+# same-as-parent
+#: soccer/views/public_schedule.py templates/calendar/_export.html
+#: templates/calendar/_readonly.html
+#: templates/soccer/_schedule_filter_controls.html
+msgid "Day"
 msgstr ""
 
 # same-as-parent
@@ -2796,6 +2976,27 @@ msgstr ""
 msgid "Click \"%(label)s\" again to cancel."
 msgstr "Klicken Sie noch einmal auf „%(label)s“, um abzubrechen."
 
+# agent-translated
+#: templates/_saved_filter_bar.html
+msgid "Showing your saved filter"
+msgstr "Ihr gespeicherter Filter ist aktiv"
+
+# same-as-parent
+#: templates/_saved_filter_bar.html
+msgid "Remove %(label)s filter: %(text)s"
+msgstr ""
+
+# same-as-parent
+#: templates/_saved_filter_bar.html
+msgid "Clear filters"
+msgstr ""
+
+# same-as-parent
+#: templates/_saved_filter_bar.html
+msgctxt "button"
+msgid "Filter"
+msgstr ""
+
 # same-as-parent
 #: templates/_sidebar.html
 msgid "Workspace"
@@ -2809,11 +3010,6 @@ msgstr ""
 # same-as-parent
 #: templates/_sidebar.html
 msgid "Quick access"
-msgstr ""
-
-# same-as-parent
-#: templates/_sidebar.html
-msgid "Dashboard"
 msgstr ""
 
 # same-as-parent
@@ -3237,11 +3433,6 @@ msgstr ""
 # same-as-parent
 #: templates/calendar/_export.html
 msgid "Start a new printed page for each"
-msgstr ""
-
-# same-as-parent
-#: templates/calendar/_export.html templates/calendar/_readonly.html
-msgid "Day"
 msgstr ""
 
 # same-as-parent
@@ -4426,7 +4617,8 @@ msgid "What it unlocks"
 msgstr ""
 
 # same-as-parent
-#: templates/people/volunteer_checklist.html
+#: templates/people/volunteer_checklist.html templates/team/list.html
+#: templates/team/list_all.html
 msgid "Actions"
 msgstr ""
 
@@ -4716,12 +4908,6 @@ msgstr ""
 "Sie haben schon eine Anfrage geschickt? <a "
 "href=\"%(login_url)s?next=%(next)s\">Melden Sie sich an, um sie zu "
 "sehen</a>."
-
-# same-as-parent
-#: templates/people/volunteer_form.html
-msgctxt "date format"
-msgid "j M"
-msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5103,6 +5289,80 @@ msgid "Nothing is scheduled yet."
 msgstr ""
 
 # same-as-parent
+#: templates/soccer/_schedule_filter_controls.html
+msgid "Fields"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/_schedule_filter_controls.html
+msgctxt "button"
+msgid "Print"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "Schedule"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "Time to be scheduled"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "%(n)s match"
+msgid_plural "%(n)s matches"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "%(day)s matches"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "Unscheduled matches"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "Kickoff"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgctxt "table column"
+msgid "Referees"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "Status / result"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "No kickoff"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "vs"
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "No matches match these filters."
+msgstr ""
+
+# same-as-parent
+#: templates/soccer/schedule.html
+msgid "No matches scheduled yet."
+msgstr ""
+
+# same-as-parent
 #: templates/team/_appointment.html
 msgid "Next calendar item"
 msgstr ""
@@ -5110,6 +5370,31 @@ msgstr ""
 # same-as-parent
 #: templates/team/_appointment.html templates/team/schedule.html
 msgid "Time not set"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_filter_controls.html
+msgid "Search teams"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_filter_controls.html
+msgid "Any region"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_filter_controls.html
+msgid "any"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_filter_controls.html
+msgid "Inspection (today)"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_filter_controls.html
+msgid "Any"
 msgstr ""
 
 # same-as-parent
@@ -5154,6 +5439,97 @@ msgstr ""
 # same-as-parent
 #: templates/team/_schedule.html
 msgid "Recent activity"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "Import CSV"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "New team"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "Start #"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "Seed"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "School / region"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "Contacts"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html
+msgid "Members"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgctxt "button"
+msgid "Edit"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list.html templates/team/list_all.html
+msgid "No teams yet."
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgid "No teams in this league yet."
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgid "Inspection today"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgctxt "inspection"
+msgid "Passed"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgctxt "inspection"
+msgid "Failed"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgctxt "inspection"
+msgid "Conditional (open)"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgctxt "inspection"
+msgid "Inspection before each match"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgctxt "inspection"
+msgid "Not inspected"
+msgstr ""
+
+# same-as-parent
+#: templates/team/list_all.html
+msgid "No teams match these filters."
 msgstr ""
 
 # same-as-parent
@@ -5315,11 +5691,6 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
 msgid "Open the team's page"
-msgstr ""
-
-# same-as-parent
-#: templates/tournament/_dashboard_public.html
-msgid "Leagues"
 msgstr ""
 
 # same-as-parent

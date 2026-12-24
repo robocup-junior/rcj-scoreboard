@@ -1,7 +1,15 @@
-"""Home and the tournament page in German, on a wide and a narrow screen."""
+"""Home, the tournament page, the team list and the soccer schedule in German, on a wide and a narrow screen."""
+
+import datetime
 
 import pytest
 from django.urls import reverse
+
+from core.tests.factories import StageFactory
+from core.visibility import Visibility
+from documents.tests.factories import team_contact
+from soccer.tests.factories import MatchFactory
+from tests.browser.conftest import sign_in
 
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
 
@@ -25,4 +33,29 @@ def test_visitors_read_home_and_the_tournament_in_german(
     page.screenshot(path=f"test-results/browser/german-tournament-{width}.png", full_page=True)
     page.goto(live_server.url + "/no-such-page/")
     page.get_by_role("heading", name="Seite nicht gefunden").wait_for()
+    context.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_team_contact_reads_teams_and_the_soccer_schedule_in_german(
+    browser, live_server, public_tournament, width
+):
+    stage = StageFactory(league__tournament=public_tournament)
+    kickoff = datetime.datetime(2026, 3, 3, 9, 0, tzinfo=datetime.UTC)
+    for start in (kickoff, kickoff, None):
+        MatchFactory(stage=stage, scheduled_start=start, visibility=Visibility.PUBLISHED)
+    context = browser.new_context(locale="de-DE", viewport={"width": width, "height": 900})
+    sign_in(context, live_server, team_contact(MatchFactory(stage=stage).home_team))
+    page = context.new_page()
+    kwargs = {"slug": public_tournament.slug}
+    for name, query, count in (
+        ("tournament:team_list_all", "?q=e", "Teams"),
+        ("soccer:schedule", "?date=2026-03-03", "2 von 4 Spielen"),
+    ):
+        page.goto(live_server.url + reverse(name, kwargs=kwargs) + query)
+        page.locator(".fbar-count", has_text=count).wait_for()
+        assert page.locator("html").get_attribute("lang") == "de"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        shot = name.split(":")[1]
+        page.screenshot(path=f"test-results/browser/german-{shot}-{width}.png", full_page=True)
     context.close()

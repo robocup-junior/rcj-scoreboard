@@ -7,6 +7,8 @@ cap (15:3 with cap 10 counts as 13:3). Byes and forfeits have a fixed score and 
 
 from __future__ import annotations
 
+from django.utils.translation import gettext as _
+
 SEPARATOR = "\N{EN DASH}"
 
 
@@ -69,10 +71,10 @@ def capped_goals(match, cap: int | None):
 
 def cap_rule_text(cap: int) -> str:
     """The cap rule in words: the tooltip of a "counts as" score (#433)."""
-    return (
-        f"The league counts at most {cap} goals of difference per match in the standings, "
+    return _(
+        "The league counts at most %(cap)s goals of difference per match in the standings, "
         "so a bigger win counts as a smaller one there. The actual score is kept."
-    )
+    ) % {"cap": cap}
 
 
 def result_text(match, cap: int | None, *, separator: str = SEPARATOR) -> str:
@@ -83,7 +85,10 @@ def result_text(match, cap: int | None, *, separator: str = SEPARATOR) -> str:
     counted = capped_goals(match, cap)
     if counted is None:
         return actual
-    return f"{actual} (counts as {counted[0]}{separator}{counted[1]})"
+    return _("%(score)s (counts as %(counted)s)") % {
+        "score": actual,
+        "counted": f"{counted[0]}{separator}{counted[1]}",
+    }
 
 
 def result_rule(match, cap: int | None) -> str:
