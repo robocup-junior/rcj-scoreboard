@@ -228,6 +228,14 @@ the database, so code that does not know them can still add tournaments and role
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
+## Notes for the volunteer form release (#841, migration core 0028_application_travel)
+
+Adds four columns to `core_person` (`availability_note`, `travelling_with_team`, `team_name`,
+`visa_letter`), each with a default in the database, so older code can still add people. A database
+trigger clears them when a tournament is archived, for volunteers without "Retain my data", unless
+the site keeps data at the archive. After a rollback leave the schema in place: the previous image
+ignores the columns.
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their

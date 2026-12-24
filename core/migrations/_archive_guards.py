@@ -9,7 +9,8 @@ def suspend(apps, editor):
     with editor.connection.cursor() as cursor:
         cursor.execute(
             "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' "
-            "AND name IN ('core_archive_diet', 'core_archive_symposium')"
+            "AND name IN ('core_archive_diet', 'core_archive_symposium', "
+            "'core_archive_application')"
         )
         editor.archive_guards = cursor.fetchall()
     for name, _ in editor.archive_guards:

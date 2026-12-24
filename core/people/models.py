@@ -277,7 +277,7 @@ class Person(models.Model):
     class Gender(models.TextChoices):
         MALE = "male", pgettext_lazy("gender", "Male")
         FEMALE = "female", pgettext_lazy("gender", "Female")
-        UNISEX = "unisex", pgettext_lazy("gender", "Unisex")
+        UNISEX = "unisex", pgettext_lazy("gender", "Other")
 
     English = EnglishLevel
 
@@ -422,6 +422,29 @@ class Person(models.Model):
         default=False,
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
+    )
+    # The database trigger core_archive_application (migration 0028) clears these four when a
+    # tournament is archived, like the dietary answers.
+    availability_note = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="What they wrote about their days, on the volunteer form.",
+    )
+    travelling_with_team = models.BooleanField(default=False, db_default=False)
+    team_name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="The competing team they travel with, as they typed it.",
+    )
+    visa_letter = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They need a visa invitation letter (international tournaments).",
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]

@@ -76,7 +76,7 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
     page.keyboard.press("Escape")  # close the list: it covers the Send button
-    page.get_by_label("I have read this privacy notice", exact=True).check()
+    page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
 

@@ -53,7 +53,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, English level, T-shirt size, notes, preferences, languages, dietary
-  requirements, the symposium answer, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
+  requirements, the symposium answer, the wishes, the application note, the note about their days, the team they
+  travel with, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
   application's marker. From the release of #692 on, that covers everything archiving blanks; a
@@ -347,8 +348,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     draft shows that sentence once its admin saves the notice (see "Who writes the notice").
 
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
-  international tournament asks, on the volunteer form: "Do you need help with your RoboCup
-  registration?" and "Will you attend the RoboCup Symposium?". Both are off until ticked.
+  international tournament asks, on the volunteer form: "I need help with RoboCup registration",
+  "Will you attend the RoboCup Symposium?" and "I need a visa invitation letter". All are off
+  until ticked.
   - *Who sees them:* the international side on the Cvent registration page: the junior execs
     and the members of an international approvers group (`core.people.registration`). The LOC,
     organizers included, does not open it.
@@ -366,6 +368,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
     volunteers who ask, or whom the international side (the junior execs and the international
     approvers) adds.
+
+- **The days and the team** ([#841](https://github.com/robocup-junior/rcj-scoreboard/issues/841)).
+  The volunteer form asks for an optional note about the days and whether the volunteer travels
+  with a competing team, and its name. Whoever can see the volunteer's application reads them, and
+  the visa letter answer. All of them are masked in the audit log, blanked at the archive for those
+  without "Retain my data", and deleted with the application.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, an accepted volunteer asks for one on their accommodation page: the nights,

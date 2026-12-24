@@ -14,6 +14,10 @@
 - **Messages** Write a message to teams or volunteers in each of the tournament's languages. Everyone gets the language they chose, or the main language when it has no text in theirs. The confirm page shows how many people get which one.
 - **Calendar** Choose the language of your calendar link on My schedule or the team's portal. The entries in your calendar app follow it.
 - **Languages** The sign-in mail comes in your language, and so does the line under an answer to an enquiry.
+- **People** Volunteers can explain their days on the application, say which competing team they travel with and, at international tournaments, ask for a visa invitation letter.
+
+### Changed
+- **People** The volunteer application starts with the days and the T-shirt size and asks in plainer words, for example "How well do you speak English?".
 
 ## 2026-12-14
 

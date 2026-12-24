@@ -22,10 +22,12 @@
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
       </dl>
     {% endif %}
+    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}</small></div>{% endif %}
+    {% if person.visa_letter %}<div class="mt-1"><small>Needs a visa invitation letter</small></div>{% endif %}
     {% if person.application_note %}<div class="mt-1"><small class="text-muted">Note:</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
   </div></td>
   <td data-label="Days available">
-    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}</div>
+    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}{% if person.availability_note %}<div class="mt-1"><small class="text-muted">About the days:</small> <small>{{ person.availability_note|linebreaksbr }}</small></div>{% endif %}</div>
   </td>
   <td data-label="Languages">{{ person.language_names|default:"—" }}</td>
   <td data-label="Warnings"><div class="stack-cell" data-role-warnings>

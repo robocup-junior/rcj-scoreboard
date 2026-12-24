@@ -201,14 +201,14 @@ msgstr "Das Ende muss nach dem Beginn liegen."
 # agent-translated
 #: core/forms/consent.py
 msgctxt "consent"
-msgid "I have read this privacy notice"
-msgstr "Ich habe diesen Datenschutzhinweis gelesen"
+msgid "I have read and accept the privacy notice"
+msgstr "Ich habe den Datenschutzhinweis gelesen und akzeptiere ihn"
 
 # agent-translated
 #: core/forms/consent.py
 msgctxt "consent"
-msgid "Confirm that you have read the privacy notice."
-msgstr "Bestätige, dass Du den Datenschutzhinweis gelesen hast."
+msgid "Confirm that you have read and accept the privacy notice."
+msgstr "Bestätige, dass Du den Datenschutzhinweis gelesen hast und akzeptierst."
 
 # agent-translated
 #: core/forms/consent.py
@@ -244,8 +244,8 @@ msgstr "Was die Küche sonst noch wissen sollte."
 
 # agent-translated
 #: core/forms/join.py
-msgid "Do you need help with your RoboCup registration?"
-msgstr "Brauchst Du Hilfe bei Deiner RoboCup-Registrierung?"
+msgid "I need help with RoboCup registration"
+msgstr "Ich brauche Hilfe bei der RoboCup-Registrierung"
 
 # agent-translated
 #: core/forms/join.py
@@ -256,6 +256,36 @@ msgstr "Für angenommene Volunteers ist die Registrierung eventuell kostenlos."
 #: core/forms/join.py
 msgid "Will you attend the RoboCup Symposium?"
 msgstr "Nimmst Du am RoboCup Symposium teil?"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I need a visa invitation letter"
+msgstr "Ich brauche ein Einladungsschreiben für mein Visum"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Not at all"
+msgstr "Gar nicht"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I understand but I am not comfortable speaking"
+msgstr "Ich verstehe es, spreche es aber nicht gern"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I can hold a basic conversation"
+msgstr "Ich kann einfache Gespräche führen"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I speak English very well"
+msgstr "Ich spreche sehr gut Englisch"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I am a native speaker"
+msgstr "Englisch ist meine Muttersprache"
 
 # agent-translated
 #: core/forms/join.py
@@ -295,8 +325,8 @@ msgstr "Alter"
 
 # agent-translated
 #: core/forms/join.py
-msgid "English proficiency"
-msgstr "Englischkenntnisse"
+msgid "How well do you speak English?"
+msgstr "Wie gut sprichst Du Englisch?"
 
 # agent-translated
 #: core/forms/join.py
@@ -325,8 +355,8 @@ msgstr "T-Shirt-Größe"
 
 # agent-translated
 #: core/forms/join.py
-msgid "Languages"
-msgstr "Sprachen"
+msgid "What other languages do you speak?"
+msgstr "Welche anderen Sprachen sprichst Du?"
 
 # agent-translated
 #: core/forms/join.py
@@ -336,8 +366,23 @@ msgstr "Sprachen ausgewählt"
 
 # agent-translated
 #: core/forms/join.py
-msgid "Every language you speak."
-msgstr "Alle Sprachen, die Du sprichst."
+msgid "Every language you speak besides English."
+msgstr "Alle Sprachen, die Du außer Englisch sprichst."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Is there something to explain about your days? (optional)"
+msgstr "Möchtest Du etwas zu Deinen Tagen erklären? (optional)"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I am travelling with a competing team"
+msgstr "Ich reise mit einem Team an, das am Turnier teilnimmt"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Team name"
+msgstr "Name des Teams"
 
 # agent-translated
 #: core/forms/join.py
@@ -348,6 +393,28 @@ msgstr "Nachricht an das Organisationsteam"
 #: core/forms/join.py
 msgid "For example your experience, or something the organizers should change."
 msgstr "Zum Beispiel Deine Erfahrung oder etwas, das das Organisationsteam ändern soll."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Age you will be when the tournament starts on %(date)s"
+msgstr "Dein Alter, wenn das Turnier am %(date)s beginnt"
+
+# agent-translated
+#: core/forms/join.py
+msgid ""
+"Confirming accommodation and T-shirts can often take longer than being accepted as a volunteer."
+msgstr ""
+"Die Bestätigung von Unterkunft und T-Shirt dauert oft länger als die Zusage als Volunteer."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Confirming accommodation can often take longer than being accepted as a volunteer."
+msgstr "Die Bestätigung der Unterkunft dauert oft länger als die Zusage als Volunteer."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Enter the name of the team."
+msgstr "Gib den Namen des Teams ein."
 
 # agent-translated
 #: core/forms/qualification_fields.py
@@ -1454,8 +1521,8 @@ msgstr "Weiblich"
 # agent-translated
 #: core/people/models.py
 msgctxt "gender"
-msgid "Unisex"
-msgstr "Unisex"
+msgid "Other"
+msgstr "Andere"
 
 # agent-translated
 #: core/people/names.py
@@ -2425,18 +2492,23 @@ msgstr "Behebe die Probleme unten und schick das Formular noch einmal ab."
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "About you"
-msgstr "Über Dich"
-
-# agent-translated
-#: templates/people/_application_cards.html
 msgid "When you can help"
 msgstr "Wann Du helfen kannst"
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "RoboCup registration"
-msgstr "RoboCup-Registrierung"
+msgid "T-shirt"
+msgstr "T-Shirt"
+
+# agent-translated
+#: templates/people/_application_cards.html
+msgid "About you"
+msgstr "Über Dich"
+
+# agent-translated
+#: templates/people/_application_cards.html
+msgid "Registration and visa"
+msgstr "Registrierung und Visum"
 
 # agent-translated
 #: templates/people/_application_cards.html

@@ -1,10 +1,10 @@
 {% load i18n static ui form_extras %}
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
-  tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
-  and Documents you can review (each only while its role is picked: static/js/referee_card.js,
-  review_counts.js), When you can help, Anything else, Your data (the privacy notice and the two
-  opt-in boxes), then the action row. Needs ``form``; ``submit_label`` and ``cancel_url`` name the
-  buttons. {% endcomment %}
+  tournament's volunteer page and on a join link's page: When you can help (and the team they travel
+  with), T-shirt, About you, Roles you would like, Refereeing and Documents you can review (each only
+  while its role is picked: static/js/referee_card.js, review_counts.js), Registration and visa,
+  Anything else, Your data (the privacy notice and the two opt-in boxes), then the action row. Needs
+  ``form``; ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
 {% translate "Not sent" as summary_title %}
 {% translate "Fix the problems below and send again." as summary_intro %}
 {% include "_error_summary.html" with title=summary_title intro=summary_intro %}
@@ -13,6 +13,22 @@
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
 
+{% card title=_("When you can help") id="availability" %}
+  {% if form.takes_longer %}<p class="fw-semibold">{{ form.takes_longer }}</p>{% endif %}
+  {% include "people/_availability_times.html" %}
+  <div class="mt-3">{% include "tournament/_form_field.html" with field=form.availability_note %}</div>
+  <div class="tick-more-group">
+    {% include "people/_check.html" with field=form.travelling_with_team %}
+    <div class="tick-more">{% include "tournament/_form_field.html" with field=form.team_name %}</div>
+  </div>
+{% endcard %}
+
+{% if "tshirt_size" in form.fields %}
+{% card title=_("T-shirt") id="tshirt" %}
+  {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+{% endcard %}
+{% endif %}
+
 {% card title=_("About you") id="about-you" %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
   {% include "tournament/_form_field.html" with field=form.last_name %}
@@ -20,7 +36,6 @@
   {% include "tournament/_form_field.html" with field=form.age %}
   {% include "tournament/_form_field.html" with field=form.english_proficiency %}
   {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
-  {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
   {% include "tournament/_form_field.html" with field=form.languages %}
   {% if "dietary" in form.fields %}
     {% include "tournament/_form_field.html" with field=form.dietary %}
@@ -40,15 +55,12 @@
 {% include "people/_referee_card.html" %}
 {% include "people/_review_counts.html" %}
 
-{% card title=_("When you can help") id="availability" %}
-  {% include "people/_availability_times.html" %}
-{% endcard %}
-
 {% if "registration_support" in form.fields %}
-{% card title=_("RoboCup registration") id="registration" %}
+{% card title=_("Registration and visa") id="registration" %}
   {% include "people/_check.html" with field=form.registration_support %}
   <p class="form-text mt-0 mb-2">{{ form.registration_support.help_text }}</p>
   {% include "people/_check.html" with field=form.symposium_attending %}
+  {% include "people/_check.html" with field=form.visa_letter %}
 {% endcard %}
 {% endif %}
 

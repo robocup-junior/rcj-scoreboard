@@ -413,6 +413,10 @@ audit_register(
         "dietary",
         "dietary_note",
         "symposium_attending",
+        "availability_note",
+        "travelling_with_team",
+        "team_name",
+        "visa_letter",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

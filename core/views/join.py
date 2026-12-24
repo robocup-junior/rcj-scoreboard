@@ -23,7 +23,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
+from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
@@ -252,9 +252,9 @@ class JoinView(FormView):
             initial.update(earlier_answers(user, self.tournament))
         else:
             # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # The Cvent boxes start as stored, so an untouched box keeps its answer: an
-            # accepted volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
+            # So do the note about the days and the team. The Cvent boxes start as stored, so an
+            # untouched box keeps its answer: an accepted volunteer's unticked box is saved as no.
+            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS, *TRAVEL_FIELDS)
             initial.update({name: getattr(person, name) for name in stored})
         return initial
 

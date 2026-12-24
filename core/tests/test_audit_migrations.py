@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0028_application_travel.py": (
+        "adds a trigger that clears four new, still empty columns on archive; changes no row"
+    ),
     "core/migrations/0023_language_codes.py": (
         "stores spoken languages as codes instead of English names; every page still shows the names"
     ),

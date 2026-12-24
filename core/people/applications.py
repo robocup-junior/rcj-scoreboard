@@ -511,8 +511,15 @@ DETAILS = (
     "dietary_note",
     "registration_support",
     "symposium_attending",
+    "visa_letter",
+    "availability_note",
+    "travelling_with_team",
+    "team_name",
     "application_note",
 )
+#: The details an accepted volunteer clears by sending them empty; another empty one keeps what
+#: is stored.
+CLEARED_WHEN_EMPTY = frozenset({"dietary", "dietary_note", "availability_note", "team_name"})
 
 
 def applications_closed(tournament, now=None) -> bool:
@@ -611,9 +618,8 @@ def record_application(
         person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
-            # A dietary section the form sent empty clears the answers; one it left out is not in
-            # ``details`` at all, so they stay.
-            if value not in (None, "", []) or name in ("dietary", "dietary_note"):
+            # What the form left out is not in ``details`` at all, so it stays.
+            if value not in (None, "", []) or name in CLEARED_WHEN_EMPTY:
                 setattr(person, name, value)
         if referee_answers:
             person.referee_answers = referee_answers

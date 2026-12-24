@@ -113,6 +113,7 @@
   {% card title="Days they can help" id="availability" %}
     {% include "people/_availability_times.html" %}
     {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}<input type="hidden" name="unassign_shown" value="{{ form.unassign_shown }}">{% endif %}
+    {% if object.availability_note %}<p class="mt-3 mb-0" id="availability-note"><span class="text-muted">{{ object.first_name }} about the days:</span> {{ object.availability_note|linebreaksbr }}</p>{% endif %}
   {% endcard %}
 
   {% if referee_form %}
@@ -144,6 +145,15 @@
       {% endif %}
     </div>
   {% endcard %}
+
+  {% if object.travelling_with_team or object.visa_letter %}
+    {% card title="Travel" id="travel" %}
+      <dl class="kv mb-0">
+        {% if object.travelling_with_team %}<dt>Travels with team</dt><dd>{{ object.team_name|default:"—" }}</dd>{% endif %}
+        {% if object.visa_letter %}<dt>Visa invitation letter</dt><dd>Needed</dd>{% endif %}
+      </dl>
+    {% endcard %}
+  {% endif %}
 
   {% if object.pk %}
     {% card title="Note from the volunteer" id="note" %}
