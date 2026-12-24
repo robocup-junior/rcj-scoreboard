@@ -459,9 +459,12 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         if "status" in self.changed_data:
             # Leave the data consistent for the state moved to, as the bulk action does (a result
             # cleared in the form but not the raw score or judge log, the no-show marker).
+            # A score cleared to have the run judged again is not one to keep.
             if (
-                self.initial.get("status") == RescueRun.Status.SCORED
+                self.stage.stage_type in MAP_STAGE_TYPES
+                and self.initial.get("status") == RescueRun.Status.SCORED
                 and self.instance.status == RescueRun.Status.RUNNING
+                and (self.instance.score or self.instance.time_seconds)
             ):
                 _keep_typed_score(self.stage, self.instance)
             status_change(self.instance, self.instance.status, save=False)

@@ -58,7 +58,7 @@
   state.selected_row = null;
   state.floor = 0;
   state.signatures = run.signatures || {};
-  if (events.lost) ask({ title: "Entries not kept", body: "Another tablet or tab saved other entries for this run, so this tablet's unsent entries were not kept. Check the run.", ok: "OK", cancel: false });
+  if (events.lost) ask({ title: "Entries not kept", body: "This run changed on the server, so this tablet's unsent entries were not kept. Check the run.", ok: "OK", cancel: false });
   state.result = run.result || null;
   state.score = { value: run.result ? run.result.score : null, pending: false };
   state.ui = { edit: {}, asking: null, judgeName: (run.signatures.judge || {}).name || "", capLeft: 60 };
@@ -329,7 +329,10 @@
       state.signatures = result.signatures;
       if (done) done();
       draw();
-    } catch (e) { toast(e.message); } finally { signing = false; }
+    } catch (e) {
+      toast(e.message);
+      if (e.code === "score_changed") refreshScore(0);
+    } finally { signing = false; }
   }
 
   function signJudge() {
@@ -342,7 +345,8 @@
     const body = ui.capCannot
       ? { role: "captain", name: (ui.capName || "").trim(), cannot_sign_reason: (ui.capReason || "").trim() }
       : { role: "captain", name: (ui.capTyped ? ui.capTypedText : ui.capName || "").trim(), image: ui.capTyped ? "" : J.pads.captain.toDataURL(), agrees: ui.capAgrees === true, comment: (ui.capComment || "").trim() };
-    sign(body, () => { ui.capOpen = false; });
+    // the number the captain read: a typed score staff change meanwhile is refused
+    sign({ ...body, score: (state.score || {}).value }, () => { ui.capOpen = false; });
   }
 
   async function unsignCaptain() {

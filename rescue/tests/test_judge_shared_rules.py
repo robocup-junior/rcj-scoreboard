@@ -447,6 +447,26 @@ def test_an_action_deleted_after_the_rules_were_reset_takes_the_starters_rule_wi
     assert rule_values(stage) == []
 
 
+def test_deleting_an_action_in_force_keeps_the_other_rule_beside_it(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    flow_node(body, "n5")["n"] = 5
+    post_json(client, stage, body)
+    rules = rule_set_for(stage)
+    kept = rules.effective_layout()["score_rules"]
+    mine = next(r for r in kept if r["id"].startswith("sc_stretch.n5"))
+    other = {**mine, "id": "x", "value" if "value" in mine else "n": 3}
+    rules.layout = {**rules.effective_layout(), "score_rules": [*kept, other]}
+    rules.save()
+
+    body = save_body(opened(client, stage))
+    flow = body["layout"]["flows"]["sc_stretch"]
+    flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n5"]
+    flow["links"] = [k for k in flow["links"] if "n5" not in (k["from"], k["to"])]
+    assert post_json(client, stage, body).status_code == 200
+    assert [(k, v) for k, _o, v in rule_values(stage)] == [("x", 3)]
+
+
 @pytest.mark.parametrize("had_screen", [False, True])  # made on joining, or had one already
 def test_a_deleted_score_action_stays_deleted_when_a_later_stage_saves_something_else(
     client, had_screen

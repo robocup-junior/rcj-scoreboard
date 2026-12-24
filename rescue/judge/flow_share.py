@@ -506,7 +506,9 @@ def plan(
             sib.layout, sib.changed = changed, True
     for key, node_id in was.keys() - now.keys():  # deleted in this stage's draft: gone for all
         # and the rule no flow made in its place (the rules were reset under it)
-        slots = [slot(r) for r in made_before.get((key, node_id), [])]
+        before = made_before.get((key, node_id), [])
+        reset = any(bare(r) not in held_now for r in before)
+        slots = [slot(r) for r in before] if reset else []
         entries = [
             e
             for e in entries

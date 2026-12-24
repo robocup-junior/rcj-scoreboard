@@ -70,22 +70,21 @@
     const served = lastSeq(start.events);
     let acked = served;
     let lost = false; // this tablet's unsent entries gave way to another's
-    if (!run.locked) {
-      try {
-        const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
-        if (run.status === "pending" && kept && kept.acked > served) root.sessionStorage.removeItem(key);
+    try {
+      const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
+      // acknowledged events the server no longer has: staff reset the run
+      if (kept && kept.acked > served) root.sessionStorage.removeItem(key);
+      else if (kept && kept.v === 2) {
+        const same = (a, b) => !!a && !!b && a.seq === b.seq && a.at === b.at;
         // only a copy that starts with every event the server has: another tablet's entry at the same
         // number would else be shown over, and "Saved" said of an entry the server does not have
-        else if (kept && kept.v === 2) {
-          const same = (a, b) => !!a && !!b && a.seq === b.seq && a.at === b.at;
-          if (start.events.every((e, i) => same(e, (kept.events || [])[i]))) start = normalise(kept);
-          else if ((kept.events || []).some((k) => k.seq > (kept.acked || 0) && !start.events.some((e) => same(e, k)))) {
-            lost = true;
-            root.sessionStorage.removeItem(key); // said once
-          }
+        if (!run.locked && start.events.every((e, i) => same(e, (kept.events || [])[i]))) start = normalise(kept);
+        else if ((kept.events || []).some((k) => k.seq > (kept.acked || 0) && !start.events.some((e) => same(e, k)))) {
+          lost = true;
+          root.sessionStorage.removeItem(key); // said once
         }
-      } catch (e) { /* no storage, or not ours: the server's copy stands */ }
-    }
+      }
+    } catch (e) { /* no storage, or not ours: the server's copy stands */ }
     const state = Object.assign(start, { sync: { state: "saved" } });
     const aheadOfServer = lastSeq(state.events) > served;
 

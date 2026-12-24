@@ -161,6 +161,8 @@ def test_a_typed_never_submitted_score_survives_going_back_to_running(client, ba
         staff_edit(client, world, status=RescueRun.Status.RUNNING)
     assert world.refresh().status == RescueRun.Status.RUNNING
     world.sign_both()
+    stale = {"role": "captain", "name": "Cap Tain", "agrees": True, "score": 100}
+    assert world.post("sign", stale).json()["error"] == "score_changed"
     # a new score on a Running run needs the captain's answer again
     staff_edit(client, world, score=90)
     assert not RunSignature.objects.filter(run=world.run, role=RunSignature.Role.CAPTAIN).exists()
