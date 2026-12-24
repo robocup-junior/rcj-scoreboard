@@ -17,8 +17,8 @@ class SiteSettings(models.Model):
         help_text=(
             "On: archiving a tournament deletes for good the Discord handles and phone numbers "
             "of team contacts who did not agree to keep them, the personal details of volunteers "
-            'who did not tick "Retain my data", unsent application drafts, proofs of travel and '
-            "the e-mail addresses of visitors who follow teams, and the Archive page offers to "
+            'who did not tick "Retain my data", unsent application drafts, proofs of travel, '
+            "visa letters and the e-mail addresses of visitors who follow teams, and the Archive page offers to "
             "delete what an earlier archive kept. Off: archiving only makes the tournament "
             "read-only and drops its queued messages."
         ),

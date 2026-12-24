@@ -213,12 +213,12 @@
             <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-people"
                     aria-label="People: show or hide its pages"></button>
             <a class="side-item{% if nav_section_key == 'people' %} active{% endif %}" href="{{ nav_people.0.url }}">
-              <span class="icon">☺</span><span>People</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}{% endfor %}
+              <span class="icon">☺</span><span>People</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="{{ item.badge_title }} ({{ item.badge }})">{{ item.badge }}</span>{% endif %}{% endfor %}
             </a>
           </div>
           <div class="side-fold-body" id="nav-people">
             {% for item in nav_people %}
-              <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
+              <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="{{ item.badge_title }} ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
             {% endfor %}
           </div>
         </div>

@@ -36,6 +36,7 @@ from core.notifications.archive import (
 from core.people.accommodation import proofs_to_delete
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
+from core.people.visa_letters import letters_to_delete
 from core.retention_switch import deletes_data
 
 NOTHING_DELETED = "Deleting personal data is switched off, so nothing was deleted."
@@ -76,14 +77,15 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 class Purged(NamedTuple):
     """What archiving removed (or, from ``kept_data``, would remove): contacts' Discord and
     phone, volunteers' personal details, the application drafts nobody sent, the proofs of
-    travel, the addresses of visitors who followed teams, the enquiries of and e-mails to the
-    volunteers who did not tick "Retain my data", and the addresses the schedule-mail planner
-    keeps records for."""
+    travel, the visa letters, the addresses of visitors who followed teams, the enquiries of and
+    e-mails to the volunteers who did not tick "Retain my data", and the addresses the
+    schedule-mail planner keeps records for."""
 
     contacts: int = 0
     people: int = 0
     drafts: int = 0
     proofs: int = 0
+    letters: int = 0
     follows: int = 0
     enquiries: int = 0
     mails: int = 0
@@ -107,6 +109,8 @@ class Purged(NamedTuple):
             said.append(f"{self.drafts} unsent application draft{pluralize(self.drafts)}")
         if self.proofs:
             said.append(f"the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}")
+        if self.letters:
+            said.append(f"the visa letter of {self.letters} volunteer{pluralize(self.letters)}")
         if self.follows:
             said.append(
                 f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
@@ -148,6 +152,10 @@ class Purged(NamedTuple):
             said.append(
                 f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
             )
+        if self.letters:
+            said.append(
+                f"Deleted the visa letter of {self.letters} volunteer{pluralize(self.letters)}."
+            )
         if self.follows:
             said.append(
                 f"Deleted the e-mail addresses of {self.follows}"
@@ -178,6 +186,7 @@ def kept_data(tournament) -> Purged:
         people_to_blank(tournament).count(),
         drafts_to_delete(tournament).count(),
         proofs_to_delete(tournament).count(),
+        letters_to_delete(tournament).count(),
         len(followers_to_forget(tournament)),
         enquiries_to_delete(tournament).count(),
         mails_to_delete(tournament).count(),
@@ -187,7 +196,7 @@ def kept_data(tournament) -> Purged:
 
 def purge_kept_data(tournament, actor=None) -> Purged | None:
     """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
-    application drafts and proofs of travel (``core.people.retention``), forget the
+    application drafts, proofs of travel and visa letters (``core.people.retention``), forget the
     visitors who followed teams and the planner's records (``core.notifications.archive``)
     and delete the enquiries of and mail to the volunteers not retained
     (``core.enquiries.retention``). Deletes nothing and returns ``None`` while deleting

@@ -401,6 +401,18 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   the visa letter answer. All of them are masked in the audit log, blanked at the archive for those
   without "Retain my data", and deleted with the application.
 
+- **Visa letters** ([#851](https://github.com/robocup-junior/rcj-scoreboard/issues/851)). Where a
+  tournament's organizers send the visa letters, they upload one PDF (at most 10 MB) for each
+  accepted volunteer who asked. Such a letter can hold passport details.
+  - *Who sees it:* the volunteer, and whoever manages all volunteers. An access-checked view serves
+    the file, never a public media URL. The e-mail to the volunteer links to their volunteer page and
+    does not carry the letter.
+  - *Deleted:* when the organizers replace or remove it, when the application is retracted or
+    deleted, and at the archive for everyone, "Retain my data" or not (with the site switch on, see
+    2026-12-17).
+  - *Audit log:* the file and its name are masked.
+  - Where Cvent sends the letters, the Cvent file says who asked, and the scoreboard holds none.
+
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, a volunteer asks for one in their application (the nights and a free note) or, once
   accepted, on their volunteer page, where they also give a proof of travel (files, a link, or

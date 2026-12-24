@@ -1,0 +1,106 @@
+"""Visa letters: the page where the organizers upload a visa invitation letter for each accepted
+volunteer who asked for one, and the letter as a private download. The rules are in
+``core.people.visa_letters``."""
+
+from django.contrib import messages
+from django.http import Http404
+from django.shortcuts import redirect
+from django.views import View
+from django.views.generic import TemplateView
+
+from core.archive_views import TournamentLockedPostMixin
+from core.forms.visa_letter import VisaLetterForm
+from core.mixins import CapabilityRequiredMixin, OwnRecordVisibleMixin
+from core.people.models import Person
+from core.people.visa_letters import (
+    MAX_FILE_MB,
+    letter_rows,
+    organizers_send,
+    remove,
+    resend,
+    upload,
+)
+from core.people.visa_models import VisaLetter
+from core.roles import Cap
+from core.views.registration import _int, _report
+from documents.file_serving import serve_file
+
+
+class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
+    """``people/visa-letters/``: the letters to send. While Cvent sends them, the sidebar does not
+    link here and the page only says so, with the letters uploaded before, to remove."""
+
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+    template_name = "people/visa_letters.html"
+
+    def get_context_data(self, **kwargs):
+        sends = organizers_send(self.tournament)
+        rows = [row for row in letter_rows(self.tournament) if sends or row.letter]
+        return super().get_context_data(
+            sends=sends,
+            rows=rows,
+            to_send=sum(row.letter is None for row in rows),
+            max_mb=MAX_FILE_MB,
+            **kwargs,
+        )
+
+    def locked_post(self, request, *args, **kwargs):
+        back = redirect(self.url("tournament:visa_letters"))
+        action = request.POST.get("action")
+        people = Person.objects.filter(tournament=self.tournament)
+        if action != "remove":  # a letter can go whatever became of the application
+            people = people.filter(status=Person.Status.APPROVED)
+        person = people.filter(pk=_int(request.POST.get("person"))).first()
+        if person is None:
+            messages.error(request, "Pick an accepted volunteer.")
+            return back
+        name = person.full_name
+        if action in ("upload", "resend") and not organizers_send(self.tournament):
+            messages.error(request, "The organizers do not send the visa letters here.")
+        elif action == "upload":
+            form = VisaLetterForm(request.POST, request.FILES)
+            if not form.is_valid():
+                messages.error(request, f"{name}: {form.errors['letter'][0]}")
+                return back
+            report = _report(
+                request,
+                f"{name} has the letter and got the e-mail.",
+                f"{name} has the letter, but the e-mail could not be sent. Use Send again.",
+            )
+            upload(person, form.cleaned_data["letter"], request.user, report)
+        elif action == "resend":
+            report = _report(
+                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+            )
+            if not resend(person, report):
+                messages.info(request, f"{name} has no letter, or the e-mail went out.")
+        elif action == "remove":
+            if remove(person):
+                messages.success(request, f"Removed the letter of {name}.")
+            else:
+                messages.info(request, f"{name} has no letter.")
+        else:
+            messages.error(request, "Nothing to record.")
+        return back
+
+
+class VisaLetterFileView(OwnRecordVisibleMixin, View):
+    """``volunteer/visa-letter/<file_pk>/``: one letter, for the volunteer and those who manage
+    all volunteers only (a 404 for everyone else); never a public media address."""
+
+    def get(self, request, *args, **kwargs):
+        letter = (
+            VisaLetter.objects.filter(pk=kwargs["file_pk"], person__tournament=self.tournament)
+            .select_related("person")
+            .first()
+        )
+        if letter is None:
+            raise Http404
+        own = letter.person.user_id == request.user.pk
+        if not own and Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in self.staff.caps():
+            raise Http404
+        try:
+            file = letter.file.open("rb")
+        except FileNotFoundError as exc:
+            raise Http404("The file is missing from storage.") from exc
+        return serve_file(request, file, letter.file.name, letter.original_name)

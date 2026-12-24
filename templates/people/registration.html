@@ -4,10 +4,10 @@
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">Cvent registration</h2>
-<p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ symposium|length }} said they will attend the RoboCup Symposium.</p>
+<p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration{% if tournament.visa_letters_by == "cvent" %} or for a visa letter{% endif %}, and those added here. {{ open_count }} not registered yet, {{ symposium|length }} said they will attend the RoboCup Symposium.</p>
 
 {% card title="Cvent file" id="registration-file" %}
-  <p class="card-intro">The volunteers not registered yet, in the columns the slot manager takes. Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: the people in the file you downloaded who are still requested are then sent.</p>
+  <p class="card-intro">The volunteers not registered yet, in the columns the slot manager takes.{% if tournament.visa_letters_by == "cvent" %} The last column says who asked for a visa letter.{% endif %} Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: the people in the file you downloaded who are still requested are then sent.</p>
   <form method="post" class="d-flex flex-wrap gap-2">
     {% csrf_token %}
     <input type="hidden" name="download_id" value="{{ download_id }}">
@@ -47,8 +47,8 @@
         <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
         <td data-label="League">{{ league }}</td>
         <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
-        <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
-        <td data-label="Visa letter">{% if row.person.visa_letter %}Yes{% else %}No{% endif %}</td>
+        <td data-label="Asked">{% if row.person.registration_support %}Yes{% elif row.asked %}Visa letter only{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
+        <td data-label="Visa letter">{% if row.person.visa_letter %}Asked{% else %}No{% endif %}</td>
         <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
         <td data-label="State" class="text-nowrap">
           {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">E-mail not sent</small></div>{% endif %}
@@ -79,7 +79,7 @@
   </table>
 </div>
 {% endtimezone %}
-<p class="small text-muted">Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates. When it could not be sent, Send again tries once more.</p>
+<p class="small text-muted">Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates. When it could not be sent, Send again tries once more.{% if tournament.visa_letters_by == "cvent" %} Cvent does not tell us when it has sent a visa letter, so this page cannot show it.{% endif %}</p>
 {% else %}
 <p class="small text-muted">Nobody asked for help with their registration yet.</p>
 {% endif %}

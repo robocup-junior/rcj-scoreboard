@@ -34,9 +34,9 @@ from core.people.models import ApplicationMarker, Person
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
 #: record with its leagues and conflicts, the event seats of that record, their enquiries with
-#: the messages, their Cvent registration case, and their accommodation request with its proof of
-#: travel (the stored files go with the rows). Their volunteer mail stays in the outbox, only its
-#: link to them (``OutboundEmail.person``) is cleared, as their address stays on it.
+#: the messages, their Cvent registration case, their visa letter, and their accommodation request
+#: with its proof of travel (the stored files go with the rows). Their volunteer mail stays in the
+#: outbox, only its link to them (``OutboundEmail.person``) is cleared, as their address stays on it.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -56,6 +56,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.RegistrationCase",
         "core.AccommodationRequest",
         "core.ProofFile",
+        "core.VisaLetter",
         "core.OutboundEmail",
     }
 )

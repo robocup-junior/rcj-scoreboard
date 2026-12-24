@@ -27,6 +27,7 @@ from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.registration import asked_or_added, offered, state_of
 from core.people.registration_models import RegistrationCase
+from core.people.visa_letters import letter_of, organizers_send
 
 DONE = "done"
 TODO = "todo"
@@ -142,6 +143,25 @@ def _cvent(tournament, user, person) -> State:
     return State(WAITING, _("The organizers register you in Cvent."))
 
 
+def _visa_letter(tournament, user, person) -> State:
+    letter = letter_of(person)
+    if letter is not None:
+        address = reverse(
+            "tournament:visa_letter_file",
+            kwargs={"slug": tournament.slug, "file_pk": letter.pk},
+        )
+        return State(DONE, _("Your letter is ready."), (address, _("Download the letter")))
+    if person.status == Person.Status.DECLINED:
+        return State(CLOSED, _("Your application was not accepted."))
+    if person.status != Person.Status.APPROVED:
+        return State(WAITING, _("You asked for one. It is sent once you are accepted."))
+    if organizers_send(tournament):
+        return State(WAITING, _("The organizers send it. We write to you when it is ready."))
+    if state_of(person) == RegistrationCase.State.REGISTERED:
+        return State(WAITING, _("Requested. Cvent sends it by e-mail."))
+    return State(WAITING, _("You asked for one. Cvent sends it after you have registered there."))
+
+
 def _accommodation(tournament, user, person) -> State:
     page = _page(tournament, "accommodation")
     if person is not None and person.status == Person.Status.DECLINED:
@@ -207,6 +227,17 @@ STEPS: tuple[Step, ...] = (
         _cvent,
         applies=offered,
         shown=lambda person: person is not None and asked_or_added(person),
+    ),
+    Step(
+        "visa_letter",
+        _("Visa letter"),
+        _("Your visa application, if you need one."),
+        _visa_letter,
+        required=False,
+        applies=offered,
+        shown=lambda person: (
+            person is not None and (person.visa_letter or letter_of(person) is not None)
+        ),
     ),
     Step(
         "accommodation",

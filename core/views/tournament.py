@@ -719,6 +719,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx["blank_count"] = kept.people
         ctx["draft_count"] = kept.drafts
         ctx["proof_count"] = kept.proofs
+        ctx["letter_count"] = kept.letters
         if ctx["deletes_data"] and kept.enquiries:
             ctx["archive_enquiries"] = enquiries = list(
                 enquiries_to_delete(self.tournament)

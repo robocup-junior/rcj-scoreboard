@@ -3,8 +3,9 @@ need a RoboCup registration in Cvent, and how far each one is.
 
 Only an international tournament offers it (:func:`offered`). A volunteer asks for it on the
 volunteer form (``Person.registration_support``), or someone who works the cases adds them
-(:func:`add`). An accepted volunteer with either needs it (:func:`needing`). The cases go
-requested → sent (the Cvent file went to the slot manager: :func:`confirm_sent`) → registered
+(:func:`add`). Where Cvent sends the visa letters (``Tournament.visa_letters_by``), asking for a
+visa letter asks for it too. An accepted volunteer with any of these needs it (:func:`needing`).
+The cases go requested → sent (the Cvent file went to the slot manager: :func:`confirm_sent`) → registered
 (:func:`mark_registered`, which sends the saved text "Registered in Cvent"; when that e-mail did
 not go out, :func:`resend_registered` sends it again). A case row (``RegistrationCase``) is made
 the first time someone works it; until then the volunteer who asked is requested. Switching the
@@ -26,6 +27,7 @@ from core.mail.volunteer_texts import address, claim, send_claimed, volunteer_ma
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.models import Person, RoleAssignment
 from core.people.registration_models import RegistrationCase
+from core.people.visa_models import VisaLettersBy
 
 State = RegistrationCase.State
 #: What a "Registered in Cvent" e-mail that did not go out ends as.
@@ -75,9 +77,23 @@ def case_of(person) -> RegistrationCase | None:
         return None
 
 
+def asked(person) -> bool:
+    """Whether ``person`` asked for registration help, or for a visa letter that Cvent sends."""
+    return person.registration_support or (
+        person.visa_letter and person.tournament.visa_letters_by == VisaLettersBy.CVENT
+    )
+
+
+def _asked(tournament) -> Q:
+    """:func:`asked` as a query over the people of ``tournament``."""
+    if tournament.visa_letters_by == VisaLettersBy.CVENT:
+        return Q(registration_support=True) | Q(visa_letter=True)
+    return Q(registration_support=True)
+
+
 def asked_or_added(person) -> bool:
-    """Whether ``person`` asked for registration help or was added to the cases."""
-    return person.registration_support or case_of(person) is not None
+    """Whether ``person`` asked (:func:`asked`) or was added to the cases."""
+    return asked(person) or case_of(person) is not None
 
 
 def state_of(person) -> str:
@@ -90,7 +106,7 @@ def needing(tournament):
     """The accepted volunteers of ``tournament`` who need a Cvent registration, by name."""
     return (
         tournament.people.filter(status=Person.Status.APPROVED)
-        .filter(Q(registration_support=True) | Q(registration__isnull=False))
+        .filter(_asked(tournament) | Q(registration__isnull=False))
         .order_by("last_name", "first_name", "pk")
     )
 
@@ -108,9 +124,8 @@ def symposium_people(tournament):
 def not_asking(tournament):
     """The accepted volunteers who neither asked nor were added: those :func:`add` can add."""
     return (
-        tournament.people.filter(
-            status=Person.Status.APPROVED, registration_support=False, registration__isnull=True
-        )
+        tournament.people.filter(status=Person.Status.APPROVED, registration__isnull=True)
+        .exclude(_asked(tournament))
         .order_by("last_name", "first_name", "pk")
         .only("pk", "first_name", "last_name")
     )
@@ -131,13 +146,13 @@ class CaseRow:
         return self.case.added_by if self.case else None
 
     @property
+    def asked(self) -> bool:
+        return asked(self.person)
+
+    @property
     def removable(self) -> bool:
         """An added case nobody worked yet, of someone who did not ask, can be taken off."""
-        return (
-            self.case is not None
-            and self.state == State.REQUESTED
-            and not self.person.registration_support
-        )
+        return self.case is not None and self.state == State.REQUESTED and not self.asked
 
 
 def case_rows(tournament, *, open_only: bool = False) -> list[CaseRow]:

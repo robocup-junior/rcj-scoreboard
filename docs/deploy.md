@@ -681,6 +681,14 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for the visa letters release (#851, migration core 0037)
+
+- The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
+  tournaments start with Cvent as the sender, so volunteers who asked only for a visa letter are now
+  on the Cvent registration page and in that file.
+- **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
+  stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
+
 ## Notes for the past tournaments release (#850, migration core 0036)
 
 - Past RoboCup tournaments are one list for the whole site now. The migration adds 58 of them; site
