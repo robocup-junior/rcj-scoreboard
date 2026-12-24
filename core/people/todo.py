@@ -489,8 +489,8 @@ def _requirements(ctx: TodoContext, viewer: _Viewer):
                 hint=f"{short.text} Change the role, correct their details, or dismiss to accept it.",
                 url=viewer.url("person_edit", pk=short.person.pk),
                 due=None,
-                # One cover per warning, so solving one of two brings nothing back. A digest: the
-                # stored key must not tell the person's age.
+                # One cover per warning, so solving one of two brings nothing back. A digest keeps the
+                # key short; it does not hide the age, which can be guessed from it.
                 covers=tuple(f":{sha256(text.encode()).hexdigest()[:16]}" for text in short.texts),
                 own_dismissal=True,
                 **viewer.counts_for(

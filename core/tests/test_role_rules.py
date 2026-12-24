@@ -680,8 +680,22 @@ def facet_a_persons_page_warns_about_the_roles_they_hold_until_they_meet_them(
     assert b"data-role-warnings" not in host_client.get(url).content
 
 
-def facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role(
-    host_client, host, tournament, chair
+def facet_only_those_who_decide_on_the_role_see_a_shortfall(host, tournament, chair):
+    person = _young_judge(tournament, host)
+
+    def seen_by(user):
+        return person.pk in RoleShortfalls(tournament, staff_snapshot(user, tournament)).by_person
+
+    assert seen_by(host)
+    assert not seen_by(chair)  # the soccer committee, while the role is of no sport
+    role = person.assignments.get().role
+    role.sport = "soccer"
+    role.save(update_fields=["sport"])
+    assert seen_by(chair)
+
+
+def facet_the_mark_is_after_the_name_on_lists_and_not_on_the_public_schedule(
+    host_client, host, tournament
 ):
     person = _young_judge(tournament, host)
     _refereed_match(tournament, person)
@@ -694,17 +708,9 @@ def facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role(
     assert mark in host_client.get(people).content
     assert mark in host_client.get(schedule).content
 
-    client = Client()
-    public = client.get(schedule).content
+    public = Client().get(schedule).content
     assert person.full_name.encode() in public
     assert mark not in public
-
-    client.force_login(chair)  # the soccer committee, while the role is of no sport
-    assert mark not in client.get(schedule).content
-    role = person.assignments.get().role
-    role.sport = "soccer"
-    role.save(update_fields=["sport"])
-    assert mark in client.get(schedule).content
 
 
 def facet_the_calendar_marks_a_referee_who_falls_short(host_client, host, tournament):
@@ -734,21 +740,14 @@ def facet_a_mark_is_found_by_account_by_referee_id_and_on_the_referee_calendar(
     assert shortfalls.of(person.user) == shortfalls.of(referee) == text
     assert shortfalls.of(chair) == ""
 
-    def mark(user):  # the referee plan's
-        request = rf.get("/")
-        request.user = user
-        return role_mark_of_referee({"request": request, "tournament": tournament}, referee.pk)
+    request = rf.get("/")
+    request.user = host
+    context = {"request": request, "tournament": tournament}
+    assert text in role_mark_of_referee(context, referee.pk)  # the referee plan's
 
-    assert text in mark(host)
-    assert mark(chair) == ""  # the role is of no sport
-
-    url = _url("calendar_data", tournament)
-    data = host_client.get(url, {"by": "people"}).json()
+    data = host_client.get(_url("calendar_data", tournament), {"by": "people"}).json()
     [column] = [table for table in data["tables"] if table["id"] == f"referee:{referee.pk}"]
     assert column["mark"] == text
-    client = Client()
-    client.force_login(chair)
-    assert text not in client.get(url, {"by": "people"}).content.decode()
 
 
 def facet_the_people_calendar_reads_the_shortfalls_once(host_client, host, tournament):
@@ -764,7 +763,8 @@ def test_who_sees_that_a_person_falls_short_of_a_role(host_client, host, tournam
     run_facets(
         locals(),
         facet_a_persons_page_warns_about_the_roles_they_hold_until_they_meet_them,
-        facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role,
+        facet_only_those_who_decide_on_the_role_see_a_shortfall,
+        facet_the_mark_is_after_the_name_on_lists_and_not_on_the_public_schedule,
         facet_the_calendar_marks_a_referee_who_falls_short,
         facet_a_mark_is_found_by_account_by_referee_id_and_on_the_referee_calendar,
         facet_the_people_calendar_reads_the_shortfalls_once,
