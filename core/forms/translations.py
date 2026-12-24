@@ -10,6 +10,9 @@ from django.forms.utils import pretty_name
 
 from core.i18n import content
 
+#: What a translation's box takes over from the box of the main text.
+_KEPT_ATTRS = {"rows", "data-rich-text"}
+
 
 @dataclass(frozen=True)
 class Text:
@@ -32,6 +35,7 @@ class TranslationsMixin:
     #: The model fields that can be translated; one the form does not have is left out.
     translated_fields = ("name", "description")
     token_extra_fields = ("translations",)
+    _languages: list[str] | tuple = ()  # none before add_translations
 
     def add_translations(self, tournament, obj=None) -> None:
         """``obj``: what the texts belong to; default: the model form's instance."""
@@ -64,7 +68,7 @@ class TranslationsMixin:
         stored = content.entry(self._translated, language, text.field)
         widget = copy.deepcopy(text.widget)
         widget.attrs = {
-            **{key: value for key, value in widget.attrs.items() if key == "rows"},
+            **{key: value for key, value in widget.attrs.items() if key in _KEPT_ATTRS},
             "lang": language,
             "placeholder": self.built_in_translation(text.field, language),
         }
@@ -112,7 +116,7 @@ class TranslationsMixin:
         return field
 
     def save(self, *args, **kwargs):
-        if isinstance(self, forms.ModelForm):
+        if self._languages and isinstance(self, forms.ModelForm):
             self.instance.translations = self.merged_translations()
         return super().save(*args, **kwargs)
 
@@ -126,7 +130,7 @@ class TranslationsMixin:
         missing or out of date. A new object has no missing translations yet."""
         names = dict(settings.LANGUAGES)
         out = []
-        for language in getattr(self, "_languages", ()):
+        for language in self._languages:
             rows = [self._row(language, text) for text in self._texts]
             out.append(
                 {

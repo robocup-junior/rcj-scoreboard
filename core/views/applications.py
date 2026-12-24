@@ -13,6 +13,7 @@ only new applications.
 from functools import cached_property, partial
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -28,6 +29,7 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
 from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
+from core.i18n.content import other_languages
 from core.mail.volunteer_texts import (
     acceptance_mails,
     address,
@@ -669,11 +671,16 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         return [user for user in notice_handlers(self.tournament, self.target) if user.pk != mine]
 
     def _editor(self, notice, subject, body, *, note: str, asked: str):
+        language, _subject, _body = rejection_text(self.target)
         return self.render_to_response(
             self.get_context_data(
                 person=self.target,
                 notice=notice,
                 to=address(self.target),
+                language=language,
+                language_name=dict(settings.LANGUAGES)[language]
+                if other_languages(self.tournament)
+                else "",
                 subject=subject,
                 body=body,
                 note=note,
@@ -688,11 +695,9 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         if notice is None:
             messages.info(request, "No rejection notice is waiting for this applicant.")
             return self._back()
-        text = rejection_text(self.tournament)
+        _language, subject, body = rejection_text(self.target)
         asked = str(notice.skip_asked_id or "")
-        return self._editor(
-            notice, text.subject, text.html_body, note=notice.skip_note, asked=asked
-        )
+        return self._editor(notice, subject, body, note=notice.skip_note, asked=asked)
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")

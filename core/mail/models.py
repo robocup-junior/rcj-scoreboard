@@ -408,6 +408,8 @@ class MailTemplate(models.Model):
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.
     purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+    #: The text in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
     #: Who saved it ("Save as template…" on the compose screen); blank for seeded rows.
     created_by = models.ForeignKey(
         "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"

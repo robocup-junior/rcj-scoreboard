@@ -446,11 +446,167 @@ msgstr "Das Organisationsteam sieht ihn zusammen mit Deiner Anfrage."
 msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wähl weniger Sprachen aus (höchstens %(limit)s Zeichen)."
 
+#: core/mail/texts.py
+msgid "We received your volunteer application - ${tournament_name}"
+msgstr "Deine Bewerbung als Volunteer ist angekommen - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
+"<strong>${tournament_name}</strong>. We will let you know when it is decided.</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>danke, dass Du Dich als Volunteer für "
+"<strong>${tournament_name}</strong> beworben hast. Wir melden uns, sobald darüber entschieden "
+"ist.</p>"
+
+#: core/mail/texts.py
+msgid "A volunteer application waits for your confirmation - ${tournament_name}"
+msgstr "Eine Bewerbung wartet auf Deine Bestätigung - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi,</p><p>${first_name} ${last_name} was approved to volunteer at "
+"<strong>${tournament_name}</strong>. A volunteer of the other side has to confirm it before it "
+"stands.</p>"
+msgstr ""
+"<p>Hallo,</p><p>${first_name} ${last_name} wurde als Volunteer für "
+"<strong>${tournament_name}</strong> angenommen. Die Zusage gilt erst, wenn jemand von der "
+"anderen Seite sie bestätigt.</p>"
+
+#: core/mail/texts.py
+msgid "You are a volunteer at ${tournament_name}"
+msgstr "Du bist Volunteer bei ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Your application to volunteer at <strong>${tournament_name}</strong> "
+"was approved.</p><p>Your volunteer page, where you see and change what you sent: "
+"${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Deine Bewerbung als Volunteer für "
+"<strong>${tournament_name}</strong> wurde angenommen.</p><p>Auf Deiner Volunteer-Seite siehst "
+"und änderst Du Deine Angaben: ${my_page_url}</p>"
+
+#: core/mail/texts.py
+msgid "You have a role at ${tournament_name}"
+msgstr "Du hast eine Rolle bei ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You were given a role at <strong>${tournament_name}</strong>: "
+"${role_names}.</p><p>Sign in with this e-mail address and open ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du hast bei <strong>${tournament_name}</strong> eine Rolle "
+"bekommen: ${role_names}.</p><p>Melde Dich mit dieser E-Mail-Adresse an und öffne "
+"${my_page_url}</p>"
+
+#: core/mail/texts.py
+msgid "Your volunteer application - ${tournament_name}"
+msgstr "Deine Bewerbung als Volunteer - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
+"<strong>${tournament_name}</strong>. We cannot take you on this time.</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>danke, dass Du Dich als Volunteer für "
+"<strong>${tournament_name}</strong> beworben hast. Dieses Mal können wir Dich leider nicht "
+"aufnehmen.</p>"
+
+#: core/mail/texts.py
+msgid "Applications waiting for your decision - ${tournament_name}"
+msgstr "Bewerbungen warten auf Deine Entscheidung - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi,</p><p>${waiting}</p><p>You decide on the dashboard of "
+"<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
+msgstr ""
+"<p>Hallo,</p><p>${waiting}</p><p>Du entscheidest auf der Übersicht von "
+"<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
+
+#: core/mail/texts.py
+msgid "New comment on an application - ${tournament_name}"
+msgstr "Neuer Kommentar zu einer Bewerbung - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi,</p><p>A new comment was added to the application from ${first_name} ${last_name} in "
+"<strong>${tournament_name}</strong>.</p>"
+msgstr ""
+"<p>Hallo,</p><p>zur Bewerbung von ${first_name} ${last_name} bei "
+"<strong>${tournament_name}</strong> gibt es einen neuen Kommentar.</p>"
+
+#: core/mail/texts.py
+msgid "Finish your volunteer application - ${tournament_name}"
+msgstr "Schick Deine Bewerbung als Volunteer ab - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You started an application to volunteer at "
+"<strong>${tournament_name}</strong> but have not sent it yet.</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du hast eine Bewerbung als Volunteer für "
+"<strong>${tournament_name}</strong> angefangen, aber noch nicht abgeschickt.</p>"
+
+#: core/mail/texts.py
+msgid "The privacy notice of ${tournament_name} changed"
+msgstr "Der Datenschutzhinweis von ${tournament_name} hat sich geändert"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>The privacy notice of <strong>${tournament_name}</strong> changed "
+"since you confirmed it. Read the new text and confirm it on your page \"Your data\": "
+"${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>der Datenschutzhinweis von <strong>${tournament_name}</strong> hat"
+" sich geändert, seit Du ihn bestätigt hast. Lies den neuen Text und bestätige ihn auf Deiner "
+"Seite „Deine Daten“: ${my_page_url}</p>"
+
+#: core/mail/texts.py
+msgid "You are registered for RoboCup - ${tournament_name}"
+msgstr "Du bist für den RoboCup angemeldet - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup registration system, as a "
+"volunteer of <strong>${tournament_name}</strong>.</p><p>Your volunteer page: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du bist in Cvent, dem Anmeldesystem des RoboCup, als Volunteer für"
+" <strong>${tournament_name}</strong> angemeldet.</p><p>Deine Volunteer-Seite: ${my_page_url}</p>"
+
+#: core/mail/texts.py
+msgid "Your bed is confirmed - ${tournament_name}"
+msgstr "Dein Bett ist bestätigt - ${tournament_name}"
+
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Your bed at <strong>${tournament_name}</strong> is confirmed for "
+"${nights}.</p><p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Dein Bett bei <strong>${tournament_name}</strong> ist bestätigt "
+"für ${nights}.</p><p>Hinweise des Organisationsteams stehen auf Deiner Seite zur Unterkunft: "
+"${my_page_url}</p>"
+
+#: core/mail/volunteer_texts.py
+msgid "and"
+msgstr "und"
+
+#: core/mail/volunteer_texts.py
+msgid "Organizer"
+msgstr "Organisationsteam"
+
 # agent-translated
 #: core/people/accommodation.py templates/people/_nights_picker.html
 msgctxt "date format"
 msgid "D j"
 msgstr "D j."
+
+#: core/people/accommodation.py
+msgid "%(count)s night: %(nights)s"
+msgid_plural "%(count)s nights: %(nights)s"
+msgstr[0] "%(count)s Nacht: %(nights)s"
+msgstr[1] "%(count)s Nächte: %(nights)s"
 
 # agent-translated
 #: core/people/accommodation.py
@@ -470,6 +626,33 @@ msgstr ""
 #: core/people/applications.py
 msgid "%(day)s: has a window past midnight, which only the organizers change"
 msgstr "%(day)s: hat ein Zeitfenster über Mitternacht, das nur das Organisationsteam ändern kann"
+
+#: core/people/approvers.py
+msgid "%(count)s application is waiting for your approval. It has waited %(waited)s."
+msgid_plural ""
+"%(count)s applications are waiting for your approval. The oldest has waited %(waited)s."
+msgstr[0] "%(count)s Bewerbung wartet auf Deine Entscheidung. Sie wartet seit %(waited)s."
+msgstr[1] ""
+"%(count)s Bewerbungen warten auf Deine Entscheidung. Die älteste wartet seit %(waited)s."
+
+#: core/people/approvers.py
+msgctxt "waited"
+msgid "%(count)s day"
+msgid_plural "%(count)s days"
+msgstr[0] "%(count)s Tag"
+msgstr[1] "%(count)s Tagen"
+
+#: core/people/approvers.py
+msgctxt "waited"
+msgid "%(count)s hour"
+msgid_plural "%(count)s hours"
+msgstr[0] "%(count)s Stunde"
+msgstr[1] "%(count)s Stunden"
+
+#: core/people/approvers.py
+msgctxt "waited"
+msgid "less than an hour"
+msgstr "weniger als einer Stunde"
 
 # agent-translated
 #: core/people/checklist.py

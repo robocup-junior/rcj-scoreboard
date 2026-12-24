@@ -4,10 +4,14 @@ from functools import cached_property
 
 from django import forms
 from django.urls import reverse
+from django.utils.html import strip_tags
 
 from core import audience as aud
 from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
+from core.forms.translations import TranslationsMixin
+from core.i18n import content
+from core.mail.language import standard_text
 from core.mail.models import MailTemplate
 from core.mail.texts import DEFAULTS
 from core.models import Team
@@ -148,11 +152,17 @@ class MailComposeForm(forms.Form):
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 
-class MailTemplateForm(ModelForm):
+class MailTemplateForm(TranslationsMixin, ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see
-    core.mail.template_views.MailTemplateEditView)."""
+    core.mail.template_views.MailTemplateEditView).
+
+    A text the volunteer flow sends (``translated``) has a version per language of the
+    tournament. A standard text nobody changed starts from the app's own translation, which is
+    kept as the app's as long as it stays the same."""
+
+    translated_fields = ("subject", "html_body")
 
     class Meta:
         model = MailTemplate
@@ -167,5 +177,49 @@ class MailTemplateForm(ModelForm):
             )
         }
 
+    def __init__(self, *args, translated=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not translated:
+            return
+        template = self.instance
+        self._standard = {
+            (field, language): standard_text(template, field, language)
+            for language in content.other_languages(template.tournament)
+            for field in self.translated_fields
+        }
+        # A standard text saved before the tournament changed its main language is sent in the new
+        # one, so it is shown in it.
+        main = content.main_language(template.tournament)
+        for field in self.translated_fields:
+            if text := standard_text(template, field, main):
+                self.initial[field] = text
+        self.add_translations(template.tournament)
+        for (field, language), text in self._standard.items():
+            shown = self.fields[f"tr_{language}_{field}"]
+            shown.initial = shown.initial or text
+
+    def built_in_translation(self, field, language):
+        return self._standard[field, language] if field == "subject" else ""
+
+    def _row(self, language, text):
+        row = super()._row(language, text)
+        row["missing"] = row["missing"] and not self._standard[text.field, language]
+        if text.field == "html_body" and row["source"]:
+            row["source"] = strip_tags(row["source"].replace("</p>", "</p> ")).strip()
+        return row
+
     def clean_html_body(self):
         return sanitize_host_html(self.cleaned_data.get("html_body", ""))
+
+    def clean(self):
+        cleaned = super().clean() or self.cleaned_data
+        for language in self._languages:
+            name = f"tr_{language}_html_body"
+            if name in cleaned:
+                cleaned[name] = sanitize_host_html(cleaned[name])
+            for field in self.translated_fields:
+                name, text = f"tr_{language}_{field}", self._standard[field, language]
+                unsaved = not content.entry(self.instance, language, field)
+                if text and unsaved and cleaned.get(name) in (text, sanitize_host_html(text)):
+                    cleaned[name] = ""
+        return cleaned

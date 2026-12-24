@@ -84,8 +84,8 @@ SPORT_HELP = (
 ACCEPTANCE_HELP = (
     "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
     "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
-    "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
-    "general text."
+    "${first_name}, ${role_names} and ${my_page_url}. Its translations are under Messages, "
+    "Templates. Leave subject and text empty to send the general text."
 )
 
 

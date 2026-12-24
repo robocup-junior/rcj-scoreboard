@@ -46,3 +46,11 @@ Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay 
 | join link, join code | Beitrittslink, Beitrittscode |
 | proof of travel | Reisenachweis |
 | privacy notice | Datenschutzhinweis |
+
+## Mails to volunteers
+
+The standard texts are in `VOLUNTEER_DEFAULTS` (`core/mail/texts.py`) and are translated like any
+other text; keep the `${…}` placeholders and the HTML tags. A tournament that changed a text
+translates it itself, under Messages, Templates. After changing the English of a standard text,
+tournaments that saved the earlier wording keep it as their own text and it no longer comes
+translated.

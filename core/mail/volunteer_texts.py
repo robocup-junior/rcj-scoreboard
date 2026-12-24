@@ -10,26 +10,34 @@ cleaned like any staff-written HTML and every placeholder value is escaped, whoe
 :func:`send_claimed` are its two halves); :func:`queue` leaves it to the notifier
 (``send_due_notifications``).
 
-This module sits below the people code and imports none of it.
+This module sits below the people code and imports none of it but the names of the roles.
 """
 
 import logging
+from collections.abc import Callable
+from functools import partial
 
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.text import get_text_list
+from django.utils.translation import gettext as _
 
+from core.i18n.content import main_language
+from core.mail.language import reader_language, standard, text_for
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.texts import VOLUNTEER_DEFAULTS
 from core.mail.views import render_template, send_outbound_email
 from core.notifications.render import BaseUrlMissing, absolute_url
+from core.people.names import shown_role_label
 from core.richtext import sanitize_host_html
 from core.site_address import answering
 
 logger = logging.getLogger(__name__)
 
 Purpose = MailTemplate.Purpose
+#: Writes a value in the language that is active, which is the one of the mail.
+Words = Callable[[], str]
 
 #: The purposes the volunteer flow sends.
 PURPOSES = tuple(VOLUNTEER_DEFAULTS)
@@ -54,15 +62,15 @@ DASHBOARD_PAGE = "tournament:dashboard"
 def ensure_volunteer_texts(tournament) -> dict[str, MailTemplate]:
     """``{purpose: saved text}`` for the volunteer purposes, creating the rows the tournament
     does not have yet. An archived tournament is read-only: there a missing text is the default,
-    unsaved."""
+    unsaved. A new text is written in the tournament's main language."""
     existing = {
         t.purpose: t
         for t in MailTemplate.objects.filter(tournament=tournament, purpose__in=PURPOSES)
     }
-    for purpose, (name, subject, html) in VOLUNTEER_DEFAULTS.items():
+    for purpose, (name, _subject, _html) in VOLUNTEER_DEFAULTS.items():
         if purpose in existing:
             continue
-        defaults = {"name": name, "subject": subject, "html_body": html}
+        defaults = {"name": name, **standard(purpose, main_language(tournament))}
         if tournament.is_archived:
             existing[purpose] = MailTemplate(tournament=tournament, purpose=purpose, **defaults)
         else:
@@ -87,45 +95,45 @@ def page_url(tournament, page: str) -> str:
         return f"{answering()}{path}"
 
 
-# Mails are English whatever language the page that causes them is shown in.
-@translation.override("en")
 def compose(
     tournament,
     purpose,
     *,
-    to: str,
+    reader,
     subject: str,
     html: str,
+    language: str,
     applicant=None,
     league_name: str = "",
-    role_names: str = "",
+    role_names: Words = str,
     page: str = VOLUNTEER_PAGE,
-    waiting: str = "",
-    nights: str = "",
+    waiting: Words = str,
+    nights: Words = str,
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
-    """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
+    """An unsaved mail to ``reader`` (a volunteer or an account) with its text filled in;
+    ``language`` is the one ``subject`` and ``html`` are written in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
     about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
     tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
     nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
     member typed."""
+    with translation.override(language):
+        words = {"role_names": role_names(), "waiting": waiting(), "nights": nights()}
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
         "tournament_name": tournament.name,
         "league_name": league_name,
-        "role_names": role_names,
         "my_page_url": page_url(tournament, page),
-        "waiting": waiting,
-        "nights": nights,
+        **words,
     }
     to_volunteer = purpose in VOLUNTEER_LOG_PURPOSES and (
         getattr(getattr(applicant, "_meta", None), "label", "") == "core.Person"
     )
     return OutboundEmail(
         tournament=tournament,
-        to_email=to,
+        to_email=address(reader),
         # The log's mail goes to the volunteer it is about; the approvers' mail does not.
         person=applicant if to_volunteer else None,
         types=[OutboundEmail.Kind.VOLUNTEER, purpose],
@@ -141,21 +149,24 @@ def volunteer_mail(
     tournament,
     purpose,
     *,
-    to: str,
+    reader,
     applicant=None,
     page: str = VOLUNTEER_PAGE,
     dedupe_key: str | None = None,
     **fill,
 ):
-    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``;
+    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``,
+    in the language of ``reader`` (``core.mail.language``);
     ``${my_page_url}`` links ``page`` (``fill``: the other values :func:`compose` fills in)."""
     text = ensure_volunteer_texts(tournament)[purpose]
+    language, subject, html = text_for(text, tournament, reader_language(tournament, reader))
     return compose(
         tournament,
         purpose,
-        to=to,
-        subject=text.subject,
-        html=text.html_body,
+        reader=reader,
+        subject=subject,
+        html=html,
+        language=language,
         applicant=applicant,
         page=page,
         dedupe_key=dedupe_key,
@@ -228,20 +239,30 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
     texts = [(group[0].acceptance_template, group) for group in own.values()]
     if plain or not roles:
         texts.append((ensure_volunteer_texts(tournament)[Purpose.ROLE_ASSIGNED], plain))
-    return [
-        compose(
-            tournament,
-            Purpose.ROLE_ASSIGNED,
-            to=address(recipient),
-            subject=text.subject,
-            html=text.html_body,
-            applicant=recipient,
-            league_name=_league_name(group),
-            role_names=get_text_list([role.label for role in group], "and") or "Organizer",
-            page=DASHBOARD_PAGE,
+    wanted = reader_language(tournament, recipient)
+    mails = []
+    for text, group in texts:
+        language, subject, html = text_for(text, tournament, wanted)
+        mails.append(
+            compose(
+                tournament,
+                Purpose.ROLE_ASSIGNED,
+                reader=recipient,
+                subject=subject,
+                html=html,
+                language=language,
+                applicant=recipient,
+                league_name=_league_name(group),
+                role_names=partial(_role_names, tournament, group),
+                page=DASHBOARD_PAGE,
+            )
         )
-        for text, group in texts
-    ]
+    return mails
+
+
+def _role_names(tournament, roles) -> str:
+    names = [shown_role_label(role, tournament) for role in roles]
+    return get_text_list(names, _("and")) or _("Organizer")
 
 
 def notify_grant(recipient, tournament, roles) -> None:
@@ -259,14 +280,15 @@ def acceptance_mails(person, roles) -> list[OutboundEmail]:
         or not person.offers_to_referee
     ):
         return grant_mails(person, person.tournament, roles)
-    return [
-        volunteer_mail(person.tournament, Purpose.ACCEPTED, to=address(person), applicant=person)
-    ]
+    return [volunteer_mail(person.tournament, Purpose.ACCEPTED, reader=person, applicant=person)]
 
 
-def rejection_text(tournament) -> MailTemplate:
-    """The saved ``rejected`` text, which the organizer edits before it is sent."""
-    return ensure_volunteer_texts(tournament)[Purpose.REJECTED]
+def rejection_text(person) -> tuple[str, str, str]:
+    """``(language, subject, html)`` of the saved ``rejected`` text for ``person``, which the
+    organizer edits before it is sent."""
+    tournament = person.tournament
+    text = ensure_volunteer_texts(tournament)[Purpose.REJECTED]
+    return text_for(text, tournament, reader_language(tournament, person))
 
 
 def link_draft_reminders(person) -> None:
