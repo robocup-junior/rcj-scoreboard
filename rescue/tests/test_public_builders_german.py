@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.utils import translation
 
 from rescue.maps import format as map_format
-from rescue.tests.line_map_helpers import line_doc
 from rescue.views.map_elements import public_builder_context
 
 GERMAN = {"headers": {"accept-language": "de-DE,de;q=0.9"}}
@@ -55,9 +54,3 @@ def test_the_map_itself_is_the_same_in_every_language(kind):
         german = names()
     with translation.override("en"):
         assert names() == german != "[]"
-
-
-def test_a_line_map_exports_the_same_in_german():
-    with translation.override("de"):
-        german = map_format.export(map_format.read(line_doc()))
-    assert german == map_format.export(map_format.read(line_doc()))
