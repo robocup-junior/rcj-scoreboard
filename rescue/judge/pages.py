@@ -1,13 +1,11 @@
 """The judge pages of a Line or Maze run (Start, Scoring, Review): shells that carry the run's
 bundle (:func:`rescue.judge.bundle.for_run`); the drawing and the taps are the page's JavaScript.
-Also what those pages fetch: the run's map as a PNG and the team's and robot's photos."""
+Also what those pages fetch: the team's and robot's photos."""
 
 from __future__ import annotations
 
-import io
-
 from django.contrib import messages
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
+from django.http import FileResponse, Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.views.generic import View
@@ -17,13 +15,8 @@ from inspection.models import Photo
 from rescue.judge import bundle, flow
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route
-from rescue.map_render import render_line_map_png, render_maze_map_png
-from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.service import NoRuleSet
-
-#: The map picture is drawn at twice the size of the editors', so a tablet shows it sharp.
-MAP_DETAIL = 2
 
 
 class JudgePageView(JudgeRunAccess, View):
@@ -99,33 +92,6 @@ class JudgeScoringView(JudgePageView):
 class JudgeReviewView(JudgePageView):
     page = "review"
     template_name = "rescue/judge/review.html"
-
-
-class JudgeMapPngView(JudgeRunAccess, View):
-    """The run's map, one floor (``?floor=0``, counted from 0), inline and cacheable until the map
-    changes."""
-
-    def get(self, request, *args, **kwargs):
-        run = self.run
-        if run.map_id is None:
-            raise Http404
-        try:
-            floor = int(request.GET.get("floor", 0))
-        except ValueError:
-            raise Http404 from None
-        tag = f'"{run.map_id}-{run.map.updated_at.timestamp()}-{floor}"'
-        if request.headers.get("If-None-Match") == tag:
-            return HttpResponseNotModified()
-        document = map_model.load(run.map)
-        if not 0 <= floor < document["size"]["floors"]:
-            raise Http404("This map has no such floor.")
-        draw = render_line_map_png if self.judge_stage.stage_type == "line" else render_maze_map_png
-        buffer = io.BytesIO()
-        draw(document, floor=floor, detail=MAP_DETAIL).save(buffer, format="PNG")
-        response = HttpResponse(buffer.getvalue(), content_type="image/png")
-        response["ETag"] = tag
-        response["Cache-Control"] = "private, max-age=3600"
-        return response
 
 
 class JudgePhotoView(JudgeRunAccess, View):

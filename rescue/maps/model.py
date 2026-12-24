@@ -6,8 +6,11 @@ these functions, so the document's shape lives in one place.
 
 from __future__ import annotations
 
+import copy
+
 from rescue.maps import floors, line_route, line_zone
 from rescue.maps import format as map_format
+from rescue.maps.tile_library import connections
 
 #: The item a passage over a tile with a stretch-ending element (the effect) has in a path.
 CHECKPOINT = line_route.CHECKPOINT
@@ -30,6 +33,17 @@ def load(map_row) -> dict:
             length=map_row.length,
             floors=map_row.height,
         )
+
+
+def with_routes(doc: dict) -> dict:
+    """The document for the page: a Line design also carries the ``routes`` the browser walks (the
+    ways through the tile, worked out from its shapes); the server derives them again on every read."""
+    if doc["league"] != "line":
+        return doc
+    out = copy.deepcopy(doc)
+    for design in out["tile_set"]["designs"].values():
+        design["routes"] = connections.design_routes(connections.document_design(design))
+    return out
 
 
 def key(x: int, y: int, z: int) -> str:

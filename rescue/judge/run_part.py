@@ -31,7 +31,6 @@ ROUTES = {
     "start": "start",
     "scoring": "scoring",
     "review": "review",
-    "map_png": "map_png",
     "draft": "draft",
     "preview": "preview",
     "advance": "advance",
@@ -63,8 +62,6 @@ def schedule_url(tournament) -> str:
 def urls(stage, run, caps) -> dict:
     league = stage.league
     out = {key: route(stage, run, name) for key, name in ROUTES.items()}
-    if run.map_id:  # the picture changes with the map: a new url, no stale cache
-        out["map_png"] += f"?v={int(run.map.updated_at.timestamp())}"
     out["schedule"] = schedule_url(league.tournament)
     out["run_page"] = (
         reverse(

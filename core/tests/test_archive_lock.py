@@ -141,7 +141,6 @@ READ_ONLY = frozenset(
         "rescue:stage_run_judge_start",
         "rescue:stage_run_judge_scoring",
         "rescue:stage_run_judge_review",
-        "rescue:stage_run_judge_map_png",
         "rescue:stage_run_judge_team_photo",
         "rescue:stage_run_judge_robot_photo",
         "rescue:map_tiles_pdf",

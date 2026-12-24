@@ -552,8 +552,6 @@ def test_the_preview_is_drawn_on_the_map_asked_for_else_the_stages_first(client)
     body = {**save_body(design), "action": "preview"}
     asked = post_json(client, stage, {**body, "map": second.pk}).json()
     assert asked["bundle"]["map"]["id"] == second.pk
-    # the picture under the tiles is the map builder's own PNG of that map
-    assert f"/rescue/maps/{second.pk}/png/?detail=2" in asked["bundle"]["map"]["png"]
     odd = post_json(client, stage, {**body, "map": "not a number"}).json()
     assert odd["bundle"]["map"]["id"] == first.pk
 

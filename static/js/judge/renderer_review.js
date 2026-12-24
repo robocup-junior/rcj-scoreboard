@@ -2,7 +2,7 @@
  * The Review and sign page: what was scored in the Scoring page's order with Edit per group, the
  * server's number and its breakdown, the judge's signature, the captain's full-screen step and
  * Submit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles "f:rv_list" (what was
- * scored) and "f:rv_score"; renderer.js draws the grid and routes the taps.
+ * scored), "f:rv_score" and "f:rv_map" (map_view.js, read only); renderer.js draws the grid and routes the taps.
  *
  * The page has two zones (D134): the scoring zone (as tall as the window when its tiles fit one screen, which is a
  * goal, not a rule; a sticky "Next: sign" button at its bottom) and the signing section under its fold. Signing is
@@ -302,6 +302,10 @@
     return `${judgeStep(ctx)}${capStep}<div class="rj-card">${ctx.btn(ctx, "Submit run", { a: "submit" }, "rj-main rj-fill rj-wide", { disabled: !ready })}<p class="rj-note" id="gate">${ctx.esc(submitHint(ctx))}</p></div>`;
   }
 
+  // The captain reads the map too, where this device's Review page has the Map tile.
+  const captainMap = (ctx) => (((ctx.b.screen.layouts.review || {})[ctx.device] || []).some((t) => t.ref === "f:rv_map")
+    ? `<div class="rj-card">${J.maps.view(ctx, true)}</div>` : "");
+
   // The captain's own screen: score, plain lines, the answer, a pad of at least 220 px.
   function captainView(ctx) {
     const ui = ctx.s.ui || {};
@@ -321,12 +325,14 @@
       ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
       : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
     return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}<ol>${lines}</ol>
+${captainMap(ctx)}
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link rj-secondary")}</div></div>`;
   }
 
   J.tiles["f:rv_list"] = (ctx) => `<div class="rj-cols">${[mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("")}</div>`;
   J.tiles["f:rv_score"] = (ctx) => scoreCard(ctx);
+  J.tiles["f:rv_map"] = (ctx) => J.maps.view(ctx, true);
 
   // Signing is the section under the fold, never a tile (D134). In the designer the fold is drawn as a line
   // and the section as a locked card, so the organizer sees where the scoring zone ends.

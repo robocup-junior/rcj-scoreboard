@@ -228,11 +228,6 @@ urlpatterns = [
         name="stage_run_judge_review",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/map.png",
-        judge_pages.JudgeMapPngView.as_view(),
-        name="stage_run_judge_map_png",
-    ),
-    path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/team-photo/",
         judge_pages.JudgePhotoView.as_view(),
         name="stage_run_judge_team_photo",

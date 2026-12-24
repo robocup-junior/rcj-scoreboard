@@ -15,10 +15,7 @@
 
   J.tiles["f:sc_stretches"] = (ctx) => J.blocks.stretchStrip(ctx);
 
-  J.tiles["f:sc_map"] = (ctx) => {
-    const lib = J.maps[ctx.b.league];
-    return ctx.map && lib ? lib.html(ctx) : `<div class="rj-card rj-nomap"><p>This run has no map.</p></div>`;
-  };
+  J.tiles["f:sc_map"] = (ctx) => J.maps.view(ctx);
 
   J.tiles["f:sc_runctl"] = (ctx) => {
     const { s } = ctx;

@@ -268,3 +268,8 @@ Spec: D155-D157. `origin/main` merged (no new Rescue migration; `0009_judge_scre
 ## Round 26: review round 3 findings and the nightly sweep tests
 
 Spec: D162. The sweep files (`core/tests/test_access_matrix.py`, `test_archive_lock.py`, `test_choosers_are_picklists.py`, `test_reachability.py`, `-m sweep`) failed on the branch and only run nightly on main: run them when adding a route or a form. Changes they asked for: judge *Sign* refuses wrong URL ids before reading the body; a bad designer POST is a 400; an archived tournament loads no bundled judge screen template; the judge pages' three images are in `UNLINKED`.
+
+## Round 27: the judge map is the editor's map; Review shows it read only
+
+Spec: D163, D164. The cause of the "missing walls": the server picture drew a grid over the whole field, removed tiles included, so the field's end looked like an open side of the zone. Code: `static/js/rescue_editor_picture.js` (the drawing moved out of `rescue_editor_view.js`), `judge/map_view.js` (`view(ctx, readOnly)`; `map_line.js` and `map_maze.js` are gone), `bundle.map.doc` (`map_model.with_routes`, moved from `views/map_elements.py`), tile `rv_map`. `JudgeMapPngView` and the designer's `?detail=2` PNG are gone. The bundled templates changed, so a stage's stored screen may offer "Update available"; taking it adds the Review map. The demo's two stored screens were not touched, so their Review pages have no map until it is placed (Review and sign tab, *Map*, after making room).
+

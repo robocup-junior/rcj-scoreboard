@@ -408,7 +408,3 @@ def test_the_png_button_downloads_one_floor_of_the_saved_map(host_client, tourna
     assert (resp.status_code, resp["Content-Type"]) == (200, "image/png")
     assert Image.open(io.BytesIO(resp.content)).size == (128, 64)
     assert host_client.get(png, {"floor": 3}).status_code == 404
-    sharp = host_client.get(png, {"detail": 2})  # what the judge screen designer draws
-    assert Image.open(io.BytesIO(sharp.content)).size == (256, 128)
-    assert host_client.get(png, {"detail": 2}, HTTP_IF_NONE_MATCH=sharp["ETag"]).status_code == 304
-    assert host_client.get(png, HTTP_IF_NONE_MATCH=sharp["ETag"]).status_code == 200  # another size

@@ -1,13 +1,8 @@
 /*
- * The map of the Scoring page, shared by Line and Maze: the run's picture (rescue/map_render.py) with
- * one tap target per tile that holds something to score. A league's file (map_line.js, map_maze.js)
- * gives the geometry: where a tile lies in the picture.
- *
- *   geo = {
- *     aspect(map) -> { w, h }            the picture's shape (any unit)
- *     rect(map, x, y) -> { l, t, w, h }  a tile in the picture, as fractions 0..1
- *     overlay(ctx, map, floor) -> html   what the league draws over the picture (the stretch frame)
- *   }
+ * The map of the Scoring and Review pages, Line and Maze: the map editor's own picture of the map
+ * document (rescue_editor_picture.js: only the tiles that exist, a Line map with no line at the
+ * field's end) with one tap target per tile that holds something to score, and over a Line map the
+ * frame of the stretch on show.
  *
  * What a tap does (Model.tap, "tile"): a tile with one plain yes/no row is scored by the tap and shows
  * a check mark (tap again takes it back); any other tile (several rows, one element passed in two
@@ -15,9 +10,10 @@
  * small list anchored to the tile with one row per element and direction:
  * a check box, and a stepper for each number. The tile shows ticked/total (e.g. "2/3 ✓") and the
  * count entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile
- * the focus back (renderer.js). The design preview draws the tiles of its map and no taps.
+ * the focus back (renderer.js). The design preview draws the tiles of its map and no taps. Read only
+ * (Review and sign, the captain's step): the same marks, every tile off, no list and no frame.
  *
- * Browser: window.RCJJudge.maps.view.
+ * Browser: window.RCJJudge.maps.view(ctx, readOnly).
  */
 (function (root) {
   "use strict";
@@ -28,6 +24,43 @@
 
   const pct = (f) => `${(f * 100).toFixed(3)}%`;
   const tileOf = (key) => key.split(",").map(Number);
+  const { T, WALL, picture } = root.RCJEditor.picture;
+  const PAD = WALL / 2; // the picture's margin, half a wall
+
+  // The picture's shape and where a tile lies in it (fractions 0..1).
+  const shape = (map) => ({ w: map.width * T + 2 * PAD, h: map.length * T + 2 * PAD });
+  function rect(map, x, y) {
+    const { w, h } = shape(map);
+    return { l: (PAD + x * T) / w, t: (PAD + y * T) / h, w: T / w, h: T / h };
+  }
+
+  // The <svg> of each floor of a map, drawn once per bundle.
+  const drawn = new WeakMap();
+  function svgOf(map, z) {
+    const floors = drawn.get(map.doc) || drawn.set(map.doc, {}).get(map.doc);
+    if (!floors[z]) {
+      const node = picture(map.doc, z);
+      node.setAttribute("class", "rj-img");
+      node.setAttribute("role", "img");
+      node.setAttribute("aria-label", `The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`);
+      floors[z] = node.outerHTML;
+    }
+    return floors[z];
+  }
+
+  // The stretch on show (the run's own unless the judge opened another): its tiles tinted, its outer edges 4 px orange.
+  function frame(map, cur, z) {
+    const tiles = new Set(cur.tiles.filter((t) => t.endsWith(`,${z}`)).map((t) => t.split(",").slice(0, 2).join(",")));
+    return [...tiles].map((key) => {
+      const [x, y] = key.split(",").map(Number);
+      const edges = [[0, -1, "top"], [0, 1, "bottom"], [-1, 0, "left"], [1, 0, "right"]]
+        .filter(([dx, dy]) => !tiles.has(`${x + dx},${y + dy}`))
+        .map(([, , side]) => `border-${side}-width:4px`)
+        .join(";");
+      const r = rect(map, x, y);
+      return `<div class="rj-frame-tile" aria-hidden="true" style="left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)};${edges}"></div>`;
+    }).join("");
+  }
 
   // The map used when the stage has none yet, so the designer can still show tiles.
   const FAKE = { id: 0, name: "", width: 8, length: 5, floors: 1, rounds: [], rows: [] };
@@ -44,27 +77,28 @@
     return parts;
   }
 
-  function tileLabel(ctx, key, sum) {
+  function tileLabel(ctx, key, sum, readOnly) {
     const [x, y, z] = tileOf(key);
     const names = sum.rows.map((row) => M.rowName(ctx.b, row)).join(", ") || "Tile";
     const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
     const state = sum.lone ? (sum.done ? "scored" : "not scored") : badge(sum).join(", ") || "nothing yet";
-    return `${names}, ${where}: ${state}${sum.lone ? ", tap to change" : ", tap to open"}`;
+    return `${names}, ${where}: ${state}${readOnly ? "" : sum.lone ? ", tap to change" : ", tap to open"}`;
   }
 
-  function tileHtml(ctx, geo, map, key, cur) {
+  function tileHtml(ctx, map, key, cur, readOnly) {
     const { b, s } = ctx;
     const [x, y] = tileOf(key);
-    const r = geo.rect(map, x, y);
+    const r = rect(map, x, y);
     const sum = M.tileSummary(b, s, key);
     const all = sum.ticks > 0 && sum.done === sum.ticks;
     const other = !!cur && sum.rows.length > 0 && sum.rows.every((row) => row.round && row.round !== cur.id);
-    const open = s.selected_row === key;
+    const open = !readOnly && s.selected_row === key;
     const cls = `rj-maptile${all ? " is-on" : ""}${other ? " is-other" : ""}${open ? " is-seltile" : ""}`;
     const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
-    const mark = sum.lone ? `<span class="rj-box" aria-hidden="true">${all ? "✓" : ""}</span>` : (badge(sum).length ? badge(sum) : ["+"]).map((p) => `<span class="rj-badge" aria-hidden="true">${ctx.esc(p)}</span>`).join("");
-    const state = sum.lone ? ` aria-pressed="${all}"` : ` aria-haspopup="dialog" aria-expanded="${open}"`;
-    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum))}"${state}${ctx.ro || ctx.design ? " disabled" : ""}>${mark}</button>`;
+    const badges = badge(sum).length || readOnly ? badge(sum) : ["+"];
+    const mark = sum.lone ? `<span class="rj-box" aria-hidden="true">${all ? "✓" : ""}</span>` : badges.map((p) => `<span class="rj-badge" aria-hidden="true">${ctx.esc(p)}</span>`).join("");
+    const state = sum.lone ? ` aria-pressed="${all}"` : readOnly ? "" : ` aria-haspopup="dialog" aria-expanded="${open}"`;
+    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum, readOnly))}"${state}${readOnly || ctx.ro || ctx.design ? " disabled" : ""}>${mark}</button>`;
   }
 
   // --- the list of a tile ---------------------------------------------------------------------------
@@ -114,26 +148,23 @@
     return `<div class="rj-floors" role="group" aria-label="Floor">${buttons}</div>`;
   }
 
-  function view(ctx, geo) {
+  function view(ctx, readOnly) {
     const { b, s, design } = ctx;
     const map = ctx.map;
+    if (!map) return `<div class="rj-card rj-nomap"><p>This run has no map.</p></div>`;
     const z = design ? 0 : s.floor || 0;
-    const { w, h } = geo.aspect(map);
-    const overlay = geo.overlay ? geo.overlay(ctx, map, z) : "";
-    const lines = `<div class="rj-maplines" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
-    // The picture the map builder draws: the run's own on the judge's page, the map's (the designer's pick) in a frame.
-    const png = ctx.run.urls.map_png || map.png;
-    const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
-    let layer, pop = "";
-    const cur = M.viewRound(b, s);
+    const { w, h } = shape(map);
+    // A screen with no map (a template) draws an empty grid.
+    const img = map.doc ? svgOf(map, z) : `<div class="rj-maplines" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
+    const cur = readOnly ? null : M.viewRound(b, s);
     // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits). The
-    // design preview draws exactly these (its taps are off); a screen with no map (a template) draws an empty frame.
-    const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
+    // design preview draws exactly these, with its taps off.
+    const flowed = Object.keys(map.tiles || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
     const keys = [...new Set([...M.mapRows(b).map((row) => row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
-    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;
-    if (!design && s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
-    const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
-    return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"${(map.floors || 1) > 1 ? ` style="--rj-floors:52px"` : ""}><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
+    const layer = `${img}${cur ? frame(map, cur, z) : ""}${keys.map((k) => tileHtml(ctx, map, k, cur, readOnly)).join("")}`;
+    const pop = !design && !readOnly && s.selected_row && tileOf(s.selected_row)[2] === z ? popup(ctx, s.selected_row) : "";
+    const legend = design || readOnly ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
+    return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"${(map.floors || 1) > 1 ? ` style="--rj-floors:52px"` : ""}><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
   }
 
   // --- after a draw -------------------------------------------------------------------------------

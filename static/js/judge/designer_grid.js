@@ -157,11 +157,11 @@
     function optional(ref) { var f = ref[0] === "f" && info().fixed[ref.slice(2)]; return !!(f && f.optional); }
     function fixedLocked(ref) { return ref[0] === "f" && !optional(ref); }
 
-    // The removable fixed tiles of the page on show: the way to put a removed one back.
+    // The removable fixed tiles of the page on show (Start: the photos; Review: the map): the way to put a removed one back.
     function fixedChips() {
       var list = Object.keys(info().fixed).filter(function (id) { return info().fixed[id].optional && info().fixed[id].page === page; });
       if (!list.length) return "";
-      return '<span class="form-label jd-pal-t">Photos</span>' + list.map(function (id) {
+      return '<span class="form-label jd-pal-t">' + (page === "start" ? "Photos" : "Map") + "</span>" + list.map(function (id) {
         var ref = "f:" + id, here = placedHere(ref);
         return '<button type="button" class="btn btn-sm btn-outline-secondary jd-pchip' + (here ? " is-placed" : "") + '" data-pal="' + ref + '" aria-label="' + esc(nameOf(ref)) + (here ? ", on this arrangement already" : ", place it") + '">' + esc(nameOf(ref)) + "</button>";
       }).join("");
@@ -484,7 +484,7 @@
       var name = tileName(ref), plain = nameOf(ref);
       error = "";
       api.commit("Remove " + plain, function () {
-        if (ref[0] === "f") return L.removeRef(api.doc(), ref); // a photo leaves every device: no judge is asked about it
+        if (ref[0] === "f") return L.removeRef(api.doc(), ref); // an optional tile leaves every device (no judge is asked about a removed photo)
         var a = arr();
         a.splice(a.indexOf(L.find(a, ref)), 1);
       });
@@ -513,7 +513,7 @@
       api.commit("Place " + nameOf(ref), function () {
         arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h });
         if (ref[0] !== "f") return;
-        // a photo comes back on the other devices too, where there is room (`full`: where there is none)
+        // an optional tile comes back on the other devices too, where there is room (`full`: where there is none)
         L.DEVICES.forEach(function (d) {
           var other = L.arrangement(api.doc(), page, d), l, spot;
           if (!other || L.find(other, ref)) return;

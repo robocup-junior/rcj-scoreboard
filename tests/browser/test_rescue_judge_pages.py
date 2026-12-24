@@ -7,13 +7,17 @@ import re
 from itertools import pairwise
 
 import pytest
+from django.conf import settings
+from django.test import Client
 from playwright.sync_api import expect
 
+from rescue.maps import format as map_format
 from rescue.models import RescueRun
 from rescue.rules.service import time_limit
 from rescue.run_writes import status_change
-from rescue.tests.judge_views_helpers import LOG, saved
+from rescue.tests.judge_views_helpers import LOG, png_url, saved
 from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.rules_helpers import stage_url
 from tests.browser.judge_pages import (
     FRESH,
     laid_out,
@@ -45,6 +49,81 @@ def straight_map(world):
         "finished": True,
     }
     world.map.save()
+
+
+#: What a map's <svg> (the editor's or the judge's) draws, and where.
+DRAWN = """(root) => {
+  const all = (sel, of) => [...document.querySelectorAll(`${root} ${sel}`)].map(of).sort();
+  return { ground: all(".med-layer-base path", (e) => e.getAttribute("d")),
+    tiles: all(".med-tile", (e) => e.getAttribute("transform")),
+    walls: all(".med-wall", (e) => `${e.dataset.x},${e.dataset.y},${e.dataset.side}`),
+    elements: all(".med-el", (e) => `${e.dataset.id} ${e.getAttribute("transform")}`),
+    routeNumbers: all(".med-badge", (e) => `${e.textContent} ${e.getAttribute("transform")}`),
+    border: document.querySelectorAll(`${root} .med-border`).length };
+}"""
+
+
+def test_the_judge_map_is_the_editors_with_no_removed_tile_and_no_line_at_a_line_fields_end(
+    page, judged, context, live_server
+):
+    doc = line_doc(["h* h h h", ". . . ."], {(1, 0): {"speedbump": 1}}, walls=[(0, 1, "north")])
+    judged.map.definition = map_format.read(
+        {**doc, "holes": [[2, 1], [3, 1]], "name": "Cut", "finished": True}
+    )
+    judged.map.save()
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    judge = page.evaluate(DRAWN, "#judge-app svg.rj-img")
+    assert judge["ground"][0].count("M") == 6  # eight cells, two of them removed
+    assert judge["border"] == 0 and len(judge["tiles"]) == 4 == len(judge["routeNumbers"])
+    button = tile(page, "Speed bump").bounding_box()
+    under = page.locator('#judge-app .med-tile[data-x="1"][data-y="0"]').bounding_box()
+    for at, size in (("x", "width"), ("y", "height")):
+        assert abs((button[at] + button[size] / 2) - (under[at] + under[size] / 2)) < 2
+
+    host = Client()
+    host.force_login(judged.host)
+    cookie = host.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(
+        live_server.url + stage_url("rescue:stage_map_editor", judged.stage, map_pk=judged.map.pk)
+    )
+    expect(page.locator(".med-svg .med-tile").first).to_be_attached()
+    editor = page.evaluate(DRAWN, ".med-svg")
+    assert editor.pop("border") == 1  # the editor outlines the field; a Line judge map does not
+    judge.pop("border")
+    assert judge == editor
+
+
+def test_review_and_the_captains_step_show_the_scored_map_read_only(page, judged):
+    straight_map(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="Start clock").click()
+    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
+    tile(page, "Speed bump").click()
+    page.get_by_role("button", name="End of run").click()
+    page.get_by_role("dialog").get_by_role("button", name="End of run").click()
+    for _ in range(40):  # the draft goes out about a second after the tap
+        if saved(judged.refresh()).get("clock", {}).get("seconds") is not None:
+            break
+        page.wait_for_timeout(250)
+    signed = judged.post("sign", {"role": "judge", "name": "Jo Judge", "image": png_url()})
+    assert signed.status_code == 200, signed.json()
+    open_page(page, judged, "review")
+    scored = page.locator(".rj-t-rv_map .rj-maptile")
+    expect(scored).to_have_count(1)
+    expect(scored).to_be_disabled()
+    expect(scored).to_have_attribute("aria-pressed", "true")
+    expect(scored.locator(".rj-box")).to_have_text("✓")
+    expect(page.locator(".rj-t-rv_map .rj-frame-tile")).to_have_count(0)
+
+    page.get_by_role("button", name=re.compile("Hand the tablet to the captain")).click()
+    on_step = page.get_by_role("dialog").locator(".rj-maptile")
+    expect(on_step).to_be_disabled()
+    expect(on_step).to_have_attribute("aria-pressed", "true")
 
 
 def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another(page, judged):
@@ -125,6 +204,8 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
     maze_world(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
+    # the outer wall of a Maze map is drawn
+    expect(page.locator("#judge-app svg.rj-img .med-border")).to_have_count(1)
     blue = tile(page, "Blue tile")
     blue.click()
     expect(blue.locator(".rj-box")).to_have_count(0)  # counts are entered, not ticked

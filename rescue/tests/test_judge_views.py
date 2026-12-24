@@ -105,17 +105,6 @@ def test_a_team_without_photos_and_a_league_without_inspection(client):
     assert client.get(judge_url("team_photo", world.stage, world.run)).status_code == 404
 
 
-def test_the_map_png_is_cached_per_map_version(client):
-    world = JudgedRun(client)
-    url = judge_url("map_png", world.stage, world.run)
-    first = client.get(url)
-    assert first["Content-Type"] == "image/png" and "attachment" not in first.get(
-        "Content-Disposition", ""
-    )
-    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 304
-    assert client.get(url, {"floor": 5}).status_code == 404
-
-
 # --- the draft ------------------------------------------------------------------------------
 
 

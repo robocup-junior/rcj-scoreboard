@@ -102,7 +102,7 @@
   // at the default width. The clock's least width is the
   // width at which its ▶ still fits inside the tile (measured, rounded up to 8 px); its least height is exact. The other
   // two are snapped up to 8 px.
-  var MEASURED = { "f:st_name": "snap", "f:st_team_photo": "snap", "f:st_robot_photo": "snap", "f:st_inspection": "snap", "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap" };
+  var MEASURED = { "f:st_name": "snap", "f:st_team_photo": "snap", "f:st_robot_photo": "snap", "f:st_inspection": "snap", "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap", "f:rv_map": "snap" };
   function measuredFixed(doc, info, ref, w, device) {
     var lim = info.fixed[ref.slice(2)], exact = MEASURED[ref] === "exact";
     if (!lim) return null;
@@ -113,7 +113,7 @@
       return Math.min(Math.max(lim.min[1], h), lim.max[1]);
     };
     w = Math.max(w || lim.def[0], least);
-    var free = ref === "f:sc_map", low = function (at) { return free ? lim.min[1] : high(at); };
+    var free = /^f:(sc|rv)_map$/.test(ref), low = function (at) { return free ? lim.min[1] : high(at); };
     return {
       min: [least, low(w)], max: lim.max, // `least` places a tile that found no room: the map's proportions still
       def: [Math.max(lim.def[0], least), free ? high(lim.def[0]) : Math.max(lim.def[1], high(lim.def[0]))],

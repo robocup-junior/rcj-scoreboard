@@ -7,7 +7,7 @@ from core.tests.access_matrix_declarations.vocabulary import G_SITE_ADMIN, Capab
 
 #: The url names after ``stage_run_judge_`` (a name split here is not a list for ruff).
 JUDGE_PAGES = (
-    "start scoring review map_png team_photo robot_photo draft preview "
+    "start scoring review team_photo robot_photo draft preview "
     "advance no_show sign unsign_captain submit"
 )
 

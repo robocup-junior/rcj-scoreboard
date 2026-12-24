@@ -127,7 +127,7 @@ UNLINKED: dict[str, str] = {
         f"rescue:stage_run_judge_{name}": (
             "image of the judge pages: its URL is in the page's JSON bundle and the script shows it"
         )
-        for name in ("map_png", "team_photo", "robot_photo")
+        for name in ("team_photo", "robot_photo")
     },
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:public_calendar": (

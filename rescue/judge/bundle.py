@@ -152,18 +152,18 @@ def _map_part(targets: screen.Targets, doc: dict, league: str, entry: bool, map_
             by_input[targets.inputs[ident]["rows"]] = ident
         by_round = round_tiles(doc, entry)
         zone = zone_round(doc, by_round)
-        for rid, tiles in by_round:
+        for rid, in_round in by_round:
             source = "last_stretch" if rid == "last" else "stretches"
             rounds.append(
                 {
                     "id": rid,
                     "input": by_input.get(source),
-                    "tiles": tiles,
+                    "tiles": in_round,
                     "zone": rid == zone,
                     "last": rid == "last",
                 }
             )
-            for tile in tiles:
+            for tile in in_round:
                 round_of.setdefault(tile, rid)
     elements = {e["id"]: e for e in doc["elements"]}
     rows = []
@@ -279,7 +279,11 @@ def _assemble(rule_set, targets, layout, league, entry, map_row, score_rules) ->
         "controls": targets.controls,
         "score_rules": score_rules,
         "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],
-        "map": _map_part(targets, doc, league, entry, map_row.pk) if doc else None,
+        "map": _map_part(targets, doc, league, entry, map_row.pk)
+        # the judge screen draws the map as the map editor does, from the document the editor gets
+        | {"doc": map_model.with_routes(doc)}
+        if doc
+        else None,
     }
 
 

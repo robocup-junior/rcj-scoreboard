@@ -525,14 +525,8 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
 
     frame = "() => { const d = document.querySelector('.jd-try .rj-dev'); return [d.offsetWidth, d.offsetHeight, d.style.transform]; }"
     assert dots(page.locator("#jd-preview")) == 3
-    # the map is drawn as the map builder draws it (its PNG), not as an empty grid
-    picture = page.locator("#jd-preview .rj-img")
-    expect(picture).to_have_attribute(
-        "src", re.compile(r"/rescue/maps/\d+/png/\?detail=2&floor=0$")
-    )
-    page.wait_for_function(
-        "() => { const i = document.querySelector('#jd-preview .rj-img'); return i && i.complete && i.naturalWidth > 0; }"
-    )
+    # the map is drawn as the map editor draws it, not as an empty grid
+    expect(page.locator("#jd-preview svg.rj-img .med-tile").first).to_be_attached()
     page.get_by_role("button", name="Try it").click()
     overlay = page.get_by_role("dialog")
     first = page.evaluate(frame)
@@ -542,16 +536,13 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     snapshot = """root => ({
         tiles: Object.fromEntries([...root.querySelectorAll('.rj-maptile')].map(e => [e.dataset.id || '?', e.getAttribute('style')])),
         frame: [...root.querySelectorAll('.rj-frame-tile')].map(e => e.getAttribute('style')),
-        picture: (root.querySelector('.rj-img') || {}).getAttribute('src'),
+        picture: (root.querySelector('svg.rj-img') || {}).innerHTML,
     })"""
     in_preview = page.locator("#jd-preview .rj-mapwrap").evaluate(snapshot)
     in_try_it = overlay.locator(".rj-mapwrap").evaluate(snapshot)
     assert in_preview["tiles"] and "?" not in in_preview["tiles"]
     assert in_preview == in_try_it
     assert page.locator("#jd-preview .rj-maptile[disabled]").count() == len(in_preview["tiles"])
-    expect(overlay.locator(".rj-img")).to_have_attribute(
-        "src", re.compile(r"/png/\?detail=2&floor=0$")
-    )
 
     overlay.get_by_role(
         "button", name=re.compile("^Map:")

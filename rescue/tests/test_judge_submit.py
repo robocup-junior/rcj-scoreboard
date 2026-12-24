@@ -283,22 +283,6 @@ def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(
     assert world.put({**changed, "generation": 1}).status_code == 200
 
 
-def test_the_map_picture_url_carries_a_version_that_changes_with_the_map(client):
-    from datetime import timedelta
-
-    from rescue.judge import run_part
-    from rescue.models import RescueMap
-
-    world = JudgedRun(client)
-    first = run_part.urls(world.stage, world.run, set())["map_png"]
-    RescueMap.objects.filter(pk=world.map.pk).update(
-        updated_at=world.map.updated_at + timedelta(seconds=5)
-    )
-    world.run.refresh_from_db()
-    assert "?v=" in first
-    assert run_part.urls(world.stage, world.run, set())["map_png"] != first
-
-
 def test_a_no_show_voids_the_signatures_without_deleting_them(client):
     from rescue.run_writes import set_no_show
 

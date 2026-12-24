@@ -410,19 +410,6 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
     place, on the stage's map ``map_pk`` (default: its first)."""
     built = bundle.build(stage, draft=draft, map_pk=map_pk)
     docs = [map_model.load(m) for m in stage.rescue_maps.order_by("pk")]
-    if built["map"]:  # the preview and Try it lay the map builder's picture under the tiles
-        built["map"]["png"] = (
-            reverse(
-                "rescue:stage_map_png",
-                kwargs={
-                    "slug": stage.league.tournament.slug,
-                    "abbrev": stage.league.abbrev,
-                    "pk": stage.pk,
-                    "map_pk": built["map"]["id"],
-                },
-            )
-            + "?detail=2"  # sharp on a tablet, as the judge's page draws it
-        )
     targets = screen.targets_for(stage)
     targets.controls = built["controls"]
     return {

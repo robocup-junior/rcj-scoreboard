@@ -159,6 +159,15 @@ _FIXED_CELLS = {
         "max": [12, 12],
         "def": [8, 9],
     },
+    "rv_map": {
+        "page": "review",
+        "name": "Map",
+        "why": "The run's map as it was scored, read only, so the judge and the captain see where each point came from. The captain's step shows it too. Remove it and it comes back from the list above the preview.",
+        "min": [4, 1],
+        "max": [12, 12],
+        "def": [4, 5],
+        "optional": True,
+    },
     "rv_score": {
         "page": "review",
         "name": "Score and breakdown",
