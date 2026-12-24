@@ -356,8 +356,12 @@ class ElementTypeForm(forms.Form):
             initial[f"effect_{name}"] = bool((doc.get("effects") or {}).get(name))
         for group in self.link_groups:
             for name in group["fields"]:
-                have = values.get(TYPE_KEY) if link.get("input") == group["input"] else None
-                initial[name] = have or self.fields[name].choices[0][0]
+                # a stored "Any" has none picked, so a save asks; a newly linked input has its first
+                initial[name] = (
+                    values.get(TYPE_KEY)
+                    if link.get("input") == group["input"]
+                    else self.fields[name].choices[0][0]
+                )
         return initial
 
     @property

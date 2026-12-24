@@ -46,9 +46,11 @@ def _tile_key(element: dict) -> str:
 
 def element_facts(element_type: dict, element: dict | None) -> dict:
     """What a placement gives the row of the list it feeds, by list field name: every attribute the
-    organizer set that is not a hand field of the type (a hand field never scores) and that the
-    type's options do not decide."""
-    skip = {f["key"] for f in element_type["fields"]} | element_options.decided(element_type)
+    organizer set that is not a hand field of the type (a hand field never scores). Nothing for a
+    type with options: its option says it all, also what is not in the rules."""
+    if element_type.get("options"):
+        return {}
+    skip = {f["key"] for f in element_type["fields"]}
     attrs = (element or {}).get("attrs") or {}
     return {
         k: v for k, v in attrs.items() if k not in skip and isinstance(v, (str, int, float, bool))

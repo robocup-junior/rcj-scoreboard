@@ -183,7 +183,7 @@ def test_a_smiley_row_takes_its_state_from_the_option_and_never_from_an_old_attr
     victim["option"] = "stable"
     (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert (row["type"], row["state"]) == ("smiley", "stable")
-    victim["option"] = "unharmed"  # not in the rules: no state at all
+    victim["option"] = "unharmed"  # not in the rules: no state at all, whatever an attribute says
     (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert "state" not in row
 

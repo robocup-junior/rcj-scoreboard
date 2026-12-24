@@ -230,9 +230,11 @@
     var cell = el("span", { class: "option-picture", "aria-hidden": "true" });
     var src = urls[row.id] || (row.shown === "keep" ? table.kept[row.id] : null);
     table.icons.forEach(function (i) { if (i.key === row.shown) src = i.src; });
+    var own = row.shown === "" ? currentIcon() : null; // the type's icon
+    if (own && own.kind !== "text") src = imageSrc(own, "#111827");
     if (src) cell.appendChild(el("img", { src: src, alt: "" }));
     else if (row.shown === "rings") cell.appendChild(el("span", { class: "option-rings" }));
-    else cell.textContent = row.shown === "text" ? row.text : initials(nameInput && nameInput.value);
+    else cell.textContent = row.shown === "text" ? row.text : own ? own.value : initials(nameInput && nameInput.value);
     return cell;
   }
 
@@ -349,6 +351,7 @@
     if (!cols) return;
     var focus = body.contains(document.activeElement) ? document.activeElement : null;
     var at = focus && {
+      n: focus.closest("[data-option-row]").sectionRowIndex,
       row: focus.closest("[data-option-row]").getAttribute("data-option-row"),
       key: focus.getAttribute("data-key"),
       act: focus.getAttribute("data-act"),
@@ -361,8 +364,14 @@
     body.replaceChildren.apply(body, rows.map(function (row, n) { return line(row, n, cols); }));
     save();
     if (at) {
-      var again = body.querySelector('[data-option-row="' + at.row + '"] ' + (at.key ? '[data-key="' + at.key + '"]' : '[data-act="' + at.act + '"]'));
-      if (again && !again.disabled) again.focus();
+      var same = body.querySelector('[data-option-row="' + at.row + '"]');
+      var again = same && same.querySelector(at.key ? '[data-key="' + at.key + '"]' : '[data-act="' + at.act + '"]');
+      // its button is off now, or its row is gone: stay as near as there is
+      if (!again || again.disabled) {
+        var near = same || body.rows[Math.min(at.n, body.rows.length - 1)];
+        again = near && near.querySelector(same ? "[data-act]:not([disabled])" : '[data-key="name"]');
+      }
+      if (again) again.focus();
     }
   }
 
@@ -385,6 +394,7 @@
   }
   form.addEventListener("change", function (e) {
     if (e.target.name === "link_input") start();
+    else if (/^icon/.test(e.target.name)) draw(); // the rows that show the type's icon
   });
   start();
 })();

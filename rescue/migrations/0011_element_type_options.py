@@ -13,6 +13,7 @@ rebuilding the old form of an edited option list is not possible."""
 import hashlib
 import importlib
 import json
+import re
 
 from django.db import migrations
 
@@ -55,29 +56,37 @@ def content_hash(doc: dict) -> str:
     ).hexdigest()[:16]
 
 
-def _option(id_: str, icon, *, state: str = "", none: bool = False) -> dict:
-    values = {"state": state} if state and state != "unharmed" else {}
-    return {"id": id_, "name": id_.capitalize(), "values": values, "none": none, "icon": icon}
+def _id(state: str) -> str:
+    """A state key (a rule set's: it may hold a space) as an option id."""
+    return re.sub(r"[^A-Za-z0-9._:-]+", "-", state).strip("-._:")[:60] or "option"
 
 
-def _options_of(doc: dict, rings: dict | None) -> list[dict]:
+def _option(name: str, icon, listed: set, *, state: str = "", none: bool = False) -> dict:
+    # "unharmed" is a value only for rules that list it
+    values = {"state": state} if state and (state != "unharmed" or state in listed) else {}
+    return {"id": _id(name), "name": name.capitalize(), "values": values, "none": none, "icon": icon}
+
+
+def _options_of(doc: dict, rings: dict | None, listed: set) -> list[dict]:
     link = doc["link"]
     fixed = link["values"].get("state")
     if rings and rings.get("decides") == "state" and not fixed:
         rule = rings["rings"]
         states = sorted(rule["states"].items(), key=lambda item: -item[1])
-        options = [_option(n, {"kind": "rings", "sum": v}, state=n) for n, v in states]
+        options = [_option(n, {"kind": "rings", "sum": v}, listed, state=n) for n, v in states]
         if other := rule.get("other"):
-            options.append(_option(other, {"kind": "rings", "sum": "other"}, none=True))
+            options.append(_option(other, {"kind": "rings", "sum": "other"}, listed, none=True))
         return options
     if fixed:
-        return [_option(str(fixed), doc["icon"], state=str(fixed))]
+        return [_option(str(fixed), doc["icon"], listed, state=str(fixed))]
     text = (doc["icon"] or {}).get("kind") == "text"
-    return [_option(n, None if text else face, state=n) for n, face in FACES.items()]
+    faces = {**FACES, **{n: None for n in sorted(listed - set(FACES))}}  # states of own rules
+    return [_option(n, None if text else face, listed, state=n) for n, face in faces.items()]
 
 
-def convert_type(doc: dict) -> dict:
-    """The stored type document in the option form (itself when nothing changes)."""
+def convert_type(doc: dict, listed: set = frozenset()) -> dict:
+    """The stored type document in the option form (itself when nothing changes). ``listed``: the
+    victim states of the tournament's own rule sets."""
     if doc.get("league") != "maze" or doc.get("options"):
         return doc
     out = {**doc, "effects": {**doc.get("effects", {}), "ends_stretch": False}}
@@ -90,7 +99,7 @@ def convert_type(doc: dict) -> dict:
     )
     if not victims:
         return out
-    out["options"] = _options_of(doc, rings)
+    out["options"] = _options_of(doc, rings, listed)
     out["link"] = {**link, "values": {k: v for k, v in link["values"].items() if k != "state"}}
     out["fields"] = [{k: v for k, v in f.items() if k != "decides"} for f in doc.get("fields", [])]
     return out
@@ -106,13 +115,28 @@ def _picked(old: dict, options: list[dict], attrs: dict) -> str:
         if isinstance(pattern, list) and all(c in rule["colours"] for c in pattern):
             total = sum(rule["colours"][c] for c in pattern)
             wanted = next((n for n, v in rule["states"].items() if v == total), rule.get("other"))
-    if wanted in ids:
-        return wanted
+    if isinstance(wanted, str) and _id(wanted) in ids:
+        return _id(wanted)
     # no state said: it gave none
     return "unharmed" if "unharmed" in ids else ids[0]
 
 
-def convert_map(definition, hashes: dict[str, str]):
+def listed_states(definition) -> set:
+    """The keys of the "state" choice field of a rule graph's victims list."""
+    try:
+        return {
+            option["key"]
+            for node in definition["nodes"]
+            if node.get("id") == "in_victims"
+            for field in node["settings"]["fields"]
+            if field["key"] == "state"
+            for option in field["options"]
+        }
+    except KeyError, TypeError, AttributeError:
+        return set()
+
+
+def convert_map(definition, hashes: dict[str, str], listed: set = frozenset()):
     """``definition`` with its types converted and each placement of one naming its option, or None
     when nothing changes. ``hashes``: the old hash of a source type to its new one."""
     if not isinstance(definition, dict) or not isinstance(definition.get("types"), list):
@@ -120,7 +144,7 @@ def convert_map(definition, hashes: dict[str, str]):
     types, converted = [], {}
     for old in definition["types"]:
         try:
-            new = convert_type(old)
+            new = convert_type(old, listed)
         except KeyError, TypeError, AttributeError:  # not a readable type: the map never opened
             new = old
         if new != old:
@@ -151,33 +175,45 @@ def to_options(apps, schema_editor):
     for doc in (d for rows in seeds.values() for d in rows):
         key = (doc["league"], doc["group"], doc["name"])
         bundled[key] = [doc, {**doc, **SINCE_0005.get((doc["league"], doc["id"]), {})}]
-    hashes: dict[str, str] = {}
-    rows = list(Type.objects.select_related("stage__league").order_by("id"))
+    #: tournament id -> the victim states of its own rule sets
+    states: dict[int, set] = {}
+    RuleSet = apps.get_model("rescue", "RescueRuleSet")
+    for tournament_id, graph in RuleSet.objects.filter(tournament__isnull=False).values_list(
+        "tournament_id", "definition"
+    ):
+        states.setdefault(tournament_id, set()).update(listed_states(graph))
+    #: (tournament id, None for the library) -> old hash of a type to its new one
+    hashes: dict[int | None, dict[str, str]] = {None: {}}
+    rows = list(Type.objects.select_related("stage__league").order_by("stage_id", "id"))
+    rows.sort(key=lambda r: r.stage_id is not None)  # the library first
     changed: dict[int, int] = {}
     for row in rows:
         old = row.document
+        tournament_id = None if row.stage_id is None else row.stage.league.tournament_id
         if row.stage_id is None:
             shipped = bundled.get((row.league, row.group, row.name))
             row.edited = row.edited or (shipped is not None and old not in shipped)
-        new = convert_type(old)
+        else:  # "changed here" compares with the library's hash
+            row.source_hash = hashes[None].get(row.source_hash, row.source_hash)
+        new = convert_type(old, states.get(tournament_id, set()))
         if new != old:
-            hashes[content_hash(old)] = content_hash(new)
+            hashes.setdefault(tournament_id, {})[content_hash(old)] = content_hash(new)
             row.document = new
-            if row.stage_id is not None:
-                changed[row.stage.league.tournament_id] = (
-                    changed.get(row.stage.league.tournament_id, 0) + 1
-                )
-    for row in rows:
-        row.source_hash = hashes.get(row.source_hash, row.source_hash)
+            if tournament_id is not None:
+                changed[tournament_id] = changed.get(tournament_id, 0) + 1
     Type.objects.bulk_update(rows, ["document", "source_hash", "edited"])
     maps: dict[int, int] = {}
     for map_row in RescueMap.objects.select_related("stage__league").iterator():
-        definition = convert_map(map_row.definition, hashes)
+        tournament_id = map_row.stage.league.tournament_id
+        definition = convert_map(
+            map_row.definition,
+            {**hashes[None], **hashes.get(tournament_id, {})},
+            states.get(tournament_id, set()),
+        )
         if definition is None:
             continue
         map_row.definition = definition
         map_row.save(update_fields=["definition"])
-        tournament_id = map_row.stage.league.tournament_id
         maps[tournament_id] = maps.get(tournament_id, 0) + 1
     for tournament_id in sorted({*changed, *maps}):
         text = f"{changed.get(tournament_id, 0)} types, {maps.get(tournament_id, 0)} maps"

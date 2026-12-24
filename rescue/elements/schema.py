@@ -83,6 +83,7 @@ ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
 
 MAX_TEXT, MAX_LIST, MAX_FIELDS = 200, 64, 24
+MAX_RINGS, MAX_RING_COLOURS = 6, 6
 #: A map holds a copy of every type of its stage, and a save carries about 2.6 MB.
 MAX_OPTION_ICONS = 128 * 1024
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
@@ -252,11 +253,15 @@ def _rings(value, where):
         raise ElementTypeError(f"{where}: rings need colours and states to read a state from.")
     colours = {str(k): int(_number(v, where)) for k, v in value["colours"].items()}
     states = {str(k): int(_number(v, where)) for k, v in value["states"].items()}
+    count = int(_number(value.get("count", 5), where))
+    # a builder page lists every pattern: colours ** count of them
+    if not 0 < count <= MAX_RINGS or len(colours) > MAX_RING_COLOURS:
+        raise ElementTypeError(f"{where}: at most {MAX_RINGS} rings of {MAX_RING_COLOURS} colours.")
     return {
         "colours": colours,
         "states": states,
         "other": _text(value.get("other", ""), f"{where}: other", empty=True),
-        "count": int(_number(value.get("count", 5), where)),
+        "count": count,
     }
 
 

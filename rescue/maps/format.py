@@ -378,7 +378,8 @@ def _elements(data, size, types, holes):
         reset = {
             key: value
             for key, value in _attrs(raw.get("reset"), f"Element {id_}: reset").items()
-            if (element.get("option") if key == "option" else element["attrs"].get(key)) == value
+            if (key != "option" or "option" in element)
+            and (element.get("option") if key == "option" else element["attrs"].get(key)) == value
         }
         if reset:
             element["reset"] = reset

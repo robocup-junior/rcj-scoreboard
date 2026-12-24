@@ -2,8 +2,8 @@
  * What an info card shows (rescue_editor_cards.js holds the cards): the panel of a clicked element,
  * tile or block, drawn from the type's fields. An element shows its
  * type, its options with their pictures (the rings of a cognitive target under them), where it sits
- * (with the turn buttons for a wall or corner), the linked rule set input's map-side fields that no
- * option gives (they appear on their own; a field the link fixes is hidden; `tile` is computed and
+ * (with the turn buttons for a wall or corner), the linked rule set input's map-side fields when it
+ * has no options (they appear on their own; a field the link fixes is hidden; `tile` is computed and
  * read only) and the type's fields (how many; those of older types). Effects come from the type,
  * never from a name. A selected tile shows what is
  * on it, why it is linear or floating (Maze) and its design (Line); a block shows what it holds.
@@ -44,14 +44,15 @@
   function fieldsOf(ed, type) {
     const own = type.fields.filter((f) => f.kind !== "rings" || !D.ringRule(type));
     const have = new Set(type.fields.map((f) => f.key));
-    (type.options || []).forEach((o) => Object.keys(o.values).forEach((k) => have.add(k)));
+    const options = (type.options || []).length > 0;
     const out = own.map((f) => ({ field: f, source: "hand" }));
     const link = type.link;
     const input = link && ed.env.inputs && ed.env.inputs[link.input];
     if (input) {
       input.fields.forEach((f) => {
         if (have.has(f.key) || (link.values && f.key in link.values)) return;
-        if (f.source === "map") out.push({ field: f, source: "input" });
+        // the map side of a type with options is what its option says, even "not in the rules"
+        if (f.source === "map" && !options) out.push({ field: f, source: "input" });
         else if (f.source === "computed") out.push({ field: f, source: "computed" });
       });
     }

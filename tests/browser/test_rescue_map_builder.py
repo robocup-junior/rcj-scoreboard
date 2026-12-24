@@ -319,6 +319,7 @@ def test_victims_sit_on_walls_and_their_cards_offer_the_options(host_page, smoke
     page.locator(f'.rings-swatch[data-colour="{colour}"]').click()
     rings = target()["attrs"]["rings"]
     assert rings[0] == colour and target()["option"] == rings_state(rings, RINGS)
+    expect(page.locator(f'.rings-swatch[data-colour="{colour}"]')).to_be_focused()
     expect(page.locator(f'.med-card [data-option="{target()["option"]}"]')).to_have_attribute(
         "aria-pressed", "true"
     )

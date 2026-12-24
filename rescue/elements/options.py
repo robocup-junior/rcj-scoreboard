@@ -23,11 +23,6 @@ def option_of(element_type: dict, element: dict | None) -> dict | None:
     return next((o for o in options if o["id"] == named), options[0] if options else None)
 
 
-def decided(element_type: dict) -> set[str]:
-    """The list fields the type's options give: no placement attribute may say otherwise."""
-    return {key for o in element_type.get("options") or () for key in o["values"]}
-
-
 def has_rings(option: dict | None) -> bool:
     return bool(option and option["icon"] and option["icon"]["kind"] == "rings")
 

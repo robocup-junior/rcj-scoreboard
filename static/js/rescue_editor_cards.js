@@ -46,6 +46,8 @@
       // a picked option or ring colour keeps the keyboard's place
       const picked = focus && ["data-option", "data-ring", "data-colour"].find((a) => focus.hasAttribute(a));
       const button = picked && "[" + picked + '="' + focus.getAttribute(picked) + '"]';
+      // a colour swatch shows only while its ring is picked: pick it again after the redraw
+      const ring = picked === "data-colour" && c.body.querySelector('.rings-ring[aria-pressed="true"]')?.getAttribute("data-ring");
       const title = body.querySelector(".inspector-title");
       c.title.replaceChildren(title || "");
       c.body.replaceChildren(body);
@@ -54,6 +56,7 @@
         const again = c.body.querySelector('input[aria-label="' + keep.name + '"]');
         if (again) { again.focus(); try { again.setSelectionRange(keep.at, keep.at); } catch (e) { /* a number box has no caret */ } }
       }
+      if (ring) c.body.querySelector('.rings-ring[data-ring="' + ring + '"]')?.click();
       if (button) c.body.querySelector(button)?.focus();
       return true;
     }

@@ -106,6 +106,24 @@ def content_hash_of(doc):
     return importlib.import_module("rescue.migrations.0011_element_type_options").content_hash(doc)
 
 
+@pytest.mark.django_db(transaction=False)
+def test_states_of_a_tournaments_own_rules_keep_what_they_gave():
+    migration = importlib.import_module("rescue.migrations.0011_element_type_options")
+    doc = migration.convert_type(old_type("smiley"), {"harmed", "very bad", "unharmed"})
+    assert validate_type(doc)["options"]
+    assert {o["id"]: o["values"].get("state") for o in doc["options"]} == {
+        "harmed": "harmed",
+        "stable": "stable",
+        "unharmed": "unharmed",
+        "very-bad": "very bad",
+    }
+    placed = {"id": "v", "type": "smiley", "tile": [0, 0, 0], "attrs": {"state": "very bad"}}
+    (element,) = migration.convert_map(
+        {"types": [old_type("smiley")], "elements": [placed]}, {}, {"very bad"}
+    )["elements"]
+    assert element["option"] == "very-bad"
+
+
 def test_it_runs_on_an_empty_database():
     leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
     try:
