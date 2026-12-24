@@ -410,7 +410,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "url": "nothing-here/",
         "league": "line",  # the league of a new site element type
         "language": "de",  # script_catalog
-            "version": "1",
+        "version": "1",
     }
     values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":
