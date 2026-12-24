@@ -127,19 +127,6 @@ def _act_text(d: _Doc, a: dict) -> str:
     return "?"
 
 
-def _upstream_answers(flow: dict, node_id: str, ix: dict, seen=None, out=None) -> set[str]:
-    seen = seen if seen is not None else set()
-    out = out if out is not None else set()
-    if node_id in seen:
-        return out
-    seen.add(node_id)
-    for n in flows.ins(flow, node_id, ix):
-        if n["type"] == "src" and n["key"] == "answer" and n.get("block"):
-            out.add(n["block"])
-        _upstream_answers(flow, n["id"], ix, seen, out)
-    return out
-
-
 def _has_cycle(flow: dict) -> bool:
     out: dict[str, list[str]] = {}
     for link in flow["links"]:
@@ -292,7 +279,7 @@ def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str,
         if "input" not in link and "element_type" not in link:
             yield LEVEL_MUST, f"“{name}”: {d.blocks[tgt[2:]]['label']} is linked to no rule input."
     if d.linked:
-        for block_id in sorted(_upstream_answers(flow, n["id"], ix)):
+        for block_id in sorted(flows.upstream_answers(flow, n["id"], ix)):
             block = d.blocks.get(block_id)
             if block and not (block["kind"] == "yesno" and "control" in (block["link"] or {})):
                 yield (
@@ -306,32 +293,36 @@ def _placed_switch_checks(d: _Doc) -> list[dict]:
     """A group a switch draws in a shown group's tile needs no tile of its own, and one it has does harm."""
     placed = flows.placed_groups(d.doc)
     found: dict[str, dict] = {}
-    for source in d.groups:
-        for act in flows.acts(d.doc["flows"][source], "switch"):
-            target = (act["tgt"] or "")[2:]
-            host = flows.root_slot(d.doc, source, placed)
-            if target not in placed or target == host or host in found:  # a pair: one is enough
-                continue
-            if not flows.run_shows(d.doc, host):
-                continue
-            page, device = next(
-                (page, device)
-                for page, devices in d.doc["layouts"].items()
-                for device, arr in devices.items()
-                if any(t["ref"] == f"g:{target}" for t in arr)
-            )
-            name = d.groups[target]["label"] or target
-            host_name = d.groups[host]["label"] or host
-            advice = (
-                "the judge can see it twice. Remove the switch, or both its tile and its Run flow step."
-                if flows.run_shows(d.doc, target)
-                else "its own tile never shows, and its answers are kept once per run. Remove its tile."
-            )
-            found[target] = {
-                "level": LEVEL_TODO,
-                "text": f"{name} is placed and also replaces {host_name} via a switch: {advice}",
-                "sel": f"tile:g:{target}@{device}/{page}",
-            }
+    switches = [
+        (flows.root_slot(d.doc, source, placed), (act["tgt"] or "")[2:])
+        for source in d.groups
+        for act in flows.acts(d.doc["flows"][source], "switch")
+    ]
+    if run_host := flows.run_host(d.doc, placed):
+        switches += [(run_host, target) for target in flows.run_switches(d.doc)]
+    for host, target in switches:
+        if target not in placed or target == host or host in found:  # a pair: one is enough
+            continue
+        if not flows.run_shows(d.doc, host):
+            continue
+        page, device = next(
+            (page, device)
+            for page, devices in d.doc["layouts"].items()
+            for device, arr in devices.items()
+            if any(t["ref"] == f"g:{target}" for t in arr)
+        )
+        name = d.groups[target]["label"] or target
+        host_name = d.groups[host]["label"] or host
+        advice = (
+            "the judge can see it twice. Remove the switch, or both its tile and its Run flow step."
+            if flows.run_shows(d.doc, target)
+            else "its own tile never shows, and its answers are kept once per run. Remove its tile."
+        )
+        found[target] = {
+            "level": LEVEL_TODO,
+            "text": f"{name} is placed and also replaces {host_name} via a switch: {advice}",
+            "sel": f"tile:g:{target}@{device}/{page}",
+        }
     return list(found.values())
 
 

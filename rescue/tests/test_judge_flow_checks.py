@@ -504,3 +504,19 @@ def test_a_group_the_map_switches_in_counts_its_blocks_as_reached():
     flow["links"] = [link for link in flow["links"] if link["to"] != "s1"]
     wire(doc, "sc_stretch", "zy", "s1")
     assert {"in_order", "in_exit"} <= screen.placed_blocks(screen.read(doc))
+
+
+def test_a_run_flow_switch_on_a_map_fact_takes_the_tile_of_the_group_the_run_flow_shows():
+    doc, _ = _switched_zone(placed=False)
+    doc["flows"]["sc_stretch"]["links"] = [
+        link for link in doc["flows"]["sc_stretch"]["links"] if link["to"] != "s1"
+    ]
+    add_node(doc, "run", id="z", type="src", key="m_zone")
+    add_node(doc, "run", id="zy", type="cond", val="yes")
+    add_node(doc, "run", id="s2", type="act", do="switch", tgt="g:sc_last", scope="tile")
+    wire(doc, "run", "z", "zy")
+    wire(doc, "run", "zy", "s2")
+    doc = screen.read(doc)
+    assert flows.root_slot(doc, "sc_last") == "sc_stretch"
+    assert flows.repeat_of(doc, "sc_last") == "stretch" and "sc_last" in flows.shown_groups(doc)
+    assert {"in_order", "in_exit"} <= screen.placed_blocks(doc)

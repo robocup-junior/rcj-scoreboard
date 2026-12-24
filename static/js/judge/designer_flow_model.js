@@ -76,6 +76,17 @@
     return out;
   }
 
+  // A Run-flow switch to `gid` that reads no answer takes the tile of the first placed group the Run flow
+  // shows (flow_eval.js runHost).
+  function runHost(doc, gid, placed) {
+    var rf = flowOf(doc, "run");
+    function fed(id) { return rf.links.filter(function (l) { return l.to === id; }).map(function (l) { return rf.nodes.find(function (n) { return n.id === l.from; }); }); }
+    function reads(id, seen) { return !seen[id] && (seen[id] = true) && fed(id).some(function (n) { return (n.type === "src" && n.key === "answer" && n.block) || reads(n.id, seen); }); }
+    if (!rf.nodes.some(function (n) { return n.type === "act" && n.do === "switch" && n.tgt === "g:" + gid && fed(n.id).length && !reads(n.id, {}); })) return null;
+    var show = rf.nodes.find(function (n) { return n.type === "act" && n.do === "show" && placed[(n.tgt || "").slice(2)] && fed(n.id).length; });
+    return show ? show.tgt.slice(2) : null;
+  }
+
   // The group whose tile `gid` is drawn in: itself when it has a tile, else the group whose flow
   // switches to it (a group reached only by a switch takes that group's place).
   function rootSlot(doc, gid, depth) {
@@ -86,7 +97,7 @@
       f = doc.flows[keys[i]];
       if (keys[i] !== "run" && f.nodes.some(function (n) { return n.type === "act" && n.do === "switch" && n.tgt === "g:" + gid; })) return rootSlot(doc, keys[i], (depth || 0) + 1);
     }
-    return gid;
+    return runHost(doc, gid, placed) || gid;
   }
 
   function showActs(doc, gid) {

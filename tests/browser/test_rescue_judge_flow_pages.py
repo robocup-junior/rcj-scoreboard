@@ -130,21 +130,26 @@ def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
 
 
 def test_a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(page, judged):
+    """As an organizer wires it in the Run flow: the Stretch group outside the zone, on a zone
+    stretch a switch to the zone's group, which has no tile."""
+
     def change(bundle):
-        no_advance(bundle)
         bundle["map"]["rounds"][0]["zone"], bundle["map"]["rounds"][1]["zone"] = False, True
-        run = bundle["screen"]["flows"]["run"]
-        run["links"] = [x for x in run["links"] if x["to"] != "r5"]  # no tile step of its own
         for devices in bundle["screen"]["layouts"].values():
             for arr in devices.values():
                 arr[:] = [t for t in arr if t["ref"] != "g:sc_last"]
-        flow = bundle["screen"]["flows"]["sc_stretch"]
-        flow["nodes"] += [
+        run = bundle["screen"]["flows"]["run"]
+        run["nodes"] = [
             {"id": "z", "type": "src", "key": "m_zone", "x": 0, "y": 0},
-            {"id": "zy", "type": "cond", "val": "yes", "x": 0, "y": 0},
+            {"id": "no", "type": "cond", "val": "no", "x": 0, "y": 0},
+            {"id": "yes", "type": "cond", "val": "yes", "x": 0, "y": 0},
+            {"id": "show", "type": "act", "do": "show", "tgt": "g:sc_stretch", "x": 0, "y": 0},
+            {"id": "sw", "type": "act", "do": "switch", "tgt": "g:sc_last", "x": 0, "y": 0},
         ]
-        flow["links"].append({"from": "z", "to": "zy"})
-        add_act(bundle, "sc_stretch", "zy", do="switch", tgt="g:sc_last", scope="tile")
+        run["links"] = [
+            {"from": a, "to": b}
+            for a, b in [("z", "no"), ("z", "yes"), ("no", "show"), ("yes", "sw")]
+        ]
 
     with_flows(page, change)
     judged.started(FRESH)
@@ -152,7 +157,7 @@ def test_a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(
     victims = page.get_by_text("Victims in the order rescued")
     expect(page.get_by_role("button", name="Yes, reached")).to_be_visible()
     expect(victims).to_have_count(0)
-    page.get_by_role("button", name=re.compile("Stretch 2")).click()
+    page.get_by_role("button", name="Yes, reached").click()  # on to the zone's stretch
     expect(victims).to_be_visible()
     expect(page.locator(".rj-switched")).to_have_count(0)  # nothing to go back from
 

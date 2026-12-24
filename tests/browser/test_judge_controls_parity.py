@@ -117,6 +117,17 @@ FLOW_DOCS = {
             "b": {"nodes": [], "links": []},
         },
     ),
+    "a Run-flow switch on a map fact takes the shown group's place": doc_of(
+        [
+            LOOP,
+            node("s", "act", do="show", tgt="g:a"),
+            node("z", "src", key="m_zone"),
+            node("w", "act", do="switch", tgt="g:b"),
+        ],
+        [{"from": "l", "to": "s"}, {"from": "z", "to": "w"}],
+        groups=("a", "b"),
+        flows={"a": {"nodes": [], "links": []}, "b": {"nodes": [], "links": []}},
+    ),
 }
 
 

@@ -166,6 +166,18 @@
     return out;
   };
 
+  // A switch that reads no answer and no button: it reads map and run facts only, so it is state.
+  const isState = (f, n) => n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:") && !upBlocks(f, n.id).size;
+  const runSwitches = (b) => { const run = flowOf(b, "run"); return (run.nodes || []).filter((n) => isState(run, n) && ins(run, n.id).length); };
+
+  // The group whose tile a Run-flow switch takes: the first one the Run flow shows that has a tile (or null).
+  // Python: flows.run_host.
+  function runHost(b) {
+    const run = flowOf(b, "run"), placed = placedGroups(b);
+    const act = (run.nodes || []).find((n) => n.type === "act" && n.do === "show" && (n.tgt || "").startsWith("g:") && placed.has(n.tgt.slice(2)) && ins(run, n.id).length);
+    return act ? act.tgt.slice(2) : null;
+  }
+
   // The group whose tile `gid` is drawn in: itself when it has a tile, else the group whose flow switches to
   // it (a group reached only by a switch takes that group's place). Python: flows.root_slot.
   function slotOf(b, gid, depth) {
@@ -174,7 +186,7 @@
     for (const [key, f] of Object.entries(flowsOf(b))) {
       if (key !== "run" && (f.nodes || []).some((n) => n.type === "act" && n.do === "switch" && n.tgt === `g:${gid}`)) return slotOf(b, key, depth + 1);
     }
-    return gid;
+    return runSwitches(b).some((n) => n.tgt === `g:${gid}`) ? runHost(b) || gid : gid;
   }
 
   // The Run flow's connected show actions for the group. Python: flows.run_shows.
@@ -200,7 +212,9 @@
   function runShows(b, s, gid, c) {
     const slot = slotOf(b, gid);
     const run = flowOf(b, "run");
-    const shown = showActs(b, slot).some((a) => active(b, s, run, a, c));
+    // on a stretch or tile a Run-flow switch holds, the host's tile is drawn too, for the switched-in group
+    const shown = showActs(b, slot).some((a) => active(b, s, run, a, c))
+      || (slot === runHost(b) && runSwitches(b).some((n) => active(b, s, run, n, c)));
     if (!shown) return false;
     return !allActs(b).some(({ f, act }) => act.do === "hide" && act.tgt === `g:${slot}` && active(b, s, f, act, c));
   }
@@ -215,8 +229,9 @@
     while (!seen.has(at)) {
       seen.add(at);
       const f = flowOf(b, at);
-      const act = (f.nodes || []).find((n) => n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:")
-        && M().group(b, n.tgt.slice(2)) && !upBlocks(f, n.id).size && active(b, s, f, n, c));
+      const holds = (flow) => (n) => isState(flow, n) && M().group(b, n.tgt.slice(2)) && active(b, s, flow, n, c);
+      const act = (f.nodes || []).find(holds(f))
+        || (at === slot && slot === runHost(b) ? runSwitches(b).find(holds(flowOf(b, "run"))) : undefined);
       if (!act) break;
       at = act.tgt.slice(2);
     }
@@ -235,8 +250,9 @@
   function sharers(b, slot) {
     if (!placedGroups(b).has(slot)) return [];
     const seen = new Set([slot]), queue = [slot];
+    const fromRun = slot === runHost(b) ? runSwitches(b) : [];
     for (let i = 0; i < queue.length; i++) {
-      (flowOf(b, queue[i]).nodes || []).forEach((n) => {
+      [...(flowOf(b, queue[i]).nodes || []), ...(i ? [] : fromRun)].forEach((n) => {
         const to = n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:") ? n.tgt.slice(2) : null;
         if (to && !seen.has(to) && M().group(b, to)) { seen.add(to); queue.push(to); }
       });

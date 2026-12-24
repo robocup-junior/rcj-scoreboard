@@ -329,6 +329,47 @@ def placed_groups(doc: dict) -> set[str]:
     }
 
 
+def upstream_answers(flow: dict, node_id: str, ix: dict, seen: set | None = None) -> set[str]:
+    """The blocks whose answer feeds ``node_id``, through however many nodes."""
+    seen = seen if seen is not None else set()
+    if node_id in seen:
+        return set()
+    seen.add(node_id)
+    found = set()
+    for n in ins(flow, node_id, ix):
+        if n["type"] == "src" and n["key"] == "answer" and n.get("block"):
+            found.add(n["block"])
+        found |= upstream_answers(flow, n["id"], ix, seen)
+    return found
+
+
+def run_host(doc: dict, placed: set) -> str | None:
+    """The group whose tile a Run-flow switch takes: the first one the Run flow shows that has a
+    tile."""
+    run = doc["flows"][RUN]
+    if not acts(run, "switch"):
+        return None
+    ix = in_index(run)
+    shown = (a["tgt"][2:] for a in acts(run, "show") if ins(run, a["id"], ix))
+    return next((g for g in shown if g in placed), None)
+
+
+def run_switches(doc: dict) -> set[str]:
+    """The groups a Run-flow switch on map and run facts draws (one that reads an answer has no tile
+    to act in)."""
+    run = doc["flows"][RUN]
+    if not acts(run, "switch"):
+        return set()
+    ix = in_index(run)
+    return {
+        a["tgt"][2:]
+        for a in acts(run, "switch")
+        if (a["tgt"] or "")[:2] == "g:"
+        and ins(run, a["id"], ix)
+        and not upstream_answers(run, a["id"], ix)
+    }
+
+
 def root_slot(doc: dict, group_id: str, placed: set | None = None, depth: int = 0) -> str:
     """The group whose tile ``group_id`` is drawn in: itself when it has a tile, else the group
     whose flow switches to it (a group reached only by a switch takes its place)."""
@@ -338,6 +379,8 @@ def root_slot(doc: dict, group_id: str, placed: set | None = None, depth: int = 
     for key, flow in doc["flows"].items():
         if key != RUN and acts(flow, "switch", f"g:{group_id}"):
             return root_slot(doc, key, placed, depth + 1)
+    if acts(doc["flows"][RUN], "switch", f"g:{group_id}") and group_id in run_switches(doc):
+        return run_host(doc, placed) or group_id
     return group_id
 
 
@@ -374,7 +417,8 @@ def repeats(doc: dict) -> dict[str, str | None]:
 
 
 def shown_groups(doc: dict) -> set[str]:
-    """The groups some connected Run flow action shows, and those reached from them by a switch."""
+    """The groups some connected Run flow action shows, and those reached from them by a switch (or
+    by a Run-flow switch on map and run facts)."""
     run = doc["flows"][RUN]
     ix = in_index(run)
     shown = {
@@ -382,6 +426,8 @@ def shown_groups(doc: dict) -> set[str]:
         for a in acts(run, "show")
         if (a["tgt"] or "")[:2] == "g:" and ins(run, a["id"], ix)
     }
+    if run_host(doc, placed_groups(doc)):
+        shown |= run_switches(doc)
     grew = True
     while grew:
         grew = False
