@@ -334,12 +334,17 @@ def test_taking_the_captains_signature_back_voids_it_logs_it_and_the_captain_sig
         RunSignature.objects.create(run=world.run, role=captain, signed_at=timezone.now())
 
 
-def test_a_hand_scored_run_keeps_its_score_through_review_signing_and_submit(client):
-    """Line Entry reads no run time, so nothing but this stops Submit scoring the blank log."""
+@pytest.mark.parametrize(
+    "rules", ["Rescue Line Entry 2026", "Rescue Line 2026"]
+)  # no time / a Time
+def test_a_hand_scored_run_keeps_its_score_through_review_signing_and_submit(client, rules):
+    """The score staff typed stands: Submit neither scores the empty log nor asks for a run time."""
     world = JudgedRun(client, status=RescueRun.Status.SCORED, score=120, raw_score=120)
-    use_rule_set(world.stage, "Rescue Line Entry 2026")
+    use_rule_set(world.stage, rules)
     blank = {"v": 2}
-    checked = {"v": 2, "start": {"checks": {"name": "ok"}}}
+    # checks confirmed, then a tap taken back with Undo: the containers it leaves are no entry
+    checked = {"v": 2, "start": {"checks": {"name": "ok"}}, "controls": {"reached": {}}}
+    checked["inputs"] = {"in_stretches": {"cp:1": {}}}
     assert world.put(checked).status_code == 200
     preview = world.post("preview", {"log": checked}).json()
     assert preview["score"] == 120 and "stored" not in preview

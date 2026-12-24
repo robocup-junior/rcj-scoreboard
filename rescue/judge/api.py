@@ -113,7 +113,8 @@ class JudgePreviewView(JudgeJsonView):
         fields = compute_from_inputs(run, log)
         if run.status == RescueRun.Status.PENDING:  # nothing scores before the judge's Advance
             return self.ok(score=0, raw_score=0, time_seconds=None, breakdown=[])
-        replaced = run.status == RescueRun.Status.SCORED and fields["score"] != run.score
+        kept = run.status == RescueRun.Status.SCORED or flow.current(run).get("hand_scored")
+        replaced = kept and fields["score"] != run.score
         return self.ok(
             **({"stored": run.score} if replaced else {}),
             score=fields["score"],
@@ -162,7 +163,10 @@ class JudgeSignView(JudgeJsonView):
         body = self.body()
         run = self.locked_run()
         flow.require_started(run)
-        flow.require_time(run, flow.current(run))
+        log = flow.current(run)
+        # a hand-typed score has its time on the run, not in the log
+        if not flow.hand_scored(run, log, bundle.flow_inputs(self.judge_stage)):
+            flow.require_time(run, log)
         signing.sign(run, body)
         return self.ok(signatures=signing.dump_all(run))
 

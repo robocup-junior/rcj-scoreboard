@@ -293,7 +293,7 @@
     const entry = rowEntry(s, row);
     if (fields.kind === "ticks") return { done: entry === true, values: {}, bounds: {} };
     const e = entry && typeof entry === "object" ? entry : {};
-    const values = {}, bounds = {};
+    const values = {}, bounds = {}, adds = {};
     fields.numbers.forEach((f) => {
       const limit = { min: f.min == null ? 0 : Math.max(f.min, 0), max: f.max == null ? null : f.max };
       let v = typeof e[f.key] === "number" ? e[f.key] : 0;
@@ -301,15 +301,17 @@
       if (fx && fx.set != null) {
         v = fx.set;
         limit.min = limit.max = v;
-      } else if (fx && fx.atLeast != null) {
+      } else if (fx && (fx.atLeast != null || fx.add)) {
+        const floor = resolveEntry(fx, limit.min, limit);
         v = resolveEntry(fx, v, limit);
-        if (v <= fx.atLeast) limit.min = v;
+        if (v <= floor) limit.min = v;
+        adds[f.key] = fx.add;
       }
       values[f.key] = v;
       bounds[f.key] = limit;
     });
     const counted = fields.numbers.some((f) => values[f.key] > 0);
-    return { done: fields.tick ? e[fields.tick] === true : counted, values, bounds };
+    return { done: fields.tick ? e[fields.tick] === true : counted, values, bounds, adds };
   }
 
   // Tapping a row: toggles its tick; a row with only numbers (a blue tile) just gets selected.
@@ -338,7 +340,8 @@
     if (next === now) return null;
     return {
       label: `${name}: ${f.label.toLowerCase()} ${next}`,
-      edits: [{ path: ["inputs", row.input, row.id, key], to: next }],
+      // the judge's own number: what an "add" rule puts on top is not stored
+      edits: [{ path: ["inputs", row.input, row.id, key], to: next - (st.adds[key] || 0) }],
     };
   }
 

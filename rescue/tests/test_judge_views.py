@@ -220,7 +220,7 @@ def test_the_preview_scores_the_log_and_stores_nothing(client):
     assert world.post("preview", {"log": LOG}).json()["score"] != 120
     assert (
         world.post(
-            "preview", {"log": {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}}}
+            "preview", {"log": {"v": 2, "inputs": {"in_stretches": {"cp:9": {"lop": 1}}}}}
         ).status_code
         == 400
     )

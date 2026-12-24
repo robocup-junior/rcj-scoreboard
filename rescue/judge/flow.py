@@ -18,7 +18,7 @@ from rescue.inspection_gate import KIND
 from rescue.judge import log as judge_log
 from rescue.judge import points, signing
 from rescue.judge.models import RunSignature
-from rescue.judge.values import fitting
+from rescue.judge.values import entered, fitting
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.service import compute_from_inputs, rule_set_for, wanted_variant
@@ -81,9 +81,21 @@ def changes_scores(old: dict, new: dict) -> bool:
 def hand_scored(run, log: dict, flow_inputs) -> bool:
     """A Scored run the judge entered nothing for, neither stored nor in ``log`` (staff typed the
     score, or an older judge page left it): the stored result stands, on Review and on Submit."""
-    return run.status == RescueRun.Status.SCORED and not any(
-        set(side["inputs"]) - set(flow_inputs) or side["controls"] or side["clock"]
-        for side in (current(run), log)
+    stored = current(run)
+    # Reopen makes a hand-scored run Running; it stands until the judge enters something.
+    scored = run.status == RescueRun.Status.SCORED or (
+        run.status == RescueRun.Status.RUNNING and stored.get("hand_scored")
+    )
+    return bool(scored) and not any(_has_entries(side, flow_inputs) for side in (stored, log))
+
+
+def _has_entries(side: dict, flow_inputs) -> bool:
+    """Whether the judge entered anything in the log ``side``: what an Undo leaves (empty
+    containers) is nothing; No is an answer."""
+    return bool(
+        any(entered(v) for k, v in side["inputs"].items() if k not in flow_inputs)
+        or any(a is not None for rows in side["controls"].values() for a in rows.values())
+        or side["clock"]
     )
 
 
@@ -300,11 +312,11 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
         raise JudgeError("signatures_missing", "The captain has not answered or signed yet.")
     old = current(run)
     cleaned = _with_flow_inputs(run, old, judge_log.clean(raw), flow_inputs)
-    require_time(run, cleaned)
     fields = {}
     if hand_scored(run, cleaned, flow_inputs):  # score, time and rules version stay as they are
         log = {**old, **cleaned, "hand_scored": True}
     else:
+        require_time(run, cleaned)
         if changes_scores(old, cleaned):
             raise JudgeError(
                 "captain_signed",

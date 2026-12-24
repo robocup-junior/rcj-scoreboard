@@ -505,7 +505,13 @@ def plan(
                 )
             sib.layout, sib.changed = changed, True
     for key, node_id in was.keys() - now.keys():  # deleted in this stage's draft: gone for all
-        entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]
+        # and the rule no flow made in its place (the rules were reset under it)
+        slots = [slot(r) for r in made_before.get((key, node_id), [])]
+        entries = [
+            e
+            for e in entries
+            if not (owns(e[0]["id"], key, node_id) or (e[1] is None and slot(e[0]) in slots))
+        ]
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
             if flow and any(n["id"] == node_id for n in flow["nodes"]):

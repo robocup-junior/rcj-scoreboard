@@ -73,7 +73,9 @@
       try {
         const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
         if (run.status === "pending" && kept && kept.acked > served) root.sessionStorage.removeItem(key);
-        else if (kept && kept.v === 2 && lastSeq(kept.events || []) >= served) start = normalise(kept);
+        // only a copy that starts with every event the server has: another tablet's entry at the same
+        // number would else be shown over, and "Saved" said of an entry the server does not have
+        else if (kept && kept.v === 2 && start.events.every((e, i) => { const k = (kept.events || [])[i]; return !!k && k.seq === e.seq && k.at === e.at; })) start = normalise(kept);
       } catch (e) { /* no storage, or not ours: the server's copy stands */ }
     }
     const state = Object.assign(start, { sync: { state: "saved" } });

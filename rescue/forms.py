@@ -20,6 +20,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_CHOICES,
 )
 from rescue.elements.schema import role_tiles
+from rescue.judge.models import RunSignature
 from rescue.maps import format as map_format
 from rescue.maps import line_route
 from rescue.maps import model as map_model
@@ -37,6 +38,7 @@ from rescue.models import (
 from rescue.run_writes import (
     CLEARING_STATUSES,
     clear_no_show,
+    is_submitted,
     plan_status,
     set_no_show,
     status_change,
@@ -462,6 +464,18 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
         else:
             clear_no_show(self.instance)
+        # The captain signed for the score that stood then; a new one needs their answer again.
+        if (
+            self.instance.pk
+            and self.instance.status == RescueRun.Status.SCORED
+            and not is_submitted(self.instance)
+            and {"score", "time_seconds", "adjustment"} & set(self.changed_data)
+        ):
+            RunSignature.withdraw(
+                self.instance,
+                "The score was changed on the run page",
+                role=RunSignature.Role.CAPTAIN,
+            )
         return super().save(commit=commit)
 
 

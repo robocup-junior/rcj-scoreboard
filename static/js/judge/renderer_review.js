@@ -163,9 +163,11 @@
       const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
       if (kind === "g") {
         const g = M.group(b, id);
-        // Only what the judge was asked: not a group the flows never show, nor the blocks of a tile's list (they are on the map).
+        // Only what the judge was asked: not a group the flows never show, nor the blocks of a tile's list
+        // that fill the tile's own row (they are on the map). A run-wide entry in such a group is listed here.
         const repeat = g ? J.Flow.repeatOf(b, g) : "once";
-        const els = g && repeat !== "never" && repeat !== "tile" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button") : [];
+        const runWide = (e) => { const l = e.link || {}; return !!l.input && !l.field; };
+        const els = g && repeat !== "never" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button" && (repeat !== "tile" || runWide(e))) : [];
         const shown = els.length && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;
         const only = shown && shown.length < M.rounds(b).length ? shown : null;
         // What the switches on map and run facts draw in this tile, stretch by stretch (null: true on every one).

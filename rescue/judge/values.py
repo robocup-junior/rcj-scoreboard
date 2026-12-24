@@ -151,7 +151,7 @@ class _Reader:
         for node_id, raw in self.inputs.items():
             if isinstance(raw, dict):
                 rows = {r["id"]: r["tile"] for r in self.placed.of_input(node_id) if r["tile"]}
-                tiles.update({rows[i]: None for i, v in raw.items() if i in rows and _entered(v)})
+                tiles.update({rows[i]: None for i, v in raw.items() if i in rows and entered(v)})
         return tuple(tiles)
 
     def finished(self) -> bool:
@@ -300,10 +300,12 @@ class _Reader:
         return controls_module.resolve(self.effects, (node_id, None, None), entered, low, high)
 
 
-def _entered(value) -> bool:
-    """Whether a row's entry in the log holds anything."""
+def entered(value) -> bool:
+    """Whether an entry of the log holds anything."""
     if isinstance(value, dict):
-        return any(map(_entered, value.values()))
+        return any(map(entered, value.values()))
+    if isinstance(value, list):
+        return any(map(entered, value))
     return value not in (None, False, 0, "")
 
 
@@ -353,7 +355,7 @@ def fitting(layout, graph, definition, inputs: dict, *, entry: bool = False) -> 
             if rows:
                 kept[node_id] = rows
     labels = {n["id"]: n.get("label") or n["id"] for n in graph["nodes"]}
-    gone = [labels.get(i, i) for i, raw in inputs.items() if kept.get(i) != raw and _entered(raw)]
+    gone = [labels.get(i, i) for i, raw in inputs.items() if kept.get(i) != raw and entered(raw)]
     return kept, gone
 
 
