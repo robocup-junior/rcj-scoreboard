@@ -18,7 +18,7 @@ from django.dispatch import receiver
 from core import audience as audience_module
 from core.activity.audit import created_changes, log_bulk, not_yet_logged, seed_context
 from core.models import Tournament
-from core.people import service as people
+from core.people import seats as people
 from core.team_events.models import (
     SCHEDULING_CHOICES,
     SCHEDULING_VALUES,
@@ -219,7 +219,7 @@ def _colour(value) -> str:
 
 
 def _needs(rows) -> list[dict]:
-    """Needs from the page's ``(label, count)`` rows (``core.people.service.clean_needs``)."""
+    """Needs from the page's ``(label, count)`` rows (``core.people.seats.clean_needs``)."""
     try:
         return people.clean_needs(rows)
     except ValueError as exc:

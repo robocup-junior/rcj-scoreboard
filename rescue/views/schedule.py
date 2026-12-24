@@ -32,7 +32,7 @@ from core.concurrency import Stale, page_submitted, token_for, token_matches
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.teams.csv_import import ParsedImport, decode_upload
 from core.web.saved_filters import (

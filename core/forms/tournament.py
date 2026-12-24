@@ -5,7 +5,8 @@ from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament
-from core.people.service import permission_role, role_names
+from core.people.role_tokens import role_names
+from core.people.service import permission_role
 from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by

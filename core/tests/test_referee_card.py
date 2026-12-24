@@ -17,13 +17,8 @@ from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
 from core.people.models import Person, Role
 from core.people.referee_answers import NOTE_HEADING, answer_names, describe, keep_decided
-from core.people.service import (
-    ensure_referee,
-    group_options,
-    permission_role,
-    referee_role,
-    role_options,
-)
+from core.people.role_tokens import group_options, role_options
+from core.people.service import ensure_referee, permission_role, referee_role
 from core.people.updates import referee_rows, referee_updated_ids, shown_state
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot

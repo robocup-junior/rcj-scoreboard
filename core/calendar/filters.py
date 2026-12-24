@@ -9,7 +9,7 @@ tournament. The published chips (the publish-state words of ``core.publish.state
 published``, ``Published``, ``Published, changed since``) grey what is in none of the states switched on; an item without a publish state (a run) is in
 none. The field type filter keeps what is on a location of one of the picked types (an item
 on several locations: on one of them); what has no location stays, a room has no type. The
-browser applies the same rules (``static/js/calendar_app.js``): keep the two in step.
+browser applies the same rules (``static/js/calendar_core.js``): keep the two in step.
 
 Query string: ``hide=d:rescue,l:3``, ``grey=l:4``, ``team=5&team=6``, ``others=hide``,
 ``pub=not,changed``, ``field_type=1v1,line``. ``review=1`` (the publish bar's "Review on the

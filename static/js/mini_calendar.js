@@ -7,7 +7,7 @@
  * (on one day plus their nearest neighbours of the same group up to COLUMNS), and the Calendar
  * items lane for an item without a location. The server opens it with the same rule for one day
  * (mini_window): keep the two in step. Dragging an item there fires "rcj-proposed-change"
- * (calendar_app.js) with the moved items; the page writes them back into its inputs.
+ * (calendar_grid.js) with the moved items; the page writes them back into its inputs.
  *
  * A form with one datetime and one location can bind itself instead: an element
  * [data-mini-bind] names its inputs (data-start: a datetime-local, data-location: a single pick list,
