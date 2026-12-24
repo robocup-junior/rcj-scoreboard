@@ -224,14 +224,15 @@
   // The group `slot` (or `from`, the one a tap put there) draws at `c` once the switches that read no answer
   // and no button are applied: they read only map and run facts, so they are state, not a tap's effect.
   function stateGroup(b, s, slot, c, from) {
-    let at = from || slot;
+    const holds = (flow) => (n) => isState(flow, n) && M().group(b, n.tgt.slice(2)) && active(b, s, flow, n, c);
+    // a Run-flow switch takes the tile whatever a tap put there
+    const run = slot === runHost(b) ? runSwitches(b).find(holds(flowOf(b, "run"))) : undefined;
+    let at = run ? run.tgt.slice(2) : from || slot;
     const seen = new Set();
     while (!seen.has(at)) {
       seen.add(at);
       const f = flowOf(b, at);
-      const holds = (flow) => (n) => isState(flow, n) && M().group(b, n.tgt.slice(2)) && active(b, s, flow, n, c);
-      const act = (f.nodes || []).find(holds(f))
-        || (at === slot && slot === runHost(b) ? runSwitches(b).find(holds(flowOf(b, "run"))) : undefined);
+      const act = (f.nodes || []).find(holds(f));
       if (!act) break;
       at = act.tgt.slice(2);
     }

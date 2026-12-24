@@ -83,7 +83,7 @@
     function fed(id) { return rf.links.filter(function (l) { return l.to === id; }).map(function (l) { return rf.nodes.find(function (n) { return n.id === l.from; }); }); }
     function reads(id, seen) { return !seen[id] && (seen[id] = true) && fed(id).some(function (n) { return (n.type === "src" && n.key === "answer" && n.block) || reads(n.id, seen); }); }
     if (!rf.nodes.some(function (n) { return n.type === "act" && n.do === "switch" && n.tgt === "g:" + gid && fed(n.id).length && !reads(n.id, {}); })) return null;
-    var show = rf.nodes.find(function (n) { return n.type === "act" && n.do === "show" && placed[(n.tgt || "").slice(2)] && fed(n.id).length; });
+    var show = rf.nodes.find(function (n) { return n.type === "act" && n.do === "show" && /^g:/.test(n.tgt || "") && placed[n.tgt.slice(2)] && fed(n.id).length; });
     return show ? show.tgt.slice(2) : null;
   }
 

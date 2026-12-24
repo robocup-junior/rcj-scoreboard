@@ -350,7 +350,11 @@ def run_host(doc: dict, placed: set) -> str | None:
     if not acts(run, "switch"):
         return None
     ix = in_index(run)
-    shown = (a["tgt"][2:] for a in acts(run, "show") if ins(run, a["id"], ix))
+    shown = (
+        a["tgt"][2:]
+        for a in acts(run, "show")
+        if (a["tgt"] or "")[:2] == "g:" and ins(run, a["id"], ix)
+    )
     return next((g for g in shown if g in placed), None)
 
 

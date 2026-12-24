@@ -30,10 +30,18 @@ def rows(graph: dict, breakdown: list[dict]) -> list[dict]:
     kept: dict[str, str | None] = {}  # node id -> the node it is a term of
     seen: set[str] = set()
 
+    def _sources(node_id: str) -> list[str]:
+        """The nodes that feed ``node_id``, looking through the rounds, which are never listed."""
+        found = []
+        for source in (link["node"] for link in feeds.get(node_id, [])):
+            through = nodes[source]["type"] == "round"
+            found += _sources(source) if through else [source]
+        return found
+
     def walk(node_id: str, parent: str | None) -> None:
         entry = noted.get(node_id)
         kind = nodes[node_id]["type"]
-        sources = [s["node"] for s in feeds.get(node_id, [])] if kind in _CARRIES else []
+        sources = _sources(node_id) if kind in _CARRIES else []
         if kind == "round":  # the breakdown never lists one: look at what it rounds
             for source in sources:
                 walk(source, parent)
@@ -44,7 +52,8 @@ def rows(graph: dict, breakdown: list[dict]) -> list[dict]:
             sources = []  # a price times a count: the count is not points
         live = [s for s in sources if s in noted]
         if kind in ("max", "min", "if"):
-            live = [s for s in live if noted[s]["value"] == entry["value"]]
+            # one of two that tie: only one of them is what was taken
+            live = [s for s in live if noted[s]["value"] == entry["value"]][:1]
         elif kind == "multiply":
             live = [s for s in live if noted[s]["value"] != 1]
         for source in live:

@@ -178,3 +178,18 @@ def test_a_switch_that_reads_only_the_map_holds_while_its_condition_does(model_p
         bundle,
     )
     assert drawn == ["a", "zone", "asked"]  # a switch that reads an answer waits for the tap
+
+    bundle["screen"]["layouts"] = {"scoring": {"land": [{"ref": "g:a"}]}}
+    loop = node("l", "loop", over="stretches", until="end")
+    run = flow("m_zone")
+    run["nodes"] += [loop, node("s", "act", do="show", tgt="g:a")]
+    run["links"].append({"from": "l", "to": "s"})
+    bundle["screen"]["flows"] = {"run": run}
+    tapped = model_page.evaluate(
+        """(b) => {
+          const F = window.RCJJudge.Flow, s = { flow: { switched: { a: "asked" } } };
+          return [0, 1].map((i) => F.drawnGroup(b, s, "a", null, { round: b.map.rounds[i], tile: null }));
+        }""",
+        bundle,
+    )
+    assert tapped == ["asked", "zone"]  # the map's switch takes the tile, whatever a tap put there
