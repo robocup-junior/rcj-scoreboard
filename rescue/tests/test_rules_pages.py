@@ -1,5 +1,5 @@
-"""A stage's Rules pages: the rule set lists and the POSTs on them, deleting, update from the library,
-re-score confirmation. What each rule does is tested in the evaluator, not here."""
+"""A stage's rules: the address, the editor's strip and "Change rule set" lists and the POSTs on them,
+deleting, update from the library, re-score confirmation. What each rule does is tested in the evaluator, not here."""
 
 import pytest
 from django.contrib.messages import get_messages
@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from core.models import TournamentMembership
 from core.rule_graph import model
 from core.rule_graph.model import content_hash
+from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.rules import library, rescore
@@ -78,25 +79,84 @@ def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, s
     provision_rescue_league(league, kind)
     stage = league.stages.get()
     host_client(client, tournament)
-    page = client.get(templates_url(stage)).content.decode()
+    page = client.get(templates_url(stage), follow=True).content.decode()
     assert all(name in page for name in shown)
     assert not any(name in page for name in hidden)
 
 
-@pytest.mark.sweep
-def test_the_rules_page_is_one_page_of_three_cards_for_a_stage_with_or_without_a_rule_set(
-    client, world
-):
+def test_the_rules_address_leads_to_the_editor_or_asks_for_a_rule_set(client, world):
     stage, host = world
     client.force_login(host)
-    for suffix in ("", "?tab=templates", "?tab=active"):  # an old tab link still works
-        page = client.get(templates_url(stage) + suffix)
-        assert page.status_code == 200
-        body = page.content.decode()
-        assert all(t in body for t in ("In use", "From this tournament", "From the library"))
-        assert "page-tab" not in body
+    url, current = templates_url(stage), rule_set_for(stage)
+    tile = f'href="{edit_url(stage, current)}"'
+    assert tile in client.get(stage_url("rescue:stage", stage)).content.decode()
+    assert client.get(url).url == edit_url(stage, current)
+    assert client.get(edit_url(stage, current)).context["change_open"] is False
+
+    current.definition = {"schema": 1, "elements": []}  # an old format this site cannot score with
+    current.save()
+    resp = client.get(url)
+    assert resp.url == edit_url(stage, current) + "?change=1"
+    assert client.get(resp.url).context["change_open"] is True
+
     RescueStageRules.objects.filter(stage=stage).delete()
-    assert client.get(stage_url("rescue:stage", stage)).status_code == 200
+    page = client.get(url)
+    assert page.status_code == 200 and page.context["change_open"] is True
+
+
+def test_a_rule_set_the_stage_does_not_use_says_so_and_can_be_used(client, world):
+    stage, host = world
+    client.force_login(host)
+    current = rule_set_for(stage)
+    other = library.copy_one(current, stage.league.tournament, name="Other")
+    page = client.get(edit_url(stage, other))
+    assert page.context["mine"] is False and "stale_runs" not in page.context
+    assert "does not use it" in page.content.decode()
+    client.post(templates_url(stage), {"action": "use", "rule_set": other.pk})
+    assert rule_set_for(stage) == other
+    assert client.get(edit_url(stage, other)).context["mine"] is True
+
+
+def test_the_editor_counts_the_runs_to_re_score_and_keeps_re_score_judged_runs_at_hand(client):
+    stage = rules_stage()
+    host_client(client, stage.league.tournament)
+    scored_run(stage)
+    rule_set = rule_set_for(stage)
+    url, confirm = edit_url(stage, rule_set), stage_url("rescue:stage_rescore", stage)
+    page = client.get(url)
+    assert page.context["stale_runs"] == 0
+    assert f"{confirm}?judged=1" in page.content.decode()
+    set_node(rule_set.definition, "bonus", value="7")
+    rule_set.save()
+    page = client.get(url)
+    body = page.content.decode()
+    assert page.context["stale_runs"] == 1 and "Re-score 1 run<" in body
+    assert f'class="dropdown-item" href="{confirm}?judged=1"' in body
+
+
+def test_the_dialogs_actions_return_to_the_page_they_were_posted_from(client, world):
+    stage, host = world
+    client.force_login(host)
+    url, current = templates_url(stage), rule_set_for(stage)
+    spare = library.copy_one(current, stage.league.tournament, name="Spare")
+    here = edit_url(stage, current)
+    posted = {"change": "1", "next": here, "action": "copy", "rule_set": spare.pk}
+    assert client.post(url, posted).url == f"{here}?change=1"
+    # the page of the rule set just deleted is gone: back to the stage's rules address
+    posted |= {"next": edit_url(stage, spare), "action": "delete"}
+    assert client.post(url, posted).url == f"{url}?change=1"
+
+
+def test_an_archived_tournaments_editor_reads_but_offers_no_rule_set_actions(client, world):
+    stage, host = world
+    client.force_login(host)
+    current = rule_set_for(stage)
+    other = library.copy_one(current, stage.league.tournament, name="Other")
+    set_archived(stage.league.tournament, True)
+    page = client.get(edit_url(stage, other))
+    body = page.content.decode()
+    assert page.status_code == 200
+    assert not any(f'value="{a}"' in body for a in ("use", "update", "copy", "delete", "create"))
 
 
 def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_the_tournaments(
@@ -184,7 +244,7 @@ def test_the_editor_looks_the_rule_set_up_before_it_checks_the_action(client, wo
 
 
 def _moved_off(client):
-    """A stage whose rule set ``old`` scored a run but is no longer linked; the Rules page url."""
+    """A stage whose rule set ``old`` scored a run but is no longer linked; the rules url."""
     library.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
@@ -207,10 +267,10 @@ def test_a_rule_set_that_scored_runs_is_refused_with_a_message_and_found_in_one_
 
     def count():
         with CaptureQueriesContext(connection) as ctx:
-            client.get(url)
+            client.get(url, follow=True)
         return len(ctx)
 
-    client.get(url)  # the first read makes the stage's judge screen
+    client.get(url, follow=True)  # the first read makes the stage's judge screen
     before = count()
     for i in range(3):
         library.copy_one(other, other.tournament, name=f"Extra {i}")

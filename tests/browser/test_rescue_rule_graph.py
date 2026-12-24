@@ -10,6 +10,7 @@ import re
 
 from playwright.sync_api import expect
 
+from rescue.rules import library
 from tests.browser import rule_graph as rg
 
 NOTE = '[data-field="value"] [data-field-error]'
@@ -612,3 +613,29 @@ def test_late_answers_never_undo_what_the_user_did_since(host_page, smoke):
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     assert rg.settings(page, "a")["value"] == "5"
+
+
+def test_change_rule_set_opens_a_dialog_and_leaving_unsaved_changes_asks_first(host_page, smoke):
+    page = host_page
+    rule_set = rg.open_wide(page, smoke)
+    library.copy_one(rule_set, smoke.tournament, name="Other")
+
+    # The stage's rules address with ?change opens the dialog, and the parameter leaves the address.
+    page.goto(page.url + "?change=1")
+    dialog = page.get_by_role("dialog", name=re.compile("Rules for"))
+    expect(dialog).to_be_visible()
+    expect(page).not_to_have_url(re.compile("change"))
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+
+    page.wait_for_function("window.RuleGraph")
+    page.evaluate(rg.TRACK_CHECKS)
+    rg.add_from_palette(page, "Number")
+    rg.settled(page)
+    editor_url = page.url
+    page.get_by_role("button", name="Change rule set").click()
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    dialog.get_by_role("row", name=re.compile("^Other")).get_by_role("link", name="Open").click()
+    page.wait_for_timeout(300)
+    assert asked == ["beforeunload"] and page.url == editor_url

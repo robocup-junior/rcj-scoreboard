@@ -41,6 +41,10 @@ tr.rg-changed { outline: 0; }
 .rg-rows td[data-kind=rows] { grid-column: 1 / -1; } /* options of a choice: a block of its own under the row */
 .rg-rows td[data-kind=text], .rg-rows td[data-kind=select] { grid-column: span 2; } /* names, keys and kinds get two tracks: a whole sentence fits */
 .rg-dialog::backdrop { background: rgb(44 26 16 / 40%); }
+/* A stage's rules: the "Change rule set" dialog and the strip above the graph */
+.rules-dialog { width: min(1000px, calc(100vw - 1rem)); max-width: none; max-height: calc(100vh - 2rem); border: 1px solid var(--line-2); border-radius: 12px; padding: 16px; background: var(--bg); color: var(--ink); }
+.rules-dialog::backdrop { background: rgb(44 26 16 / 40%); }
+.rules-strip { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 14px; margin-bottom: 12px; overflow: visible; }
 .rg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--ink-2); }
 .rg-legend-box { flex: 0 0 100%; }
 .rg-swatch { display: inline-block; width: 22px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: var(--c); }

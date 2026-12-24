@@ -1,6 +1,6 @@
 """What the judge screen designer works with: the bundle of a draft, the links a block
 may take, the targets of a control's rules and the Checks (Must fix, To do, Note). Everything the
-page's script shows comes from here, so the tile, the Rules page's strip and the Checks count the
+page's script shows comes from here, so the tile, the rules' warning and the Checks count the
 same To dos (:func:`rescue.judge.screen.todos`). One finding exists only in the browser, because only a browser can
 measure it: the Must fix of a clock tile smaller than its content (``D.Layouts.sizeChecks``)."""
 

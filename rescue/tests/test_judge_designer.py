@@ -69,7 +69,7 @@ def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designe
     row.save()
     host_client(client, stage.league.tournament)
     tile = client.get(stage_url("rescue:stage", stage)).context["judge_todos"]
-    strip = client.get(stage_url("rescue:stage_rules", stage)).context["judge_todos"]
+    strip = client.get(stage_url("rescue:stage_rules", stage), follow=True).context["judge_todos"]
     design = client.get(stage_url(DESIGNER, stage)).context["design"]
     todo_checks = [c for c in design["checks"] if c["level"] == "todo"]
     assert tile.count == strip.count == len(todo_checks) == 2
@@ -77,7 +77,7 @@ def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designe
     assert todo_checks[0]["text"] == (
         "Exit bonus reached (in_exit) is not on the judge screen → add a block linked to it."
     )
-    page = client.get(stage_url("rescue:stage_rules", stage)).content.decode()
+    page = client.get(stage_url("rescue:stage_rules", stage), follow=True).content.decode()
     assert f"Judge screen:</strong> {tile.sentence()}" in page
 
 

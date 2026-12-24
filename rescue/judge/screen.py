@@ -616,7 +616,7 @@ def resolved(row, targets: Targets) -> dict:
 class Todos:
     """What a judge screen still needs: rule inputs on no page and not tapped on the map, blocks
     that are *Not linked* and element types placed on a map that feed no rule input. One list for
-    the designer's Checks, the tile's count and the Rules page's strip."""
+    the designer's Checks, the tile's count and the warning on the stage's rule graph."""
 
     inputs: list[dict] = field(default_factory=list)
     blocks: list[dict] = field(default_factory=list)
