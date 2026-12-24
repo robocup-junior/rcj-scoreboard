@@ -44,6 +44,8 @@ class AccommodationBlock(models.Model):
     )
     #: Where volunteers sleep whose roles name no block. Exactly one block has it.
     is_default = models.BooleanField("Default", default=False)
+    #: The texts in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]

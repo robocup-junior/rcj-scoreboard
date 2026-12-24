@@ -9,6 +9,7 @@ from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.forms.datetime import localize_datetime_fields
+from core.forms.translations import TranslationsMixin
 from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
 from core.people.accommodation import (
     MAX_FILE_BYTES,
@@ -103,7 +104,7 @@ class AccommodationSettingsForm(NightBedsMixin, ModelForm):
         return tournament
 
 
-class BlockForm(NightBedsMixin, ModelForm):
+class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
     """One block: its name, its beds per night (and the nights that differ), the block it is
     inside, whether it is the default, and the roles whose volunteers sleep in it."""
 
@@ -119,7 +120,7 @@ class BlockForm(NightBedsMixin, ModelForm):
         fields = ("name", "beds", "parent", "is_default")
         widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
 
-    def __init__(self, *args, roles, blocks, nights, **kwargs):
+    def __init__(self, *args, tournament, roles, blocks, nights, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["roles"].queryset = roles
         if self.instance.pk:
@@ -142,8 +143,10 @@ class BlockForm(NightBedsMixin, ModelForm):
             {"class": "form-check-input", "aria-label": "Default"}
         )
         self.add_night_beds(nights, self.instance.night_beds, self.instance.beds)
+        if self.instance.pk:  # a new block is translated once it has its name
+            self.add_translations(tournament)
 
-    token_extra_fields = ("night_beds",)
+    token_extra_fields = ("night_beds", "translations")
 
     def token_values(self, obj):
         # The roles are saved on the Role rows, so the block's own fields do not show them.
@@ -268,6 +271,8 @@ class BaseBlockFormSet(BaseModelFormSet):
                 or block.is_default != form.initial.get("is_default", block.is_default)
             ):
                 block.tournament = tournament
+                if block.pk is not None:
+                    block.translations = form.merged_translations()
                 block.save()
         default = next((form.instance for form in kept if form.instance.is_default), None)
         deleted = [form.instance for form in self.deleted_forms if form.instance.pk]
@@ -329,6 +334,7 @@ def block_formset(tournament, data=None, *, inside=None):
         prefix="blocks",
         initial=[{"parent": inside}] if inside else None,
         form_kwargs={
+            "tournament": tournament,
             "roles": Role.objects.filter(tournament=tournament).select_related("league"),
             "blocks": blocks,
             "nights": offered_nights(tournament),

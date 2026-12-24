@@ -8,6 +8,7 @@
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.
 - **Languages** The pages where volunteers sign up can be read in German, from signing in to the checklist. Privacy and consent texts stay in English until a person has approved their translation. The language menu is in the top bar, and your account remembers the choice.
 - **People** Volunteers pick the languages they speak from a list, and each reader sees them in their own language.
+- **Languages** Organizers can write the texts volunteers read in several languages: roles, qualifications, accommodation blocks, join links and the privacy notice. Choose the languages in the tournament settings. When the main text changes, its translations are marked "Out of date" and volunteers read the main text until someone updates them.
 
 ## 2026-12-14
 

@@ -87,6 +87,8 @@ class PickList(forms.CheckboxSelectMultiple):
                      field looks like a form control and shows the pick alone. Either way the
                      list opens under it; a filter or ``data-auto-submit`` form submits on change
                      (see ``static/js/picklist.js``). An empty filter selection means all.
+    ``codes``        the closed field shortens "Soccer Entry (SE)" to "SE"; off for choices whose
+                     brackets are no code.
     ``empty``        what the field says for an empty selection (default ``"all"`` with
                      ``popover``, else ``"None"``).
     ``submit``       False keeps the list from ever submitting its form (a pick inside a form
@@ -129,9 +131,11 @@ class PickList(forms.CheckboxSelectMultiple):
         select_all=False,
         start_empty=False,
         always_search=False,
+        codes=True,
     ):
         super().__init__(attrs, choices)
         self.start_empty = start_empty
+        self.codes = codes
         if single:
             self.input_type = "radio"
             self.allow_multiple_selected = False
@@ -287,6 +291,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["search_label"] = self.search_label
         widget["popover"] = self.popover
         widget["empty"] = self.empty
+        widget["codes"] = self.codes
         widget["submit"] = self.submit
         widget["single"] = self.single
         widget["label"] = self.label

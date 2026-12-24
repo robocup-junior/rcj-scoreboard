@@ -20,7 +20,7 @@ DATA_PAGE = "tournament:volunteer_data"
 
 
 def _key(person, notice) -> str:
-    return f"notice-changed:{person.pk}:{notice_token(notice)}"
+    return f"notice-changed:{person.pk}:{notice_token(notice, person.privacy_notice_language)}"
 
 
 def notice_mail_recipients(tournament) -> list:

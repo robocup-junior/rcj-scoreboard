@@ -74,12 +74,11 @@
   <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <label class="form-label" for="notice-body">This tournament's own text</label>
-    <textarea class="form-control" id="notice-body" name="body" rows="8" maxlength="10000" aria-describedby="notice-body-help">{{ notice_own }}</textarea>
-    <div class="form-text" id="notice-body-help">Plain text. Line breaks are kept.</div>
+    {% include "tournament/_form_field.html" with field=notice_form.body %}
+    {% include "_translations.html" with form=notice_form %}
     <button class="btn btn-sm btn-primary mt-2" type="submit">Save</button>
   </form>
-  {% if not notice_own %}
+  {% if not notice_form.notice.body %}
     <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
     {% if notice_shown %}
       <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>

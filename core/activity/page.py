@@ -3,6 +3,7 @@ record around an entry is reconstructed in ``core.activity.record_states``."""
 
 import copy
 import datetime
+import json
 import logging
 import re
 from collections.abc import Callable, Mapping
@@ -13,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
@@ -23,6 +25,7 @@ from django.db.models.expressions import RawSQL
 from django.utils import dateformat
 
 from core.activity.tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
+from core.i18n.content import LEVEL
 from core.models import Team, Tournament
 
 logger = logging.getLogger(__name__)
@@ -442,6 +445,9 @@ def _change_rows(
     # pair, and changes_display_dict flattens that dict into its keys; read them raw.
     links = {label: values for _, label, values in _labelled_fields(entry) if _is_link(values)}
     raw = {label: values for _, label, values in _labelled_fields(entry)}
+    translated = {
+        label for field, label, _ in _labelled_fields(entry) if field.name == "translations"
+    }
     # PostgreSQL's jsonb does not keep key order, so sort by model field order (fields the
     # model no longer has go last, by name) to show the same order on every database.
     model = entry.content_type.model_class()
@@ -458,6 +464,8 @@ def _change_rows(
         if link is not None:
             verb = "added" if link.get("operation") == "add" else "removed"
             rows.append((label, BLANK, f"{verb} {', '.join(link.get('objects', []))}"))
+        elif label in translated:
+            rows += _translation_rows(raw[label])
         else:
             old, new = values
             stored = raw.get(label)
@@ -465,6 +473,33 @@ def _change_rows(
                 (label, _blank(_untruncated(old, stored, 0)), _blank(_untruncated(new, stored, 1)))
             )
     return rows
+
+
+def _translation_rows(stored) -> list[tuple[str, str, str]]:
+    """A row for each changed text of ``core.i18n.content``, stored as JSON: "Deutsch (Du): name"."""
+    sides = [value if isinstance(value, dict) else _parsed(value) for value in stored]
+    names = dict(settings.LANGUAGES)
+    rows = []
+    for language in sorted({*sides[0], *sides[1]}):
+        before, after = (side.get(language, {}) for side in sides)
+        for field in sorted({*before, *after}):
+            old, new = before.get(field), after.get(field)
+            if old == new:
+                continue
+            old_text, new_text = (_blank(entry["text"] if entry else "") for entry in (old, new))
+            if old_text == new_text:
+                new_text = "still fits the changed text"
+            name = field.removeprefix(LEVEL)
+            rows.append((f"{names.get(language, language)}: {name}", old_text, new_text))
+    return rows
+
+
+def _parsed(value: str) -> dict:
+    try:
+        found = json.loads(value)
+    except ValueError:  # "None": the row was not there yet
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _untruncated(shown: str, stored, side: int) -> str:

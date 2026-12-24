@@ -1,0 +1,37 @@
+{% comment %}
+  The texts of ``form`` in the tournament's other languages (core.forms.translations), one language
+  open at a time. ``compact``: in a table row, without the heading and the explanation. Nothing
+  when the tournament writes in one language, or the form has no such texts.
+{% endcomment %}
+{% if form.translation_languages %}
+<fieldset class="{% if compact %}mt-2{% else %}mb-3{% endif %}">
+  <legend class="{% if compact %}visually-hidden{% else %}h6{% endif %}">Translations</legend>
+  {% if not compact %}<p class="form-text">
+    The texts on this page are written in {{ form.main_language_name }}. People who read another language see the
+    translation, or the {{ form.main_language_name }} text while a translation is missing or out of date.
+  </p>{% endif %}
+  {% for language in form.translation_languages %}
+    <details class="border rounded {% if compact %}px-2 py-1 mb-1 small{% else %}px-3 py-2 mb-2{% endif %}" name="{{ form.prefix|default:'form' }}-translations"{% if language.errors %} open{% endif %}>
+      <summary>
+        <span lang="{{ language.code }}">{{ language.name }}</span>
+        {% if language.missing %}<span class="badge text-bg-secondary">Missing</span>{% endif %}
+        {% if language.outdated %}<span class="badge text-bg-warning">Out of date</span>{% endif %}
+      </summary>
+      <div class="pt-3">
+        {% for row in language.rows %}
+          {% include "tournament/_form_field.html" with field=row.field %}
+          {% if row.outdated %}
+            <div class="mb-3">
+              <p class="form-text mb-1">The {{ form.main_language_name }} text has changed since. It was: “{{ row.source|truncatechars:300 }}”</p>
+              <div class="form-check">
+                {{ row.outdated }}
+                <label class="form-check-label" for="{{ row.outdated.id_for_label }}">{{ row.outdated.label }}</label>
+              </div>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </details>
+  {% endfor %}
+</fieldset>
+{% endif %}

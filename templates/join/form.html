@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n static %}
+{% load content i18n static %}
 
 {% block title %}{% blocktranslate with tournament=join_tournament.name %}Join {{ tournament }}{% endblocktranslate %} · RCJ Scoreboard{% endblock %}
 
@@ -23,7 +23,7 @@
 <div class="page" style="max-width:720px">
   <p>
     {% if link.label %}
-      {% blocktranslate trimmed with email=request.user.email link=link.label %}
+      {% blocktranslate trimmed with email=request.user.email link=link|shown:"label" %}
       You are joining as <strong>{{ email }}</strong> through the link <strong>{{ link }}</strong>.
       {% endblocktranslate %}
     {% else %}

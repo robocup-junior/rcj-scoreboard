@@ -40,6 +40,8 @@ class JoinLink(models.Model):
     label = models.CharField(
         max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
+    #: The texts in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
     roles = models.ManyToManyField(
         "core.Role",

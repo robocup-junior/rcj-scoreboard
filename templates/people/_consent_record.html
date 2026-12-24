@@ -18,7 +18,7 @@
           <summary>{% blocktranslate trimmed context "consent" with number=consent.notice.pk date=consent.notice.created_at|date:record_format %}
             Confirmed notice #{{ number }} ({{ date }})
           {% endblocktranslate %}</summary>
-          <div class="border rounded p-2 text-break">{{ consent.notice.body|linebreaksbr }}</div>
+          <div class="border rounded p-2 text-break">{{ consent.notice_text|linebreaksbr }}</div>
         </details>
       {% else %}
         {% translate "not confirmed" context "consent" %}

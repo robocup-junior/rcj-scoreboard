@@ -24,6 +24,7 @@ from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
+from core.i18n import content
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
@@ -33,6 +34,7 @@ from core.people.applications import (
     applicant_person,
     applications_closed,
     record_application,
+    wish_role,
     wished_roles,
 )
 from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
@@ -338,10 +340,19 @@ def _draft_data(form) -> dict:
 def _wishes(person) -> list[dict]:
     """``person``'s wishes, best first, for the status page: the role name and the league."""
     wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
-    leagues = person.leagues_by_name
+    leagues, tournament = person.leagues_by_name, person.tournament
+    roles = []
+    if content.other_languages(tournament):
+        roles = list(tournament.roles.select_related("league"))
+
+    def name(wish):
+        role = wish_role(wish, roles)
+        translated = content.translated(role, "name") if role else ""
+        return translated or shown_role_name(wish["role_name"])
+
     return [
         {
-            "role_name": shown_role_name(wish["role_name"]),
+            "role_name": name(wish),
             "league": leagues.get((wish["league"] or "").strip().casefold()),
         }
         for wish in wishes

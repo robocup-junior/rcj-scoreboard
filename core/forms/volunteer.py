@@ -19,6 +19,7 @@ from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_p
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.spoken import SpokenLanguagesField
 from core.forms.team import PinnedParentUniqueMixin
+from core.forms.translations import TranslationsMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.accommodation import astray_pks, astray_warnings
@@ -28,6 +29,7 @@ from core.people.assign_warnings import gained_warnings
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
+from core.people.names import built_in_role_name
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.role_tokens import (
@@ -142,7 +144,14 @@ class _AcceptanceTextMixin:
         return saved
 
 
-class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
+class _RoleTranslationsMixin(TranslationsMixin):
+    """A role's name and description in the tournament's other languages."""
+
+    def built_in_translation(self, field, language):
+        return built_in_role_name(self._translated.name, language) if field == "name" else ""
+
+
+class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
@@ -175,6 +184,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
+        self.add_translations(tournament)
         if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
             del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
@@ -207,13 +217,17 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         return cleaned
 
 
-class RoleDescriptionForm(_TournamentPinnedForm):
+class RoleDescriptionForm(_RoleTranslationsMixin, _TournamentPinnedForm):
     """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
         fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self.add_translations(tournament)
 
 
 class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
@@ -252,7 +266,7 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
     return name
 
 
-class VolunteerRoleCreateForm(forms.Form):
+class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
     """One custom role name across any number of leagues: a role per ticked league, or
     one general role. Custom roles only label who does what; the built-in roles (with an
     effect) exist in every tournament already.
@@ -291,6 +305,7 @@ class VolunteerRoleCreateForm(forms.Form):
         self.fields["leagues"].queryset = tournament.leagues.all()
         self.fields["leagues"].label_from_instance = league_label
         self.fields["sport"].choices = _sport_choices()
+        self.add_translations(tournament, Role())
 
     def clean_name(self):
         return _custom_name(self.cleaned_data["name"].strip(), self.tournament)
@@ -314,7 +329,7 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def save(self) -> list[Role]:
         data = self.cleaned_data
-        roles = Role.objects.bulk_create(
+        roles = [
             Role(
                 tournament=self.tournament,
                 league=league,
@@ -324,7 +339,10 @@ class VolunteerRoleCreateForm(forms.Form):
                 description=data["description"],
             )
             for league in (list(data["leagues"]) or [None])
-        )
+        ]
+        for role in roles:
+            role.translations = self.merged_translations(role)
+        Role.objects.bulk_create(roles)
         # bulk_create skips auditlog: one CREATE entry per league's role.
         log_bulk(roles, action=LogEntry.Action.CREATE, changes_for=created_changes)
         return roles

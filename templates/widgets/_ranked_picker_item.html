@@ -1,8 +1,10 @@
 {% load i18n %}<li class="ranker-item" data-order="{{ item.order }}" data-name="{{ item.label }}">
   <span class="ranker-rank" aria-hidden="true"></span>
   <input class="form-control form-control-sm ranker-input" type="number" min="1" inputmode="numeric" name="{{ widget.name }}_{{ item.value }}" id="{{ item.id }}" value="{{ item.rank|default:'' }}">
-  <label class="ranker-label" for="{{ item.id }}">{{ item.label }}<span class="visually-hidden" data-ranker-rank-text></span></label>
-  {% if item.hint %}<div class="form-text mt-0">{{ item.hint }}</div>{% endif %}
+  <div class="ranker-text">
+    <label class="ranker-label" for="{{ item.id }}">{{ item.label }}<span class="visually-hidden" data-ranker-rank-text></span></label>
+    {% if item.hint %}<div class="form-text mt-0">{{ item.hint }}</div>{% endif %}
+  </div>
   <span class="ranker-buttons">
     <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="up" aria-label="{% blocktranslate with choice=item.label %}Move {{ choice }} up{% endblocktranslate %}">&uarr;</button>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="down" aria-label="{% blocktranslate with choice=item.label %}Move {{ choice }} down{% endblocktranslate %}">&darr;</button>

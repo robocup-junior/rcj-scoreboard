@@ -11,6 +11,7 @@ from core.people.consent import (
     confirmed_current,
     current_notice,
     notice_token,
+    read_language,
     shown_text,
 )
 
@@ -76,7 +77,7 @@ class ConsentFieldsMixin:
 
     @property
     def notice_token(self) -> str:
-        return notice_token(self.notice)
+        return notice_token(self.notice, read_language(self.notice))
 
     def clean_privacy_notice(self) -> bool:
         """A tick confirms the words the page showed. Sent without their token, or from a page

@@ -26,6 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import availability_days, day_label
 from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
+from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
 from core.mail.volunteer_texts import (
     acceptance_mails,
@@ -69,7 +70,7 @@ from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import approver_move, notice_handlers, notify_hold
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
-from core.people.consent import current_notice, own_text
+from core.people.consent import current_notice
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
@@ -391,7 +392,7 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            notice_own=own_text(self.tournament) if organizer else "",
+            notice_form=NoticeForm(tournament=self.tournament) if organizer else None,
             notice_shown=current_notice(self.tournament) if organizer else None,
             notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),

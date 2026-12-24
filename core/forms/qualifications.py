@@ -2,7 +2,9 @@
 
 from django import forms
 
+from core.forms.translations import Text, TranslationsMixin
 from core.forms.volunteer import _TournamentPinnedForm
+from core.i18n import content
 from core.people.qualifications import Qualification
 from core.web.widgets import PickList
 
@@ -17,13 +19,15 @@ class LevelForm(forms.Form):
     name = forms.CharField(required=False, max_length=_LEVEL_LENGTH, label="Level")
 
 
-class QualificationForm(_TournamentPinnedForm):
+class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
     """A custom qualification. Its kind is fixed once it exists: the values people hold and
     the roles' minimums only make sense in the kind they were given in.
 
     Its levels are rows (``level_rows``, prefix ``level``): one per level, lowest first, plus a
     few empty ones for new levels. Once valid, ``renames`` maps a renamed level's old name to
     its new one and ``removed`` holds the old levels removed (Remove ticked or name emptied)."""
+
+    translated_fields = ("name",)
 
     class Meta:
         model = Qualification
@@ -50,6 +54,33 @@ class QualificationForm(_TournamentPinnedForm):
         if self.instance.pk:
             self.fields["kind"].disabled = True
             self.fields["kind"].help_text = "To change the kind, delete it and add it again."
+        self.add_translations(tournament)
+
+    def texts_to_translate(self):
+        """The name and the levels it has now; a level added here is translated after the save."""
+        levels = [
+            Text(f"level{index}", content.LEVEL + level, level, _LEVEL_LENGTH, forms.TextInput())
+            for index, level in enumerate(self.old_levels)
+        ]
+        return super().texts_to_translate() + levels
+
+    def stored_field(self, field):
+        if not field.startswith(content.LEVEL):
+            return field
+        level = field.removeprefix(content.LEVEL)
+        return None if level in self.removed else content.LEVEL + self.renames.get(level, level)
+
+    def merged_translations(self, obj=None):
+        # A renamed level takes its translations along, before the posted ones are read.
+        self.instance.translations = {
+            language: {
+                stored: entry
+                for field, entry in texts.items()
+                if (stored := self.stored_field(field)) is not None
+            }
+            for language, texts in self.instance.translations.items()
+        }
+        return super().merged_translations(obj)
 
     def clean(self):
         cleaned = super().clean()

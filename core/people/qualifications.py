@@ -54,6 +54,8 @@ class Qualification(models.Model):
         help_text="Built in: the value is the person's own field of that name.",
     )
     position = models.PositiveIntegerField(default=0, help_text="Display order (low first).")
+    #: The texts in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
 
     class Meta:
         ordering = ["position", "name", "id"]
