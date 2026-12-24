@@ -11,6 +11,7 @@ from django.db.migrations.executor import MigrationExecutor
 
 from rescue.elements.schema import content_hash, validate_type
 from rescue.elements.seeds import seed_types
+from rescue.maps.rings import rings_state
 from rescue.models import RescueElementType, RescueMap
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.views_helpers import _run_stage
@@ -201,6 +202,24 @@ def test_the_reverse_gives_the_old_types_and_placements_back():
         assert LogEntry.objects.filter(additional_data__migration=NAME).count() == 2
     finally:
         migrate(leaves)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_the_reverse_draws_rings_that_give_what_an_edited_option_gave():
+    migration = importlib.import_module("rescue.migrations.0011_element_type_options")
+    new = migration.convert_type(old_type("cognitive"))
+    harmed, _stable, unharmed, _fake = new["options"]
+    harmed["values"], unharmed["none"] = {"state": "stable"}, True
+    stale = {"rings": ["B", "Y", "Y", "Y", "Y"], "state": "fake"}
+    elements = [
+        {"id": o["id"], "type": "cognitive", "attrs": dict(stale), "option": o["id"]}
+        for o in (harmed, unharmed)
+    ]
+    back = migration.restore_map({"types": [new], "elements": elements}, {})
+    rule = old_type("cognitive")["fields"][0]["rings"]
+    first, second = (e["attrs"] for e in back["elements"])
+    assert rings_state(first["rings"], rule) == "stable" and "state" not in first
+    assert rings_state(second["rings"], rule) == second["state"] == "fake"
 
 
 def test_it_runs_on_an_empty_database():

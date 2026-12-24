@@ -16,14 +16,20 @@ what lets the map open:
 * Options an organizer added or edited go with their names and icons; a placement keeps the values
   its option gave, in its attributes.
 * "No victim" on a type without rings gives no state (the old code still counts the victim). With
-  rings it is marked "fake".
+  rings it gets the rings of a fake and is marked "fake".
+* The old code reads a cognitive target's state from its rings, so rings that no longer give what
+  the option gave are drawn again (another printed target). An option without a state becomes an
+  unharmed target.
 * "Unharmed" and "no state said" both come back as ``unharmed``, which scores the same unless the
   rules list it.
-* A type of the organizer's own that had "Ends a stretch" without that link stays without it.
+* "Ends a stretch" follows the checkpoint input: a type of the organizer's own that had it without
+  that link stays without it, and one with the link that never had it gets it.
+* A type edited down to one option fixes that state; an unmarked fake target comes back marked.
 * The ``edited`` marks stay, and a ``reset`` note on an option is dropped."""
 
 import hashlib
 import importlib
+import itertools
 import json
 import re
 
@@ -298,19 +304,43 @@ def restore_type(doc: dict) -> dict:
     return out
 
 
+def _ring_state(pattern, rule: dict) -> str | None:
+    """``rescue.maps.rings.rings_state`` as of writing."""
+    if (
+        not isinstance(pattern, list)
+        or len(pattern) != rule.get("count", 5)
+        or any(c not in rule["colours"] for c in pattern)
+    ):
+        return None
+    total = sum(rule["colours"][c] for c in pattern)
+    return next((n for n, v in rule["states"].items() if v == total), rule.get("other", ""))
+
+
+def _ring_pattern(state: str, rule: dict) -> list[str] | None:
+    every = itertools.product(sorted(rule["colours"]), repeat=rule.get("count", 5))
+    return next((list(p) for p in every if _ring_state(list(p), rule) == state), None)
+
+
 def _restored_attrs(new: dict, old: dict, element: dict) -> dict:
     """What the old code reads of a placement: the values its option gave and its type does not."""
     options = new["options"]
     option = next((o for o in options if o["id"] == element.get("option")), options[0])
     attrs = dict(element.get("attrs") or {})
-    rings = next((f for f in new.get("fields", []) if f["kind"] == "rings"), None)
-    if rings and _ringed(options):  # the rings say the state; a fake is marked
-        if option["none"] and (other := rings["rings"].get("other")):
-            attrs["state"] = other
-        return attrs
+    attrs.pop("state", None)  # the new code ignored it
     fixed = (old.get("link") or {}).get("values") or {}
     attrs.update({k: v for k, v in option["values"].items() if k not in fixed})
-    if option["id"] == "unharmed" and "state" not in fixed:
+    rings = next((f for f in new.get("fields", []) if f["kind"] == "rings"), None)
+    if rings and _ringed(options):  # the old code reads the state off the rings; a fake is marked
+        attrs.pop("state", None)
+        rule = rings["rings"]
+        wanted = rule.get("other") if option["none"] else option["values"].get("state", "unharmed")
+        if wanted != rule.get("other") and wanted not in rule["states"]:
+            wanted = "unharmed"
+        if _ring_state(attrs.get(rings["key"]), rule) != wanted:
+            attrs[rings["key"]] = _ring_pattern(wanted, rule) or attrs.get(rings["key"])
+        if option["none"] and rule.get("other"):
+            attrs["state"] = rule["other"]
+    elif option["id"] == "unharmed" and "state" not in fixed:
         attrs.setdefault("state", "unharmed")
     return attrs
 
