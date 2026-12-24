@@ -78,6 +78,25 @@
     return { html: `<div class="rj-card rj-grp${id.startsWith("blk:") ? " rj-blk" : ""}"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
   }
 
+  // The questions kept per tile that were answered (or corrected here) on `tile`: the map rows do not show them.
+  function tileAsks(ctx, tile, open) {
+    const { b, s } = ctx;
+    const r = { id: tile, tile: true };
+    const [x, y, z] = tile.split(",").map(Number);
+    const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
+    const asked = new Set();
+    return b.screen.blocks.map((el) => {
+      const id = (el.link || {}).control;
+      if (!id || asked.has(id) || (b.controls[id] || {}).per !== "tile") return "";
+      const path = M.elementPath(b, el, r);
+      if (M.get(s, path) == null && !corrected(ctx, path)) return "";
+      asked.add(id);
+      const name = `<span class="rj-item-t">${ctx.esc(`${el.label} · ${where}`)} ${badge(corrected(ctx, path))}</span>`;
+      const body = open ? J.blocks.elementBody(ctx, el, r) : "";
+      return body ? `<div class="rj-item">${name}</div><div class="rj-el">${body}</div>` : `<div class="rj-item">${name}<b>${ctx.esc(valueText(ctx, el, r))}</b></div>`;
+    }).join("");
+  }
+
   function mapGroup(ctx) {
     const { b, s } = ctx;
     if (ctx.design) {
@@ -85,19 +104,24 @@
       return group(ctx, "map", "On the map", () => `<div class="rj-items">${rows.map((row, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(M.rowName(b, row))}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">Nothing placed on a map yet.</p>`}</div>`, true);
     }
     const rows = M.mapRows(b);
-    if (!rows.length) return null;
-    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map((row) => {
+    const answered = Object.keys(b.controls).filter((id) => b.controls[id].per === "tile").flatMap((id) => Object.keys((s.controls || {})[id] || {}));
+    // Each tile's answers follow its last row; a tile with answers only comes after the rows.
+    const lastRow = new Map(rows.map((row, i) => [row.tile, i]));
+    const loose = [...new Set(answered)].filter((tile) => !lastRow.has(tile));
+    if (!rows.length && !loose.some((tile) => tileAsks(ctx, tile, false))) return null;
+    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map((row, i) => {
+      const asks = lastRow.get(row.tile) === i ? tileAsks(ctx, row.tile, open) : "";
       const st = M.rowState(b, s, row);
       const f = M.rowFields(b, row);
       const name = M.rowName(b, row);
       const extra = f.numbers.map((n) => `${n.label.toLowerCase()} ${st.values[n.key]}`).join(", ");
       const text = `${st.done ? "✓" : "✕"} ${st.done ? "scored" : "not scored"}${extra ? " · " + extra : ""}`;
       const mark = badge(corrected(ctx, ["inputs", row.input, row.id]));
-      if (!open) return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(text)}</b></div>`;
+      if (!open) return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(text)}</b></div>${asks}`;
       const toggle = f.kind === "ticks" || f.tick ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${ctx.esc(name)}`, { a: "row", id: row.id }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done }) : `<span>${ctx.esc(name)}</span>`;
-      const steps = f.numbers.map((n) => `<span class="rj-stepper">${ctx.btn(ctx, "−", { a: "row-step", id: row.id, key: n.key, d: -1 }, "rj-sq", { aria: `One less: ${n.label}`, disabled: st.values[n.key] <= (n.min || 0) })}<span class="rj-n" aria-label="${ctx.esc(n.label)}: ${st.values[n.key]}">${st.values[n.key]}</span>${ctx.btn(ctx, "+", { a: "row-step", id: row.id, key: n.key, d: 1 }, "rj-sq", { aria: `One more: ${n.label}`, disabled: n.max != null && st.values[n.key] >= n.max })}</span>`).join("");
-      return `<div class="rj-item">${toggle}${steps}${mark}</div>`;
-    }).join("")}</div>`, !locked(ctx));
+      const steps = f.numbers.map((n) => `<span class="rj-stepper">${ctx.btn(ctx, "−", { a: "row-step", id: row.id, key: n.key, d: -1 }, "rj-sq", { aria: `One less: ${n.label}`, disabled: st.values[n.key] <= st.bounds[n.key].min })}<span class="rj-n" aria-label="${ctx.esc(n.label)}: ${st.values[n.key]}">${st.values[n.key]}</span>${ctx.btn(ctx, "+", { a: "row-step", id: row.id, key: n.key, d: 1 }, "rj-sq", { aria: `One more: ${n.label}`, disabled: st.bounds[n.key].max != null && st.values[n.key] >= st.bounds[n.key].max })}</span>`).join("");
+      return `<div class="rj-item">${toggle}${steps}${mark}</div>${asks}`;
+    }).join("")}${loose.map((tile) => tileAsks(ctx, tile, open)).join("")}</div>`, !locked(ctx));
   }
 
   // The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per
@@ -170,7 +194,8 @@
 
   function timeGroup(ctx) {
     const { b, s } = ctx;
-    const secs = ctx.design ? 252 : (s.clock || {}).seconds;
+    // A locked run's log may hold no time (a No show, a typed time): the stored result does.
+    const secs = ctx.design ? 252 : (s.clock || {}).seconds ?? (ctx.run.locked ? (s.result || {}).time_seconds : null);
     return group(ctx, "time", "Time", (open) => {
       const mark = badge(corrected(ctx, ["clock", "seconds"]));
       if (open && !ctx.design) return `<div class="rj-row"><input type="text" class="rj-input rj-time-in" data-in="time" data-fk="time" value="${ctx.mmss(secs || 0)}" inputmode="numeric" aria-label="Run time, mm:ss"><span class="rj-note">mm:ss${b.limit != null ? `, at most ${ctx.mmss(b.limit)}` : ""}</span> ${mark}</div>`;
@@ -190,6 +215,11 @@
     ? `<div class="rj-banner is-bad" role="alert"><div>${ctx.esc(sc.error)}</div><div class="rj-gap">${ctx.btn(ctx, "Check again", { a: "rescore" }, "rj-main", { always: true })}</div></div>`
     : "");
 
+  // A run scored by hand: the server says when what is on the page no longer scores what is stored.
+  const storedNote = (ctx, sc) => (!sc.pending && !sc.error && sc.stored != null
+    ? `<div class="rj-banner" role="status">Stored score: ${ctx.esc(sc.stored)}. Submit replaces it with ${ctx.esc(sc.value)}.</div>`
+    : "");
+
   function scoreCard(ctx) {
     const sc = ctx.s.score || {};
     const rows = ctx.design
@@ -200,7 +230,7 @@
     const table = !rows.length ? "" : lines(rows); // every step, the build-up to the total last; the tile scrolls when they do not fit
     // A locked run shows what was stored for it: nothing is calculated again.
     const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : ctx.run && ctx.run.locked ? "Stored result" : "Checked by the server ✓";
-    return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${table}</div>`;
+    return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}${table}</div>`;
   }
 
   // The drawn signature or the typed name of a pad, with the fallback switch.
@@ -219,11 +249,27 @@
     return img;
   };
 
+  // Whether each sign button is on; app.js asks too while the keyboard composes and nothing is redrawn.
+  const freshScore = (sc) => sc.value != null && !sc.pending && !sc.error; // not an earlier answer
+  J.canSign = {
+    "sign-judge": (s) => {
+      const ui = s.ui || {};
+      return !!(ui.judgeName || "").trim() && (ui.judgeTyped ? !!(ui.judgeTypedText || "").trim() : !!ui.judgeDrawn);
+    },
+    "captain-sign": (s) => {
+      const ui = s.ui || {};
+      if (!freshScore(s.score || {}) || !(ui.capName || "").trim()) return false;
+      if (ui.capCannot) return !!(ui.capReason || "").trim();
+      return ui.capAgrees != null && (ui.capAgrees !== false || !!(ui.capComment || "").trim())
+        && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn);
+    },
+  };
+
   const judgeStep = (ctx) => {
     const ui = ctx.s.ui || {};
     const done = sig(ctx, "judge");
     if (done) return `<div class="rj-card"><h3>1. Judge signature ${ctx.pill("✓ Signed", "ok")}</h3><p>${ctx.esc(done.name)}</p>${signedLine(ctx, "judge")}</div>`;
-    const ok = !!(ui.judgeName || "").trim() && (ui.judgeTyped ? !!(ui.judgeTypedText || "").trim() : !!ui.judgeDrawn);
+    const ok = J.canSign["sign-judge"](ctx.s);
     return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-label">Your name</div><input type="text" class="rj-input" data-in="judgeName" data-fk="judgeName" value="${ctx.esc(ui.judgeName || "")}" autocomplete="name">
       <div class="rj-label" style="margin-top:12px">Your signature</div>${padBlock(ctx, "judge", "judgeTyped", "judgeTypedText", "judgeDrawn")}<div class="rj-gap">${ctx.btn(ctx, "Sign", { a: "sign-judge" }, "rj-main rj-fill rj-wide", { disabled: !ok })}</div></div>`;
   };
@@ -257,14 +303,13 @@
   function captainView(ctx) {
     const ui = ctx.s.ui || {};
     const sc = ctx.s.score || {};
-    const scored = sc.value != null && !sc.pending && !sc.error; // a fresh answer from the server, not an earlier one
+    const scored = freshScore(sc);
     const lines = scored ? ((ctx.s.result || {}).breakdown || []).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("") : "";
     const left = Math.max(0, Math.ceil(ui.capLeft == null ? 60 : ui.capLeft));
     const agrees = ui.capAgrees;
     const needComment = agrees === false;
     const cannot = !!ui.capCannot;
-    const named = !!(ui.capName || "").trim();
-    const ok = scored && (cannot ? named && !!(ui.capReason || "").trim() : agrees != null && (!needComment || !!(ui.capComment || "").trim()) && named && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn));
+    const ok = J.canSign["captain-sign"](ctx.s);
     const answer = `<h3>Does the team agree with the score?</h3><div class="rj-yn">${ctx.btn(ctx, "✓ I agree", { a: "cap-agree", v: 1 }, "rj-main is-yes", { pressed: agrees === true })}${ctx.btn(ctx, "✕ I do not agree", { a: "cap-agree", v: 0 }, "rj-main is-no", { pressed: agrees === false })}</div>
       <div class="rj-label" style="margin-top:12px">Comment ${needComment ? `<span class="rj-req">required</span>` : `<span class="rj-note">optional</span>`}</div><textarea class="rj-area" data-in="capComment" data-fk="capComment" aria-label="Comment">${ctx.esc(ui.capComment || "")}</textarea>
       <label class="rj-check"><input type="checkbox" data-in="capCannot" data-fk="capCannot"${cannot ? " checked" : ""}> Captain cannot sign</label>`;
@@ -272,7 +317,7 @@
     const sign = cannot
       ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
       : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
-    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}<ol>${lines}</ol>
+    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}<ol>${lines}</ol>
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link rj-secondary")}</div></div>`;
   }

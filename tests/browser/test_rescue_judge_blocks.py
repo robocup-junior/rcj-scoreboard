@@ -68,6 +68,36 @@ def test_a_new_block_is_linked_marked_as_added_here_and_renamed(designer):
     expect(panel.locator(".bk-row", has_text="Robot touched")).to_have_count(0)
 
 
+def test_moving_a_block_in_a_group_keeps_the_focus_and_says_where_it_went(designer):
+    page = designer
+    panel = blocks_tab(page)
+    group = api(page, "a.doc().groups.find((g) => g.members.length > 1)")
+    panel.locator(f'[data-toggle="grp:{group["id"]}"]').click()
+    first = group["members"][0]
+    down = panel.locator(f'[data-act="gm-down"][data-m="{first}"]')
+    for position in range(2, len(group["members"]) + 1):
+        down.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#jd-say")).to_contain_text(f"is now {position} of")
+    expect(panel.locator(f'[data-act="gm-up"][data-m="{first}"]')).to_be_focused()
+
+
+def test_a_composed_label_taken_under_a_press_does_not_eat_the_click(designer):
+    page = designer
+    panel = blocks_tab(page)
+    add_block(panel, "Gate open", "checkbox", "Not linked")
+    field = panel.locator(".bk-row.is-open").get_by_label("Label", exact=True)
+    other = panel.locator(".bk-head", has_text="Exit bonus reached")
+    other.hover()
+    page.mouse.down()
+    field.evaluate(
+        "(e) => { e.value = 'Gate shut'; e.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true})); }"
+    )
+    page.mouse.up()
+    expect(other).to_have_attribute("aria-expanded", "true")
+    expect(panel.locator(".bk-head", has_text="Gate shut")).to_have_count(1)
+
+
 def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_its_row(designer):
     page = designer
     panel = blocks_tab(page)

@@ -27,6 +27,11 @@
     U.patchSync(host, sync);
     if (sync.state !== "stopped" || offered) return;
     offered = true;
+    // A Not started run has nothing to carry on with here: whatever the judge answers, the Start page is next.
+    if (sync.code === "not_started") {
+      ask({ title: "Not saved", body: sync.message, ok: "Go to Start", cancel: false }).then(() => root.location.assign(run.urls.start));
+      return;
+    }
     ask({ title: "Not saved", body: sync.message, ok: "Reload", cancel: "Not now" }).then((yes) => { if (yes) root.location.reload(); });
   }
   const events = J.Events.create({ run, nowMs: clock.now, onSync });
@@ -146,7 +151,7 @@
       try {
         const result = await post(run.urls.preview, { log: events.log() });
         if (token !== previewToken) return;
-        state.score = { value: result.score, pending: false };
+        state.score = { value: result.score, pending: false, stored: result.stored };
         state.result = result;
       } catch (e) {
         if (token !== previewToken) return;
@@ -178,6 +183,8 @@
   function draw() {
     owed = holding || composing || typingTime();
     if (!owed) view.setState(state);
+    // Android keyboards compose most words until a space: the sign buttons follow the text without a redraw.
+    else if (composing) host.querySelectorAll('[data-a="sign-judge"], [data-a="captain-sign"]').forEach((n) => { n.disabled = !J.canSign[n.dataset.a](state); });
   }
   const redrawOwed = () => { if (owed) draw(); };
   function letGo(wait) {

@@ -598,3 +598,17 @@ def test_a_group_needs_less_height_when_it_is_wide_and_the_measure_is_the_tiles_
     )
     assert found["wide"] < found["narrow"]
     assert [found["wide"], found["narrow"]] == found["real"]
+
+
+@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
+def test_a_save_refused_as_not_started_sends_the_judge_to_start(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    body = '{"error": "not_started", "message": "This run is Not started."}'
+    page.route(
+        "**/judge/draft/",
+        lambda route: route.fulfill(status=409, content_type="application/json", body=body),
+    )
+    page.get_by_role("button", name="Yes, reached").first.click()
+    page.get_by_role("dialog").get_by_role("button", name="Go to Start").click()
+    page.wait_for_url("**/judge/start/")

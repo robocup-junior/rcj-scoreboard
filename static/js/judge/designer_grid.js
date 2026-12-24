@@ -22,7 +22,7 @@
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
     var alts = {}, pendingAlt = null; // {slot group id: the group sharing its tile that is on show}
-    var lastPicked = null, drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
+    var lastPicked = null, drag = null, pdrag = null, deferred = false, typed = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools, stageWatch = null;
 
     // --- reading the draft ------------------------------------------------------------------------
@@ -338,14 +338,23 @@
     }
 
     function keepInView() {
-      var ae = document.activeElement, box = scroller(), r;
+      var ae = document.activeElement, box = scroller(), r; // after holdFocus: the tile has it again
       if (!box || box.scrollHeight <= box.clientHeight || !ae || !ae.classList || !ae.classList.contains("jd-ot") || !preview.contains(ae)) return;
       box = box.getBoundingClientRect();
       r = ae.getBoundingClientRect();
       if (r.bottom < box.top + 24 || r.top > box.bottom - 24) ae.scrollIntoView({ block: "nearest" });
     }
 
+    // A redraw replaces the overlay: the tile (or group tab) the keyboard is on gets the focus again.
+    function holdFocus() {
+      var ae = document.activeElement, ot = preview.contains(ae) && ae.closest(".jd-ot");
+      if (!ot || pendingFocus || pendingAlt) return;
+      if (ae.dataset.alt) pendingAlt = ae.dataset.alt;
+      else pendingFocus = ot.dataset.ref;
+    }
+
     function redraw(b) {
+      if (shown.page !== page || shown.device !== device || b !== lastBundle || api.doc() !== lastDoc || api.rev() !== lastRev) holdFocus();
       if (shown.page !== page) { view.setPage(page); shown.page = page; }
       if (shown.device !== device) { view.setDevice(device); shown.device = device; }
       if (b !== lastBundle) { lastBundle = b; lastDoc = api.doc(); lastRev = api.rev(); view.setBundle(bundleNow()); }
@@ -796,7 +805,7 @@
     // --- drawing -----------------------------------------------------------------------------------
 
     function render() {
-      if (drag || pdrag) { deferred = true; return; }
+      if (drag || pdrag || typed) { deferred = true; return; }
       var picked = api.sel(), named = picked && (picked.t === "tile" || picked.t === "pal"), at = named ? picked.id.indexOf("@") : -1, where, ref, own;
       // a Check names the device and page it is about ("f:rv_list@port", "g:sc_last@phone/scoring"): show them, then select
       // the tile itself; a palette chip ("pal:") is only shown by the Check (designer_reveal.js), nothing stays selected
@@ -846,6 +855,12 @@
         c.h = clamp(c.h, lim.min[1], Math.min(lim.max[1], box().h));
         c.x = clamp(c.x, 0, box().w - c.w);
         c.y = clamp(c.y, 0, box().h - c.h);
+        // the field reports its change as a press elsewhere takes the focus: draw after that click
+        typed = true;
+        D.BlocksUI.afterClick(function () {
+          typed = false;
+          if (deferred) { deferred = false; render(); }
+        });
         if (!setRect(s.id, c, c.w !== t.w || c.h !== t.h ? "Resize" : "Move")) renderInspector();
       },
       clock: function (id) {

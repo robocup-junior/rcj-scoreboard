@@ -275,6 +275,14 @@ def test_an_input_added_after_the_layout_was_stored_can_be_linked():
     assert found.what({"input": "in_bonus"}) == "number"
 
 
+def test_a_list_field_added_after_the_layout_was_stored_is_entered_and_a_removed_one_is_dropped():
+    stored = starter(LINE)
+    ident, entry = next((i, e) for i, e in stored["inputs"].items() if e.get("rows") == "stretches")
+    had = dict(entry["fields"])
+    entry["fields"] = {"tiles": "map", "gone": "judge"}
+    assert effective(LINE, stored)["inputs"][ident]["fields"] == had
+
+
 def test_a_block_linked_to_an_element_type_fills_the_input_the_type_names_when_it_fits():
     flag = {"flag": {"id": "flag", "link": {"input": "in_exit"}}}
     layout = line_screen()

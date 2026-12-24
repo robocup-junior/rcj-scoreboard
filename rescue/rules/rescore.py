@@ -132,12 +132,13 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             continue
         log = run.judge_log or {}
         v2 = judge_log.is_v2(log)
-        payload = stored_payload(run)
+        by_hand = log.get("hand_scored")  # Submit kept what staff typed: the log scores nothing
+        payload = None if by_hand else stored_payload(run)
         if payload is None:
             if run.score or run.time_seconds:
                 why = (
                     "Judged on a retired judge page: kept"
-                    if log and log != NO_SHOW_LOG
+                    if log and log != NO_SHOW_LOG and not by_hand
                     else "No judge log: scored by hand or imported"
                 )
                 rows.append(Row(run, None, why))
@@ -220,8 +221,16 @@ def apply(stage, *, user, reason, **options) -> int:
 
 def after_signing(run) -> dict | None:
     """The last "re-scored after signing" entry of a signed run's judge log (None: not re-scored
-    since it was signed)."""
+    since it was signed; a reopened run signed again starts afresh)."""
     if run.status != RescueRun.Status.SIGNED:
         return None
-    entries = (run.judge_log or {}).get("rescored", [])
-    return next((e for e in reversed(entries) if e.get("after_signing")), None)
+    log = run.judge_log or {}
+    signed_at = (log.get("submitted") or {}).get("at", "")
+    return next(
+        (
+            e
+            for e in reversed(log.get("rescored", []))
+            if e.get("after_signing") and e["at"] > signed_at
+        ),
+        None,
+    )

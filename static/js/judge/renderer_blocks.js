@@ -90,7 +90,7 @@
     }
     // Closed by an answer and nothing raises or sets the number: it is final, unless the judge went back to this
     // stretch from the strip to correct it. (A No also closes the stretch, but the at-least rule above says what it scores.)
-    const wentBack = r && !r.tile && r.id !== (M.round(b, ctx.s) || {}).id;
+    const wentBack = ctx.page === "review" || (r && !r.tile && r.id !== (M.round(b, ctx.s) || {}).id);
     if (fx && fx.done && !fx.add && !wentBack) {
       // The note says what closed the stretch: the answer of the control the advance listened to.
       const word = how === true ? "Final: the checkpoint was reached" : how === false ? "Stretch closed: the checkpoint was not reached" : "Stretch closed";

@@ -486,6 +486,7 @@
     const rules = b.score_rules || [];
     const own = { add: 0 }, onTile = { add: 0 };
     let ownHit = false, tileHit = false;
+    const fired = [];
     rules.forEach((rule) => {
       const field = rule.field || null;
       if (rule.input !== key[0] || field !== (key[2] || null)) return;
@@ -495,17 +496,24 @@
         const into = !field || at === key[1] ? own : tile != null && at === tile && field ? onTile : null;
         if (!into) return;
         if (into === own) ownHit = true; else tileHit = true;
+        fired.push(rule);
         if (rule.op === "add") into.add += rule.n;
         else if (rule.op === "at_least") into.atLeast = Math.max(into.atLeast == null ? rule.value : into.atLeast, rule.value);
         else into.set = rule.value;
       });
     });
     if (!ownHit && !tileHit) return null;
-    if (!tileHit || !ownHit) return ownHit ? own : onTile;
+    // `by`: the control whose answer the rule behind the effect on show reads (null: none).
+    const told = (fx) => {
+      const rule = fired.find((x) => (fx.set != null ? x.op === "set" && x.value === fx.set
+        : fx.atLeast != null ? x.op === "at_least" && x.value === fx.atLeast : x.op === "add") && answersIn(x.if).length);
+      return { ...fx, by: rule ? answersIn(rule.if)[0] : null };
+    };
+    if (!tileHit || !ownHit) return told(ownHit ? own : onTile);
     const joined = { add: own.add + onTile.add };
     if (own.atLeast != null || onTile.atLeast != null) joined.atLeast = Math.max(own.atLeast == null ? onTile.atLeast : own.atLeast, onTile.atLeast == null ? own.atLeast : onTile.atLeast);
     if (own.set != null || onTile.set != null) joined.set = onTile.set != null ? onTile.set : own.set;
-    return joined;
+    return told(joined);
   }
 
   // The effect on an element's number, for the page: { set, atLeast, add, by } (null: none), `by` the control
@@ -523,8 +531,7 @@
     if (!key) return null;
     const fx = ruleEffects(b, s, key, tile, o);
     if (!fx) return null;
-    const rule = b.score_rules.find((x) => x.input === link.input && (x.field || null) === (link.field || null) && answersIn(x.if).length);
-    return { set: fx.set == null ? null : fx.set, atLeast: fx.atLeast == null ? null : fx.atLeast, add: fx.add, by: rule ? answersIn(rule.if)[0] : null };
+    return { set: fx.set == null ? null : fx.set, atLeast: fx.atLeast == null ? null : fx.atLeast, add: fx.add, by: fx.by };
   }
 
   // What the answers `values` ({ control: { row: bool } }) and the score rules do to the entry `key` =

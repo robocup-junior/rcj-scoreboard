@@ -32,9 +32,10 @@
     locked: "This run is locked. Nothing more can be saved.",
     captain_signed: "The captain has signed, so the latest entries were not saved. Reload to carry on from the saved copy.",
     moved: "Another tablet or tab saved other entries. Reload to carry on from them.",
+    not_started: "Staff set this run to Not started, so the last entries were not saved.",
   };
   const SIGNED_OUT = "Not saved: you are signed out. Sign in again, then reload. Your entries are kept on this tablet.";
-  const FINAL = ["locked", "captain_signed", "invalid_log", "moved"]; // the refusals no later try can change
+  const FINAL = ["locked", "captain_signed", "invalid_log", "moved", "not_started"]; // the refusals no later try can change
   // A request that hangs (a tablet losing the Wi-Fi) is given up, so it can be tried again.
   const giveUp = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 
@@ -120,7 +121,7 @@
           stopped = true;
           if (FINAL.includes(body.error)) drop();
           const signedOut = response.status === 401 || response.status === 403;
-          setSync({ state: "stopped", message: signedOut ? SIGNED_OUT : STOPPED[body.error] || body.message || "This run can no longer be saved." });
+          setSync({ state: "stopped", code: body.error, message: signedOut ? SIGNED_OUT : STOPPED[body.error] || body.message || "This run can no longer be saved." });
         } else {
           throw new Error(`server ${response.status}`);
         }

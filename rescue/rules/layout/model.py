@@ -123,11 +123,18 @@ def _sources(expr):
 
 def effective(graph: dict, stored) -> dict:
     """The layout in force: the stored one, or the starter of ``graph`` when none is stored. An
-    input added to the graph after the layout was stored is entered as the starter says."""
+    input, or a field of a list, added to the graph after the layout was stored is entered as the
+    starter says; a stored field the graph no longer has is dropped."""
     from rescue.rules.layout.starter import starter, starter_inputs
 
     if not stored:
         return starter(graph)
     out = read(stored)
-    out["inputs"] = {**starter_inputs(graph), **out["inputs"]}
+    inputs = starter_inputs(graph)
+    for ident, mine in out["inputs"].items():
+        base = inputs.get(ident, {})
+        if "fields" in base:
+            stored_sides = mine.get("fields") or {}
+            mine["fields"] = {k: stored_sides.get(k, side) for k, side in base["fields"].items()}
+    out["inputs"] = {**inputs, **out["inputs"]}
     return out

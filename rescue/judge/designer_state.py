@@ -383,10 +383,11 @@ def _off_rules_todos(stage, screen_doc: dict, targets: screen.Targets) -> list[d
             if theirs is None
             else f"This score action says {rule[amount]}; the rules in force say {theirs}."
         )
+        fix = "remove" if theirs is None else "change"
         text += (
-            f" {other} agrees with the rules: change the action to match."
+            f" {other} agrees with the rules: {fix} the action to match."
             if other
-            else " Saving the judge screen writes it into the rules; to keep them, change the "
+            else f" Saving the judge screen writes it into the rules; to keep them, {fix} the "
             "action to match first."
         )
         found.append({"level": "todo", "text": text, "sel": f"node:{key}:{node_id}"})

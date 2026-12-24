@@ -318,6 +318,45 @@ def map_count(definition, name) -> int:
     return map_model.victim_counts(definition)[MAP_COUNTS[name]]
 
 
+def fitting(layout, graph, definition, inputs: dict, *, entry: bool = False) -> tuple[dict, list]:
+    """``(kept, gone)``: ``inputs`` without what ``graph``, ``layout`` and the map no longer have
+    (staff changed the map or the rule set of a run being judged), and the names of the inputs
+    that lost something the judge had entered."""
+
+    def fits(part) -> bool:
+        try:
+            build_values(layout, graph, definition, part, entry=entry)
+        except InvalidJudgeLog:
+            return False
+        return True
+
+    if fits(inputs):
+        return inputs, []
+    kept = {}
+    for node_id, raw in inputs.items():
+        if fits({node_id: raw}):
+            kept[node_id] = raw
+        elif isinstance(raw, dict):
+            rows = {}
+            for row_id, row in raw.items():
+                if isinstance(row, dict):
+                    row = {k: v for k, v in row.items() if fits({node_id: {row_id: {k: v}}})}
+                if row != {} and fits({node_id: {row_id: row}}):
+                    rows[row_id] = row
+            if rows:
+                kept[node_id] = rows
+        elif isinstance(raw, list):
+            rows = []
+            for row in raw:
+                if fits({node_id: [*rows, row]}):
+                    rows.append(row)
+            if rows:
+                kept[node_id] = rows
+    labels = {n["id"]: n.get("label") or n["id"] for n in graph["nodes"]}
+    gone = [labels.get(i, i) for i, raw in inputs.items() if kept.get(i) != raw and _entered(raw)]
+    return kept, gone
+
+
 def row_ids(layout: dict, graph: dict, definition: dict | None, *, entry: bool = False) -> dict:
     """``{list input id: [row id, ...]}`` of the list inputs read from the map (stretches, element
     rows), in the order :func:`build_values` gives their rows."""

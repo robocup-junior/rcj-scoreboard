@@ -217,3 +217,14 @@ def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
     run.save()
     (row,) = rescore.plan(stage, judged=True, include_signed=True)
     assert row.new is None and "not submitted" in row.why
+
+
+def test_a_run_signed_again_after_a_re_score_no_longer_says_re_scored_after_signing():
+    entry = {"after_signing": True, "at": "2026-12-01T10:00:00+00:00"}
+    run = RescueRun(status=RescueRun.Status.SIGNED, judge_log={"rescored": [entry]})
+    for submitted, shown in (
+        ("2026-12-01T09:00:00+00:00", entry),
+        ("2026-12-02T09:00:00+00:00", None),
+    ):
+        run.judge_log["submitted"] = {"at": submitted}
+        assert rescore.after_signing(run) == shown

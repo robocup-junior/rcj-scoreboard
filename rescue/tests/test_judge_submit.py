@@ -16,10 +16,11 @@ from rescue.judge.values import build_values
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.layout import model as layout_model
+from rescue.rules.rescore import plan
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, png_url, saved, send
-from rescue.tests.maze_map_editor_helpers import maze_document
+from rescue.tests.maze_map_editor_helpers import maze_document, use_rule_set
 from rescue.tests.views_helpers import _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -331,3 +332,27 @@ def test_taking_the_captains_signature_back_voids_it_logs_it_and_the_captain_sig
     assert RunSignature.objects.filter(run=world.run, role=captain).count() == 1
     with pytest.raises(IntegrityError), transaction.atomic():
         RunSignature.objects.create(run=world.run, role=captain, signed_at=timezone.now())
+
+
+def test_a_hand_scored_run_keeps_its_score_through_review_signing_and_submit(client):
+    """Line Entry reads no run time, so nothing but this stops Submit scoring the blank log."""
+    world = JudgedRun(client, status=RescueRun.Status.SCORED, score=120, raw_score=120)
+    use_rule_set(world.stage, "Rescue Line Entry 2026")
+    blank = {"v": 2}
+    checked = {"v": 2, "start": {"checks": {"name": "ok"}}}
+    assert world.put(checked).status_code == 200
+    preview = world.post("preview", {"log": checked}).json()
+    assert preview["score"] == 120 and "stored" not in preview
+    world.sign_both()
+    assert world.put(blank).status_code == 200  # Showed up is no change to sign again for
+    assert world.post("submit", {"log": blank}).status_code == 200
+
+    run = world.refresh()
+    assert (run.status, run.score, run.raw_score) == (RescueRun.Status.SIGNED, 120, 120)
+    assert [r.new for r in plan(run.stage, judged=True, include_signed=True)] == [None]
+
+
+def test_the_preview_names_the_stored_score_a_scored_runs_draft_would_replace(client):
+    world = JudgedRun(client, status=RescueRun.Status.SCORED, score=120)
+    preview = world.post("preview", {"log": LOG}).json()
+    assert preview["score"] != 120 and preview["stored"] == 120

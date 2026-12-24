@@ -94,6 +94,9 @@ def _row(run: RescueRun, next_up: bool, disputed: bool) -> RunRow:
         status.SIGNED: ("Signed", "ok", "View", "review"),
         status.NO_SHOW: ("No show", "warn", "View", "review"),
     }[run.status]
+    # Staff moved it to Running: only Start's Advance counts what the rules give for showing up.
+    if run.status == status.RUNNING and not (run.judge_log or {}).get("start", {}).get("advanced"):
+        page = "start"
     if next_up:
         pill, tone = "Next up", "accent"
     return RunRow(

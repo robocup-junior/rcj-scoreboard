@@ -452,11 +452,12 @@ def new_for(stage):
 
     template = library.template_for(rule_set_for(stage))
     row = RescueJudgeScreen(stage=stage)
-    _apply(row, template, targets_for(stage))
+    targets = targets_for(stage)
+    _apply(row, template, targets)
     from rescue.judge import flow_share
 
     flow_share.adopt_shared(
-        stage, row
+        stage, row, targets
     )  # the score actions the stages that share its rules agreed on
     return row
 

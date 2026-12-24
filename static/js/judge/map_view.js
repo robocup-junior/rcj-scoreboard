@@ -96,7 +96,7 @@
       const steps = f.numbers.map((n) => {
         const v = st.values[n.key];
         const act = (op) => ({ a: "row-step", id: row.id, key: n.key, d: op === "inc" ? 1 : -1 });
-        return `<div class="rj-row rj-between"><span>${ctx.esc(n.label)}</span>${J.util.stepper(ctx, n.label, v, { min: n.min || 0, max: n.max == null ? null : n.max }, act, true)}</div>`;
+        return `<div class="rj-row rj-between"><span>${ctx.esc(n.label)}</span>${J.util.stepper(ctx, n.label, v, st.bounds[n.key], act, true)}</div>`;
       }).join("");
       return `<div class="rj-tile-row">${toggle}${steps}</div>`;
     }).join("") + J.blocks.tileGroupsHtml(ctx, sel);

@@ -99,7 +99,8 @@ def test_a_captain_who_cannot_sign_is_recorded_by_name_and_reason(page, judged):
 
 def test_a_locked_run_shows_the_stored_score_and_asks_for_no_new_one(page, judged):
     run = judged.refresh()
-    run.status, run.score = RescueRun.Status.NO_SHOW, 0
+    run.status, run.score, run.time_seconds = RescueRun.Status.NO_SHOW, 0, 480
+    run.judge_log = {}  # a No show holds no time: the stored result does
     run.save()
     asked = []
     page.on("request", lambda r: asked.append(r.url) if "/judge/preview/" in r.url else None)
@@ -107,11 +108,26 @@ def test_a_locked_run_shows_the_stored_score_and_asks_for_no_new_one(page, judge
     expect(page.locator("[data-score]").first).to_have_text("0")
     expect(page.get_by_text("Stored result")).to_be_visible()
     assert asked == []
+    expect(page.locator(".rj-time", has_text="08:00")).to_be_visible()
+
+
+def test_the_captain_reads_that_submit_replaces_a_stored_score(page, judged):
+    reply = {"score": 78, "stored": 120, "breakdown": []}
+    page.route(PREVIEW, lambda route: route.fulfill(json=reply))
+    open_review(page, judged)
+    note = "Stored score: 120. Submit replaces it with 78."
+    expect(page.locator(".rj-scorecard")).to_contain_text(note)
+    judge_signs(page)
+    expect(open_captain(page)).to_contain_text(note)
 
 
 def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):
     """Japanese, Chinese and Korean input methods lose the composition when the field is replaced."""
     open_review(page, judged)
+    page.get_by_role("button", name="Type the name instead").click()
+    page.locator('[data-in="judgeTypedText"]').fill("Jo Judge")
+    sign = page.get_by_role("button", name="Sign", exact=True)
+    expect(sign).to_be_disabled()
     field = page.locator('[data-in="judgeName"]')
     field.evaluate(
         """(n) => {
@@ -122,6 +138,7 @@ def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):
         }"""
     )
     assert page.evaluate("window.field.isConnected")
+    expect(sign).to_be_enabled()  # the button follows the text without a redraw
     field.dispatch_event("compositionend")
     assert not page.evaluate("window.field.isConnected")
     expect(field).to_have_value("やま")

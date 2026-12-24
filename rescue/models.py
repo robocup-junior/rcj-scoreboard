@@ -301,6 +301,12 @@ class RescueRun(models.Model):
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
         super().save(*args, **kwargs)
 
+    def save_judge_draft(self):
+        """Store only ``judge_log``, without a new ``version``: a judge's draft is one write per
+        tap, and staff must still be able to save the run being judged (their saves re-read it
+        under the row lock, so none overwrites the draft)."""
+        super().save(update_fields=["judge_log"])
+
     @property
     def reference(self):
         return f"{self.number} · {self.code}"

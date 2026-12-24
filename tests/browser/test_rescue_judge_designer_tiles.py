@@ -202,6 +202,26 @@ def test_the_inspectors_fields_keep_the_focus_and_a_typed_value_goes_to_its_own_
     assert arrangement(page)[CLOCK] == before[CLOCK]
 
 
+def test_a_tile_keeps_the_keyboard_focus_when_the_preview_answers(designer):
+    page = designer
+    before = arrangement(page)[MAP]
+    tile(page, MAP).focus()
+    for step in (1, 2):
+        with page.expect_response(lambda r: r.request.method == "POST"):
+            page.keyboard.press("Shift+ArrowLeft")
+        settled(page, MAP, w=before[2] - 8 * step)
+        expect(tile(page, MAP)).to_be_focused()
+
+
+def test_the_first_click_after_a_typed_size_reaches_its_button(designer):
+    page = designer
+    tile(page, MAP).click()
+    width = page.locator('#jd-insp [data-f="w"]')
+    width.fill(str(int(width.input_value()) - 24))
+    page.get_by_role("button", name="Phone").click()
+    expect(page.locator('#jd-preview .rj-grid[data-device="phone"]')).to_be_visible()
+
+
 def test_a_check_clicked_on_another_tab_draws_a_screen_tab_not_opened_yet(designer):
     page = designer
     page.get_by_role("tab", name="Blocks").click()
@@ -217,6 +237,8 @@ def test_a_save_after_a_lost_connection_tries_again(designer):
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
     expect(page.locator("#jd-cards")).to_contain_text("Could not reach the server")
+    # a Must fix listed before the connection was lost does not hold the Save back either
+    page.evaluate("RCJDesigner.App.state().data.checks = [{level: 'must', text: 'Old', sel: ''}]")
     page.unroute("**/*")
     page.locator("#jd-save").click()
     expect(page.locator("#jd-status")).to_contain_text("Saved")

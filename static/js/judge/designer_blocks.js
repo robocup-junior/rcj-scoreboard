@@ -55,6 +55,7 @@
 
     // The Checks card is the shell's (D.Cards), docked under the lists.
     var shown = "", refocus = ""; // refocus: the row head to put the focus on after the next paint
+    var later = false; // the next render waits for the click under way
     // A Check named a rule input no block reaches (selection "np"): the form for a new block starts linked to it.
     function formFor(c, input) {
       var ch = c.data.choices.filter(function (k) { return k.link.input === input && !k.link.field; })[0];
@@ -63,6 +64,7 @@
     }
 
     function render() {
+      if (later) return U.afterClick(render);
       var c = ctx(), s = api.sel(), key, open, held = document.activeElement;
       if (s && s.t === "np") { form = formFor(c, s.id); api.select(null); s = null; } // paint on: the tab may not be built yet
       if (held && main && main.contains(held) && held.dataset.toggle) refocus = held.dataset.toggle; // the repaint replaces the head the organizer is on
@@ -177,13 +179,37 @@
         case "nb-cancel": case "ng-cancel": form = null; return render();
         case "del-block": return deleteBlock(id);
         case "del-group": return deleteGroup(id);
-        case "gm-up": case "gm-down": g = O.group(api.doc(), id);
-          return change("Reorder " + g.label, function (x) { O.moveMember(O.group(x.doc, id), a.dataset.m, a.dataset.act === "gm-up" ? -1 : 1); });
-        case "gm-del": g = O.group(api.doc(), id);
-          return change("Take " + labelOf(a.dataset.m) + " out of " + g.label, function (x) { O.removeMember(x, O.group(x.doc, id), a.dataset.m); });
+        case "gm-up": case "gm-down": return moveMember(id, a.dataset.m, a.dataset.act);
+        case "gm-del": return takeOut(id, a.dataset.m);
         case "open-flow": return api.select({ t: "flow", id: id });
         case "goto-node": return api.select({ t: "node", id: a.dataset.key + ":" + id });
       }
+    }
+
+    function memberControl(id, rest) { return main.querySelector('[data-id="' + CSS.escape(id) + '"]' + rest); }
+
+    // Reordering keeps the focus on the arrow pressed (its pair at either end) and says where the block went.
+    function moveMember(id, m, act) {
+      change("Reorder " + O.group(api.doc(), id).label, function (x) { O.moveMember(O.group(x.doc, id), m, act === "gm-up" ? -1 : 1); });
+      var g = O.group(api.doc(), id), sel = '[data-m="' + CSS.escape(m) + '"][data-act="';
+      var n = memberControl(id, sel + act + '"]:not([disabled])') || memberControl(id, sel + (act === "gm-up" ? "gm-down" : "gm-up") + '"]');
+      if (n) n.focus();
+      api.say(labelOf(m) + " is now " + (g.members.indexOf(m) + 1) + " of " + g.members.length + " in " + g.label + ".");
+    }
+
+    function takeOut(id, m) {
+      var g = O.group(api.doc(), id), i = g.members.indexOf(m), said = "Took " + labelOf(m) + " out of " + g.label + ".";
+      change("Take " + labelOf(m) + " out of " + g.label, function (x) { O.removeMember(x, O.group(x.doc, id), m); });
+      var rest = main.querySelectorAll('[data-act="gm-del"][data-id="' + CSS.escape(id) + '"]');
+      var n = rest[i] || rest[i - 1] || memberControl(id, '[data-f="g-add"]');
+      if (n) n.focus();
+      api.say(said);
+    }
+
+    // A composition ends as the focus leaves, too: the text is taken now, the list drawn after the click.
+    function onComposed(e) {
+      later = true;
+      try { onInput(e); } finally { later = false; }
     }
 
     // A text field typed in.
@@ -217,7 +243,7 @@
 
     el.addEventListener("click", onClick);
     el.addEventListener("input", onInput);
-    el.addEventListener("compositionend", onInput);
+    el.addEventListener("compositionend", onComposed);
     el.addEventListener("change", onChange);
     render();
     return {
@@ -225,7 +251,7 @@
       destroy: function () {
         el.removeEventListener("click", onClick);
         el.removeEventListener("input", onInput);
-        el.removeEventListener("compositionend", onInput);
+        el.removeEventListener("compositionend", onComposed);
         el.removeEventListener("change", onChange);
         el.innerHTML = "";
       },

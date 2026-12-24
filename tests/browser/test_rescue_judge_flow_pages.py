@@ -336,10 +336,20 @@ def test_a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(pa
 
     with_flows(page, line_entry)
     judged.started(NO_ON_STRETCH_ONE)
-    open_page(page, judged, "review")
-    page.get_by_role("button", name="Edit").first.click()
-    expect(page.get_by_text("Stretch closed: the checkpoint was not reached").first).to_be_visible()
-    expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
+    open_page(page, judged, "scoring")
+    drawn = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const state = { start: { checks: {} }, controls: { reached: { 'cp:1': false } }, inputs: { in_stretches: { 'cp:1': { lop: 1 } } }, round: 'cp:1', ui: {} };
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state });
+          view.setPage('scoring');
+          return [holder.textContent.includes('Stretch closed: the checkpoint was not reached'), holder.textContent.includes('Final: the checkpoint was reached')];
+        }"""
+    )
+    assert drawn == [True, False]
 
 
 def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judged):
@@ -446,3 +456,59 @@ def test_correcting_another_stretch_fires_no_screen_event(page, judged):
     expect(page.get_by_role("button", name=re.compile("^Stretch 3.*current"))).to_be_visible()
     expect(page.locator(".rj-gh").filter(has_text="Stretch 1 of 3")).to_be_visible()
     expect(page.locator(".rj-strip")).to_have_count(0)
+
+
+def test_review_lists_a_tiles_answered_question_and_corrects_it(page, judged):
+    def change(bundle):
+        bundle["controls"]["touched"] = {"label": "Touched?", "per": "tile", "when": []}
+        link = {"control": "touched"}
+        bundle["screen"]["blocks"].append(
+            {"id": "touched", "kind": "yesno", "label": "Touched?", "link": link}
+        )
+        # not a tile group's member: Review takes the question from the answer
+        bundle["run"]["draft"]["controls"]["touched"] = {"0,0,0": True}
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "review")
+    item = page.locator(".rj-item", has_text="Touched? · column 1, row 1")
+    expect(item).to_contain_text("Yes")
+    page.locator(".rj-grp", has_text="On the map").get_by_role("button", name="Edit").click()
+    page.get_by_role("group", name="Touched?").get_by_role("button", name="No").click()
+    expect(
+        page.get_by_role("group", name="Touched?").get_by_role("button", name="No")
+    ).to_have_attribute("aria-pressed", "true")
+
+
+def test_lack_of_progress_of_a_reached_stretch_is_corrected_in_review(page, judged):
+    judged.started({**NO_ON_STRETCH_ONE, "controls": {"reached": {"cp:1": True}}})
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    expect(page.get_by_role("button", name="One more: Lack of progress").first).to_be_enabled()
+
+
+def test_a_map_row_shows_the_scored_number_and_its_note_names_the_rule_that_fired(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    found = page.evaluate(
+        """() => {
+          const b = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const rule = (id, v) => ({ input: 'in_stretches', field: 'lop', scope: 'stretch', op: 'at_least', value: v,
+            if: { is: { answer: id }, value: 'yes' } });
+          b.controls.a = { label: 'A', per: 'round' };
+          b.controls.z = { label: 'Z', per: 'round' };
+          b.score_rules = [rule('a', 2), rule('z', 3)];
+          const s = { controls: { a: { 'cp:1': true }, z: { 'cp:1': true } }, inputs: {}, clock: {} };
+          const note = RCJJudge.Flow.scoreEffect(b, s, { link: { input: 'in_stretches', field: 'lop' } },
+            { id: 'cp:1', input: 'in_stretches' });
+          b.inputs.seen = { type: 'list', fields: { visits: { kind: 'count', side: 'judge', label: 'Visits' } } };
+          b.score_rules = [{ input: 'seen', field: 'visits', scope: 'tile', op: 'set', value: 0,
+            if: { is: { answer: 't' }, value: 'yes' } }];
+          b.controls.t = { label: 'T', per: 'tile' };
+          const row = { id: 'seen@0,0,0', input: 'seen', tile: '0,0,0' };
+          b.map.rows = [row];
+          const answered = { controls: { t: { '0,0,0': true } }, inputs: { seen: { [row.id]: { visits: 2 } } }, clock: {} };
+          return [note.by, RCJJudge.Model.rowState(b, answered, row).values.visits];
+        }"""
+    )
+    assert found == ["z", 0]

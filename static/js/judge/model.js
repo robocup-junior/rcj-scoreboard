@@ -286,16 +286,30 @@
     return ((s.inputs || {})[row.input] || {})[row.id];
   }
 
-  // { done, values } of a row: done (scored), and the numbers the judge entered on it.
+  // { done, values, bounds } of a row: done (scored), its numbers as they are scored (the score rules' set and
+  // at-least applied to what the judge entered), and how far each stepper goes.
   function rowState(b, s, row) {
     const fields = rowFields(b, row);
     const entry = rowEntry(s, row);
-    if (fields.kind === "ticks") return { done: entry === true, values: {} };
+    if (fields.kind === "ticks") return { done: entry === true, values: {}, bounds: {} };
     const e = entry && typeof entry === "object" ? entry : {};
-    const values = {};
-    fields.numbers.forEach((f) => (values[f.key] = typeof e[f.key] === "number" ? e[f.key] : 0));
+    const values = {}, bounds = {};
+    fields.numbers.forEach((f) => {
+      const limit = { min: f.min == null ? 0 : Math.max(f.min, 0), max: f.max == null ? null : f.max };
+      let v = typeof e[f.key] === "number" ? e[f.key] : 0;
+      const fx = J.Flow.ruleEffects(b, s, [row.input, row.id, f.key], row.tile);
+      if (fx && fx.set != null) {
+        v = fx.set;
+        limit.min = limit.max = v;
+      } else if (fx && fx.atLeast != null) {
+        v = resolveEntry(fx, v, limit);
+        if (v <= fx.atLeast) limit.min = v;
+      }
+      values[f.key] = v;
+      bounds[f.key] = limit;
+    });
     const counted = fields.numbers.some((f) => values[f.key] > 0);
-    return { done: fields.tick ? e[fields.tick] === true : counted, values };
+    return { done: fields.tick ? e[fields.tick] === true : counted, values, bounds };
   }
 
   // Tapping a row: toggles its tick; a row with only numbers (a blue tile) just gets selected.
@@ -318,9 +332,9 @@
   function rowStep(b, s, row, key, d, name) {
     const f = rowFields(b, row).numbers.find((n) => n.key === key);
     if (!f) return null;
-    const now = rowState(b, s, row).values[key];
-    const low = f.min == null ? 0 : Math.max(f.min, 0);
-    const next = Math.max(low, Math.min(f.max == null ? Infinity : f.max, now + d));
+    const st = rowState(b, s, row);
+    const now = st.values[key], { min, max } = st.bounds[key];
+    const next = Math.max(min, Math.min(max == null ? Infinity : max, now + d));
     if (next === now) return null;
     return {
       label: `${name}: ${f.label.toLowerCase()} ${next}`,

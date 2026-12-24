@@ -405,7 +405,8 @@ def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client
     assert sibling_node(stage, "n5")["n"] == 2 and sibling_node(late, "n5")["n"] == 2
 
 
-def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(client):
+@pytest.mark.parametrize("edit", [None, 2])  # saved as it is, or lowered in the same Save
+def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(client, edit):
     stage = _run_stage()
     other = share_rule_set(stage)
     body = save_body(opened(client, stage))
@@ -418,11 +419,43 @@ def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(c
     design = opened(client, stage)
     todo = next(c for c in design["checks"] if c["sel"] == "node:sc_stretch:n5")
     assert todo["level"] == "todo" and "says 4; the rules in force say 3" in todo["text"]
-    assert post_json(client, stage, save_body(design)).json()["scores_changed"] is True
+    body = save_body(design)
+    if edit:
+        flow_node(body, "n5")["n"] = edit
+    assert post_json(client, stage, body).json()["scores_changed"] is True
 
-    assert {v for k, o, v in rule_values(stage)} == {4}  # not 4 beside the starter's 3
-    assert sibling_node(other, "n5")["n"] == 4
+    value = edit or 4
+    assert {v for k, o, v in rule_values(stage)} == {value}  # not beside the starter's 3
+    assert sibling_node(other, "n5")["n"] == value
     assert not [c for c in opened(client, stage)["checks"] if "rules in force" in c["text"]]
+
+
+@pytest.mark.parametrize("had_screen", [False, True])  # made on joining, or had one already
+def test_a_deleted_score_action_stays_deleted_when_a_later_stage_saves_something_else(
+    client, had_screen
+):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    before = RescueJudgeScreen.objects.get(stage=stage).layout
+    flow = body["layout"]["flows"]["sc_stretch"]
+    flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n5"]
+    flow["links"] = [k for k in flow["links"] if "n5" not in (k["from"], k["to"])]
+    assert post_json(client, stage, body).status_code == 200
+    assert rule_values(stage) == []
+
+    late = share_rule_set(stage)
+    opened(client, late)
+    if had_screen:  # a screen from elsewhere that still has the action
+        row = RescueJudgeScreen.objects.get(stage=late)
+        row.layout = before
+        row.save()
+    moved = save_body(opened(client, late))
+    tile(moved, "f:sc_clock", "phone").update(w=300)
+    assert post_json(client, late, moved).json()["scores_changed"] is False
+
+    assert rule_values(stage) == []
+    assert "n5" not in [n["id"] for n in sibling_flow(stage)["nodes"]]
+    assert ("n5" in [n["id"] for n in sibling_flow(late)["nodes"]]) is had_screen
 
 
 def add_question(body, block_id="ask1", kind="yesno", link=None):

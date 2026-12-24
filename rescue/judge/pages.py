@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 
+from django.contrib import messages
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
@@ -13,10 +14,12 @@ from django.views.generic import View
 
 from core.roles import Cap
 from inspection.models import Photo
-from rescue.judge import bundle
+from rescue.judge import bundle, flow
 from rescue.judge.access import JudgeRunAccess
+from rescue.judge.run_part import route
 from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import model as map_model
+from rescue.models import RescueRun
 from rescue.rules.service import NoRuleSet
 
 #: The map picture is drawn at twice the size of the editors', so a tablet shows it sharp.
@@ -49,10 +52,19 @@ class JudgePageView(JudgeRunAccess, View):
                     "stage_has_maps": stage.rescue_maps.exists(),
                 },
             )
+        if self.page != "start" and run.status == RescueRun.Status.PENDING:
+            return redirect(route(stage, run, "start"))  # not started, or reset by staff
         try:
+            run, dropped = flow.drop_unfit(stage, run)
             data = bundle.for_run(stage, run, self.page, self.caps, get_token(request))
         except NoRuleSet:
             return render(request, "rescue/judge/notice.html", {**context, "notice": "no_rules"})
+        if dropped:
+            messages.warning(
+                request,
+                "The map or the rules of this run changed. Entries that no longer fit were "
+                f"removed: {', '.join(dropped)}. Check them, and let the captain sign again.",
+            )
         response = render(request, self.template_name, {**context, "bundle": data})
         # A tab restored from cache would run its clock late and hold an outdated status and draft.
         response["Cache-Control"] = "no-store"

@@ -6,7 +6,8 @@ from django.urls import reverse
 
 from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, RobotFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
-from rescue.judge import flow, screen
+from rescue.judge import flow, schedule, screen
+from rescue.judge.models import RunSignature
 from rescue.models import RescueRun, RunNoteReview
 from rescue.rules.rescore import plan
 from rescue.rules.service import time_limit
@@ -126,6 +127,7 @@ def test_a_draft_is_stored_without_scoring_and_one_that_lacks_stored_events_is_r
     assert world.put(LOG).json()["seq"] == 1  # a repeat
     assert world.refresh().version == version
     assert world.put(later).json()["seq"] == 2
+    assert world.refresh().version == version  # staff can still save the run being judged
     stored = world.refresh().judge_log
     other = {**LOG, "events": [*LOG["events"], {"seq": 2, "label": "Other tablet"}]}
     ahead = {**other, "events": [*other["events"], {"seq": 3, "label": "And on"}]}
@@ -140,7 +142,10 @@ def test_a_run_not_started_takes_the_start_page_but_no_entries(client):
     """A tablet left open on Scoring must not undo a staff reset."""
     world = JudgedRun(client)
     refused = world.put(LOG)
-    assert (refused.status_code, refused.json()["error"]) == (409, "moved")
+    assert (refused.status_code, refused.json()["error"]) == (409, "not_started")
+    for page in ("scoring", "review"):
+        answer = client.get(judge_url(page, world.stage, world.run))
+        assert answer.url == judge_url("start", world.stage, world.run)
     start = {"v": 2, "start": LOG["start"], "clock": {"started_ms": 1_700_000_000_000}}
     assert world.put(start).status_code == 200
 
@@ -360,3 +365,30 @@ def test_advance_reads_a_screen_stored_in_an_older_format(client):
     row.layout = {"format": "rcj-judge-screen", "version": 1, "pages": {}}
     row.save()
     assert world.advance().status_code == 200
+
+
+def test_entries_the_map_no_longer_has_are_dropped_when_a_judge_page_opens(client):
+    """Staff can change the map of a run being judged; every score of the old draft is refused."""
+    world = JudgedRun(client, status=RUNNING)
+    stale = {**LOG, "inputs": {"in_stretches": {"cp:1": {"lop": 1}, "cp:9": {"lop": 2}}}}
+    assert world.put(stale).status_code == 200
+    world.sign_both()
+    assert world.post("preview", {"log": stale}).json()["error"] == "invalid_log"
+
+    page = client.get(judge_url("scoring", world.stage, world.run))
+
+    log = saved(world.refresh())
+    assert log["inputs"] == {"in_stretches": {"cp:1": {"lop": 1}}}
+    assert log["events"][-1]["server"] and "removed" in str(list(page.context["messages"]))
+    assert not RunSignature.objects.filter(run=world.run, role="captain").exists()
+    assert world.post("preview", {"log": log}).status_code == 200
+
+
+def test_a_run_staff_set_to_running_continues_at_start_until_it_is_advanced(client):
+    """Only Advance counts what the rules give a team for showing up."""
+    world = JudgedRun(client, status=RUNNING)
+    assert schedule._row(world.run, False, False).url == judge_url("start", world.stage, world.run)
+    world.advance()
+    assert schedule._row(world.refresh(), False, False).url == judge_url(
+        "scoring", world.stage, world.run
+    )

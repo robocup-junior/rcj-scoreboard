@@ -14,7 +14,6 @@ from django.views.generic import View
 
 from core.archive import locks_tournament
 from rescue.judge import bundle, flow, layouts, points, screen, signing
-from rescue.judge import log as judge_log
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route, schedule_url
 from rescue.models import RescueRun
@@ -44,7 +43,8 @@ class JudgeJsonView(JudgeRunAccess, View):
         except JudgeRunLocked:
             return self.fail("locked", "This run is locked and can no longer be changed.", 409)
         except InvalidJudgeLog:
-            return self.fail("invalid_log", "The entries do not fit this run and its rules.", 400)
+            message = "The entries do not fit this run and its rules. Reload the page."
+            return self.fail("invalid_log", message, 400)
         except signing.InvalidSignature as error:
             return self.fail(error.code, error.message, 400)
         except RulesCannotScore as error:
@@ -100,24 +100,22 @@ class JudgeDraftView(JudgeJsonView):
 
 class JudgePreviewView(JudgeJsonView):
     """``POST {log}``: the server's score of that log, 0 while the run is not started; nothing is
-    stored."""
+    stored. ``stored`` (a Scored run whose stored score differs): what Submit would replace."""
 
     def post(self, request, *args, **kwargs):
         run = self.run
         flow.require_map(run)
         raw = self.body().get("log")
         flow_inputs = bundle.flow_inputs(self.judge_stage)
-        if run.status == RescueRun.Status.SCORED:
-            # Scored by hand or on an older page: the stored score stands until the judge enters
-            # something.
-            sent = judge_log.clean(raw)
-            entered = set(sent["inputs"]) - set(flow_inputs)
-            if not (entered or sent["controls"] or sent["clock"]):
-                return self.ok(**flow.result_of(run, flow.current(run)))
-        fields = compute_from_inputs(run, flow.flow_log(run, raw, flow_inputs))
+        log = flow.flow_log(run, raw, flow_inputs)
+        if flow.hand_scored(run, log, flow_inputs):
+            return self.ok(**flow.result_of(run, flow.current(run)))
+        fields = compute_from_inputs(run, log)
         if run.status == RescueRun.Status.PENDING:  # nothing scores before the judge's Advance
             return self.ok(score=0, raw_score=0, time_seconds=None, breakdown=[])
+        replaced = run.status == RescueRun.Status.SCORED and fields["score"] != run.score
         return self.ok(
+            **({"stored": run.score} if replaced else {}),
             score=fields["score"],
             raw_score=fields["raw_score"],
             time_seconds=fields.get("time_seconds"),

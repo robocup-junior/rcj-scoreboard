@@ -321,11 +321,13 @@
 
   function save() {
     if (S.data.readonly || saving) return Promise.resolve();
-    if (mustCount() > 0) { showProblems(); return Promise.resolve(); }
+    // offline, the Checks listed are from before the connection was lost: ask the server first
+    if (!S.offline && mustCount() > 0) { showProblems(); return Promise.resolve(); }
     saving = true;
     renderToolbar();
     return sync().then(function () {
       if (S.problem) { notice(S.problem, "danger"); return; }
+      if (mustCount() > 0) { showProblems(); return; }
       var snap = M.snapshot();
       return post(Object.assign({ action: "save", tokens: S.tokens }, M.payload())).then(function (r) {
         if (!r.ok) {
