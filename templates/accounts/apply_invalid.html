@@ -1,0 +1,16 @@
+{% extends "accounts/_auth_page.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "This link does not work any more" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "This link does not work any more" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "This link does not work any more" %}{% endblock %}
+{% block auth_sub %}
+  {% blocktranslate trimmed %}
+    The link was already used, or it is older than {{ days }} days. If your application was sent,
+    you see it after signing in. Otherwise please fill the form in again.
+  {% endblocktranslate %}
+{% endblock %}
+
+{% block auth_body %}
+<a class="btn btn-primary w-100" href="{% url 'core:volunteer_list' %}">{% translate "Volunteer at RoboCupJunior" %}</a>
+{% endblock %}

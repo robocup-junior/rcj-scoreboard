@@ -842,6 +842,8 @@ def _gate_outcome(
         if inline and inline not in caller.caps(sport):
             return Outcome.FORBIDDEN
         return Outcome.ALLOW
+    if caller.anonymous and route.name == "tournament:volunteer_form":
+        return Outcome.ALLOW  # the form, sent once the e-mail address is confirmed
     if caller.anonymous:
         return Outcome.LOGIN
     if klass == "exception":

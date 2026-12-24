@@ -148,7 +148,8 @@ class VolunteerForm(
     AboutYouFields,
 ):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
-    (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
+    (the whole day or from-to times) and a few details. The e-mail is the signed-in account's
+    (``signed_out``: asked, and confirmed by ``core.views.apply_confirm``). A
     join link names its roles, so the wishes only add to them. Wishing the Soccer referee role
     (or joining through a link that enlists referees) asks the referee card
     (``core.forms.referee_card``). Wishing a Document reviewer role (or joining through a link
@@ -157,6 +158,15 @@ class VolunteerForm(
     boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
 
     token = forms.CharField(required=False, widget=forms.HiddenInput)
+    email = forms.EmailField(
+        label=_("Your e-mail address"),
+        max_length=254,
+        widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+        help_text=_(
+            "We send you a link to confirm this address. Your application is sent once you open "
+            "it, and you can use the same address to sign in later."
+        ),
+    )
 
     @staticmethod
     def application_token(tournament, person):
@@ -252,8 +262,10 @@ class VolunteerForm(
         "wish_roles",
     )
 
-    def __init__(self, *args, tournament, join_link=None, person=None, **kwargs):
+    def __init__(self, *args, tournament, join_link=None, person=None, signed_out=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if not signed_out:
+            del self.fields["email"]
         if not tournament.tshirts_enabled or (
             self.is_bound and self.add_prefix("tshirt_size") not in self.data
         ):
@@ -309,6 +321,7 @@ class VolunteerForm(
         about = self.field_order.index("english_proficiency") + 1
         self.order_fields(
             [
+                "email",
                 DAYS_FIELD,
                 *(name for name in self.fields if name in self.availability_names),
                 *TRAVEL_FIELDS,

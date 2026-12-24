@@ -206,6 +206,7 @@ from core.people.approval_models import (  # noqa: E402
     ApprovalGroup,
     ApprovalGroupMember,
     PersonComment,
+    UnconfirmedApplication,
 )
 from core.people.consent import PrivacyNotice  # noqa: E402
 from core.people.models import (  # noqa: E402
@@ -343,6 +344,13 @@ audit_register(PersonComment, tournament="person__tournament", exclude_fields=["
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
+audit_register(
+    UnconfirmedApplication,
+    tournament="tournament",
+    exclude_fields=["data", "token_hash"],
+    mask_fields=["email"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
 # tournament entry, like the built-in message templates.
 audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)

@@ -181,6 +181,7 @@ _LEFT_OUT = {
     "core.ApplicationMarker": PERSONAL,
     "core.ApplicationDecision": PERSONAL,
     "core.ApplicationDraft": PERSONAL,
+    "core.UnconfirmedApplication": PERSONAL,
     "core.PersonComment": PERSONAL,
     "core.ApprovalGroup": SETUP,
     "core.ApprovalGroupMember": SETUP,

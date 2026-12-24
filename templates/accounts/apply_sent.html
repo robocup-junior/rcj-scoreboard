@@ -1,0 +1,24 @@
+{% extends "accounts/_auth_page.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Check your email" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Check your email" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Check your email" %}{% endblock %}
+{% block auth_sub %}{% translate "Your application is not sent yet." %}{% endblock %}
+
+{% block auth_body %}
+<p class="mb-0" style="color:var(--ink-2)">
+  {% blocktranslate trimmed %}
+    We send a link to the address you gave. Open it to send your application to the organizers. It
+    also signs you in. The link works for {{ days }} days; after that we delete what you filled in.
+  {% endblocktranslate %}
+</p>
+{% if new_accounts_busy %}
+<p class="mb-0 mt-2" style="color:var(--ink-2)">
+  {% blocktranslate trimmed %}
+    Too many sign-in requests right now, so no link can be sent to an address that has no
+    account yet. If you do not receive one, try again later.
+  {% endblocktranslate %}
+</p>
+{% endif %}
+{% endblock %}

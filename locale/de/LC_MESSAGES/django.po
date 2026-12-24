@@ -98,7 +98,7 @@ msgid "Your name"
 msgstr "Dein Name"
 
 # agent-translated
-#: core/enquiries/forms.py
+#: core/enquiries/forms.py core/forms/join.py templates/people/_application_cards.html
 msgid "Your e-mail address"
 msgstr "Deine E-Mail-Adresse"
 
@@ -344,6 +344,15 @@ msgstr "Nimmst Du am RoboCup Symposium teil?"
 #: core/forms/join.py
 msgid "I need a visa invitation letter"
 msgstr "Ich brauche ein Einladungsschreiben für mein Visum"
+
+# agent-translated
+#: core/forms/join.py
+msgid ""
+"We send you a link to confirm this address. Your application is sent once you open it, and you "
+"can use the same address to sign in later."
+msgstr ""
+"Wir schicken Dir einen Link, mit dem Du diese Adresse bestätigst. Deine Bewerbung wird "
+"abgeschickt, sobald Du ihn öffnest. Mit derselben Adresse kannst Du Dich später anmelden."
 
 # agent-translated
 #: core/forms/join.py
@@ -1542,7 +1551,7 @@ msgid "Choose your size on the volunteer form."
 msgstr "Wähl Deine Größe im Volunteer-Formular aus."
 
 # agent-translated
-#: core/people/checklist.py
+#: core/people/checklist.py templates/accounts/apply_confirm.html
 msgid "Send your application"
 msgstr "Bewerbung abschicken"
 
@@ -1906,6 +1915,47 @@ msgid ""
 msgstr ""
 "Das Organisationsteam hat Deine Anfrage bekommen, Deine Bewerbung zurückzuziehen, und löscht "
 "sie. Bis dahin kannst Du die Anfrage hier abbrechen."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "This application is too long to send."
+msgstr "Diese Bewerbung ist zu lang zum Abschicken."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "Too many applications were sent. Please try again later."
+msgstr "Es wurden zu viele Bewerbungen abgeschickt. Bitte versuche es später noch einmal."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"You filled in an application to volunteer at %(tournament)s. Open this link to send it to the "
+"organizers. It also signs you in."
+msgstr ""
+"Du hast eine Bewerbung als Volunteer für %(tournament)s ausgefüllt. Öffne diesen Link, um sie an"
+" das Organisationsteam zu schicken. Er meldet Dich auch an."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"The link works for %(days)s days. If this was not you, ignore this e-mail and nothing is sent."
+msgstr ""
+"Der Link funktioniert %(days)s Tage. Wenn Du das nicht warst, ignoriere diese E-Mail. Dann wird "
+"nichts abgeschickt."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "Confirm your e-mail address - %(tournament)s"
+msgstr "Bestätige Deine E-Mail-Adresse - %(tournament)s"
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"You already applied at %(tournament)s or are a volunteer there, so this application was not sent"
+" and nothing changed. You can change your details here."
+msgstr ""
+"Du hast Dich bei %(tournament)s schon beworben oder bist dort schon Volunteer. Deshalb wurde "
+"diese Bewerbung nicht abgeschickt und nichts geändert. Hier kannst Du Deine Angaben ändern."
 
 # agent-translated
 #: core/views/auth.py
@@ -2380,7 +2430,7 @@ msgid "Sign out"
 msgstr "Abmelden"
 
 # agent-translated
-#: templates/base.html templates/accounts/login.html
+#: templates/base.html templates/accounts/login.html templates/people/_application_cards.html
 msgid "Sign in"
 msgstr "Anmelden"
 
@@ -2440,6 +2490,73 @@ msgid "welcome"
 msgstr "willkommen"
 
 # agent-translated
+#: templates/accounts/apply_confirm.html
+msgid "You filled in an application to volunteer at %(tournament)s."
+msgstr "Du hast eine Bewerbung als Volunteer für %(tournament)s ausgefüllt."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid ""
+"This sends it to the organizers and signs you in as <strong>%(email)s</strong>. If this was not "
+"you, close this page and nothing is sent."
+msgstr ""
+"Damit schickst Du sie an das Organisationsteam und meldest Dich als <strong>%(email)s</strong> "
+"an. Wenn Du das nicht warst, schließe diese Seite. Dann wird nichts abgeschickt."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid "Send my application"
+msgstr "Meine Bewerbung abschicken"
+
+# agent-translated
+#: templates/accounts/apply_invalid.html
+msgid "This link does not work any more"
+msgstr "Dieser Link funktioniert nicht mehr"
+
+# agent-translated
+#: templates/accounts/apply_invalid.html
+msgid ""
+"The link was already used, or it is older than %(days)s days. If your application was sent, you "
+"see it after signing in. Otherwise please fill the form in again."
+msgstr ""
+"Der Link wurde schon benutzt oder ist älter als %(days)s Tage. Wenn Deine Bewerbung abgeschickt "
+"wurde, siehst Du sie nach dem Anmelden. Sonst fülle das Formular bitte noch einmal aus."
+
+# agent-translated
+#: templates/accounts/apply_invalid.html templates/people/volunteer_list.html
+msgid "Volunteer at RoboCupJunior"
+msgstr "Volunteer bei RoboCupJunior werden"
+
+# agent-translated
+#: templates/accounts/apply_sent.html templates/accounts/login_sent.html
+msgid "Check your email"
+msgstr "Schau in Dein E-Mail-Postfach"
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgid "Your application is not sent yet."
+msgstr "Deine Bewerbung ist noch nicht abgeschickt."
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgid ""
+"We send a link to the address you gave. Open it to send your application to the organizers. It "
+"also signs you in. The link works for %(days)s days; after that we delete what you filled in."
+msgstr ""
+"Wir schicken einen Link an die Adresse, die Du angegeben hast. Öffne ihn, um Deine Bewerbung an "
+"das Organisationsteam zu schicken. Er meldet Dich auch an. Der Link funktioniert %(days)s Tage. "
+"Danach löschen wir, was Du ausgefüllt hast."
+
+# agent-translated
+#: templates/accounts/apply_sent.html templates/accounts/login_sent.html
+msgid ""
+"Too many sign-in requests right now, so no link can be sent to an address that has no account "
+"yet. If you do not receive one, try again later."
+msgstr ""
+"Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
+"die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
+
+# agent-translated
 #: templates/accounts/login.html
 msgid "Sign in or register"
 msgstr "Anmelden oder registrieren"
@@ -2494,22 +2611,8 @@ msgstr "Neuen Link anfordern"
 
 # agent-translated
 #: templates/accounts/login_sent.html
-msgid "Check your email"
-msgstr "Schau in Dein E-Mail-Postfach"
-
-# agent-translated
-#: templates/accounts/login_sent.html
 msgid "The link expires in 1 hour and works only in this browser."
 msgstr "Der Link gilt eine Stunde und funktioniert nur in diesem Browser."
-
-# agent-translated
-#: templates/accounts/login_sent.html
-msgid ""
-"Too many sign-in requests right now, so no link can be sent to an address that has no account "
-"yet. If you do not receive one, try again later."
-msgstr ""
-"Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
-"die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
 
 # agent-translated
 #: templates/enquiries/contact.html
@@ -2630,6 +2733,11 @@ msgstr "Beitreten"
 #: templates/join/form.html templates/people/volunteer_form.html
 msgid "Send request"
 msgstr "Anfrage abschicken"
+
+# agent-translated
+#: templates/join/form.html
+msgid "You are joining through the link <strong>%(link)s</strong>."
+msgstr "Du trittst über den Link <strong>%(link)s</strong> bei."
 
 # agent-translated
 #: templates/join/form.html
@@ -2916,6 +3024,11 @@ msgid ""
 msgstr ""
 "Entfern das Häkchen bei „Ich brauche ein Bett“ und speichere, um Deine Anfrage zurückzuziehen. "
 "Dann wird auch der Reisenachweis gelöscht."
+
+# agent-translated
+#: templates/people/_application_cards.html
+msgid "Already have an account?"
+msgstr "Hast Du schon ein Konto?"
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -3572,6 +3685,11 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
+msgid "Tell the organizers of %(tournament)s how you can help."
+msgstr "Sag dem Organisationsteam von %(tournament)s, wie Du helfen kannst."
+
+# agent-translated
+#: templates/people/volunteer_form.html
 msgid ""
 "Applications closed on %(date)s. You can still send your application, but it is late and the "
 "organizers may not consider it."
@@ -3606,11 +3724,6 @@ msgstr "Änderungen abschicken"
 msgctxt "above the page heading"
 msgid "volunteer"
 msgstr "Volunteer"
-
-# agent-translated
-#: templates/people/volunteer_list.html
-msgid "Volunteer at RoboCupJunior"
-msgstr "Volunteer bei RoboCupJunior werden"
 
 # agent-translated
 #: templates/people/volunteer_list.html

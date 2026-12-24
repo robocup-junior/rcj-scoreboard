@@ -33,6 +33,7 @@ from core.people.accommodation_change import settle_changes
 from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
+from core.people.unconfirmed import delete_expired
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
+        delete_expired(now)
         live = Tournament.objects.filter(is_archived=False).order_by("pk")
         failed = []
         for tournament_id in live.values_list("pk", flat=True):

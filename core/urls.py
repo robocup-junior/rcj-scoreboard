@@ -12,6 +12,7 @@ from core.mail import views as mail_views
 from core.notifications import views as notification_views
 from core.notifications.sending_views import MailSendingView
 from core.views import (
+    apply_confirm,
     catigoal_import,
     changelog,
     join,
@@ -33,6 +34,9 @@ urlpatterns = [
     path("volunteer/", volunteer_list.VolunteerListView.as_view(), name="volunteer_list"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
+    # An application sent without signing in: "Check your email", and the mailed link.
+    path("apply/sent/", apply_confirm.apply_sent, name="apply_sent"),
+    path("apply/confirm/", apply_confirm.apply_confirm, name="apply_confirm"),
     path(
         "tournaments/new/",
         tournament.TournamentCreateView.as_view(),

@@ -16,6 +16,13 @@
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
 
+{% if "email" in form.fields %}
+{% card title=_("Your e-mail address") id="your-email" %}
+  {% include "tournament/_form_field.html" with field=form.email %}
+  <p class="mb-0">{% translate "Already have an account?" %} <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% translate "Sign in" %}</a></p>
+{% endcard %}
+{% endif %}
+
 {% card title=_("When you can help") id="availability" subtitle=said.days collapsible=folds collapsed=open_sections|folded:"availability" %}
   {% if form.takes_longer %}<p class="fw-semibold">{{ form.takes_longer }}</p>{% endif %}
   {% include "people/_availability_times.html" %}

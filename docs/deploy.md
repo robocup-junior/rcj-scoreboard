@@ -681,6 +681,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for applying without signing in (#849, migration core 0035)
+
+- **Going back:** the migration that reverts this one deletes the applications whose address is not
+  confirmed yet. Their links stop working, and those people have to apply again.
+- `LOGIN_EMAILS_PER_HOUR` also counts applications sent by addresses that have no account.
+
 ## Notes for the profile release (#848, migration core 0034)
 
 - **Going back:** the migration that reverts this one deletes every volunteer profile and the
