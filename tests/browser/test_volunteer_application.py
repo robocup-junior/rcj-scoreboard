@@ -95,7 +95,7 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     page.get_by_role("button", name="Add Runner", exact=True).click()
     page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
-    expect(page.get_by_text("pending", exact=True)).to_be_visible()
+    expect(page.locator("[data-waiting]")).to_be_visible()
     person = Person.objects.get(user=page.user)
     start = smoke.tournament.start_date
     picks = day_picks(person)
