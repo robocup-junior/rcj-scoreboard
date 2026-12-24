@@ -129,6 +129,57 @@ def test_consent_texts_stay_english_until_a_person_approves_them():
     assert catalogs.shown(entry)
 
 
+def _write(root, locale, *entries):
+    folder = root / locale / "LC_MESSAGES"
+    folder.mkdir(parents=True)
+    _catalog(*entries).save(str(folder / "django.po"))
+    return folder / "django.mo"
+
+
+def test_a_second_form_of_a_language_takes_the_same_texts_from_the_first(tmp_path):
+    _write(tmp_path, "de", _entry("Night", "Nacht"), _entry("Your bed", "Dein Bett"))
+    built = _write(
+        tmp_path,
+        "de_Formal",
+        _entry("Night", tcomment=catalogs.SAME),
+        _entry("Your bed", "Ihr Bett"),
+        _entry("Day"),
+    )
+    catalogs.compile_all(tmp_path)
+    assert {e.msgid: e.msgstr for e in polib.mofile(str(built))} == {
+        "Night": "Nacht",
+        "Your bed": "Ihr Bett",
+    }
+
+
+def test_a_second_form_needs_its_own_text_where_the_first_does_not_fit():
+    form = catalogs.VARIANTS["de-formal"]
+    parent = _catalog(_entry("Night", "Nacht"), _entry("Your bed", "Dein Bett")), form.differs
+    messages = _messages(_entry("Night"), _entry("Your bed"))
+
+    def found(*entries):
+        lines = catalogs.problems(_catalog(*entries), messages, "de-formal", parent)
+        return [line.split(": ", 1)[1] for line in lines]
+
+    night = _entry("Night", tcomment=catalogs.SAME)
+    needed = ["needs its own wording: 'Your bed' (a.py)"]
+    assert found(night, _entry("Your bed", tcomment=catalogs.SAME)) == needed
+    assert found(night, _entry("Your bed", "Dein Bett")) == needed
+    assert found(night, _entry("Your bed", "Ihr Bett")) == []
+    assert found(_entry("Night"), _entry("Your bed", "Ihr Bett")) == [
+        "not translated: 'Night' (a.py)"
+    ]
+
+
+@pytest.mark.django_db
+def test_formal_german_on_a_page(client):
+    client.post(reverse("core:set_language"), {"language": "de-formal", "next": LOGIN})
+    page = client.get(LOGIN).content.decode()
+    assert "Geben Sie Ihre E-Mail-Adresse ein." in page
+    assert "Anmelden" in page  # the same in both forms
+    assert "DE-FORMAL" not in page
+
+
 @pytest.mark.django_db
 def test_the_browser_language_is_offered_but_not_applied(client):
     html = client.get(LOGIN, **GERMAN).content.decode()
@@ -187,9 +238,10 @@ def test_unknown_languages_and_foreign_addresses_are_refused(client):
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
 
 
-def test_scripts_get_their_texts_in_the_chosen_language(client):
-    version = catalogs.script_version("de")
-    url = reverse("core:script_catalog", kwargs={"language": "de", "version": version})
+@pytest.mark.parametrize("language", ["de", "de-formal"])
+def test_scripts_get_their_texts_in_the_chosen_language(client, language):
+    version = catalogs.script_version(language)
+    url = reverse("core:script_catalog", kwargs={"language": language, "version": version})
     response = client.get(url)
     assert "Navigationsmen" in response.content.decode()
     assert "immutable" in response["Cache-Control"]
@@ -197,13 +249,14 @@ def test_scripts_get_their_texts_in_the_chosen_language(client):
     assert client.get(unknown).status_code == 404
 
 
-def test_german_dates():
+@pytest.mark.parametrize("language", ["de", "de-formal"])
+def test_german_dates(language):
     from datetime import UTC, datetime
 
     from django.utils import formats
 
     moment = datetime(2026, 5, 3, 14, 5, tzinfo=UTC)
-    with translation.override("de"):
+    with translation.override(language):
         assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
         assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
         assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"

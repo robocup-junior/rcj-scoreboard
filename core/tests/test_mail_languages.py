@@ -68,6 +68,24 @@ def test_the_reader_decides_the_language_not_whoever_causes_the_mail(written, gr
     assert "Hallo Greta," in german.html_body
 
 
+@pytest.mark.parametrize(
+    ("offered", "reads", "subject"),
+    [
+        (["de"], "de-formal", "Du bist Volunteer bei"),
+        (["de-formal"], "de", "Sie sind Volunteer bei"),
+        (["de", "de-formal"], "de-formal", "Sie sind Volunteer bei"),
+        (["de", "de-formal"], "de", "Du bist Volunteer bei"),
+    ],
+)
+def test_the_other_form_of_the_readers_language_comes_before_the_main_one(
+    written, offered, reads, subject
+):
+    written.other_languages = offered
+    written.save(update_fields=["other_languages"])
+    reader = make_applicant(tournament=written, user=UserFactory(language=reads))
+    assert _accepted(written, reader).subject.startswith(subject)
+
+
 def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(
     written, greta, public_tournament
 ):

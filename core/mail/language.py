@@ -1,7 +1,7 @@
 """Which language a mail to a volunteer is written in, and its text in that language.
 
 The reader's own language counts, never the one of whoever causes the mail. A reader without an
-account, or whose language the tournament does not offer, reads its main language.
+account, or whose language the tournament does not offer in any form, reads its main language.
 """
 
 from django.conf import settings
@@ -21,21 +21,21 @@ FIELDS = ("subject", "html_body")
 def reader_language(tournament, who) -> str:
     """``who``: a volunteer (``Person``) or an account."""
     account = getattr(who, "user", None) or who
-    language = getattr(account, "language", "")
-    main = content.main_language(tournament)
-    return language if language in content.other_languages(tournament) else main
+    return content.readable(tournament, getattr(account, "language", ""))[0]
 
 
 def languages_by_address(tournament, emails) -> dict[str, str]:
     """``{lower-cased address: language}`` of the accounts among ``emails`` that read another
     language of the tournament than its main one, which everyone else gets."""
-    others = content.other_languages(tournament)
+    main = content.main_language(tournament)
+    best = {code: content.readable(tournament, code)[0] for code, _name in settings.LANGUAGES}
+    others = {code: language for code, language in best.items() if language != main}
     if not others:
         return {}
     accounts = User.objects.annotate(address=Lower("email")).filter(
         address__in={email.strip().lower() for email in emails}, language__in=others
     )
-    return dict(accounts.values_list("address", "language"))
+    return {address: others[code] for address, code in accounts.values_list("address", "language")}
 
 
 def language_of_address(tournament, email: str) -> str:
@@ -68,10 +68,11 @@ def standard_text(template: MailTemplate, field: str, language: str) -> str:
 def text_for(template: MailTemplate, tournament, language: str) -> tuple[str, str, str]:
     """``(language, subject, html)`` of the mail to a reader of ``language``: all in their
     language, else all in the main one, so no mail mixes two."""
-    texts = [_text(template, field, language) for field in FIELDS]
-    main = content.main_language(tournament)
-    if language != main and all(texts):
-        return language, *texts
+    *others, main = content.readable(tournament, language)
+    for code in others:
+        texts = [_text(template, field, code) for field in FIELDS]
+        if all(texts):
+            return code, *texts
     return main, *(
         standard_text(template, field, main) or getattr(template, field) for field in FIELDS
     )

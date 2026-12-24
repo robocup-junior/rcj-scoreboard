@@ -14,6 +14,7 @@
 - **Messages** Write a message to teams or volunteers in each of the tournament's languages. Everyone gets the language they chose, or the main language when it has no text in theirs. The confirm page shows how many people get which one.
 - **Calendar** Choose the language of your calendar link on My schedule or the team's portal. The entries in your calendar app follow it.
 - **Languages** The sign-in mail comes in your language, and so does the line under an answer to an enquiry.
+- **Languages** German comes in two forms: "Deutsch (Du)" and "Deutsch (Sie)". Where an organizer wrote a text in only one of them, readers of the other get that one.
 
 ## 2026-12-14
 

@@ -57,9 +57,19 @@ Pages that are not listed there are shown in English as a whole, dates included.
 2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py` (copy `de`).
 3. Run `python manage.py translations update` and translate the new files.
 
+A second form of a language, such as a formal one, also goes into `VARIANTS` in
+`core/i18n/catalogs.py`, with the words it never uses. Its files hold only the texts that read
+differently. Leave a text that reads the same empty and write `# same-as-parent` above it: it is
+taken from the first form, and follows its corrections. The check finds a text that uses a word of
+the other form, but not every one: an imperative like "Wähl" has no such word.
+
+Readers of one form get the texts an organizer wrote in the other, before those in the
+tournament's main language.
+
 ## German
 
-Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay as they are.
+"Deutsch (Du)" (`de`) is informal, with a capital: Du, Dir, Dich, Dein. "Deutsch (Sie)"
+(`de-formal`) is its formal form. Names of stages and leagues stay as they are.
 
 | English | German |
 |---|---|

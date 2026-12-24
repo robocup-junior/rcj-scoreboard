@@ -14,6 +14,8 @@ confirms that it still fits.
 from django.conf import settings
 from django.utils.translation import get_language
 
+from core.i18n.catalogs import VARIANTS
+
 #: A qualification's level has no field of its own: ``level:<its name>``.
 LEVEL = "level:"
 
@@ -27,6 +29,16 @@ def other_languages(tournament) -> list[str]:
     """The languages ``tournament`` writes in besides its main one, in the order of the settings."""
     main, written = main_language(tournament), tournament.other_languages
     return [code for code, _name in settings.LANGUAGES if code in written and code != main]
+
+
+def readable(tournament, language: str) -> list[str]:
+    """The languages of ``tournament`` for a reader of ``language``, best first: their own, then
+    another form of it (informal for formal German), then the main one."""
+    main = main_language(tournament)
+    base = VARIANTS[language].parent if language in VARIANTS else language
+    forms = [language, base, *(code for code, form in VARIANTS.items() if form.parent == base)]
+    found = [code for code in dict.fromkeys(forms) if code in (main, *other_languages(tournament))]
+    return [*found[: found.index(main)], main] if main in found else [*found, main]
 
 
 def main_text(obj, field: str) -> str:
@@ -48,13 +60,17 @@ def is_current(obj, language: str, field: str) -> bool:
     return bool(found) and same_text(found["source"], main_text(obj, field))
 
 
+def shown_language(obj, field: str, tournament=None) -> str:
+    """The language of the up-to-date translation the reader gets, or "" for the main text. Pass
+    the ``tournament`` where ``obj`` came without it, which would cost a query for each object."""
+    *others, _main = readable(tournament or obj.tournament, get_language())
+    return next((code for code in others if is_current(obj, code, field)), "")
+
+
 def translated(obj, field: str, tournament=None) -> str:
-    """The up-to-date translation for the reader, or "" when they get the main text. Pass the
-    ``tournament`` where ``obj`` came without it, which would cost a query for each object."""
-    language, tournament = get_language(), tournament or obj.tournament
-    if language not in other_languages(tournament) or not is_current(obj, language, field):
-        return ""
-    return entry(obj, language, field)["text"]
+    """The up-to-date translation for the reader, or "" when they get the main text."""
+    language = shown_language(obj, field, tournament)
+    return entry(obj, language, field)["text"] if language else ""
 
 
 def shown(obj, field: str, tournament=None) -> str:

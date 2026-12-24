@@ -456,7 +456,11 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             return []
         wanted = Counter(message.wanted_language(row["email"]) for row in rows)
         return [
-            {"name": name, "count": wanted[code], "has_text": code in message.texts}
+            {
+                "name": name,
+                "count": wanted[code],
+                "has_text": code == message.main or message.text_in(code).language != message.main,
+            }
             for code, name in settings.LANGUAGES
             if wanted[code] or code in message.texts
         ]

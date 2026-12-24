@@ -119,6 +119,9 @@ def rows():
     languages = {
         language: {
             "name": names[language],
+            "parent": names.get(catalogs.VARIANTS[language].parent)
+            if language in catalogs.VARIANTS
+            else None,
             "forms": numbers_per_form(files[language, "django"].metadata["Plural-Forms"]),
         }
         for language in catalogs.languages()
@@ -174,6 +177,8 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
+    if entry is not None and catalogs.is_same(entry):
+        return {"forms": [], "state": "same"}
     if entry is None or not (entry.msgstr or any(entry.msgstr_plural.values())):
         return {"forms": [], "state": "missing"}
     forms = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]

@@ -1,0 +1,368 @@
+#
+msgid ""
+msgstr ""
+"Language: de-formal\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# same-as-parent
+#: static/js/card_notice.js
+msgid "Go to them"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Copy unavailable"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Couldn't copy"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Copied"
+msgstr ""
+
+# agent-translated
+#: static/js/deadline_local.js
+msgid "%(time)s your time"
+msgstr "%(time)s in Ihrer Zeit"
+
+# agent-translated
+#: static/js/deadline_local.js
+msgid "In your time zone (%(zone)s): %(time)s."
+msgstr "In Ihrer Zeitzone (%(zone)s): %(time)s."
+
+# same-as-parent
+#: static/js/form_checks.js
+msgid "Check this."
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Sun"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Mon"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Tue"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Wed"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Thu"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Fri"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Sat"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jan"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Feb"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Mar"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Apr"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "May"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jun"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jul"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Aug"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Sep"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Oct"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Nov"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Dec"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "date format"
+msgid "%(weekday)s %(day)s %(month)s %(time)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/nav.js
+msgid "Close navigation menu"
+msgstr ""
+
+# same-as-parent
+#: static/js/nav.js
+msgid "Open navigation menu"
+msgstr ""
+
+# agent-translated
+#: static/js/nav.js
+msgid ""
+"Switch the language? What you entered on this page and did not save is lost."
+msgstr ""
+"Sprache wechseln? Was Sie auf dieser Seite eingegeben und nicht gespeichert "
+"haben, geht verloren."
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "%(count)s night: %(stays)s."
+msgid_plural "%(count)s nights: %(stays)s."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "%(list)s and %(last)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "no bed"
+msgstr ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "No night ticked."
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "after a number"
+msgid "selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "search field"
+msgid "Search"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Search this list"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Select all"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "empties a selection"
+msgid "Clear"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(ticked)s of %(total)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "via %(heading)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(count)s hidden by the search"
+msgid_plural "%(count)s hidden by the search"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Every row of %(heading)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(count)s selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "choice %(rank)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "%(name)s: choice %(rank)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "%(name)s: removed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "The server answered %(status)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rcj.js
+msgid "Could not reach the server. Nothing was changed; try again."
+msgstr ""
+"Der Server ist nicht erreichbar. Nichts wurde geändert. Versuchen Sie es "
+"noch einmal."
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "This tournament has been archived, so nothing can be changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Nothing was changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Changed meanwhile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "dialog title"
+msgid "Archived"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "That did not work"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Close"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "OK"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "That kept asking for confirmation. Nothing was changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Saving…"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Save"
+msgstr ""
+
+# agent-translated
+#: static/js/rcj.js
+msgid "The saved page could not be displayed. Reload to see it."
+msgstr ""
+"Die gespeicherte Seite konnte nicht angezeigt werden. Laden Sie sie neu, um "
+"sie zu sehen."
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Undo"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Open latest version in a new tab"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Continue"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Cancel"
+msgstr ""
