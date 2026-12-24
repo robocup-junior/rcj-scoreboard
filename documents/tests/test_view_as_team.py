@@ -1,11 +1,10 @@
 """View as team: staff open a team's portal and act as the team, under a banner."""
 
-from datetime import timedelta
+from datetime import UTC, datetime
 
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -14,6 +13,7 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
+from documents.deadlines import AOE_VALUE
 from documents.models import Submission
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
@@ -119,12 +119,14 @@ def test_a_contact_writes_as_the_team_and_staff_view_and_write_as_it_under_a_ban
     assert submission.answers == {"q_text": "by host"}
     assert submission.versions.order_by("pk").last().saved_by == host
 
-    deadline = timezone.now() - timedelta(days=1)
-    submission.deadline = deadline
+    # The banner names the deadline in the zone the host set it in.
+    submission.document.deadline_zone = AOE_VALUE
+    submission.document.save(update_fields=["deadline_zone"])
+    submission.deadline = datetime(2026, 11, 8, 11, 59, tzinfo=UTC)
     submission.save()
-    resp = client.get(url)
-    assert resp.context["view_as_team"]["closed_since"] == deadline
-    assert "Closed for teams since" in resp.content.decode()
+    html = client.get(url).content.decode()
+    line = html.split("Closed for teams since ")[1].split("</div>")[0]
+    assert ">Sat 7 Nov 23:59 AoE</span>." in line
     assert _save(client, url, "late").status_code == 200
     assert _submit(client, url).status_code == 200
     submission = Submission.objects.get(team=team)

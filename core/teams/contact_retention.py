@@ -25,7 +25,6 @@ from core.enquiries.retention import (
     lock_replies_for_archive,
     mails_to_delete,
 )
-from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 from core.notifications.archive import (
     drop_queued_mail,
@@ -35,6 +34,7 @@ from core.notifications.archive import (
     planner_addresses,
 )
 from core.people.accommodation import proofs_to_delete
+from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
 from core.retention_switch import deletes_data
 

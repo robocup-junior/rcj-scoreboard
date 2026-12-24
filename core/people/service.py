@@ -37,7 +37,6 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.text import slugify
 
-from core.people.approval_models import ApplicationDecision
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
 from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
@@ -108,7 +107,10 @@ def set_status(person, status: str, *, by, held_side="", vetoed_side="", hold_un
     fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
     person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
     if was_declined:
-        ApplicationDecision.cancel_open_notices(person)
+        # Circular: the mail code imports this module through core.scopes.
+        from core.people.rejection_notice import cancel_open_notices
+
+        cancel_open_notices(person)
     _sync_reviewer_rows_of(person)
     _sync_interview_assignments_of(person)
 

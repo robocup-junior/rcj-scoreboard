@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import zoneinfo
 
 import pytest
@@ -179,7 +180,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert TeamEvent.objects.get(pk=briefing.pk).publish_state == "changed"
     html = host_client.get(edit).content.decode()
     assert "Published, changed since" in html
-    assert "moved 08:15 -&gt; 08:30" in html
+    assert re.search(r"moved \w{3} 08:15 → 08:30 ", html)
     assert "Referees still see 08:15" in html or "Teams and Referees still see 08:15" in html
     assert f"?event={briefing.pk}" in html and "Publish the change" in html
     assert "Reset to published version" in html and "Replaces:" in html

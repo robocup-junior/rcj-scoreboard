@@ -1,4 +1,4 @@
-{% load static %}
+{% load static tz %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -72,7 +72,7 @@
         <h1>{{ tournament.name }} &middot; {{ league.abbrev }} {{ stage.name }}</h1>
         <div class="print-meta">Ranking &middot; {{ mode_label }}, best {{ best_n }}</div>
       </div>
-      <div class="print-meta">Generated {{ generated_at|date:"Y-m-d H:i" }} UTC</div>
+      <div class="print-meta">Generated {% timezone tournament.timezone %}{{ generated_at|date:"D j M Y H:i T" }}{% endtimezone %}</div>
     </div>
     {% if rows %}
       <table>

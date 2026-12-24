@@ -57,8 +57,9 @@
 /* Heights of what covers the viewport edges: the 48px site header plus the sticky .main-head
    (22+14 padding, eyebrow, wrapped title and actions), and the sticky bottom bar (a wrapped
    status line, the batch rows and the safe-area inset). Generous on purpose: a focused field
-   scrolled into view must clear them. */
+   or a #fragment target scrolled into view must clear them. */
 :root { --head-h: 160px; --bar-h: 144px; }
+html:not(:has(.main-head)) { --head-h: 60px; } /* only the site header, e.g. the team portal */
 html { scroll-padding-top: var(--head-h); scroll-padding-bottom: var(--bar-h); }
 html, body {
   background: var(--bg);
@@ -69,8 +70,6 @@ html, body {
   -webkit-font-smoothing: antialiased;
   margin: 0;
 }
-/* Fragment links (e.g. Referees #volunteer-requests) land below the 48px sticky topbar. */
-html { scroll-padding-top: 60px; }
 h1, h2, h3, h4, h5, h6 { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; margin-top: 0; }
 h1, .h1 { font-size: 22px; line-height: 1.25; }
 h2, .h2 { font-size: 18px; line-height: 1.3; }

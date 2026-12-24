@@ -53,8 +53,9 @@ House style matches `rcj-slot-manager`.
      pull request with one approving review (the repository's rulesets).
    - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
      runner group (`runner-5` and `runner-6` of the
-     robocup-junior/portainer-github-runner stack). Only this repository can
-     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     robocup-junior/portainer-github-runner stack). The jobs ask for the
+     `sandbox` label, which only runners without Docker access have. Those
+     start clean for every job. Only this repository can use the group, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
      `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
      branch never gets a runner. A new workflow that needs the runner has to
      be added there after it reaches `main`.
@@ -792,8 +793,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   `python manage.py generate_regular_notifications`, which sends nothing itself; a second
   loop of the same service runs it every five minutes, side by side with the first, so that
   a failing or slow run of one never stops or delays the other. Each mail is queued once, so
-  repeated runs are safe. A tournament whose run fails
-  is logged with its id and skipped; the others still get theirs. If the scheduler stops,
+  repeated runs are safe. Each step of a tournament (hold expiries, bed changes, the digest,
+  draft reminders, overdue enquiries) is saved on its own: one that fails is logged with the
+  tournament's id and tried again on the next run, and the others still go through. If the scheduler stops,
   messages stay queued, held applications stay held past their hold, the Notifications
   settings page shows "Not sending" and the Sending messages page (site admins,
   `/mail-sending/`) warns once the last run is more than `NOTIFIER_STALE_SECONDS` old (3

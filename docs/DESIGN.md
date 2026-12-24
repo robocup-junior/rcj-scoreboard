@@ -609,7 +609,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
   `core.notifications.planner.fmt_when(value, tz)` prints
   `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
   `23 Oct 2026 14:20 CET`. For browser-local times, use
-  `RCJLocalTime.stamp(date)` plus `RCJLocalTime.zone(date)`.
+  `RCJLocalTime.whenText(value)`, or `clockText(value)` without the day.
 - Show a hand-in deadline in the zone the host set it in, which may be
   AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`
   (`documents.deadlines.deadline_html`): it names the zone, explains

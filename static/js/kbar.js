@@ -29,7 +29,7 @@
     const note = document.createElement("div");
     note.className = "jump-miss";
     note.setAttribute("role", "alert");
-    const kind = form.hasAttribute("data-jump-runs") ? "match or run" : "match";
+    const kind = form.dataset.jumpTarget || "match";
     note.textContent = "No " + kind + " with code \u201c" + code + "\u201d in this tournament.";
     const rect = form.getBoundingClientRect();
     const fixed = !!form.closest(".topbar");

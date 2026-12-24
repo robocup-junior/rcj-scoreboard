@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import zoneinfo
 
 import pytest
 from django.urls import reverse
@@ -57,7 +58,9 @@ def test_the_preview_lists_urgent_changes_and_the_three_notice_buttons_do_what_t
     j = r.json()
     assert r.status_code == 200 and j["warning_minutes"] == 30
     by_id = {i["id"]: i for i in j["items"]}
-    assert by_id[urgent.pk]["urgent"] and by_id[urgent.pk]["what"].startswith("was moved to")
+    kickoff = urgent.scheduled_start.astimezone(zoneinfo.ZoneInfo(world.t.timezone))
+    assert by_id[urgent.pk]["urgent"]
+    assert by_id[urgent.pk]["what"] == f"was moved to {kickoff:%a %H:%M %Z}"
     assert not by_id[far.pk]["urgent"]
     assert unchanged.pk not in by_id  # published and unchanged: nothing to list
 

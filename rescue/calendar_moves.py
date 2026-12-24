@@ -35,7 +35,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
 from core.calendar.busy import holds
 from core.calendar.feed import Mover, register_mover
-from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.hours import TournamentHours, move_text, tournament_days
 from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
@@ -129,8 +129,8 @@ def _place_checks(run, start, end, location, tz, when, amber):
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
-            f"The run at {when} on {start.astimezone(tz):%a %d %b} would not fit inside the "
-            f"tournament's dates ({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
+            f"The run at {when} on {start.astimezone(tz):%a %-d %b} would not fit inside the "
+            f"tournament's dates ({days[0]:%a %-d %b}-{days[-1]:%a %-d %b}).",
         )
     hours = TournamentHours(tournament, [location])
     windows = open_windows(hours, location, league, days, tz)
@@ -167,7 +167,7 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         verdict.refused.append(f"{name} is not a rescue field {league.abbrev} may use.")
         return verdict
     end = start + run.length
-    when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)}"
+    when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)} {end.astimezone(tz):%Z}"
 
     def amber(kind, line):
         verdict.kinds.add(kind)
@@ -430,9 +430,7 @@ def shift(api, request, body, minutes):
         first = min(runs, key=lambda r: r.start_time)
         old, new = first.start_time.astimezone(tz), (first.start_time + delta).astimezone(tz)
         count = len(runs)
-        head = f"Move {count} run{'s' if count != 1 else ''}: {old:%a %H:%M} → " + (
-            f"{new:%a %H:%M}" if old.date() != new.date() else f"{new:%H:%M}"
-        )
+        head = f"Move {count} run{'s' if count != 1 else ''}: {move_text(old, new)}"
         if warnings:
             head += f" · {len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
         return json_reply(

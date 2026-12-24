@@ -190,7 +190,7 @@ def test_lookup_explains_each_reason_and_shows_tracked_items(client, world):
     html = page("t@example.test")
     assert "Rivals" in html and "reminder due at" in html
     # The item's start, stored as a UTC instant, reads in the tournament's zone.
-    assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %d %b %H:%M} JST" in html
+    assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %-d %b %H:%M} JST" in html
 
 
 def test_lookup_stays_inside_the_committees_scope(client, world):

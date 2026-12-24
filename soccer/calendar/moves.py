@@ -319,7 +319,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
     parts = []
     if match.scheduled_start is not None:
         start = match.scheduled_start.astimezone(tz) if tz else match.scheduled_start
-        parts.append(f"its time ({start:%a %H:%M})")
+        parts.append(f"its time ({start:%a %H:%M %Z})")
     if match.field_id is not None:
         parts.append(f"its field ({match.field.name})")
     names = "; ".join(

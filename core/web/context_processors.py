@@ -41,6 +41,7 @@ from core.scopes import (
 )
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from core.web import crumbs
+from core.web.nav import jump_target
 from core.web.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.web.saved_filters import PINS, preferences
 from inspection.nav import sports_holding
@@ -479,11 +480,9 @@ def nav(request):
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
-        ctx["nav_jump_target"] = "match"
-        if ctx["nav_jump_runs"]:
-            ctx["nav_jump_target"] = (
-                "match or run" if Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] else "run"
-            )
+        ctx["nav_jump_target"] = jump_target(
+            matches=Cap.RESULTS_ENTER in ctx["nav_soccer_caps"], runs=ctx["nav_jump_runs"]
+        )
     return ctx
 
 

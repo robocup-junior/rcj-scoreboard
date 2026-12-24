@@ -451,6 +451,7 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     soccer = make_caller("soccer.committee", tournament)
     now = timezone.now()
     tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
     overdue, kept = _question(tournament, subject="Parking"), _question(tournament, subject="Lunch")
     for enquiry in (overdue, kept):
         message = enquiry.messages.get()
@@ -463,8 +464,8 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assigned = f"Assigned to {_name(soccer)}."
     assert _volunteer_items(tournament, host)[_key("enquiries", overdue)].hint.endswith(assigned)
 
-    run_timed_work(tournament, now)
-    run_timed_work(tournament, now)  # once is enough
+    assert run_timed_work(tournament.pk, now)
+    assert run_timed_work(tournament.pk, now)  # once is enough
 
     overdue.refresh_from_db()
     kept.refresh_from_db()
@@ -514,7 +515,7 @@ def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_th
     migration.date_earlier_assignments(
         MigrationExecutor(connection).loader.project_state().apps, None
     )
-    run_timed_work(tournament, now)
+    assert run_timed_work(tournament.pk, now)
 
     overdue.refresh_from_db()
     waiting.refresh_from_db()
@@ -547,7 +548,7 @@ def facet_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(
 
     with monkeypatch.context() as patch:
         patch.setattr(response_times, "due", answered_meanwhile)
-        run_timed_work(tournament, now)
+        assert run_timed_work(tournament.pk, now)
 
     enquiry.refresh_from_db()
     assert enquiry.assignee == soccer

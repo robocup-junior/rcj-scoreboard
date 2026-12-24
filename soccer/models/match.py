@@ -658,9 +658,7 @@ class Match(models.Model):
         Rescue runs share the code space: a run keeps the code it was printed with when its
         league is renamed, so a league that takes the old code next must not reuse it."""
         code = self.code or self._generate_code()
-        qs = type(self)._base_manager.filter(
-            stage__league__tournament_id=stage.league.tournament_id, code=code
-        )
+        qs = type(self)._base_manager.filter(tournament_id=stage.league.tournament_id, code=code)
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
@@ -668,7 +666,7 @@ class Match(models.Model):
             return
         from rescue.models import RescueRun
 
-        if RescueRun.objects.filter(tournament_id=stage.league.tournament_id, code=code).exists():
+        if RescueRun.first_code_held(stage.league.tournament_id, [code]):
             err("code", f"Match code {code!r} is held by a Rescue run of this tournament.")
 
     def _record_number_uniqueness(self, err, stage):
@@ -676,14 +674,14 @@ class Match(models.Model):
         if self.number is None:
             return
         qs = type(self)._base_manager.filter(
-            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+            tournament_id=stage.league.tournament_id, number=self.number
         )
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         from rescue.models import RescueRun
 
         runs = RescueRun.objects.filter(
-            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+            tournament_id=stage.league.tournament_id, number=self.number
         )
         if qs.exists() or runs.exists():
             err("number", f"Number {self.number} already exists in this tournament.")

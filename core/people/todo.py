@@ -55,7 +55,6 @@ from django.urls import reverse
 
 from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
-from core.mail.volunteer_texts import open_rejection_notices
 from core.models import League
 from core.people import response_times
 from core.people.accommodation import astray_where, beds_astray, confirm_side
@@ -69,6 +68,7 @@ from core.people.approvers import (
     waiting_applications,
 )
 from core.people.models import Person, share_leagues
+from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem

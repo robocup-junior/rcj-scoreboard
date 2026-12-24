@@ -22,8 +22,8 @@ NEVER copied (a test pins this): teams and their contacts, referees, volunteers 
 requests, who holds which role, memberships, matches, runs, maps, submissions, sent mail,
 documents' uploaded content, interview assignments, scores and comments, and anything else
 personal or recorded during the event. Rescue maps stay behind: they belong to a year's field
-layout (a separate "Save maps as" exists for them). Documents are not copied either (their
-deadlines need shifting by the start date). A league's scoring graph is not copied: its parts
+layout (a separate "Save maps as" exists for them). Documents are not copied either, nor the
+deadline a league fills in for new ones: the host sets it again for the new year. A league's scoring graph is not copied: its parts
 (stages, documents, interviews) are new rows, so a copied league starts from the library graph of
 its kind (``documents.graphs.library``) when the league is created.
 
@@ -190,8 +190,18 @@ def _copy_field_types(source, target, report) -> None:
 def _copy_leagues(source, target, report) -> dict:
     leagues = {}
     for league in source.leagues.order_by("order", "id"):
-        values = _values(league, skip={"tournament"})
-        values.pop("tournament_id", None)
+        # The published final ranking is a result of the source: its places name the source's teams.
+        # The deadline for new documents is a date of the source's year.
+        values = _values(
+            league,
+            skip={
+                "tournament",
+                "final_ranking_published_at",
+                "final_ranking_published_places",
+                "document_deadline",
+                "document_deadline_zone",
+            },
+        )
         copy = League.objects.create(tournament=target, **values)
         leagues[league.pk] = copy
         report.add("leagues")

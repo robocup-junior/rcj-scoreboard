@@ -356,11 +356,11 @@ class _EventObjectMixin:
             replaces, by = discard_texts(event, tz)
             moved = any(c.startswith("moved ") for c in changes)
             line.update(
-                since=f"{event.updated_at.astimezone(tz):%a %H:%M}",
+                since=f"{event.updated_at.astimezone(tz):%a %H:%M %Z}",
                 changes=changes,
                 still=(
                     f"{still_seen_by(event)} still see "
-                    f"{parse_datetime(event.published_snapshot['start']).astimezone(tz):%H:%M}"
+                    f"{parse_datetime(event.published_snapshot['start']).astimezone(tz):%H:%M %Z}"
                     if moved
                     else ""
                 ),

@@ -140,11 +140,6 @@
 
   const SIGN_IN = "Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.";
 
-  function whenText(iso) {
-    const when = new Date(iso);
-    return root.RCJLocalTime.stamp(when) + " " + root.RCJLocalTime.zone(when);
-  }
-
   function init(form) {
     const editable = form.dataset.editable === "1";
     const button = form.querySelector("[data-submit-button]");
@@ -169,7 +164,7 @@
     // "Fri 7 Nov 23:59 AoE · Sat 8 Nov 12:59 your time" reads "Fri 7 Nov 23:59 AoE (Sat 8 Nov 12:59 your time)".
     const deadlineText = function () {
       const span = form.querySelector(".portal-form-intro .deadline");
-      const text = span ? span.textContent.trim() : whenText(deadlineMs);
+      const text = span ? span.textContent.trim() : root.RCJLocalTime.whenText(deadlineMs);
       return text.replace(/ · (.*)$/, " ($1)");
     };
     const isLate = function () { return !isNaN(deadlineMs) && deadlineMs < serverNow(); };
@@ -178,7 +173,7 @@
     function refresh() {
       if (note) {
         note.textContent = !submittedAt ? "" :
-          "Submitted " + whenText(submittedAt) + (changed ? " · changes not submitted" : "");
+          "Submitted " + root.RCJLocalTime.whenText(submittedAt) + (changed ? " · changes not submitted" : "");
       }
       if (!button) return;
       if (!submittedAt) button.textContent = "Submit…";

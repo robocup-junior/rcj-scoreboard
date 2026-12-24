@@ -23,6 +23,7 @@ from core import audience as audience_module
 from core import audience_readers
 from core.activity.audit import log_change
 from core.archive import lock_tournament
+from core.calendar.hours import move_text
 from core.models import Field, Team, Tournament
 from core.team_events.models import VENUE_KINDS, TeamEvent
 from core.team_events.overlaps import _clash, overlap_warnings, summarise
@@ -177,7 +178,7 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
             EventWarning(
                 OUTSIDE_DATES,
                 f"This is outside the tournament's dates "
-                f"({tournament.start_date:%d %b} to {tournament.end_date:%d %b}).",
+                f"({tournament.start_date:%-d %b} to {tournament.end_date:%-d %b}).",
             )
         ]
     return []
@@ -520,7 +521,7 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
 
 def change_lines(event: TeamEvent, tz) -> list[str]:
     """What differs between the working values and the published snapshot, in words ("moved
-    08:15 -> 08:30"): the status line of the edit screen."""
+    08:15 → 08:30 CET"): the status line of the edit screen and the publish popup."""
     snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return []
@@ -536,11 +537,9 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
     if "categories" in snap and snap["categories"] != now["categories"]:
         lines.append("category changed")
     if snap.get("start") != now["start"]:
-        old, new = local(snap["start"]), local(now["start"])
-        fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
-        lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
+        lines.append(f"moved {move_text(local(snap['start']), local(now['start']))}")
     if snap.get("end") != now["end"]:
-        lines.append(f"now ends {local(now['end']):%H:%M}")
+        lines.append(f"now ends {local(now['end']):%H:%M %Z}")
     if snap.get("tables") != now["tables"]:
         lines.append("location changed")
     if snap.get("status") != now["status"]:
@@ -627,7 +626,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     )
 
     def when(raw):
-        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
+        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M %Z}"
 
     def tables(ids):
         return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
