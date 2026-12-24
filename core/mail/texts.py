@@ -150,6 +150,19 @@ VOLUNTEER_DEFAULTS = {
             "<p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>"
         ),
     ),
+    MailTemplate.Purpose.BED_WAITLISTED: (
+        "Waiting list for a bed",  # not translated
+        gettext_noop("Your bed request is on the waiting list - ${tournament_name}"),
+        gettext_noop(
+            "<p>Hi ${first_name},</p>"
+            "<p>You are still a volunteer at <strong>${tournament_name}</strong>. All beds in the "
+            "volunteer accommodation are taken at the moment, so your bed request is on the "
+            "waiting list.</p>"
+            "<p>Please book a room with free cancellation, or keep the one you have. If a bed "
+            "becomes free, we write to you, and you can cancel the room.</p>"
+            "<p>See or change your bed request: ${my_page_url}</p>"
+        ),
+    ),
 }
 
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by

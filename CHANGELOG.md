@@ -21,6 +21,7 @@
 - **People** "Volunteer at RoboCupJunior" on Home lists the tournaments that are not over, how long you can apply, and where to enter a join code.
 - **People** The card of a tournament you volunteer at says how many things you still have to do, and leads to your volunteer page. The tournament page shows whether you are accepted, and as what.
 - **People** Volunteer applications have a waiting list, for people you may take later. It starts with the longest wait, and you can approve, veto or put someone back to Waiting from there. The volunteer gets an e-mail and sees it on their volunteer page.
+- **People** Beds have a waiting list of their own. Put a request on it when the beds are taken: the volunteer gets an e-mail, their application stays as it is, and you confirm a bed for them when one becomes free.
 
 ### Changed
 - **People** A volunteer has one page per tournament with their application, checklist, accommodation, questions and "Retract your application". Sections with something to do are open. Old links still work.
