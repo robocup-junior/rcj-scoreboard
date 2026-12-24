@@ -108,7 +108,7 @@ class RoleShortfalls:
 
     @cached_property
     def by_seat(self) -> dict[str, str]:
-        """``{SeatPerson.key: text}``, for the calendar (``core.people.service.SeatPerson``)."""
+        """``{SeatPerson.key: text}``, for the calendar (``core.people.seats.SeatPerson``)."""
         return {
             **{f"user:{pk}": text for pk, text in self.by_user.items()},
             **{f"referee:{pk}": text for pk, text in self.by_referee.items()},

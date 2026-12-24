@@ -9,5 +9,5 @@
 {{ mini.data|json_script:"cal-data" }}
 {% publish_words %}
 {{ mini.state|json_script:"cal-state" }}
-<script src="{% static 'js/calendar_app.js' %}" defer></script>
+{% include "calendar/_scripts.html" %}
 <script src="{% static 'js/mini_calendar.js' %}" defer></script>

@@ -10,9 +10,9 @@ from core.models import League, Person, Role, RoleAssignment, TournamentMembersh
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.default_roles import default_roles_for
 from core.people.role_edit import may_edit_role
+from core.people.role_tokens import assign_roles
 from core.people.service import (
     assign_role,
-    assign_roles,
     assignable_roles,
     link_people,
     may_edit_roles,

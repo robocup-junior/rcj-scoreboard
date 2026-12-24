@@ -3,7 +3,7 @@ fixtures page embed the same ``calendar/_component.html`` with it.
 
 The embed passes its ``stage``: matches of other stages and leagues are then shown *faded*
 (state ``grey``, as a chip greys them), and moving one asks first (F4b). The browser applies
-the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in step.
+the same rule in ``static/js/calendar_core.js`` (``matchState``): keep the two in step.
 """
 
 from __future__ import annotations
