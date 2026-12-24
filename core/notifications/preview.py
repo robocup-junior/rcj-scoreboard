@@ -22,7 +22,8 @@ from core.models import NotificationSettings, OutboundEmail
 from core.notifications.audience import audience
 from core.notifications.items import all_items
 from core.notifications.outbox import _drop_reason
-from core.notifications.planner import fmt_when, plan_tournament, tournament_tz
+from core.notifications.planner import plan_tournament, tournament_tz
+from core.notifications.wording import fmt_when
 
 SHOWN = 5  # subjects named in the confirmation
 

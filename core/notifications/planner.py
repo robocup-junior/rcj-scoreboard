@@ -34,10 +34,13 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext
 
 from core.archive import TournamentArchived, lock_tournament
+from core.i18n import content
+from core.mail.language import languages_by_address
 from core.models import (
     NotificationRecipientState,
     NotificationSettings,
@@ -48,28 +51,17 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications import optin as optins
-from core.notifications import reminders
+from core.notifications import reminders, wording
 from core.notifications.archive_prompt import plan_archive_prompts, preview_archive_prompts
 from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
+from core.notifications.wording import staff_when
 
 logger = logging.getLogger(__name__)
 
 Kind = OutboundEmail.Kind
 CAP_WINDOW = datetime.timedelta(hours=1)
-
-
-# --- time helpers ---------------------------------------------------------------------
-
-
-def fmt_when(value, tz: ZoneInfo) -> str:
-    """ "Sat 14 Mar 14:20 CET" in the tournament's zone; ``value`` is a datetime or ISO string."""
-    if isinstance(value, str):
-        value = parse_datetime(value)
-    if value is None:
-        return "no time yet"
-    return value.astimezone(tz).strftime("%a %-d %b %H:%M %Z")
 
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60
@@ -158,6 +150,8 @@ class TournamentContext:
     changes_last_hour: dict[str, int]
     with_upcoming: bool = False
     rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
+    main_language: str = "en"
+    languages: dict[str, str] = field(default_factory=dict)  # address -> another language
 
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
@@ -175,56 +169,6 @@ def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
         for item in ctx.items.get(scope, []):
             found[item.key] = item
     return found
-
-
-NONE_YET = "none yet"
-CHANGED_SINCE = "Changed since your last notice"
-
-
-def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict | None]:
-    """``(line, change)`` for one pending item. ``line`` is the plain text. ``change`` is set
-    when values changed: ``{"item": "Opening ceremony, Fri 9 Apr 09:00", "rows": [{"label",
-    "old", "new"}]}``, which the HTML e-mail shows with the old value struck through and the
-    new one in bold. A new, cancelled or removed item is one sentence and has no ``change``."""
-    old, new, title = state.notified_fp, state.current_fp, state.title
-    if new is None:
-        return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)}).", None
-    when = fmt_when(new.get("start"), tz)
-    place = f", {new['field']}" if new.get("field") else ""
-    word = "Location" if state.item_key.startswith("event:") else "Field"
-    if old is None:
-        return f"New: {title}, {when}{place}.", None
-    if new.get("status") == "cancelled" and old.get("status") != "cancelled":
-        return f"Cancelled: {title} ({fmt_when(old.get('start'), tz)}).", None
-    rows = []
-
-    def row(label, before, after):
-        rows.append({"label": label, "old": before or NONE_YET, "new": after or NONE_YET})
-
-    if new.get("start") != old.get("start"):
-        row("Time", fmt_when(old.get("start"), tz), when)
-    if "end" in old and new.get("end") != old.get("end") and new.get("end"):
-        row("Ends", old.get("end") and fmt_when(old["end"], tz), fmt_when(new["end"], tz))
-    if new.get("field") != old.get("field"):
-        row(word, old.get("field"), new.get("field"))
-    if "opponent" in new and new.get("opponent") != old.get("opponent"):
-        from core.notifications.items import display_opponent
-
-        before = old.get("opponent")
-        row(
-            "Opponent",
-            before and display_opponent(before, bool(old.get("opponent_known"))),
-            display_opponent(new["opponent"], bool(new.get("opponent_known"))),
-        )
-    if new.get("role") != old.get("role"):
-        row("Your role", old.get("role"), new.get("role"))
-    if new.get("round") != old.get("round"):
-        row("Round", old.get("round"), new.get("round"))
-    item = f"{title}, {when}"
-    if not rows:
-        return f"{item}: details changed.", None
-    lines = [item] + [f"{r['label']}: {r['old']} → {r['new']}" for r in rows]
-    return "\n".join(lines), {"item": item, "rows": rows}
 
 
 def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Team]) -> str:
@@ -259,6 +203,12 @@ def plan_recipient(
     now,
     teams_by_id: dict[int, Team],
 ) -> RecipientPlan:
+    """What to write for one recipient, in their language (``_plan``)."""
+    with translation.override(ctx.languages.get(aud.email, ctx.main_language)):
+        return _plan(ctx, aud, states, is_new, now, teams_by_id)
+
+
+def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
     """Pure: reads ``states`` (mutating them in memory) and returns what to write."""
     conf, tz = ctx.conf, ctx.tz
     batch = datetime.timedelta(minutes=conf.batch_minutes)
@@ -304,7 +254,7 @@ def plan_recipient(
             and "end" in fingerprint
         ):
             st.notified_fp = {**st.notified_fp, "end": fingerprint["end"]}
-        st.title, st.current_fp = item.title[:TITLE_MAX], fingerprint
+        st.title, st.current_fp = str(item.title)[:TITLE_MAX], fingerprint
         if is_new:
             st.notified_fp, st.pending_since = fingerprint, None
         elif not existed:
@@ -349,16 +299,15 @@ def plan_recipient(
         key = fit_key(key)
         represented = [item.scope] if item is not None else scopes
         payload = {
+            "language": translation.get_language(),
             "heading": heading,
             "lines": lines,
             "link_path": link,
-            "link_label": "Open your schedule",
+            "link_label": gettext("Open your schedule"),
             "manage_path": aud.manage_path,
             "recipient_sports": {sport: True for sport in plan.recipient_sports},
             "scopes": [list(scope) for scope in represented if scope],
-            "why": "you follow a team"
-            if isinstance(aud.optin, FollowerPrefs)
-            else "an organizer added your address to the schedule emails",
+            "why": wording.why(isinstance(aud.optin, FollowerPrefs)),
         }
         line_scopes = [item.scope] * len(lines) if item is not None else scopes
         payload["parts"] = [
@@ -453,28 +402,25 @@ def plan_recipient(
             ]
         if not due:
             if later:
-                plan.notes[key] = f"reminder due at {fmt_when(min(later), tz)}"
+                plan.notes[key] = f"reminder due at {staff_when(min(later), tz)}"
             else:
-                plan.notes[key] = f"reminder already sent for {fmt_when(item.start, tz)}"
+                plan.notes[key] = f"reminder already sent for {staff_when(item.start, tz)}"
             continue
         # Reminders that fell due together (a late plan, a skipped pass) go out as one: the
         # closest to the start, so nobody gets "1 day before" an hour before.
         chosen_key = max(due, key=lambda point: point[1])[0]
-        place = f", {item.fp['field']}" if item.fp.get("field") else ""
         if item.extra.get("kind_label"):
             # "Interview in 15 minutes, Room B": a non-game event reads by its kind.
-            minutes = max(int((item.start - now).total_seconds() // 60), 0)
-            lines = [f"{item.extra['kind_label']} in {minutes} minutes{place}."]
-            subject = f"Reminder: {item.extra['kind_label']} in {minutes} minutes{place}"
+            subject, line = wording.reminder_by_kind(item, now)
         else:
-            lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
-            subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
+            subject, line = wording.reminder(item, tz)
+        lines = [line]
         types = [Kind.REMINDER]
         change_from, changes = st.notified_fp, None
         if st.pending_since and want_changes:
-            line, change = _describe_change(st, tz)
-            lines.append(f"{CHANGED_SINCE}: {line}")
-            changes = [None, change and {**change, "lead": CHANGED_SINCE}]
+            line, change = wording.in_a_reminder(*wording.describe_change(st, tz))
+            lines.append(line)
+            changes = [None, change]
             st.notified_fp, st.pending_since = st.current_fp, None
             types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
@@ -483,7 +429,7 @@ def plan_recipient(
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
             subject,
             lines,
-            f"Coming up at {fmt_when(item.start, tz)}",
+            wording.coming_up(item.start, tz),
             expires=item.start,
             item=item,
             types=types,
@@ -494,7 +440,7 @@ def plan_recipient(
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
         st.reminded_for = item.start
-        plan.notes[key] = f"reminder queued for {fmt_when(item.start, tz)}"
+        plan.notes[key] = f"reminder queued for {staff_when(item.start, tz)}"
 
     # 4. change notices
     pending = [st for st in states.values() if st.pending_since]
@@ -521,7 +467,7 @@ def plan_recipient(
 
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
-            plan.held = f"collecting changes until {fmt_when(oldest + batch, tz)}"
+            plan.held = f"collecting changes until {staff_when(oldest + batch, tz)}"
             plan.held_until = oldest + batch
         elif (
             ctx.changes_last_hour.get(aud.email, 0)
@@ -532,19 +478,20 @@ def plan_recipient(
             ordered_pending = sorted(pending, key=lambda s: s.item_key)
             lines, scopes, changes = [], [], []
             for st in ordered_pending:
-                line, change = _describe_change(st, tz)
+                line, change = wording.describe_change(st, tz)
                 lines.append(line)
                 changes.append(change)
                 scope = (st.current_fp or st.notified_fp or {}).get("_scope")
                 if scope is None and st.item_key in items:
                     scope = items[st.item_key].scope
                 scopes.append(scope)
+            subject, heading = wording.change_notice(len(lines), ctx.tournament)
             make(
                 Kind.CHANGE,
                 f"chg:{ctx.tournament.pk}:{aud.email}:{int(oldest.timestamp())}",
-                "Schedule change" + ("s" if len(lines) > 1 else "") + f" for {ctx.tournament.name}",
+                subject,
                 lines,
-                "Your schedule changed",
+                heading,
                 scopes=scopes,
                 changes=changes,
             )
@@ -626,6 +573,8 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
     if not reach:
         return []
     ctx = _context(tournament, conf, now, with_upcoming=not write)
+    ctx.main_language = content.main_language(tournament)
+    ctx.languages = languages_by_address(tournament, reach)
     all_states: dict[str, dict[str, NotifiedItemState]] = {}
     for st in NotifiedItemState.objects.filter(tournament=tournament, channel="email"):
         all_states.setdefault(st.email, {})[st.item_key] = st

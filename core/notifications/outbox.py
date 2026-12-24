@@ -31,6 +31,7 @@ from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext
 
 from core import sending_switch
 from core.activity.audit import log_change, updated_changes
@@ -51,6 +52,7 @@ from core.models import (
     Tournament,
     tournament_tz,
 )
+from core.notifications import wording
 from core.notifications.archive_prompt import prompt_due
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
@@ -257,8 +259,11 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
                 if item.start is None or (expiry is not None and item.start != expiry):
                     return "The reminder's start time has changed."
                 if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
-                    _refresh_waiting_reminder(delivery, item, tournament)
-            if not _keep_current_content(delivery, conf, recipient, item):
+                    with wording.speaking(delivery.payload):
+                        _refresh_waiting_reminder(delivery, item, tournament)
+            with wording.speaking(delivery.payload):
+                kept = _keep_current_content(delivery, conf, recipient, item)
+            if not kept:
                 return (
                     "The message types are switched off or their notification roles were removed."
                 )
@@ -267,32 +272,23 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
 
 def _refresh_waiting_reminder(delivery, item, tournament):
     """Update an unsent same-start reminder instead of losing its consumed reminder point."""
-    from core.notifications.planner import CHANGED_SINCE, _describe_change, fmt_when
-
     payload = dict(delivery.payload)
     tz = tournament_tz(tournament)
     scope = list(item.scope)
     parts = []
     if Kind.REMINDER in delivery.types:
-        place = f", {item.fp['field']}" if item.fp.get("field") else ""
-        parts.append(
-            {
-                "type": Kind.REMINDER,
-                "scope": scope,
-                "line": f"{item.title}, {fmt_when(item.start, tz)}{place}.",
-            }
-        )
-        delivery.subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"[:255]
-        payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
+        subject, line = wording.reminder(item, tz)
+        parts.append({"type": Kind.REMINDER, "scope": scope, "line": line})
+        delivery.subject = subject[:255]
+        payload["heading"] = wording.coming_up(item.start, tz)
     if Kind.CHANGE in delivery.types:
         previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
         state = NotifiedItemState(
-            title=item.title, item_key=item.key, notified_fp=previous, current_fp=item.fp
+            title=str(item.title), item_key=item.key, notified_fp=previous, current_fp=item.fp
         )
-        line, change = _describe_change(state, tz)
-        if Kind.REMINDER in delivery.types:  # as the planner wrote it
-            line = f"{CHANGED_SINCE}: {line}"
-            change = change and {**change, "lead": CHANGED_SINCE}
+        line, change = wording.describe_change(state, tz)
+        if Kind.REMINDER in delivery.types:
+            line, change = wording.in_a_reminder(line, change)
         part = {"type": Kind.CHANGE, "scope": scope, "line": line}
         if change:
             part["change"] = change
@@ -349,10 +345,7 @@ def _keep_current_content(delivery, conf, recipient, item) -> bool:
     payload["lines"] = [p["line"] for p in kept]
     payload["scopes"] = [p["scope"] for p in kept if p["scope"] is not None]
     if delivery.kind == Kind.CHANGE:
-        delivery.subject = (
-            "Schedule change" + ("s" if len(kept) > 1 else "") + f" for {delivery.tournament.name}"
-        )
-        payload["heading"] = "Your schedule changed"
+        delivery.subject, payload["heading"] = wording.change_notice(len(kept), delivery.tournament)
     team_ids = sorted({p["scope"][1] for p in kept if p["scope"] and p["scope"][0] == "team"})
     teams = {t.pk: t for t in Team.objects.filter(pk__in=team_ids).select_related("league")}
     if team_ids and (team := teams.get(team_ids[0])) is not None:
@@ -375,12 +368,11 @@ def _keep_current_content(delivery, conf, recipient, item) -> bool:
             return False
         payload["recipient_sports"] = {}
         delivery.for_referee = False
-        payload["why"] = "you follow a team"
+        payload["why"] = wording.why(follower=True)
         payload["follow_stops"], payload["manage_path"] = stops, stops[0]["path"]
     else:
-        payload.pop("follow_stops", None)
-        if payload.get("why") == "you follow a team":
-            payload["why"] = "your address is opted in to schedule emails"
+        if payload.pop("follow_stops", None) is not None:
+            payload["why"] = gettext("your address is opted in to schedule emails")
     delivery.payload = payload
     return True
 

@@ -5,12 +5,14 @@ account, or whose language the tournament does not offer, reads its main languag
 """
 
 from django.conf import settings
+from django.db.models.functions import Lower
 from django.utils import translation
 from django.utils.translation import gettext
 
 from core.i18n import content
 from core.mail.models import MailTemplate
 from core.mail.texts import VOLUNTEER_DEFAULTS
+from core.models import User
 from core.richtext import sanitize_host_html
 
 FIELDS = ("subject", "html_body")
@@ -22,6 +24,23 @@ def reader_language(tournament, who) -> str:
     language = getattr(account, "language", "")
     main = content.main_language(tournament)
     return language if language in content.other_languages(tournament) else main
+
+
+def languages_by_address(tournament, emails) -> dict[str, str]:
+    """``{lower-cased address: language}`` of the accounts among ``emails`` that read another
+    language of the tournament than its main one, which everyone else gets."""
+    others = content.other_languages(tournament)
+    if not others:
+        return {}
+    accounts = User.objects.annotate(address=Lower("email")).filter(
+        address__in={email.strip().lower() for email in emails}, language__in=others
+    )
+    return dict(accounts.values_list("address", "language"))
+
+
+def language_of_address(tournament, email: str) -> str:
+    found = languages_by_address(tournament, [email])
+    return found.get(email.strip().lower()) or content.main_language(tournament)
 
 
 def standard(purpose, language: str) -> dict[str, str]:

@@ -37,6 +37,8 @@ TEMPLATES = (
     "people/volunteer_data.html",
     "people/volunteer_form.html",
     "people/volunteer_retract.html",
+    "notifications/email/message.html",
+    "notifications/email/message.txt",
     # Python renders these two, so no include leads to them.
     "widgets/picklist.html",
     "widgets/ranked_picker.html",
@@ -62,6 +64,11 @@ PYTHON = (
     "core/forms/spoken.py",
     "core/mail/texts.py::VOLUNTEER_DEFAULTS",
     "core/mail/volunteer_texts.py::_role_names",
+    "core/notifications/archive_prompt.py::_texts",
+    "core/notifications/items.py::display_opponent,_side_name,soccer_team_items,"
+    "soccer_referee_items,rescue_run_item",
+    "core/notifications/optin.py::welcome_payload,_welcome_title",
+    "core/notifications/wording.py",
     "core/people/accommodation.py::_span,_and,nights_count",
     "core/people/approvers.py::waiting_summary,_span",
     "core/people/applications.py::record_application",
@@ -77,7 +84,9 @@ PYTHON = (
     "core/views/volunteer_data.py",
     "core/views/volunteer_form.py",
     "core/web/widgets.py",
+    "documents/review_digest.py::_texts",
     "documents/review_offers.py",
+    "soccer/fixtures/labels.py",
 )
 
 # The same for scripts, with "// not translated".

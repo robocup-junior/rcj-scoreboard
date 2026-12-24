@@ -3,7 +3,10 @@
 from datetime import timedelta
 
 from django.urls import reverse
+from django.utils import translation
+from django.utils.translation import gettext
 
+from core.mail.language import reader_language
 from core.models import OutboundEmail, TournamentMembership, tournament_tz
 
 DELAY = timedelta(days=30)
@@ -11,6 +14,24 @@ DELAY = timedelta(days=30)
 
 def prompt_due(tournament, now):
     return now.astimezone(tournament_tz(tournament)).date() == tournament.end_date + DELAY
+
+
+def _texts(tournament):
+    return {
+        "subject": gettext("Ready to archive %(tournament)s?") % {"tournament": tournament.name},
+        "lines": [
+            gettext(
+                "Your tournament ended 30 days ago. If the results are final, you can make the "
+                "tournament read-only."
+            ),
+            gettext(
+                "You can download a copy from Settings. Nothing changes until you confirm the "
+                "archive."
+            ),
+        ],
+        "link_label": gettext("Review archive options"),
+        "why": gettext("you host this tournament"),
+    }
 
 
 def preview_archive_prompts(now):
@@ -31,26 +52,23 @@ def preview_archive_prompts(now):
         tournament = host.tournament
         if not prompt_due(tournament, now):
             continue
+        language = reader_language(tournament, host.user)
+        with translation.override(language):
+            texts = _texts(tournament)
         prompts.append(
             OutboundEmail(
                 tournament=tournament,
                 kind=OutboundEmail.Kind.ARCHIVE_PROMPT,
                 types=[OutboundEmail.Kind.ARCHIVE_PROMPT],
                 to_email=host.user.email,
-                subject=f"Ready to archive {tournament.name}?"[:255],
+                subject=texts.pop("subject")[:255],
                 send_after=now,
                 dedupe_key=f"archive:{tournament.pk}:{host.user_id}",
                 payload={
+                    **texts,
+                    "language": language,
                     "end_date": tournament.end_date.isoformat(),
-                    "lines": [
-                        "Your tournament ended 30 days ago. If the results are final, "
-                        "you can make the tournament read-only.",
-                        "You can download a copy from Settings. Nothing changes until "
-                        "you confirm the archive.",
-                    ],
                     "link_path": reverse("tournament:archive", args=[tournament.slug]),
-                    "link_label": "Review archive options",
-                    "why": "you host this tournament",
                 },
             )
         )

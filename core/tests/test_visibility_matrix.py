@@ -292,7 +292,7 @@ def probe(w, row, built, column):
     if column not in applies:
         return "n/a"
     if kind == "event" and column == "notifications":
-        texts = [i.title for i in team_event_items(w["t"])]
+        texts = [str(i.title) for i in team_event_items(w["t"])]
     elif column == "public schedule" or column == "team portal":
         texts = _titles_schedule(w, column == "public schedule")
         if kind == "event":
@@ -300,7 +300,9 @@ def probe(w, row, built, column):
         else:
             texts = [t for t in texts if t.startswith("Soccer vs")]
     elif column == "notifications":
-        texts = [i.title for i in soccer_team_items(w["t"]) if i.scope == ("team", w["mine"].pk)]
+        texts = [
+            str(i.title) for i in soccer_team_items(w["t"]) if i.scope == ("team", w["mine"].pk)
+        ]
     elif column == "team iCal":
         texts = _ical_texts(w, "team")
         texts = [

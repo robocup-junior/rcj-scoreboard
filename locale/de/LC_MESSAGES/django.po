@@ -596,6 +596,280 @@ msgstr "und"
 msgid "Organizer"
 msgstr "Organisationsteam"
 
+#: core/notifications/archive_prompt.py
+msgid "Ready to archive %(tournament)s?"
+msgstr "%(tournament)s jetzt archivieren?"
+
+#: core/notifications/archive_prompt.py
+msgid ""
+"Your tournament ended 30 days ago. If the results are final, you can make the tournament read-"
+"only."
+msgstr ""
+"Dein Turnier ist seit 30 Tagen vorbei. Wenn die Ergebnisse endgültig sind, kannst Du es "
+"schreibgeschützt machen."
+
+#: core/notifications/archive_prompt.py
+msgid "You can download a copy from Settings. Nothing changes until you confirm the archive."
+msgstr ""
+"Unter Settings kannst Du eine Kopie herunterladen. Es ändert sich nichts, bis Du das Archivieren"
+" bestätigst."
+
+#: core/notifications/archive_prompt.py
+msgid "Review archive options"
+msgstr "Archivieren ansehen"
+
+#: core/notifications/archive_prompt.py
+msgid "you host this tournament"
+msgstr "Du dieses Turnier ausrichtest"
+
+#: core/notifications/items.py
+msgid "to be decided"
+msgstr "noch offen"
+
+#: core/notifications/items.py
+msgid "Soccer match against {opponent}"
+msgstr "Soccer-Spiel gegen {opponent}"
+
+#: core/notifications/items.py
+msgid "Refereeing {home} vs {away}"
+msgstr "Spielleitung: {home} gegen {away}"
+
+#: core/notifications/items.py
+msgid "Opponent to be decided"
+msgstr "Gegner noch offen"
+
+#: core/notifications/items.py soccer/fixtures/labels.py
+msgid "TBD"
+msgstr "noch offen"
+
+#: core/notifications/items.py
+msgid "Rescue run"
+msgstr "Rescue-Lauf"
+
+#: core/notifications/optin.py
+msgid ""
+"You will get reminders and change notices about your matches by email, because you asked for "
+"them."
+msgstr ""
+"Du bekommst Erinnerungen und Änderungen zu Deinen Spielen per E-Mail, weil Du darum gebeten "
+"hast."
+
+#: core/notifications/optin.py
+msgid ""
+"You will get reminders and change notices about your matches by email, because an organizer "
+"recorded your agreement."
+msgstr ""
+"Du bekommst Erinnerungen und Änderungen zu Deinen Spielen per E-Mail, weil das Organisationsteam"
+" Deine Zustimmung eingetragen hat."
+
+#: core/notifications/optin.py
+msgid "You can stop them at any time with the link below; it needs no sign-in."
+msgstr "Über den Link unten kannst Du sie jederzeit abbestellen, ohne Dich anzumelden."
+
+#: core/notifications/optin.py
+msgid "Change or stop these emails"
+msgstr "Diese E-Mails ändern oder abbestellen"
+
+#: core/notifications/optin.py
+msgid ""
+"To see your own schedule, sign in with this email address: you get a sign-in link by email, "
+"there is no password."
+msgstr ""
+"Um Deinen eigenen Zeitplan zu sehen, melde Dich mit dieser E-Mail-Adresse an: Du bekommst einen "
+"Anmeldelink per E-Mail, ein Passwort gibt es nicht."
+
+#: core/notifications/optin.py
+msgid "Sign in to see your schedule"
+msgstr "Anmelden und Zeitplan ansehen"
+
+#: core/notifications/optin.py
+msgid "Schedule emails for %(tournament)s"
+msgstr "E-Mails zum Zeitplan von %(tournament)s"
+
+#: core/notifications/outbox.py
+msgid "your address is opted in to schedule emails"
+msgstr "Deine Adresse für E-Mails zum Zeitplan eingetragen ist"
+
+#: core/notifications/planner.py
+msgid "Open your schedule"
+msgstr "Deinen Zeitplan öffnen"
+
+#: core/notifications/render.py
+msgid "Open the schedule"
+msgstr "Zeitplan öffnen"
+
+#: core/notifications/wording.py
+msgid "Interview"
+msgstr "Interview"
+
+#: core/notifications/wording.py
+msgid "Technical challenge"
+msgstr "Technical Challenge"
+
+#: core/notifications/wording.py
+msgid "Presentation"
+msgstr "Präsentation"
+
+#: core/notifications/wording.py
+msgid "Recap"
+msgstr "Rückblick"
+
+#: core/notifications/wording.py
+msgid "Award ceremony"
+msgstr "Siegerehrung"
+
+#: core/notifications/wording.py
+msgid "Ceremony"
+msgstr "Zeremonie"
+
+#: core/notifications/wording.py
+msgid "Briefing"
+msgstr "Briefing"
+
+#: core/notifications/wording.py
+msgid "Other"
+msgstr "Sonstiges"
+
+#: core/notifications/wording.py
+msgid "no time yet"
+msgstr "noch ohne Uhrzeit"
+
+#: core/notifications/wording.py
+msgctxt "date format"
+msgid "D j M H:i T"
+msgstr "D j. M H:i T"
+
+#: core/notifications/wording.py
+msgid "Reminder: %(item)s at %(when)s"
+msgstr "Erinnerung: %(item)s, %(when)s"
+
+#: core/notifications/wording.py
+msgid "%(kind)s in %(minutes)s minute"
+msgid_plural "%(kind)s in %(minutes)s minutes"
+msgstr[0] "%(kind)s in %(minutes)s Minute"
+msgstr[1] "%(kind)s in %(minutes)s Minuten"
+
+#: core/notifications/wording.py
+msgid "Reminder: %(what)s"
+msgstr "Erinnerung: %(what)s"
+
+#: core/notifications/wording.py
+msgid "Coming up at %(when)s"
+msgstr "Als Nächstes: %(when)s"
+
+#: core/notifications/wording.py
+msgid "Schedule change for %(tournament)s"
+msgid_plural "Schedule changes for %(tournament)s"
+msgstr[0] "Änderung im Zeitplan von %(tournament)s"
+msgstr[1] "Änderungen im Zeitplan von %(tournament)s"
+
+#: core/notifications/wording.py
+msgid "Your schedule changed"
+msgstr "Dein Zeitplan hat sich geändert"
+
+#: core/notifications/wording.py
+msgid "Changed since your last notice"
+msgstr "Geändert seit der letzten Nachricht"
+
+#: core/notifications/wording.py
+msgid "you follow a team"
+msgstr "Du einem Team folgst"
+
+#: core/notifications/wording.py
+msgid "an organizer added your address to the schedule emails"
+msgstr "das Organisationsteam Deine Adresse für E-Mails zum Zeitplan eingetragen hat"
+
+#: core/notifications/wording.py
+msgid "No longer on your schedule: %(item)s (was %(when)s)."
+msgstr "Nicht mehr in Deinem Zeitplan: %(item)s (vorher %(when)s)."
+
+#: core/notifications/wording.py
+msgid "New: %(item)s."
+msgstr "Neu: %(item)s."
+
+#: core/notifications/wording.py
+msgid "Cancelled: %(item)s (%(when)s)."
+msgstr "Abgesagt: %(item)s (%(when)s)."
+
+#: core/notifications/wording.py
+msgid "none yet"
+msgstr "noch offen"
+
+#: core/notifications/wording.py
+msgid "Time"
+msgstr "Uhrzeit"
+
+#: core/notifications/wording.py
+msgid "Ends"
+msgstr "Ende"
+
+#: core/notifications/wording.py
+msgid "Location"
+msgstr "Ort"
+
+#: core/notifications/wording.py
+msgid "Field"
+msgstr "Feld"
+
+#: core/notifications/wording.py
+msgid "Opponent"
+msgstr "Gegner"
+
+#: core/notifications/wording.py
+msgid "Your role"
+msgstr "Deine Rolle"
+
+#: core/notifications/wording.py
+msgid "Round"
+msgstr "Runde"
+
+#: core/notifications/wording.py
+msgid "%(item)s: details changed."
+msgstr "%(item)s: Details geändert."
+
+#: core/notifications/wording.py
+msgctxt "referee role"
+msgid "main"
+msgstr "Hauptschiedsrichter*in"
+
+#: core/notifications/wording.py
+msgctxt "referee role"
+msgid "assistant"
+msgstr "Assistenz"
+
+#: core/notifications/wording.py
+msgctxt "referee role"
+msgid "reserve"
+msgstr "Reserve"
+
+#: core/notifications/wording.py
+msgid "Confirm: follow %(team)s"
+msgstr "Bitte bestätigen: %(team)s folgen"
+
+#: core/notifications/wording.py
+msgid "Follow %(team)s?"
+msgstr "%(team)s folgen?"
+
+#: core/notifications/wording.py
+msgid "Someone asked to follow %(team)s at %(tournament)s by email."
+msgstr "Jemand möchte %(team)s bei %(tournament)s per E-Mail folgen."
+
+#: core/notifications/wording.py
+msgid ""
+"If that was you, confirm below and you will get reminders and change notices about the team's "
+"schedule. If not, ignore this message."
+msgstr ""
+"Wenn Du das warst, bestätige es unten. Du bekommst dann Erinnerungen und Änderungen zum Zeitplan"
+" des Teams. Wenn nicht, ignoriere diese Nachricht."
+
+#: core/notifications/wording.py
+msgid "Confirm following"
+msgstr "Folgen bestätigen"
+
+#: core/notifications/wording.py
+msgid "this address was entered on the team's public schedule page"
+msgstr "diese Adresse auf der öffentlichen Zeitplanseite des Teams eingegeben wurde"
+
 # agent-translated
 #: core/people/accommodation.py templates/people/_nights_picker.html
 msgctxt "date format"
@@ -1371,11 +1645,37 @@ msgctxt "nothing picked in a list"
 msgid "None"
 msgstr "Keine"
 
+#: documents/review_digest.py
+msgid "%(count)s document you review changed: %(tournament)s"
+msgid_plural "%(count)s documents you review changed: %(tournament)s"
+msgstr[0] "%(count)s Dokument, das Du prüfst, wurde geändert: %(tournament)s"
+msgstr[1] "%(count)s Dokumente, die Du prüfst, wurden geändert: %(tournament)s"
+
+#: documents/review_digest.py
+msgid "Newer versions handed in up to %(when)s"
+msgstr "Neue Versionen, abgegeben bis %(when)s"
+
+#: documents/review_digest.py
+msgid "Open My reviews"
+msgstr "My reviews öffnen"
+
+#: documents/review_digest.py
+msgid "you review documents in this tournament"
+msgstr "Du bei diesem Turnier Dokumente prüfst"
+
 # agent-translated
 #: documents/review_offers.py
 msgid "As a Document reviewer, enter how many documents you can review: at least 5 in total."
 msgstr ""
 "Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens 5."
+
+#: soccer/fixtures/labels.py
+msgid "Winner %(match)s"
+msgstr "Sieger %(match)s"
+
+#: soccer/fixtures/labels.py
+msgid "Loser %(match)s"
+msgstr "Verlierer %(match)s"
 
 # agent-translated
 #: templates/_crumbs.html templates/_sidebar.html templates/join/enter_code.html
@@ -1855,6 +2155,35 @@ msgid ""
 msgstr ""
 "Bei %(tournament)s kann niemand über einen Beitrittslink oder Code beitreten. Frag das "
 "Organisationsteam, wo Du Dich anmelden kannst."
+
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid "You get this because %(why)s (%(tournament)s)."
+msgstr "Du bekommst diese E-Mail, weil %(why)s (%(tournament)s)."
+
+#: templates/notifications/email/message.html
+msgid "Stop following %(team)s."
+msgstr "%(team)s nicht mehr folgen."
+
+#: templates/notifications/email/message.html
+msgid "Change what you get, or stop these emails."
+msgstr "Auswahl ändern oder diese E-Mails abbestellen."
+
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid ""
+"We record when this message is sent and whether it was opened, so the organizers can tell that "
+"you were informed. Opens are approximate."
+msgstr ""
+"Wir speichern, wann diese Nachricht gesendet und ob sie geöffnet wurde, damit das "
+"Organisationsteam sieht, dass Du informiert wurdest. Ob sie geöffnet wurde, lässt sich nicht "
+"sicher feststellen."
+
+#: templates/notifications/email/message.txt
+msgid "Stop following %(team)s"
+msgstr "%(team)s nicht mehr folgen"
+
+#: templates/notifications/email/message.txt
+msgid "Change what you get, or stop these emails"
+msgstr "Auswahl ändern oder diese E-Mails abbestellen"
 
 # agent-translated
 #: templates/people/_application_cards.html
