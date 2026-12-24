@@ -384,7 +384,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 return back
             text = copies.apply(stage, actor=request.user, found=found)
             messages.success(
-                request, f"Updated this stage from the site library: {text} Maps were not changed."
+                request,
+                f"Updated this stage from the site library: {text} Maps with judged runs keep their types.",
             )
             return back
         if action not in ("update", "copy", "delete"):
@@ -396,7 +397,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 raise Http404
             copies.update_from_library(row)
             messages.success(
-                request, f"{row.name} now has the library's type. Maps were not changed."
+                request,
+                f"{row.name} now has the library's type. Maps with judged runs keep their types.",
             )
         elif action == "copy":
             messages.success(request, f"Copied as {copies.duplicate(row).name}.")

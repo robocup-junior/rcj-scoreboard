@@ -1,6 +1,6 @@
 """A stage's copies of the element library (spec D60): each Line or Maze stage has its own types,
-per group, editable by whoever may configure the league. Editing a copy never changes a map (maps
-embed their types, R8-2). A copy remembers the library row it was given (``source_hash``) and
+per group, editable by whoever may configure the league. Maps embed their types (R8-2): a changed copy is put
+into the stage's maps without judged runs (:func:`rescue.elements.embed.update_stage_maps`). A copy remembers the library row it was given (``source_hash``) and
 whether it was edited here (``edited``), like a stage's tile copies, so "Update from the site
 library" brings up to date only the copies nobody edited."""
 
@@ -14,7 +14,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 
 from core.activity.audit import log_change
-from rescue.elements import library
+from rescue.elements import embed, library
 from rescue.elements.schema import content_hash, validate_type
 from rescue.models import RescueElementType
 from rescue.rules.models import RescueStageRules
@@ -121,7 +121,8 @@ def plan(stage, groups=None) -> Plan:
 @transaction.atomic
 def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bool = False) -> str:
     """Carry out :func:`plan` (or ``found``, a plan the caller built): add the missing types and
-    bring the unchanged copies up to date. A copy changed here keeps its edits. Writes one summary
+    bring the unchanged copies, and their copies in the stage's maps without judged runs, up to
+    date. A copy changed here keeps its edits. Writes one summary
     entry for the stage's rules (as the stage's tiles do) in place of one per type (a stage with no
     rules row logs per type); ``made``: the entry says the types were copied when the stage was
     made. Returns the sentence for the page."""
@@ -132,7 +133,9 @@ def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bo
         for site in done.add:
             copy_one(site, stage)
         for copy in done.refresh:
-            update_from_library(copy)
+            _refresh(copy)
+    # outside the block above: a changed map logs itself
+    embed.update_stage_maps(stage, done.refresh)
     text = f"{len(done.add)} added, {len(done.refresh)} updated" + (
         f", {len(done.kept)} kept with their edits" if done.kept else ""
     )
@@ -173,9 +176,16 @@ def provision(stage) -> int:
     return len(found.add)
 
 
+@transaction.atomic
 def update_from_library(copy: RescueElementType) -> None:
     """Replace ``copy``'s type with its library row's current one (nothing is merged). The copy
-    keeps its own id, which maps may embed, and gets a free name when the library's is taken."""
+    keeps its own id, which maps may embed, and gets a free name when the library's is taken. The
+    stage's maps without judged runs take it over."""
+    _refresh(copy)
+    embed.update_stage_maps(copy.stage, [copy])
+
+
+def _refresh(copy: RescueElementType) -> None:
     if copy.source is None:
         raise ValueError("This type has no library original.")
     doc = {**copy.source.document, "id": copy.document["id"]}
