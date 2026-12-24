@@ -59,7 +59,7 @@ def test_pictures_become_blank_drawings_and_it_goes_back():
         migrate(latest)
         for where in ({"stage": None}, {"stage": stage}):
             rows = {t.name: t for t in RescueTileDesign.objects.filter(**where)}
-            assert (rows["Pic"].kind, rows["Pic"].shapes, rows["Pic"].edges) == ("drawing", [], [])
+            assert (rows["Pic"].shapes, rows["Pic"].edges) == ([], [])
             assert rows["Drawn"].shapes == [ACROSS]
         blank = content_hash(
             {"name": "Pic", "kind": "drawing", "role": "normal", "shapes": [], "links": []}

@@ -37,11 +37,11 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
-    tile_set    {id, designs: {<design id>: {name?, kind, role, shapes, edges, links, paths,
+    tile_set    {id, designs: {<design id>: {name?, role, shapes, edges, links, paths,
                 source?}}}. ``id`` is the tile set the builder chose (``all``,
-                ``tagged``). Every design is a ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
-                drawing`); a file that holds a ``picture`` design (an older one) reads it as a drawing
-                with no shapes: that tile is blank and can be redrawn. ``edges`` (where the line meets
+                ``tagged``). Every design is a drawing (``shapes``: :mod:`rescue.maps.tile_library.
+                drawing`); an older file's picture design has none, so that tile is blank and can
+                be redrawn. A design's ``kind`` (older files) is ignored. ``edges`` (where the line meets
                 the tile's edges, in mm) and ``paths`` (the sides the line joins) are derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
                 (a gap, an intersection); ``role`` normal, start or end (the route ends at an end tile).
                 The evacuation zone's entrance and exit are not tile roles but elements of types with
@@ -217,12 +217,8 @@ def canonical_design(key, design) -> dict:
     if not isinstance(key, str) or not _NAME.match(key):
         raise MapFormatError("A tile design has an id that is not a plain word.")
     _dict(design, f"Design {key}")
-    kind = design.get("kind") or "drawing"
-    if kind not in ("drawing", "picture"):
-        raise MapFormatError(f"Design {key}: the kind is drawing.")
     try:
-        # a picture (an older file's) has no shapes here: its tile is blank
-        shapes = [] if kind == "picture" else drawing.canonical_shapes(design.get("shapes") or [])
+        shapes = drawing.canonical_shapes(design.get("shapes") or [])
         links = sets.canonical_links(design.get("links") or [])
     except (drawing.DrawingError, sets.LinksError) as error:
         raise MapFormatError(f"Design {key}: {error}") from error
@@ -236,7 +232,6 @@ def canonical_design(key, design) -> dict:
     }
     return {
         "name": _text(design.get("name", ""), f"Design {key}: the name", empty=True),
-        "kind": "drawing",
         "role": role,
         "shapes": shapes,
         "edges": connections.design_edges(read),

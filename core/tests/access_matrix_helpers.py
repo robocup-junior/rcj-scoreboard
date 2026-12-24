@@ -549,11 +549,9 @@ def build_world(public: bool) -> World:
         ),
         element_type=line_element,
         site_element=line_element.source,
-        site_tile=RescueTileDesign.objects.create(
-            name="Tile", kind="drawing", shapes=EMPTY_DRAWING
-        ),
+        site_tile=RescueTileDesign.objects.create(name="Tile", shapes=EMPTY_DRAWING),
         stage_tile=RescueTileDesign.objects.create(
-            stage=line, name="Stage tile", kind="drawing", shapes=EMPTY_DRAWING
+            stage=line, name="Stage tile", shapes=EMPTY_DRAWING
         ),
         site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(

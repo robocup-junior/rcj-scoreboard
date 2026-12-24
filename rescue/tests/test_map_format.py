@@ -330,16 +330,10 @@ def test_an_older_designs_picture_and_paths_are_dropped_and_it_reads_as_an_empty
     doc = copy.deepcopy(_map_with_two_checkpoints())
     doc["tile_set"]["designs"]["t0"] = old
     design = map_format.read(doc)["tile_set"]["designs"]["t0"]
-    assert (design["kind"], design["shapes"], design["edges"], design["paths"]) == (
-        "drawing",
-        [],
-        [],
-        {},
-    )
-    assert "image" not in design
-    doc["tile_set"]["designs"]["t0"] = {**old, "kind": "photo"}
-    with pytest.raises(MapFormatError, match="the kind is drawing"):
-        map_format.read(doc)
+    assert (design["shapes"], design["edges"], design["paths"]) == ([], [], {})
+    assert "image" not in design and "kind" not in design
+    doc["tile_set"]["designs"]["t0"] = {**old, "kind": "photo"}  # any kind is ignored
+    assert map_format.read(doc)["tile_set"]["designs"]["t0"] == design
 
 
 def test_a_file_that_is_not_json_or_too_large_is_refused_before_anything_is_built():

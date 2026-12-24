@@ -576,9 +576,6 @@ class RescueTileDesign(models.Model):
     :mod:`rescue.maps.tile_library`.
     """
 
-    class Kind(models.TextChoices):
-        DRAWING = "drawing", "Drawing"
-
     class Role(models.TextChoices):
         NORMAL = "normal", "Normal"
         START = "start", "Start"
@@ -598,7 +595,6 @@ class RescueTileDesign(models.Model):
     #: deleted, so a map saved with the tile still finds the copy under the same palette id.
     origin = models.PositiveIntegerField(null=True, blank=True)
     name = models.CharField(max_length=120)
-    kind = models.CharField(max_length=10, choices=Kind.choices)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
     shapes = models.JSONField(default=list, blank=True)
     edges = models.JSONField(default=list, blank=True)

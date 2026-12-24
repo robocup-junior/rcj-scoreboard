@@ -1,6 +1,6 @@
 """The tile designs a Line map builder offers, as the page's data (D67, D68).
 
-A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
+A **palette design** is what the browser places and embeds in a map's file: ``{id, name, role,
 image, shapes, edges, links, svg, paths, labels, lost_links, library}``. ``id`` is the key the
 document's ``tile_set.designs`` keeps it under (``lib-<pk>``; a stage's copy of a library tile takes
 its source's pk, so a map saved before the stage had copies finds the copy under the id it embeds);
@@ -41,7 +41,6 @@ def _entry(key: str, name: str, design: dict, *, library: bool, labels=(), lost_
     return {
         "id": key,
         "name": name,
-        "kind": RescueTileDesign.Kind.DRAWING,
         "role": design.get("role", "normal"),
         "shapes": shapes,
         "edges": connections.design_edges({**design, "shapes": shapes}),
