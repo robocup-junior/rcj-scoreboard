@@ -70,6 +70,14 @@ def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_clos
     pick(page, ids["straight"])
     click(page, 1.5, 0.5)
     expect(page.locator(".med-badge")).to_have_count(2)
+    # stage: moving the start tile as a block takes the start along (Undo moves both back)
+    page.evaluate(
+        "rcjEditor.edit('move', (d) => window.RCJEditor.selection.move("
+        "d, {z: 0, x0: 0, y0: 0, x1: 0, y1: 0}, 0, 1))"
+    )
+    assert doc(page)["start"] == {"x": 0, "y": 1, "z": 0}
+    page.locator("[data-builder-undo]").click()
+    assert doc(page)["start"] == {"x": 0, "y": 0, "z": 0}
     # stage: tiles whose line points do not meet are a problem in the checks
     tool(page, "select")
     click(page, 1.5, 0.5)
