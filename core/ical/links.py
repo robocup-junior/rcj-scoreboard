@@ -15,6 +15,8 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from core import site_address
+from core.i18n import content
+from core.i18n.choice import supported
 from core.ical.models import CalendarExportLink, new_token
 
 
@@ -29,11 +31,17 @@ def active_link(tournament, scope, *, league=None, team=None, referee=None):
     ).first()
 
 
+def language_of(link: CalendarExportLink) -> str:
+    return supported(link.language) or content.main_language(link.tournament)
+
+
 def get_or_create_link(tournament, scope, *, league=None, team=None, referee=None, actor=None):
-    """The active link for a target, created on first request. ``(link, created)``."""
+    """The active link for a target, created on first request. ``(link, created)``. One that
+    people make for themselves starts in the language of their account."""
     found = active_link(tournament, scope, league=league, team=team, referee=referee)
     if found is not None:
         return found, False
+    personal = team is not None or referee is not None
     try:
         with transaction.atomic():
             link = CalendarExportLink.objects.create(
@@ -42,6 +50,7 @@ def get_or_create_link(tournament, scope, *, league=None, team=None, referee=Non
                 league=league,
                 team=team,
                 referee=referee,
+                language=supported(getattr(actor, "language", "")) if personal else "",
                 created_by=actor if getattr(actor, "pk", None) else None,
             )
     except IntegrityError:  # a concurrent request made it first
@@ -77,13 +86,16 @@ def webcal_url(url: str) -> str:
     return url.replace(f"{parts.scheme}://", "webcal://", 1) if parts.scheme else url
 
 
-ACTIONS = ("create", "rotate", "revoke")
+ACTIONS = ("create", "language", "rotate", "revoke")
 
 
-def apply_action(action, tournament, scope, *, team=None, referee=None, actor=None) -> str | None:
-    """Create, rotate or revoke the active link of a team or referee. Returns the message to
-    show, or ``None`` for an unknown action. The caller holds the tournament lock."""
-    if action not in ACTIONS:
+def apply_action(
+    action, tournament, scope, *, team=None, referee=None, actor=None, language=""
+) -> str | None:
+    """Create, rotate or revoke the active link of a team or referee, or change its language.
+    Returns the message to show, or ``None`` for an unknown action or language. The caller holds
+    the tournament lock."""
+    if action not in ACTIONS or (action == "language" and not supported(language)):
         return None
     if action == "create":
         _link, created = get_or_create_link(
@@ -93,6 +105,10 @@ def apply_action(action, tournament, scope, *, team=None, referee=None, actor=No
     link = active_link(tournament, scope, team=team, referee=referee)
     if link is None:
         return "There is no calendar link to change."
+    if action == "language":
+        link.language = language
+        link.save(update_fields=["language"])
+        return "Language saved. Your calendar app shows it the next time it updates."
     if action == "rotate":
         rotate_link(link)
         return "New calendar link made. The old link no longer works."

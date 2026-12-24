@@ -7,13 +7,16 @@ import re
 from datetime import timedelta
 from functools import cached_property
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import translation
 from django.utils.timezone import now
+from django.utils.translation import gettext
 from django.views import View
 from django.views.decorators.http import require_safe
 from django.views.generic import TemplateView
@@ -54,14 +57,15 @@ def _scope_label(link) -> str:
     if link.scope == "team":
         return link.team.name
     if link.scope == "referee":
-        return "My schedule"
-    return "Whole tournament" if link.scope == "event" else link.get_scope_display()
+        return gettext("My schedule")
+    return gettext("Whole tournament") if link.scope == "event" else link.get_scope_display()
 
 
 def build_body(link, *, current) -> bytes:
     """The feed body for ``link``, from the 60-second cache when it is warm."""
     digest = hashlib.sha256(link.token.encode()).hexdigest()[:16]
-    key = f"ical-body:{link.pk}:{digest}"
+    language = links.language_of(link)
+    key = f"ical-body:{link.pk}:{digest}:{language}"
     body = cache.get(key)
     if body is None:
         tournament = link.tournament
@@ -79,13 +83,14 @@ def build_body(link, *, current) -> bytes:
             referee=link.referee,
             now=current,
         )
-        body = build_calendar(
-            collect_items(request),
-            name=f"{tournament.name} - {_scope_label(link)}",
-            timezone=tournament.timezone,
-            host=uid_host(),
-            now=current,
-        )
+        with translation.override(language):
+            body = build_calendar(
+                collect_items(request),
+                name=f"{tournament.name} - {_scope_label(link)}",
+                timezone=tournament.timezone,
+                host=uid_host(),
+                now=current,
+            )
         cache.set(key, body, BODY_CACHE_SECONDS)
     return body
 
@@ -280,13 +285,19 @@ class ICalLinkRevokeView(_ObjectAction):
 
 
 def _personal_link(request, tournament, scope, **target):
-    """``{"url", "webcal", "link"}`` for the target's active link, or ``None``. The URL is shown
+    """``{"url", "webcal", "link", "language", "languages"}`` for the target's active link, or ``None``. The URL is shown
     to the people who may hold it, never in a mail."""
     link = links.active_link(tournament, scope, **target)
     if link is None:
         return None
     url = links.feed_url(link, request)
-    return {"link": link, "url": url, "webcal": links.webcal_url(url)}
+    return {
+        "link": link,
+        "url": url,
+        "webcal": links.webcal_url(url),
+        "language": links.language_of(link),
+        "languages": settings.LANGUAGES,
+    }
 
 
 def is_host(user, tournament) -> bool:
@@ -327,6 +338,7 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
             "referee",
             referee=referee,
             actor=request.user,
+            language=request.POST.get("language", ""),
         )
         if message is None:
             messages.error(request, "Choose what to do with the calendar link.")

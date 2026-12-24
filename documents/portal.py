@@ -401,7 +401,7 @@ class AutosaveSettingView(TeamPortalMixin, View):
 
 
 class TeamPortalCalendarView(TeamPortalMixin, View):
-    """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal
+    """POST ``action`` = create / language / rotate / revoke the team's own calendar link, from its portal
     Overview: a team's feed is public-facing, so only a host replaces or turns it off. Under the
     tournament lock, so an archived tournament refuses it."""
 
@@ -421,7 +421,12 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
             )
             return redirect(portal_url(self.team))
         message = links.apply_action(
-            action, self.tournament, "team", team=self.team, actor=request.user
+            action,
+            self.tournament,
+            "team",
+            team=self.team,
+            actor=request.user,
+            language=request.POST.get("language", ""),
         )
         if message is None:
             messages.error(request, "Choose what to do with the calendar link.")

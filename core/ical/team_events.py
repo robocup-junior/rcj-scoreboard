@@ -8,19 +8,23 @@ the staff label. Each event has a stable id (``teamevent-<pk>``) and its real en
 
 from __future__ import annotations
 
+from django.utils.translation import gettext
+
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
+from core.notifications.wording import KINDS
 from core.team_events.display import events_for_staff, events_for_team
 
 
 def _item(event: TeamEvent, *categories: str) -> ExportItem:
+    kind = event.get_kind_display()
     return ExportItem(
         key=f"teamevent-{event.pk}",
         summary=event.name,
         starts_at=event.starts_at,
         ends_at=event.ends_at,
         location=event.place_label,
-        categories=(event.get_kind_display(), *categories),
+        categories=(gettext(kind) if kind in KINDS else kind, *categories),
     )
 
 
@@ -37,5 +41,5 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
             user=referee.person.user,
             include_draft=False,
         )
-        return [_item(e, "Referee") for e in events if not e.is_cancelled]
+        return [_item(e, gettext("Referee")) for e in events if not e.is_cancelled]
     return []

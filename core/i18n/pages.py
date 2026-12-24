@@ -52,6 +52,7 @@ PYTHON = (
     "core/affiliation.py::ORGANIZATIONS_HELP,OrganizationsField,validate_organizations,"
     "validate_regions,add_regions_fields,clean_regions_fields",
     "core/calendar/hours.py",
+    "core/enquiries/service.py::_footer",
     "core/forms/accommodation.py::VolunteerAccommodationForm",
     "core/forms/availability.py",
     "core/forms/consent.py",
@@ -62,6 +63,9 @@ PYTHON = (
     "core/forms/referee_card.py",
     "core/forms/retract.py::RetractRequestForm",
     "core/forms/spoken.py",
+    "core/ical/blocks.py",
+    "core/ical/team_events.py",
+    "core/ical/views.py::_scope_label,build_body",
     "core/mail/texts.py::VOLUNTEER_DEFAULTS",
     "core/mail/volunteer_texts.py::_role_names",
     "core/notifications/archive_prompt.py::_texts",
@@ -87,6 +91,8 @@ PYTHON = (
     "documents/deadlines.py::deadline_text,team_deadline_texts",
     "documents/review_digest.py::_texts",
     "documents/review_offers.py",
+    "rescue/calendar_feed.py::RescueFeed.ical",
+    "soccer/calendar/ical.py",
     "soccer/fixtures/labels.py",
 )
 
