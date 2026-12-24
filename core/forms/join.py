@@ -10,7 +10,12 @@ from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, sn
 from core.forms.accommodation import night_days
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
-from core.forms.dietary import dietary_fields, dietary_section_present
+from core.forms.dietary import (
+    clean_dietary,
+    dietary_fields,
+    dietary_section_present,
+    fill_dietary_text,
+)
 from core.forms.profile import AboutYouFields
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
@@ -260,6 +265,7 @@ class VolunteerForm(
         "past_tournaments",
         "dietary",
         "dietary_note",
+        "other_limitations",
         "wish_roles",
     )
 
@@ -280,6 +286,7 @@ class VolunteerForm(
                 self.initial[f"{name}_unknown"] = not self.initial.get(f"{name}_at")
         if tournament.asks_dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=True))
+            fill_dietary_text(self)
         if registration_offered(tournament):
             self.fields.update(registration_fields())
         if tournament.start_date:
@@ -433,6 +440,7 @@ class VolunteerForm(
         if self.review_documents:
             self._clean_review_counts(cleaned)
         self.clean_availability(cleaned)
+        clean_dietary(self, cleaned)
         if not cleaned.get("travelling_with_team"):
             self._errors.pop("team_name", None)
             cleaned["team_name"] = ""

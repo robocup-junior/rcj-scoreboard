@@ -519,6 +519,7 @@ DETAILS = (
     "past_tournaments",
     "dietary",
     "dietary_note",
+    "other_limitations",
     "registration_support",
     "symposium_attending",
     "visa_letter",
@@ -538,6 +539,7 @@ CLEARED_WHEN_EMPTY = frozenset(
     {
         "dietary",
         "dietary_note",
+        "other_limitations",
         "availability_note",
         "team_name",
         "staying_with_team",

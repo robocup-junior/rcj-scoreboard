@@ -210,11 +210,12 @@ class Tournament(models.Model):
         help_text="On: the On site page records who collected their food voucher on each day.",
     )
     asks_dietary = models.BooleanField(
-        "Ask for dietary requirements",
+        "Ask for dietary requirements and other limitations",
         default=False,
         db_default=False,
         help_text="On: the volunteer form asks for them. Only the organizers and those who "
-        "manage the volunteers see them; the caterer gets counts without names.",
+        "manage the volunteers see them; the caterer gets counts of the "
+        "dietary requirements without names.",
     )
     # Accommodation (Shape 4): off until the organizers turn it on under People > Accommodation >
     # Blocks; the beds themselves are the tournament's ``accommodation_blocks``.

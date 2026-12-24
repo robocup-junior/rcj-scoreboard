@@ -38,6 +38,7 @@ FIELD_SECTIONS = {
             "past_tournaments",
             "dietary",
             "dietary_note",
+            "other_limitations",
         ),
         "about-you",
     ),

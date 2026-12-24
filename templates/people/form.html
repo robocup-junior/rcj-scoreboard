@@ -149,6 +149,7 @@
       {% if "dietary" in form.fields %}
         {% include "tournament/_form_field.html" with field=form.dietary %}
         {% include "tournament/_form_field.html" with field=form.dietary_note %}
+        {% include "tournament/_form_field.html" with field=form.other_limitations %}
       {% endif %}
     </div>
   {% endcard %}

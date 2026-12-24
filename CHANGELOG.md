@@ -28,6 +28,7 @@
 - **People** The application asks for your region, and organizers can filter the applications by region and by age group.
 - **People** Applications and your profile ask which RoboCup tournaments you have been to, from one list for the whole site, and what you were at each: participant, volunteer or organizer. You can add one that is not on the list.
 - **People** International tournaments choose who sends visa invitation letters. Cvent: the volunteers who asked are in the Cvent file, with a new last column. The organizers: upload each letter under People, Visa letters; the volunteer gets an e-mail and downloads it from their volunteer page.
+- **People** Volunteers can add their own dietary requirements to the ones in the list, and the Catering page counts them. A new box, "Other limitations", asks about mobility, hearing, vision and the like. Only the organizers and those who manage all volunteers see it.
 - **Site admins** The list of past RoboCup tournaments is on Past tournaments.
 - **Site admins** General questions from the contact page are on Questions. Answer them there, or hand them to a tournament.
 

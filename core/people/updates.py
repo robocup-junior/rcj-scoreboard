@@ -161,6 +161,7 @@ def application_parts(person) -> dict:
             person.past_tournaments,
             person.dietary,
             person.dietary_note,
+            person.other_limitations,
             initial_values(person),
         ),
         "wishes": [_wish_key(wish) for wish in person.preferred_roles or []],

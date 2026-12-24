@@ -681,6 +681,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for the other limitations release (#852, migration core 0038)
+
+- Adds `other_limitations` to `core_person`; the archive trigger clears it too. After a rollback
+  leave the schema in place: the previous image ignores the column.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
+
 ## Notes for the visa letters release (#851, migration core 0037)
 
 - The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
