@@ -3,6 +3,7 @@
 import copy
 import datetime
 import json
+import re
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -21,7 +22,6 @@ from rescue.constants import (
 )
 from rescue.elements.schema import role_tiles
 from rescue.maps import format as map_format
-from rescue.maps import line_route
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.models import (
@@ -152,7 +152,7 @@ class RescueRoundsForm(forms.Form):
 
     def save(self, stage) -> list[RescueRound]:
         names = stage.rescue_rounds.values_list("name", flat=True)
-        last = max((int(n[1:]) for n in names if n[:1] == "R" and n[1:].isdigit()), default=0)
+        last = max((int(n[1:]) for n in names if re.fullmatch(r"R[0-9]+", n)), default=0)
         return [
             RescueRound.objects.create(
                 stage=stage, name=f"R{last + i}", slot_minutes=self.cleaned_data["slot_minutes"]
@@ -239,9 +239,7 @@ class _MapEditorForm(ModelForm):
 class RescueMapEditorForm(_MapEditorForm):
     """Save the Line builder's map document. The form's own fields (name, league type, live and dead
     victims) are authoritative and replace the document's; the size is the document's (the row's width,
-    length and height follow it); the path summary (how many
-    passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
-    route. The document embeds its element types."""
+    length and height follow it). The document embeds its element types."""
 
     class Meta:
         model = RescueMap
@@ -276,8 +274,6 @@ class RescueMapEditorForm(_MapEditorForm):
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 }
             )
-            document["path"] = line_route.path_summary(document["route"]["passages"])
-            document = map_format.read(document)
         except MapFormatError as exc:
             self.add_error("definition_json", str(exc))
             return cleaned

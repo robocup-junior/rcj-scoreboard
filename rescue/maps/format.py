@@ -64,6 +64,7 @@ import re
 
 from rescue.elements import schema
 from rescue.maps import line_route
+from rescue.maps.elements import tile_label
 from rescue.maps.tile_library import connections, drawing, sets
 
 FORMAT = "rcj-rescue-map"
@@ -132,11 +133,6 @@ def _spot(value, size, what):
     y = _int(value[1], f"{what}: y", 0, length - 1)
     z = _int(value[2], f"{what}: z", 0, floors - 1)
     return x, y, z
-
-
-def _name(spot):
-    x, y, z = spot
-    return f"({x}, {y})" + (f" on floor {z}" if z else "")
 
 
 def _scalar(value) -> bool:
@@ -261,7 +257,7 @@ def _line_tiles(data, size, designs, holes):
     for i, raw in enumerate(_list(data, "tiles", MAX_TILES, "tiles"), 1):
         _dict(raw, f"Tile {i}")
         spot = _spot(raw, size, f"Tile {i}")
-        where = f"Tile {_name(spot)}"
+        where = f"Tile {tile_label(*spot)}"
         _not_hole(spot, holes, where)
         design = raw.get("design")
         if design not in designs:
@@ -364,13 +360,13 @@ def _elements(data, size, types, holes):
         _check_attrs(element, element_type, f"Element {id_}")
         if type_id == schema.FLOOR_CHANGE:
             to = element["attrs"].get("to")
-            where = f"The floor change at {_name(spot)}"
+            where = f"The floor change at {tile_label(*spot)}"
             if isinstance(to, bool) or not isinstance(to, int) or not 0 <= to < size[2]:
                 raise MapFormatError(f"{where} leads to a floor this map does not have.")
             if to == spot[2]:
                 raise MapFormatError(f"{where} leads to its own floor.")
             if spot in floor_changes:
-                raise MapFormatError(f"{_name(spot)} has two floor changes.")
+                raise MapFormatError(f"{tile_label(*spot)} has two floor changes.")
             floor_changes.add(spot)
         out.append(element)
     return out

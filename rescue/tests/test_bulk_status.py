@@ -120,7 +120,7 @@ def test_the_status_transition_rules(world):
     # the bulk bar offers only not started, no show and scored (of a signed run)
     assert [value for value, _ in BULK_STATUS_CHOICES] == [S.PENDING, S.NO_SHOW, S.SCORED]
     for target in (S.RUNNING, S.SIGNED):
-        assert "judge screen" in plan_bulk_status(run(S.PENDING), target)[0]
+        assert "edit form" in plan_bulk_status(run(S.PENDING), target)[0]
     assert "signed run" in plan_bulk_status(scored(), S.SCORED)[0]
     assert plan_bulk_status(scored(S.SIGNED), S.SCORED) == (None, False)
     assert plan_bulk_status(scored(), S.PENDING) == (None, True)
@@ -160,7 +160,7 @@ def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_canno
     assert pending.status == S.PENDING
     assert "1 run set to Scored" in _said(response) and "only a signed run" in _said(response)
 
-    # never the statuses of the judge screen, nor a missing or unknown one
+    # never the statuses of the edit form, nor a missing or unknown one
     for post in (
         {"status": "running"},
         {"status": "signed"},

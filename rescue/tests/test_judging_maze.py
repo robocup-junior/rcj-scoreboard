@@ -130,7 +130,7 @@ def test_a_judge_log_that_is_not_whole_numbers_and_flags_on_tiles_of_the_map_is_
     client, world
 ):
     """What is posted is stored as the log and drawn again for the next judge: only numbers and flags
-    get in. The log is refused (back to the judge page, nothing scored), as a non-object tile is."""
+    get in. The log is refused (nothing scored), as a non-object tile is."""
     client.force_login(world[3])
     run = _run(world)
     logs = [{"tiles": {"3,1,0": events}} for events in BAD_TILES]
@@ -138,8 +138,7 @@ def test_a_judge_log_that_is_not_whole_numbers_and_flags_on_tiles_of_the_map_is_
     logs += [{"tiles": {"1,1,0": tile}} for tile in (["scored_checkpoint"], "x", 1)]  # not objects
     for log in logs:
         resp = _post(client, world, run, log)
-        assert resp.status_code in (302, 303), log
-        assert "judge" in resp.url, log
+        assert resp.status_code == 409, log
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING and not run.judge_log and run.score == 0, log
 

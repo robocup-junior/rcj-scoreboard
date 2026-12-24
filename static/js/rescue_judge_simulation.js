@@ -146,10 +146,18 @@
     input.addEventListener("input", updateLivePreview);
   });
 
-  // Seed the stopwatch/preview from whatever the form was initialised
-  // with (GET's initial= from the run's stored score/time).
-  elapsedMsAtStart =
-    ((parseInt(minutesInput.value, 10) || 0) * 60 + (parseInt(secondsInput.value, 10) || 0)) * 1000;
-  clockDisplay.textContent = pad2(minutesInput.value || 0) + ":" + pad2(secondsInput.value || 0);
+  // The stopwatch goes on from the time in the two inputs: what the form was initialised with
+  // (GET's initial= from the run's stored score/time), or what the judge typed while it stood still.
+  function setClockFromInputs() {
+    if (running) {
+      return;
+    }
+    elapsedMsAtStart =
+      ((parseInt(minutesInput.value, 10) || 0) * 60 + (parseInt(secondsInput.value, 10) || 0)) * 1000;
+    clockDisplay.textContent = pad2(minutesInput.value || 0) + ":" + pad2(secondsInput.value || 0);
+  }
+  minutesInput.addEventListener("input", setClockFromInputs);
+  secondsInput.addEventListener("input", setClockFromInputs);
+  setClockFromInputs();
   updateLivePreview();
 })();

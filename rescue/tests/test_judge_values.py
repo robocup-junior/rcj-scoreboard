@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.rule_graph.evaluate import evaluate
+from rescue.elements.seeds import seed_types
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.maps import legacy_editor, line_route
@@ -478,6 +479,12 @@ def _line_oracle(name, seeds):
     assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
 
 
+def test_the_evacuation_stretch_counts_no_lack_of_progress_on_a_map_without_a_zone():
+    doc = SimpleNamespace(definition=line_doc(["h* h"]))
+    old, _ = line.observe(doc, {"LoPs": [4]})
+    assert (old["line.lops_evac"], old["line.lops_total"]) == (0, 4)
+
+
 @pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
 def test_line_values_score_as_the_old_adapter_does(name):
     """24 random maps and runs, each scored by both paths through the real graph."""
@@ -603,6 +610,58 @@ def test_simulation_values_score_as_the_old_adapter_does():
         new = build_values(layout, SIM, None, {"in_score": score}, clock=clock)
         same_result(SIM, inputs_by_binds(SIM, old), new, scores)
     assert len(scores) > 20  # the runs differ: the comparison is not vacuous
+
+
+def _own(league, type_id, own_id, link=True):
+    """A host's own copy of a seed type: another id, the same link (or none: map only)."""
+    return {**seed_types(league)[type_id], "id": own_id, **({} if link else {"link": None})}
+
+
+def test_a_line_type_scores_by_its_link_whatever_its_id_as_the_builder_counts_it():
+    definition = line_doc(
+        ["h* h"],
+        {(0, 0): {"obstacle": 1, "obstacle-2": 2, "speedbump-2": 3, "sign": 1}},
+        extra_types=[
+            _own("line", "obstacle", "obstacle-2"),
+            _own("line", "speedbump", "speedbump-2"),
+            _own("line", "obstacle", "sign", link=False),
+        ],
+    )
+    (first, _) = line.build_line_path_tiles(definition)
+    assert first["items"] == [{"item": "obstacle", "count": 3}, {"item": "speedbump", "count": 1}]
+    old, _ = line.observe(
+        SimpleNamespace(definition=definition), {"tiles": {"0": ["obstacle", "speedbump"]}}
+    )
+    built = build_values(layout_of(LINE), LINE, definition, {})
+    for kind, rows in (("obstacle", 3), ("speedbump", 1)):
+        assert old[f"line.items.{kind}"] == [{"done": True}] * rows
+        assert len(built[f"in_{kind}"]) == rows
+
+
+def test_a_maze_type_scores_by_its_link_whatever_its_id_and_an_unlinked_wall_type_is_no_victim():
+    types = [
+        *seed_types("maze").values(),
+        _own("maze", "speedbump", "speedbump-2"),
+        _own("maze", "blue", "blue-2"),
+        _own("maze", "phi", "exit-sign", link=False),
+    ]
+    definition = maze_document(
+        placed=[
+            ("speedbump", 1, 0, 0),
+            ("speedbump-2", 1, 0, 0),
+            ("blue-2", 2, 0, 0),
+            ("exit-sign", 1, 0, 0, "north"),
+            ("phi", 2, 0, 0, "north"),
+        ],
+        types=types,
+    )
+    payload = {"tiles": {"3,1,0": {"scored_speedbump": True}, "5,1,0": {"blue_visits": 2}}}
+    old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
+    assert old["maze.items.speedbump"] == [{"done": True}] * 2
+    assert old["maze.blue"] == [{"visits": 2}]
+    assert [row["state"] for row in old["maze.victims"]] == ["harmed"]
+    built = build_values(layout_of(MAZE), MAZE, definition, {})
+    assert [len(built[i]) for i in ("in_speedbump", "in_blue", "in_victims")] == [2, 1, 1]
 
 
 # --- the service ----------------------------------------------------------------------------

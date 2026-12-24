@@ -1,18 +1,12 @@
-"""Technical Challenge: a single per-team score feeding
-``RescueRankingConfig.Mode.GAMES_DOCUMENT_CHALLENGE``.
+"""Technical Challenge: a single per-team score, one part of the league's Overall ranking.
 
 Source (CMS migration plan Phase 3 gap, closed here): ``models/
 competition.js``'s ``technicalChallenge`` collection -- one row per
 (competition, team), a bare ``score`` Number (default 0, auto-created
 alongside every team, ``routes/api/teams.js``'s "TEMP 2024 IMPL"). Judges
 edit it via ``PUT /api/technicalChallenge/:id`` (``routes/api/
-technicalChallenge.js``). Ranking blends it in via
-``getTechnicalChallengeScore`` (``routes/api/ranking.js:833-858``):
-normalized per league by dividing by the league's max raw score (a league
-where every raw score is 0 normalizes *everyone* to 1 -- a real source
-quirk-to-keep, not "fixed" here), then ``GAMES_DOCUMENT_CHALLENGE`` computes
-``0.6 * gameSum.normalizedScoreMean + 0.2 * document.score + 0.2 *
-technicalChallenge`` (see ``rescue.ranking.compute_ranking``).
+technicalChallenge.js``). The Overall ranking reads each score as a share of
+the stage's best (``rescue.ranking_stages.stage_values``).
 
 Scoreboard difference: the source keys ``TechnicalChallenge`` off
 (competition, team) with no stage concept at all -- a competition maps
@@ -27,9 +21,8 @@ such stages (the league page numbers them: "Technical Challenge 2"); each
 keeps its own score-entry table and is its own part of the Overall ranking
 (``documents.graphs.overall``), with its own weight in the Overall graph.
 
-Unlike the source, there is no auto-created ``score: 0`` row per team --
-a missing row is treated as raw score 0 for normalization purposes
-(equivalent result, no extra row to keep in sync with team CRUD).
+Unlike the source, there is no auto-created ``score: 0`` row per team: a team
+with no row has no score yet, and the Overall ranking lists it as incomplete.
 """
 
 from decimal import Decimal
@@ -90,23 +83,11 @@ class RescueTechnicalChallengeScore(models.Model):
             raise ValidationError({"team": "Team must belong to the stage's league."})
 
 
-def compute_technical_challenge_scores(stage):
-    """Return ``{team_id: {"raw": Decimal, "score": Decimal}}`` for every
-    team in ``stage.league``, normalized against the max raw score across
-    the league's teams -- ports ``getTechnicalChallengeScore``
-    (``routes/api/ranking.js:833-858``) exactly, including teams with no
-    score row yet (raw 0) and the "every raw score is zero -> everyone
-    normalizes to 1" quirk-to-keep."""
-    teams = list(stage.league.teams.all())
-    raw_by_team = {
-        row.team_id: row.score for row in RescueTechnicalChallengeScore.objects.filter(stage=stage)
-    }
-    raws = {team.id: raw_by_team.get(team.id, Decimal(0)) for team in teams}
-    max_score = max(raws.values(), default=Decimal(0))
-    return {
-        team_id: {"raw": raw, "score": Decimal(1) if max_score == 0 else raw / max_score}
-        for team_id, raw in raws.items()
-    }
+def technical_challenge_scores(stage) -> dict[int, Decimal]:
+    """``{team id: score}`` as entered; a team with no score yet is not in it."""
+    return dict(
+        RescueTechnicalChallengeScore.objects.filter(stage=stage).values_list("team_id", "score")
+    )
 
 
 class RescueTechnicalChallengeScoreForm(TokenFormMixin, forms.Form):
@@ -131,7 +112,6 @@ class RescueTechnicalChallengeScoreForm(TokenFormMixin, forms.Form):
                 decimal_places=2,
                 min_value=Decimal(0),
                 required=False,
-                initial=Decimal(0),
             )
 
 
@@ -139,7 +119,8 @@ class RescueTechnicalChallengeScoreView(
     TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
 ):
     """Score-entry table: every team in the stage's league,
-    one editable raw-score field each, saved in a single POST."""
+    one editable raw-score field each, saved in a single POST. A blank field is no score (the team
+    has no row), not a score of 0."""
 
     required_caps = Cap.RESULTS_ENTER
 
@@ -158,15 +139,12 @@ class RescueTechnicalChallengeScoreView(
 
     def _form(self, stage, teams, data=None):
         # The tournament lock covers this query and all score writes on POST.
-        existing = {
-            row.team_id: row.score
-            for row in RescueTechnicalChallengeScore.objects.filter(stage=stage)
-        }
+        existing = technical_challenge_scores(stage)
         return RescueTechnicalChallengeScoreForm(
             data,
             stage=stage,
             teams=teams,
-            initial={f"score_{team.id}": existing.get(team.id, Decimal(0)) for team in teams},
+            initial={f"score_{team.id}": existing.get(team.id) for team in teams},
         )
 
     def get(self, request, *args, **kwargs):
@@ -182,7 +160,12 @@ class RescueTechnicalChallengeScoreView(
         if form.is_valid():
             with transaction.atomic():
                 for team in teams:
-                    value = form.cleaned_data.get(f"score_{team.id}") or Decimal(0)
+                    value = form.cleaned_data[f"score_{team.id}"]
+                    if value is None:
+                        RescueTechnicalChallengeScore.objects.filter(
+                            stage=stage, team=team
+                        ).delete()
+                        continue
                     RescueTechnicalChallengeScore.objects.update_or_create(
                         stage=stage, team=team, defaults={"score": value}
                     )

@@ -10,6 +10,7 @@ import json
 from collections import Counter
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -17,6 +18,7 @@ from django.utils.safestring import mark_safe
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
@@ -176,7 +178,7 @@ class TypeEditMixin:
             form.save()
             messages.success(request, f"Saved {form.row.name}.")
             return redirect(self.back_url())
-        return self.render_to_response(self.get_context_data(form=form), status=400)
+        return self.render_to_response(self.get_context_data(form=form), status=form.invalid_status)
 
 
 # --- the site library ---------------------------------------------------------------------------
@@ -231,6 +233,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TypeEditMixin, TemplateView):
             **kwargs, base_template="documents/_site_frame.html", **self.type_context(form)
         )
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         return self.type_post(request)
 
@@ -389,8 +392,7 @@ class StageElementTypesView(StageElementMixin, TemplateView):
             return back
         if action not in ("update", "copy", "delete"):
             return HttpResponseBadRequest("Unknown action.")
-        pk = request.POST.get("type", "")
-        row = get_object_or_404(copies.rows(stage), pk=int(pk) if pk.isdigit() else 0)
+        row = get_object_or_404(copies.rows(stage), pk=parse_pk(request.POST.get("type")))
         if action == "update":
             if row.source is None:
                 raise Http404

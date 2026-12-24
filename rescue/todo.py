@@ -17,6 +17,7 @@ from core.setup.todo import (
     TodoItem,
     TodoSport,
 )
+from core.web.saved_filters import ONCE_PARAM
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -160,7 +161,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             0,
             title=f"Ranking settings for {stage.name}",
             hint="Defaults are used until you change them.",
-            url=reverse("rescue:stage", kwargs=kw),
+            url=reverse("rescue:ranking_runs", kwargs={"slug": slug})
+            + f"?league={league.pk}&{ONCE_PARAM}=1",
             cap=Cap.LEAGUE_CONFIGURE,
             required=False,
             due=ctx.event_start,
@@ -171,7 +173,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 "map",
                 1,
                 title=f"Finish a map for {stage.name}",
-                hint="Runs need a finished map.",
+                hint="",
                 url=reverse("rescue:stage_maps", kwargs=kw),
                 cap=Cap.LEAGUE_CONFIGURE,
                 required=True,

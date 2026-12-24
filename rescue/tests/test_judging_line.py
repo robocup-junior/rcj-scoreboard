@@ -181,8 +181,9 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
     run = _run(world)
     for tiles in TILES_NOT_ON_THE_MAP:
         resp = _post(client, tournament, stage, run, {"tiles": tiles, "LoPs": [0, 0]})
-        assert resp.status_code in (302, 303), tiles
-        assert resp.url == _judge_url(tournament, stage.league, stage, run), tiles
+        assert resp.status_code == 409, tiles
+        # what was entered is shown next to the refusal, not lost
+        assert json.loads(resp.context["draft"]["Judge log"])["tiles"] == tiles
         run.refresh_from_db()
         assert run.score == 0 and run.status == RescueRun.Status.PENDING, tiles
 

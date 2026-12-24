@@ -639,6 +639,19 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
     assert tile.shapes[0]["points"] == [[150, 0], [150, 300]]
 
 
+def test_a_tile_saved_over_a_newer_edit_is_refused_and_keeps_what_was_typed(admin_client):
+    post_drawing(admin_client, reverse("rescue_tiles:library_new"), [ACROSS])
+    tile = RescueTileDesign.objects.get(name="my tile")
+    edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
+    token = admin_client.get(edit).context["form"]["token"].value()
+    down = shape(points=((150, 0), (150, 300)))
+    assert post_drawing(admin_client, edit, [down], token=token).status_code == 302
+    late = post_drawing(admin_client, edit, [ACROSS], token=token, name="late")
+    assert late.status_code == 409 and late.context["form"]["name"].value() == "late"
+    tile.refresh_from_db()
+    assert tile.name == "my tile" and tile.shapes[0]["points"] == [[150, 0], [150, 300]]
+
+
 def test_a_start_tile_is_saved_with_its_role_when_it_follows_the_rules(admin_client):
     new = reverse("rescue_tiles:library_new")
     start = [

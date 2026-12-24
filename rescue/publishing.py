@@ -15,6 +15,7 @@ from auditlog.models import LogEntry
 from django.utils import timezone
 
 from core.activity.audit import created_changes, log_bulk
+from core.ids import parse_pk
 from core.models import Stage
 from core.numbering import natural_name_key
 from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, RescueRun
@@ -43,7 +44,7 @@ def stage_rounds(stage) -> list:
 
 def save_published_rounds(stage, round_ids) -> None:
     """Make exactly ``round_ids`` (those with a run in ``stage``) the published rounds of it."""
-    wanted = {r.pk for r in stage_rounds(stage)} & {int(i) for i in round_ids if str(i).isdigit()}
+    wanted = {r.pk for r in stage_rounds(stage)} & {parse_pk(i) for i in round_ids}
     held = set(RescuePublishedRound.objects.filter(stage=stage).values_list("round_id", flat=True))
     RescuePublishedRound.objects.filter(stage=stage, round_id__in=held - wanted).delete()
     created = RescuePublishedRound.objects.bulk_create(

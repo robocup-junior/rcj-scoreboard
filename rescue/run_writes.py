@@ -77,7 +77,8 @@ def reset_result(run) -> None:
 #: Moving a run to Not started wipes its result.
 CLEARING_STATUSES = (RescueRun.Status.PENDING,)
 
-#: What the Runs page's bulk "Set status" offers (Running and Signed come from the judge screen).
+#: What the Runs page's bulk "Set status" offers (Running and Signed are set on the run's
+#: edit form).
 BULK_STATUS_CHOICES = [
     (RescueRun.Status.PENDING, "Not started"),
     (RescueRun.Status.NO_SHOW, "No show"),
@@ -125,7 +126,7 @@ def plan_bulk_status(run, to) -> tuple[str | None, bool]:
     and Scored, and Scored only to reopen a Signed run."""
     S = RescueRun.Status
     if to not in dict(BULK_STATUS_CHOICES):
-        return "that status is set on the judge screen", False
+        return "that status is set on the run's edit form", False
     if to == S.SCORED and run.status != S.SIGNED:
         return "only a signed run is reopened as Scored", False
     return plan_status(run, to)

@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -19,6 +20,8 @@ from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from django.views.generic import FormView, TemplateView, View
 
+from core.concurrency import TokenFormMixin
+from core.ids import parse_pk
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.saved_filters import (
@@ -131,7 +134,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         if action in ("label_add", "label_remove"):
-            ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
+            ids = [parse_pk(v) for v in request.POST.getlist("tiles")]
             designs = list(library.library_rows().filter(pk__in=ids))
             return relabel_response(request, designs, redirect_to="rescue_tiles:library")
         if action == "delete":
@@ -144,7 +147,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
     def delete_tiles(self, request):
         """Delete the ticked tiles (the row button posts one). A tile that ships with the app is skipped
         and named; a map that used a deleted tile keeps its own copy, so use by maps never blocks."""
-        ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
+        ids = [parse_pk(v) for v in request.POST.getlist("tiles")]
         designs = list(library.library_rows().filter(pk__in=ids))
         if not designs:
             messages.error(request, "Tick the tiles to delete first.")
@@ -167,7 +170,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         return redirect("rescue_tiles:library")
 
 
-class DesignForm(forms.Form):
+class DesignForm(TokenFormMixin, forms.Form):
     """The name, labels and links of a design (and, for a drawing, its role and shapes). A design of
     a stage offers that stage's labels and its current rules' inputs, a library design the library's
     labels and the library Line rule sets' inputs."""
@@ -191,9 +194,13 @@ class DesignForm(forms.Form):
         help_text="The rule set inputs this tile counts for (a gap, an intersection, ...).",
     )
 
+    token_required = False
+    use_version = False  # compare what the page edits: other jobs touch the row's timestamp
+    token_extra_fields = ("links", "role", "shapes")
+
     def __init__(self, design: RescueTileDesign, *args, **kwargs):
+        self.instance = self.design = design
         super().__init__(*args, **kwargs)
-        self.design = design
         self.fields["name"].initial = design.name
         self.fields["name"].widget.attrs["class"] = "form-control"
         self.fields["shapes"] = forms.CharField(
@@ -318,6 +325,16 @@ class DesignFormPage:
             ],
             **self.frame(),
         )
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        if form.stale:
+            response.status_code = form.invalid_status
+        return response
 
     def form_valid(self, form):
         try:

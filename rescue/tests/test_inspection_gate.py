@@ -117,10 +117,11 @@ def test_a_blocked_run_cannot_be_judged_or_scored_but_its_schedule_and_no_show_s
     assert "Cannot be judged" in html
     assert 'name="score"' not in html
     resp = client.post(url, {"score": 10, "minutes": 1, "seconds": 0})
-    assert resp.status_code == 302
+    assert resp.status_code == 400
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
     assert "cannot play: the robot needs an inspection before this run" in _said(resp)
+    assert resp.context["form"]["score"].value() == "10"  # the entry stays, to save once cleared
 
     # the run edit page refuses a result but allows the schedule
     resp, edit_url = _edit(
@@ -357,7 +358,9 @@ def test_line_and_maze_judge_posts_follow_the_inspection_gate(client, make_run, 
         },
     )
     resp = client.post(url, {"judge_log_json": json.dumps(payload)})
-    assert resp.status_code == 302
+    assert resp.status_code == 400
+    assert resp.context["judge_log"] == payload  # the ticks stay on the page
+    assert "data-judge-log-input" in resp.content.decode()
     run.refresh_from_db()
     assert (run.status, run.score, run.raw_score) == (RescueRun.Status.PENDING, 0, 0)
     assert "cannot play" in _said(resp)

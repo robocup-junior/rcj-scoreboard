@@ -48,7 +48,7 @@
 
   function itemLabel(it) {
     const label = ITEM_LABELS[it.item] || it.item;
-    if (["intersection", "seesaw", "obstacle"].includes(it.item) && it.count > 1) {
+    if (it.count > 1) {
       return `${label} (\u00d7${it.count})`;
     }
     return label;

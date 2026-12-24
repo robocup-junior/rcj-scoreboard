@@ -17,6 +17,7 @@ import copy
 from django.db.models import Q
 
 from core.activity.audit import audit_context
+from core.ids import parse_pk
 from rescue.elements import schema
 from rescue.maps import format as map_format
 from rescue.models import RescueElementType, RescueMap, RescueRun
@@ -140,8 +141,8 @@ def sources_of(doc: dict, stage) -> dict[str, dict]:
     wanted = {"library": set(), "stage": set()}
     for t in doc["types"]:
         kind, _, pk = t["source"].partition(":")
-        if kind in wanted and pk.isdigit():
-            wanted[kind].add(int(pk))
+        if kind in wanted:
+            wanted[kind].add(parse_pk(pk))
     rows = RescueElementType.objects.filter(
         Q(pk__in=wanted["library"], stage=None) | Q(pk__in=wanted["stage"], stage=stage)
     )
@@ -160,12 +161,22 @@ def map_diff(map_row: RescueMap) -> list[dict]:
 
 def rescore_candidates(stage) -> list[dict]:
     """The locked maps of ``stage`` (judged runs) whose embedded types changed at their source:
-    ``{"map", "changes"}``. Only these may take the "Update this map's types too" re-score step."""
+    ``{"map", "changes", "problem"}``. Only these may take the "Update this map's types too" re-score
+    step, and only while ``problem`` is empty: it says why the map does not fit the changed types (an
+    element placed on a tile whose type now goes on a corner)."""
     maps = RescueMap.objects.filter(
         stage=stage, runs__status__in=RescueRun.PLAYED_STATUSES
     ).distinct()
     found = [{"map": m, "changes": map_diff(m)} for m in maps]
-    return [c for c in found if c["changes"]]
+    return [{**c, "problem": _update_problem(c["map"])} for c in found if c["changes"]]
+
+
+def _update_problem(map_row: RescueMap) -> str:
+    try:
+        _brought_up_to_date(map_row)
+    except map_format.MapFormatError as error:
+        return str(error)
+    return ""
 
 
 def _brought_up_to_date(map_row: RescueMap) -> tuple[dict, list[dict]]:

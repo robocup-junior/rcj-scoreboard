@@ -36,6 +36,7 @@ import re
 from django import forms
 from django.db import IntegrityError
 
+from core.concurrency import TokenFormMixin
 from core.web.widgets import PickList
 from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import (
@@ -127,7 +128,7 @@ def _hand_fields(raw: str) -> list[dict]:
     return fields
 
 
-class ElementTypeForm(forms.Form):
+class ElementTypeForm(TokenFormMixin, forms.Form):
     """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a stage,
     ``stage`` set, or a stored one). ``save()`` writes it."""
 
@@ -180,9 +181,19 @@ class ElementTypeForm(forms.Form):
     cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
     fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False
+    use_version = False
+
+    def token_values(self, obj):
+        """The parts of the type the form can change, so a conflict names them."""
+        return {key: value for key, value in obj.document.items() if key != "id"}
+
+    def last_edit(self, obj, changed):
+        return super().last_edit(obj, ["document"])  # the one column that holds them
+
     def __init__(self, row: RescueElementType, *args, **kwargs):
+        self.instance = self.row = row
         super().__init__(*args, **kwargs)
-        self.row = row
         doc = row.document or {}
         self.doc = doc
         self.is_new = row.pk is None

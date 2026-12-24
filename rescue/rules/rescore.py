@@ -36,6 +36,7 @@ from rescue.rules.service import (
     rule_set_for,
     stored_payload,
     unusable_reason,
+    wanted_variant,
 )
 from rescue.run_writes import InvalidJudgeLog
 
@@ -66,24 +67,42 @@ class Row:
 
 
 def _runs(stage):
-    runs = RescueRun.objects.filter(stage=stage).select_related("team", "map", "rule_version")
+    runs = RescueRun.objects.filter(stage=stage)
     return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
 
 
+def _older(stage, rule_set):
+    """The runs scored with other rules than ``rule_set`` holds now (versions compared by hash)."""
+    current = version_hash(rule_set.definition, rule_set.layout)
+    return _runs(stage).exclude(rule_version=None).exclude(rule_version__content_hash=current)
+
+
+def _payload(run) -> dict | None:
+    """The judge log to score ``run`` again from (None: it has none)."""
+    return run.judge_log if judge_log.is_v2(run.judge_log or {}) else stored_payload(run)
+
+
 def stale_count(stage) -> int:
-    """How many of the stage's runs "Re-score with the current rules" would change: scored with
-    other rules than the current ones and free to re-score (not signed or no show, and not
-    corrected by hand)."""
-    return sum(1 for row in plan(stage) if row.new is not None and row.run.rule_version_id)
+    """How many of the stage's runs "Re-score with the current rules" would score again: scored with
+    other rules than the current ones and free to re-score (not signed or no show, and not corrected
+    by hand). Nothing is scored here: the stage's pages ask on every visit."""
+    rule_set = rule_set_for(stage)
+    runs = _older(stage, rule_set).exclude(
+        status__in=(RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW)
+    )
+    if not runs.exists() or unusable_reason(rule_set.definition):
+        return 0
+    return sum(
+        1
+        for run in runs.select_related("stage")
+        if _payload(run) is not None and not _corrected_by_hand(run)
+    )
 
 
 def older_counts(stage) -> int:
     """How many scored runs were scored with other rules than the current ones, whether or not
-    re-scoring can change them (no scoring is done: versions are compared by hash)."""
-    rule_set = rule_set_for(stage)
-    current = version_hash(rule_set.definition, rule_set.layout)
-    runs = _runs(stage).exclude(rule_version=None)
-    return sum(1 for run in runs if run.rule_version.content_hash != current)
+    re-scoring can change them."""
+    return _older(stage, rule_set_for(stage)).count()
 
 
 def _corrected_by_hand(run) -> bool:
@@ -114,7 +133,8 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     rule_set = rule_set_for(stage)
     current = version_hash(rule_set.definition, rule_set.layout)
     unusable = unusable_reason(rule_set.definition)
-    runs = _runs(stage)
+    entry = wanted_variant(stage) == "entry"
+    runs = _runs(stage).select_related("stage", "team", "map", "rule_version")
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
     rows = []
@@ -123,9 +143,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             if on_purpose:
                 rows.append(Row(run, None, "No show: kept"))
             continue
-        log = run.judge_log or {}
-        v2 = judge_log.is_v2(log)
-        payload = log if v2 else stored_payload(run)
+        payload = _payload(run)
         if payload is None:
             if run.score or run.time_seconds:
                 rows.append(Row(run, None, "No judge log: scored by hand or imported"))
@@ -146,9 +164,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log)
-                if v2
-                else compute(run, payload, rule_set.definition, stored=True)
+                compute_from_inputs(run, payload)
+                if judge_log.is_v2(payload)
+                else compute(run, payload, rule_set.definition, stored=True, entry=entry)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))

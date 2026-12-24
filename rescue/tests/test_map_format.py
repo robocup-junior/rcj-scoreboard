@@ -125,6 +125,8 @@ def test_a_floor_change_leads_to_another_floor_the_map_has_and_the_partner_is_de
     [
         ([floor_change(1, 0, 0, 2)], "leads to a floor this map does not have"),
         ([floor_change(1, 0, 0, 0)], "leads to its own floor"),
+        # named as the builder names them: column, row and floor counted from 1
+        ([floor_change(1, 0, 1, 1)], r"at \(2, 1, floor 2\) leads to its own floor"),
         ([floor_change(1, 0, 0, True)], "to must be a number in range"),
         ([floor_change(1, 0, 0, 1), floor_change(1, 0, 0, 1, "b")], "has two floor changes"),
     ],

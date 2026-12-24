@@ -25,7 +25,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
 
   function tileLabel(key) {
     const [x, y, z] = key.split(",").map(Number);
-    return "F" + z + " · Row " + (y + 1) + ", column " + (x + 1);
+    return "F" + (z + 1) + " · Row " + (y + 1) + ", column " + (x + 1);
   }
 
   function tickText(key) {
@@ -114,7 +114,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn btn-sm";
-      button.textContent = "Floor " + z;
+      button.textContent = "Floor " + (z + 1);
       button.addEventListener("click", () => showFloor(z));
       floors.append(button);
     }

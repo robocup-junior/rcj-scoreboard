@@ -13,7 +13,7 @@ from rescue.models import RescueRankingConfig
 from rescue.publishing import public_overall, round_tables
 from rescue.ranking import compute_ranking
 from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import compute_technical_challenge_scores
+from rescue.technical_challenge import technical_challenge_scores
 from rescue.views.guards import (
     _is_run_stage,
     _is_technical_challenge_stage,
@@ -131,12 +131,12 @@ def pdf_tables(league, stage, caps, *, overall):
     elif stage is None:
         yield from _league_tables(league)
     elif _is_technical_challenge_stage(stage):
-        scores = compute_technical_challenge_scores(stage)
+        scores = technical_challenge_scores(stage)
         yield Table(
             f"{league.name} · {stage.name} · Internal",
             ["Team", "Score"],
             [
-                [team.name, floatformat(scores[team.pk]["raw"], 2)]
+                [team.name, floatformat(scores[team.pk], 2) if team.pk in scores else "—"]
                 for team in league.teams.order_by("name")
             ],
         )

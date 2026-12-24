@@ -58,14 +58,16 @@
       box.checked = !!events[eventKey];
       parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));
     };
-    if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
-    if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
-    if (tile.ramp) toggle("Ramp", "scored_ramp");
-    if (tile.steps) toggle("Steps", "scored_steps");
+    // A number says how many elements of the tile the one mark counts for.
+    const times = (n) => (n > 1 ? ` (\u00d7${n})` : "");
+    if (tile.checkpoint) toggle("Checkpoint" + times(tile.checkpoint), "scored_checkpoint");
+    if (tile.speedbump) toggle("Speed bump" + times(tile.speedbump), "scored_speedbump");
+    if (tile.ramp) toggle("Ramp" + times(tile.ramp), "scored_ramp");
+    if (tile.steps) toggle("Steps" + times(tile.steps), "scored_steps");
     if (tile.blue) {
       const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
       input.value = count(events.blue_visits);
-      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits" + times(tile.blue), input));
     }
     return parts.length ? parts : [none()];
   }

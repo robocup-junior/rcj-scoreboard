@@ -89,7 +89,8 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         form = SimulationJudgeForm(request.POST)
         if form.is_valid():
             return self._score_with_rules(request, stage, run, form.cleaned_data)
-        return render(request, self.template_name, self._context(stage, run, form), status=400)
+        context = self._context(stage, run, request.POST)
+        return render(request, self.template_name, context, status=400)
 
     @staticmethod
     def _initial_from_run(run):
@@ -103,9 +104,8 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         minutes, seconds = divmod(run.time_seconds, 60)
         return {"score": run.score, "minutes": minutes, "seconds": seconds}
 
-    def _context(self, stage, run, form=None):
-        if form is None:
-            form = SimulationJudgeForm(initial=self._initial_from_run(run))
+    def _context(self, stage, run, posted=None):
+        form = SimulationJudgeForm(posted, initial=self._initial_from_run(run))
         try:
             bounds = limits(rule_set_for(stage).definition)
         except NoRuleSet:

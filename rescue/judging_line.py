@@ -36,13 +36,13 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""
-        payload = self._load_payload(request)
+        payload = self._load_payload(request.POST)
         if payload is None:
             messages.error(request, "Judge log was not valid JSON.")
             return self._judge_redirect(stage, run)
         return self._score_with_rules(request, stage, run, payload)
 
-    def _context(self, stage, run):
+    def _context(self, stage, run, posted=None):
         doc = map_model.load(run.map)
         path = build_line_path_tiles(doc, entry_rules=wanted_variant(stage) == "entry")
         victims = map_model.victim_counts(doc)
@@ -50,7 +50,7 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
             stage,
             run,
             path_tiles=path,
-            judge_log=run.judge_log or {},
+            judge_log=(run.judge_log if posted is None else self._load_payload(posted)) or {},
             checkpoint_count=checkpoint_count(path),
             max_live_victims=victims["live"],
             max_dead_victims=victims["dead"],

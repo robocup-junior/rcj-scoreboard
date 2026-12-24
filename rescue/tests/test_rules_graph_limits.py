@@ -171,8 +171,8 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
     ):
         use_definition(stage, make())
         run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-        resp = client.post(_judge_url(stage, run), post, follow=True)
-        assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
+        resp = client.post(_judge_url(stage, run), post)
+        assert resp.status_code == 400 and b"The rules cannot score this run:" in resp.content
         assert b"no scoring rules yet" not in resp.content
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING and run.score != 6_200_000_000

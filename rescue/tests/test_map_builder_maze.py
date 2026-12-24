@@ -23,6 +23,7 @@ from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 from rescue.views import map_elements
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -435,3 +436,37 @@ def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
     assert image.getpixel((76, 28)) == map_render._MAZE_EMPTY_COLOR
     assert image.getpixel((52, 28)) == map_render._MAZE_WALL_COLOR  # the wall between tiles 0 and 1
     assert image.getpixel((4, 28)) == map_render._MAZE_WALL_COLOR  # the outer wall
+
+
+# --- pasting a block (static/js/rescue_editor_selection.js) ------------------------------------
+
+PASTE = """
+const fs = require("fs"), vm = require("vm");
+for (const name of ["doc", "place", "selection"]) {
+  vm.runInThisContext(fs.readFileSync(`static/js/rescue_editor_${name}.js`, "utf8"));
+}
+const S = globalThis.RCJEditor.selection;
+const kept = (doc) => doc.elements.map((e) => e.id).sort();
+const read = () => JSON.parse(DOC);
+const block = {z: 0, x0: 0, y0: 0, x1: 1, y1: 0};
+const pasted = read();
+S.put(pasted, S.collect(pasted, block), 1, 0, 1, false);
+const cut = read(), clip = S.collect(cut, block);
+S.wipe(cut, block);
+S.put(cut, clip, 2, 0, 0, false);
+const moved = read();
+S.move(moved, block, 1, 0);
+console.log(JSON.stringify({pasted: kept(pasted), cut: kept(cut), moved: kept(moved)}));
+"""
+
+
+def test_a_pasted_block_leaves_out_the_start_and_a_floor_change_to_its_own_floor():
+    document = maze_document(size=(4, 1, 2), placed=[("checkpoint", 1, 0, 0)], tiles=[(1, 0, 0, 1)])
+    text = json.dumps(json.dumps(document))
+    result = run_node(PASTE.replace("DOC", text))
+    stored = {"checkpoint@1,0,0#0", "floor_change@1,0,0#0", "start@0,0,0#0"}
+    assert set(result["pasted"]) == stored | {"checkpoint@2,0,1#0"}
+    # cut and paste on the same floor: the start stays, the floor change comes along
+    assert result["cut"] == ["checkpoint@3,0,0#0", "floor_change@3,0,0#0", "start@0,0,0#0"]
+    # a move takes the start along
+    assert result["moved"] == ["checkpoint@2,0,0#0", "floor_change@2,0,0#0", "start@1,0,0#0"]

@@ -516,7 +516,11 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     assert update.latest("timestamp").additional_data["tournament_id"] == tournament.pk
     edit = stage_url("rescue:stage_map_element_type_edit", stage, map_pk=map_.pk, element=copy.pk)
     form = {"name": "Ramp", "group": "Line common", "placement": "icon", "colour": "#000000"}
-    assert client.post(edit, form).status_code == 302
+    token = client.get(edit).context["form"]["token"].value()
+    assert client.post(edit, {**form, "token": token}).status_code == 302
+    late = client.post(edit, {**form, "colour": "#ff0000", "token": token})
+    assert late.status_code == 409  # over a newer edit: refused, with who made it
+    assert "Last recorded edit by" in late.content.decode()
     copy.refresh_from_db()
     assert copy.document["colour"] == "#000000" and copy.source_id and copies.changed_here(copy)
     client.post(page, {"action": "copy", "type": copy.pk})
@@ -674,6 +678,23 @@ def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audit
     assert entry.additional_data["reason"] == "The gate ends a stretch"
     assert entry.additional_data["type_changes"][0]["id"] == "gate"
     assert entry.actor is not None and embed.rescore_candidates(stage) == []
+
+
+def test_a_locked_map_that_does_not_fit_a_changed_type_says_so_and_is_not_updated(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    gate, map_, run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
+    changed(gate, placement="corner")  # the map's gates sit on whole tiles
+    url = stage_url("rescue:stage_rescore", stage) + f"?judged=1&update_maps={map_.pk}"
+    page = client.get(url)
+    (update,) = page.context["map_updates"]
+    assert "corner must be one of" in update["problem"] and not update["chosen"]
+    data = {"rules_hash": page.context["rules_hash"], "judged": "1", "reason": "r"}
+    before = map_.definition
+    assert client.post(url, {**data, "update_maps": map_.pk}).status_code == 302
+    map_.refresh_from_db()
+    run.refresh_from_db()
+    assert map_.definition == before and "rescored" not in run.judge_log
 
 
 @pytest.mark.sweep

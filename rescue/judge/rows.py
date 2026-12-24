@@ -158,15 +158,16 @@ class Placed:
 
 
 def maze_victims(doc: dict) -> list[dict]:
-    """One row per placement of a type placed on a wall (a victim) of a Maze map, in the judge's
-    order: ``{"id", "tile", "wall", "type", "name", "input", "values", "state", "linear"}``. ``state`` is what the
-    placement's attributes, its rings or its type's link values give the ``state`` field (None when
-    none does); ``linear`` whether the walls make the tile linear."""
+    """One row per placement of a type placed on a wall and linked to an input (a victim; a type with no
+    link is on the map only) of a Maze map, in the judge's order: ``{"id", "tile", "wall", "type",
+    "name", "input", "values", "state", "linear"}``. ``state`` is what the placement's attributes, its
+    rings or its type's link values give the ``state`` field (None when none does); ``linear`` whether
+    the walls make the tile linear."""
     placed = Placed("maze", doc, {})
     rows = []
     for e in map_model.ordered(doc["elements"]):
         element_type = placed.types[e["type"]]
-        if element_type["placement"] != "wall":
+        if element_type["placement"] != "wall" or not element_type["link"]:
             continue
         row = placed._row(e, 1)
         rows.append(
@@ -176,7 +177,7 @@ def maze_victims(doc: dict) -> list[dict]:
                 "wall": e["wall"],
                 "type": e["type"],
                 "name": element_type["name"],
-                "input": (element_type["link"] or {}).get("input"),
+                "input": element_type["link"]["input"],
                 "values": row["values"],
                 "state": row["values"].get("state") or row["facts"].get("state"),
                 "linear": row["tile"] in placed._kinds,

@@ -9,6 +9,7 @@ from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
+from rescue.maps.elements import tile_label
 from rescue.maps.rings import rings_state
 from rescue.models import RescueMap
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
@@ -28,13 +29,12 @@ def targets_of(doc: dict) -> list[dict]:
         state = rings_state(rings, attr["rings"])
         if state is None:
             continue
-        x, y, z = e["tile"]
         found.append(
             {
                 "rings": rings,
                 "state": state.capitalize(),
                 "label": e["attrs"].get("name")
-                or f"{element_type['name']} @ ({x + 1}, {y + 1}{f', floor {z}' if z else ''})",
+                or f"{element_type['name']} @ {tile_label(*e['tile'])}",
             }
         )
     return found

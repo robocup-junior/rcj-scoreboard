@@ -179,14 +179,15 @@ def _scored(run, graph: dict, values: dict, log: dict) -> dict:
     return fields
 
 
-def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
+def compute(run, payload: dict, graph: dict, *, stored: bool = False, entry=None) -> dict:
     """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
     earns ``run`` under the rule ``graph``, which the caller has found usable
     (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
     that does not fit the map. Writes nothing. ``stored``: ``payload`` is a log saved earlier and
-    scored again, which a Maze log is read leniently for (a judge's post is read strictly)."""
+    scored again, which a Maze log is read leniently for (a judge's post is read strictly).
+    ``entry``: whether the stage is a Line Entry one, when the caller of many runs knows it."""
     options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
+        {"entry": wanted_variant(run.stage) == "entry" if entry is None else entry}
         if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
         else {"strict": False}
         if stored and run.stage.stage_type == RESCUE_STAGE_TYPE_MAZE

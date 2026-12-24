@@ -267,6 +267,23 @@ def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(clien
     ]
 
 
+@pytest.mark.parametrize("junk", ["x", "\u00b2", ""])
+def test_an_id_that_is_no_number_names_no_round_and_no_run(client, world, junk):
+    w = world.login(client)
+    for action in ("edit_round", "delete_round"):
+        assert client.post(w.url, {"action": action, "round": junk}).status_code == 404
+    run = RescueRunFactory(stage=w.stage, field=w.fields[0], map=w.maps[0])
+    data = {"action": "delete", "run_id": [junk]}
+    assert client.post(w.url, data).status_code == 302
+    assert client.post(w.url, {**data, "action": "assign_judge", "judge": junk}).status_code == 302
+    assert RescueRun.objects.filter(pk=run.pk).exists()
+    # a round named with a digit that is no plain number does not stop new ones
+    RescueRoundFactory(stage=w.stage, name="R\u00b2")
+    data = {"action": "add_rounds", "count": 1, "slot_minutes": 12}
+    assert client.post(w.url, data).status_code == 302
+    assert w.stage.rescue_rounds.filter(name=f"R{len(w.rounds) + 1}").exists()
+
+
 def test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged(client, world):
     w = world.login(client)
     other = RescueFieldFactory(tournament=w.t, name="Maze 1")

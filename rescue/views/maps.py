@@ -103,6 +103,7 @@ def _eligible_save_as_stages(user, rescue_type):
     return (
         Stage.objects.filter(
             league__tournament__in=tournaments_editable_by(user),
+            league__tournament__is_archived=False,
             league_app=RESCUE_APP_LABEL,
             stage_type=rescue_type,
         )
@@ -120,7 +121,8 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         ctx = super().get_context_data(**kwargs)
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = _require_rescue_league(self.league)
-        maps = sorted(stage.rescue_maps.annotate(run_count=Count("runs")), key=natural_name_key)
+        rows = stage.rescue_maps.annotate(run_count=Count("runs"))
+        maps = sorted(rows.defer("definition", "course_check"), key=natural_name_key)
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -205,17 +207,22 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         form = self._form(stage, instance=map_)
         return render(request, self._template_name(stage), self._context(stage, map_, form))
 
-    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
+        if request.POST.get("action") == "elements_preview":
+            # The builder's cards for the definition on screen: nothing is stored, so nothing is
+            # locked (the builder asks after every edit).
+            self._get_map(stage)
+            return self._elements_cards(request, stage)
+        return self._save(request, stage)
+
+    @transaction.atomic
+    def _save(self, request, stage):
         lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
         map_ = get_object_or_404(
-            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+            RescueMap.objects.select_for_update(), pk=self.kwargs["map_pk"], stage=stage
         )
         back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
-        if request.POST.get("action") == "elements_preview":
-            # The builder's cards for the definition on screen: nothing is stored.
-            return self._elements_cards(request, stage)
         if _map_has_locked_runs(map_):
             if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
                 return self._duplicate(request, stage, map_)
@@ -468,27 +475,31 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "Only hosts of the target tournament, its region admins "
                 "and site admins can save maps there."
             )
-        if (
-            not _eligible_save_as_stages(request.user, stage.stage_type)
-            .filter(pk=target_stage.pk)
-            .exists()
-        ):
-            messages.error(
-                request,
-                "That stage can't receive a copy right now "
-                "(wrong map type, or it already has runs).",
+        with transaction.atomic():
+            # the lock holds an archive of the target off until the copy is in; the check below
+            # refuses one that is archived already
+            lock_tournament(target_stage.league.tournament_id, refuse_archived=False)
+            if (
+                not _eligible_save_as_stages(request.user, stage.stage_type)
+                .filter(pk=target_stage.pk)
+                .exists()
+            ):
+                messages.error(
+                    request,
+                    "That stage can't receive a copy right now (wrong map type, an archived "
+                    "tournament, or it already has runs).",
+                )
+                return back_to_editor
+            new_map = RescueMap.objects.create(
+                stage=target_stage,
+                name=_unique_map_name(target_stage, new_name),
+                width=map_.width,
+                length=map_.length,
+                height=map_.height,
+                live_victims=map_.live_victims,
+                dead_victims=map_.dead_victims,
+                definition=copy.deepcopy(map_.definition),
             )
-            return back_to_editor
-        new_map = RescueMap.objects.create(
-            stage=target_stage,
-            name=_unique_map_name(target_stage, new_name),
-            width=map_.width,
-            length=map_.length,
-            height=map_.height,
-            live_victims=map_.live_victims,
-            dead_victims=map_.dead_victims,
-            definition=copy.deepcopy(map_.definition),
-        )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
             "rescue:stage_map_editor",

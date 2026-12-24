@@ -13,8 +13,8 @@
 {% if builder_tabs %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 {% card title="Tile" %}
 <form method="post" aria-label="Edit {{ design.name|default:'a new drawing' }}">{% csrf_token %}
-  {% for err in form.non_field_errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
-  {{ form.shapes }}{{ form.role }}{% for err in form.shapes.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
+  {% include "_error_summary.html" %}
+  {{ form.token }}{{ form.shapes }}{{ form.role }}{% for err in form.shapes.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
   <div class="mb-4">{% include "rescue/_tile_editor.html" %}</div>
   <div class="d-flex flex-wrap gap-4 align-items-start">
     <div class="flex-grow-1">

@@ -93,12 +93,8 @@ def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
 # --- Maze: the map document -----------------------------------------------------------------
 
 
-def _tile_label(x: int, y: int, z: int) -> str:
-    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
-
-
 def _tile_name(key: str) -> str:
-    return _tile_label(*elements.parse_tile(key))
+    return elements.tile_label(*elements.parse_tile(key))
 
 
 def _walls(doc: dict) -> set[tuple[str, int, int, int]]:
@@ -141,7 +137,7 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
             continue
         x, y, z = e["tile"]
         side = e["wall"]
-        name = f"{t['name']} on {_tile_label(x, y, z)}"
+        name = f"{t['name']} on {elements.tile_label(x, y, z)}"
         key = map_model.key(x, y, z)
         reasons, tiles = [], [key]
         if (own := _kind_of(changes, types, holds, (x, y, z))) is not None:
@@ -149,7 +145,7 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
         dx, dy = _ACROSS[side]
         across = (x + dx, y + dy, z)
         if (beyond := _kind_of(changes, types, holds, across)) is not None:
-            reasons.append(f"hangs next to {beyond} on {_tile_label(*across)}")
+            reasons.append(f"hangs next to {beyond} on {elements.tile_label(*across)}")
             tiles.append(map_model.key(*across))
         if reasons:
             found.append(
@@ -191,7 +187,7 @@ def _cognitive(doc: dict, types: dict) -> list[MapProblem]:
         rule, key = field["rings"], map_model.tile_key(e["tile"])
         read = rings_state(e["attrs"].get(field["key"]), rule)
         stored = e["attrs"].get(field.get("decides") or "state")
-        where = f"{types[e['type']]['name']} on {_tile_label(*e['tile'])}"
+        where = f"{types[e['type']]['name']} on {elements.tile_label(*e['tile'])}"
         if read is None:
             message = f"{where} has no full pattern of {rule['count']} rings."
         elif stored is not None and stored != read:
@@ -220,7 +216,7 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
                 MapProblem(
                     MUST,
                     "entry-refused",
-                    f"{t['name']} on {_tile_label(*e['tile'])} is not allowed in "
+                    f"{t['name']} on {elements.tile_label(*e['tile'])} is not allowed in "
                     "Rescue Maze Entry.",
                     tile=key,
                     element=e["id"],

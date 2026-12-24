@@ -9,8 +9,8 @@ shape. The Line map has no such bridge: its judge code reads the document throug
   tile edge whose marker is the **element type id** (``"None"``: no victim); no marker is named here.
   ``victimInfo`` (read only) gives the judge screen each victim's name, type and state. Which tiles
   are linear comes from :func:`rescue.maps.maze_linear.analyse` (the effects of the embedded types).
-  A tile flag is an element of the type with that id (a stair is the flag ``steps``); a floor change
-  is ``changeFloorTo``.
+  A tile flag the rules read is how many elements of the tile feed that input (their type's link,
+  never its id); a floor change is ``changeFloorTo``.
 """
 
 from __future__ import annotations
@@ -23,10 +23,11 @@ from rescue.maps import model as map_model
 SIDE = {"top": "north", "right": "east", "bottom": "south", "left": "west"}
 CMS_SIDE = {side: cms for cms, side in SIDE.items()}
 EDGES = tuple(SIDE)
-#: The yes/no fields of a Maze tile cell: each is an element type of the same id.
-TILE_FLAGS = ("start", "checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
-#: The flag of a type whose id differs from the old editor's name for it.
-FLAG_OF = {"stair": "steps"}
+#: The fields of a Maze tile cell a judge taps, by the rule input that fills them.
+INPUT_FLAGS = {f"in_{f}": f for f in ("checkpoint", "speedbump", "blue", "ramp", "steps")}
+#: The fields of a Maze tile cell that only show what is there: an element type of the same id.
+SHOWN_FLAGS = ("start", "black", "red")
+VICTIMS_INPUT = "in_victims"
 RING_KEYS = ("ring1", "ring2", "ring3", "ring4", "ring5")
 NO_VICTIM = "None"
 
@@ -63,7 +64,8 @@ def _head(doc: dict) -> dict:
 
 def _empty_tile(floor) -> dict:
     return {
-        **dict.fromkeys(TILE_FLAGS, False),
+        **dict.fromkeys(INPUT_FLAGS.values(), 0),
+        **dict.fromkeys(SHOWN_FLAGS, False),
         "victims": dict.fromkeys(EDGES, NO_VICTIM),
         "cognitiveTargets": dict.fromkeys(EDGES),
         "changeFloorTo": floor,
@@ -112,14 +114,16 @@ def _maze_editor(doc: dict) -> dict:
         tile = tiles.get(tuple(e["tile"]))
         element_type = types[e["type"]]
         edge = CMS_SIDE.get(e.get("wall"))
-        flag = FLAG_OF.get(e["type"], e["type"])
-        if edge:
+        fed = (element_type["link"] or {}).get("input")
+        if edge and fed == VICTIMS_INPUT:
             tile["victims"][edge] = e["type"]
             rings = e["attrs"].get("rings")
             if isinstance(rings, list) and len(rings) == len(RING_KEYS):
                 tile["cognitiveTargets"][edge] = {"rings": dict(zip(RING_KEYS, rings, strict=True))}
-        elif flag in TILE_FLAGS and element_type["placement"] in ("icon", "fill"):
-            tile[flag] = True
+        elif fed in INPUT_FLAGS:
+            tile[INPUT_FLAGS[fed]] += 1
+        elif e["type"] in SHOWN_FLAGS:
+            tile[e["type"]] = True
         elif e["type"] != "floor_change":
             extra.append(
                 {
@@ -145,8 +149,10 @@ def _maze_editor(doc: dict) -> dict:
 
 def _victim_info(doc, tiles) -> None:
     """``victimInfo[edge] = {name, type, state}`` on each tile that has a victim (read only: the old
-    judge screen shows them; the editors ignore it and :func:`from_editor` never reads it)."""
+    judge screen shows them)."""
     for row in maze_victims(doc):
+        if row["input"] != VICTIMS_INPUT:
+            continue
         tile = tiles[tuple(int(p) for p in row["tile"].split(","))]
         tile.setdefault("victimInfo", {})[CMS_SIDE[row["wall"]]] = {
             "name": row["name"],

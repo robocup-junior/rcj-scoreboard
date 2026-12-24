@@ -173,7 +173,7 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
             f"Choose a {'tile edge' if key == 'wall' else 'tile corner'} for {name}."
         )
     where = where if key else None
-    if doc.get("league_type") == "entry":
+    if doc.get("league_type") == "entry" and doc["league"] == "maze":
         if type_id in ENTRY_REFUSED:
             raise PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.")
         if element_type["placement"] == "wall":

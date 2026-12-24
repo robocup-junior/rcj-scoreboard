@@ -23,6 +23,7 @@ from rescue.tests.views_helpers import (
     _simulation_stage,
     _staff,
 )
+from tests.helpers import run_node
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -180,3 +181,34 @@ def test_stale_judge_retains_the_draft_after_another_judge_scores(client, world)
     assert response.context["draft"]["Score"] == "300"
     run.refresh_from_db()
     assert run.score == 340
+
+
+# The page of judge_simulation.html as far as its script reads it, with a clock the test moves.
+STOPWATCH = """
+const fs = require("fs");
+const element = (value) => ({
+  value, textContent: "", dataset: {}, on: {}, classList: {add() {}, remove() {}},
+  addEventListener(name, fn) { (this.on[name] = this.on[name] || []).push(fn); },
+  fire(name) { (this.on[name] || []).forEach((fn) => fn()); },
+});
+const score = element("0"), minutes = element("1"), seconds = element("0");
+const toggle = element(), found = {"[name=score]": score, "[name=minutes]": minutes, "[name=seconds]": seconds};
+const form = {querySelector: (s) => found[s]};
+const root = {dataset: {}, querySelector: (s) => (
+  s === "[data-simulation-judge-form]" ? form : s === "[data-clock-toggle]" ? toggle : element())};
+global.document = {querySelector: () => root};
+global.window = {setTimeout() {}, clearTimeout() {}};
+let now = 0;
+Date.now = () => now;
+eval(fs.readFileSync("static/js/rescue_judge_simulation.js", "utf8"));
+minutes.value = "3"; minutes.fire("input");
+toggle.fire("click"); now += 5000; toggle.fire("click");
+const first = `${minutes.value}:${seconds.value}`;
+toggle.fire("click");
+console.log(JSON.stringify([first, `${minutes.value}:${seconds.value}`]));
+"""
+
+
+def test_the_stopwatch_goes_on_from_a_typed_time():
+    # The clock writes its time to the inputs when it starts and every second after.
+    assert run_node(STOPWATCH) == ["3:0", "3:5"]

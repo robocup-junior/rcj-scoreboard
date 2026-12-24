@@ -21,7 +21,6 @@ from rescue.constants import (
 )
 from rescue.technical_challenge import (
     RescueTechnicalChallengeScore,
-    compute_technical_challenge_scores,
 )
 from rescue.tests.views_helpers import _run_stage, _staff
 
@@ -79,55 +78,6 @@ def test_score_unique_per_stage_and_team():
 
 
 # ---------------------------------------------------------------------------
-# compute_technical_challenge_scores
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_scores_normalize_against_league_max():
-    stage = _tc_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_a, score=Decimal(50))
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_b, score=Decimal(100))
-
-    result = compute_technical_challenge_scores(stage)
-    assert result[team_a.id] == {"raw": Decimal(50), "score": Decimal("0.5")}
-    assert result[team_b.id] == {"raw": Decimal(100), "score": Decimal(1)}
-
-
-def test_scores_treat_missing_row_as_zero():
-    """A team with no RescueTechnicalChallengeScore row yet still appears,
-    at raw 0 -- mirrors the source's auto-created score:0 row per team."""
-    stage = _tc_stage()
-    league = stage.league
-    scored_team = TeamFactory(league=league, name="Scored")
-    unscored_team = TeamFactory(league=league, name="Unscored")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=scored_team, score=Decimal(40))
-
-    result = compute_technical_challenge_scores(stage)
-    assert result[unscored_team.id] == {"raw": Decimal(0), "score": Decimal(0)}
-    assert result[scored_team.id] == {"raw": Decimal(40), "score": Decimal(1)}
-
-
-@pytest.mark.sweep
-def test_scores_all_zero_normalizes_everyone_to_one():
-    """Source quirk-to-keep: when every raw score in the league is 0
-    (nobody scored yet), getTechnicalChallengeScore returns 1 for
-    everyone rather than dividing by zero."""
-    stage = _tc_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_a, score=Decimal(0))
-
-    result = compute_technical_challenge_scores(stage)
-    assert result[team_a.id]["score"] == Decimal(1)
-    assert result[team_b.id]["score"] == Decimal(1)
-
-
-# ---------------------------------------------------------------------------
 # RescueTechnicalChallengeScoreView
 # ---------------------------------------------------------------------------
 
@@ -151,8 +101,16 @@ def test_the_score_view_lists_the_teams_saves_all_scores_in_one_post_and_is_the_
     score = RescueTechnicalChallengeScore.objects
     assert score.get(stage=stage, team=team_a).score == Decimal("30")
     assert score.get(stage=stage, team=team_b).score == Decimal("45.5")
-    client.post(url, data={f"score_{team_a.id}": "99"})  # a new post overwrites the old score
-    assert score.get(stage=stage, team=team_a).score == Decimal(99)
+    # a team left blank has no score (not a 0), and its field stays blank
+    assert not score.filter(stage=stage, team=team_c).exists()
+    form = client.get(url).context["form"]
+    assert form[f"score_{team_c.id}"].value() is None
+    # a new post overwrites the old score, 0 is a score, blank takes one away
+    client.post(url, data={f"score_{team_a.id}": "99", f"score_{team_c.id}": "0"})
+    assert dict(score.filter(stage=stage).values_list("team__name", "score")) == {
+        "Alpha": 99,
+        "Gamma": 0,
+    }
 
     # another stage type has no such page
     line = _run_stage(tournament, league=league)
@@ -164,4 +122,4 @@ def test_the_score_view_lists_the_teams_saves_all_scores_in_one_post_and_is_the_
     client.force_login(UserFactory())
     resp = client.post(url, data={f"score_{team_c.id}": "50"})
     assert resp.status_code == 403
-    assert score.get(stage=stage, team=team_c).score == Decimal(0)  # as the committee left it
+    assert score.get(stage=stage, team=team_c).score == 0  # as the committee left it

@@ -25,6 +25,7 @@ from collections import deque
 
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import floors, line_route, line_zone
+from rescue.maps.elements import tile_label
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST, NOTE, TODO
@@ -40,8 +41,7 @@ def _problem(level: str, code: str, message: str, tiles: list[tuple]):
 
 
 def _name(spot) -> str:
-    x, y, z = spot  # counted from 1, column first, as the Checks card names tiles
-    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
+    return tile_label(*spot)
 
 
 def _names(spots: list[tuple]) -> str:

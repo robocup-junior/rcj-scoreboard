@@ -34,20 +34,20 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""
-        payload = self._load_payload(request)
+        payload = self._load_payload(request.POST)
         if payload is None:
             messages.error(request, "Judge log was not valid JSON.")
             return self._judge_redirect(stage, run)
         return self._score_with_rules(request, stage, run, payload)
 
-    def _context(self, stage, run):
+    def _context(self, stage, run, posted=None):
         definition = editor_definition(run.map)
         ordered_cells = ordered_scoring_tiles(definition)
-        saved_log = run.judge_log or {}
+        saved_log = run.judge_log if posted is None else self._load_payload(posted)
         return self._run_context(
             stage,
             run,
             map_definition=definition,
             ordered_tile_keys=[key for key, _tile in ordered_cells],
-            judge_log=saved_log,
+            judge_log=saved_log or {},
         )

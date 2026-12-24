@@ -17,6 +17,12 @@ def tile_key(x: int, y: int, z: int) -> str:
     return f"{x},{y},{z}"
 
 
+def tile_label(x: int, y: int, z: int) -> str:
+    """A tile in words, counted from 1 as the builder counts: ``(column, row)``, and its floor above
+    the ground floor."""
+    return f"({x + 1}, {y + 1}, floor {z + 1})" if z else f"({x + 1}, {y + 1})"
+
+
 def parse_tile(key) -> tuple[int, int, int]:
     try:
         x, y, z = (int(part) for part in str(key).split(","))

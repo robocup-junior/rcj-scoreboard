@@ -29,6 +29,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.busy import holds
 from core.calendar.component import plan_calendar
 from core.concurrency import Stale, page_submitted, token_for, token_matches
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
@@ -296,7 +297,7 @@ class RescueRunsView(
         return redirect(self.page_url())
 
     def edit_round(self, request, stage):
-        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
+        round_ = get_object_or_404(RescueRound, pk=parse_pk(request.POST.get("round")), stage=stage)
         form = RescueRoundForm(request.POST, instance=round_)
         if form.is_valid():
             form.save()
@@ -308,7 +309,7 @@ class RescueRunsView(
         return redirect(self.page_url())
 
     def delete_round(self, request, stage):
-        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
+        round_ = get_object_or_404(RescueRound, pk=parse_pk(request.POST.get("round")), stage=stage)
         try:
             round_.delete()
         except ProtectedError:
@@ -461,7 +462,8 @@ class RescueRunsView(
         return redirect(self.page_url())
 
     def selected(self, request, stage):
-        return RescueRun.objects.filter(stage=stage, pk__in=request.POST.getlist("run_id"))
+        ids = [parse_pk(v) for v in request.POST.getlist("run_id")]
+        return RescueRun.objects.filter(stage=stage, pk__in=ids)
 
     @staticmethod
     def _seen(request, run):
@@ -490,10 +492,11 @@ class RescueRunsView(
             messages.error(request, "Pick a judge (or Nobody yet) to assign.")
             return redirect(self.page_url())
         raw = request.POST["judge"]
-        if raw and (not raw.isdigit() or int(raw) not in judges):
+        picked = parse_pk(raw)
+        if raw and picked not in judges:
             messages.error(request, "Choose a person holding the Rescue judge role.")
             return redirect(self.page_url())
-        user = User.objects.get(pk=int(raw)) if raw else None
+        user = User.objects.get(pk=picked) if raw else None
         runs = list(self.selected(request, stage).select_related("round", "map", "team", "field"))
         clashes, stale, invalid = [], [], []
         limit = time_limit(stage.pk)

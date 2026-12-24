@@ -37,6 +37,7 @@ from core.calendar.busy import holds
 from core.calendar.feed import Mover, register_mover
 from core.calendar.hours import TournamentHours, move_text, tournament_days
 from core.concurrency import check_token
+from core.ids import parse_pk
 from core.mixins import archived_response
 from core.models import Field
 from core.people import service as people
@@ -311,10 +312,11 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resi
 
 
 def _run(api, raw) -> RescueRun:
-    if not str(raw).isdigit():
+    pk = parse_pk(raw)
+    if pk is None:
         raise BadRequest("Name a run.")
     run = (
-        RescueRun.objects.filter(pk=int(raw), stage__league__tournament=api.tournament)
+        RescueRun.objects.filter(pk=pk, stage__league__tournament=api.tournament)
         .select_related("stage__league__tournament", "team", "field", "map", "round")
         .first()
     )
@@ -356,12 +358,9 @@ def move(api, request, body):
     if not _may_move(api, run):
         return json_reply({"error": "You may not move this run."}, 403)
     start = api.local_time(body.get("start"))
-    raw = str(body.get("table", ""))
-    location = (
-        Field.objects.filter(pk=int(raw), tournament=api.tournament).first()
-        if raw.isdigit()
-        else None
-    )
+    location = Field.objects.filter(
+        pk=parse_pk(body.get("table")), tournament=api.tournament
+    ).first()
     version = body.get("version")
     if location is None or type(version) is not int:
         raise BadRequest("Name a field and the run's version.")

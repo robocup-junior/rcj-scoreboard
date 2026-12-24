@@ -72,7 +72,7 @@
       throw new PlacementError("Choose a " + (k === "wall" ? "tile edge" : "tile corner") + " for " + name + ".");
     }
     where = k ? where : null;
-    if (doc.league_type === "entry") {
+    if (doc.league === "maze" && doc.league_type === "entry") {
       if (D.ENTRY_REFUSED.includes(typeId)) throw new PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.");
       if (type.placement === "wall") throw new PlacementError("Rescue Maze Entry has no victims on the map.");
     }

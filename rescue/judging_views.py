@@ -43,7 +43,8 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     run looked up scoped to the resolved stage), with the ``LOCKED_JUDGE_RUN_STATUSES`` guard of
     :mod:`rescue.run_writes`, checked under a row lock on POST.
     Subclasses set ``template_name``/``stage_type``/``judge_url_name`` and
-    implement ``_score`` and ``_context``.
+    implement ``_score`` and ``_context`` (``posted``: a refused save's POST data, shown in place of
+    the stored log).
     """
 
     required_caps = Cap.RESULTS_ENTER
@@ -112,8 +113,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._conflict(request, stage, run)
                 blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
-                    messages.error(request, f"Inspection: {block_message(blocks)}")
-                    return self._judge_redirect(stage, run)
+                    return self._refused(
+                        request, stage, run, f"Inspection: {block_message(blocks)}"
+                    )
                 if request.POST.get("no_show") == "1":
                     return self._save_no_show(request, stage, run)
                 if self._lacks_map(run):
@@ -125,7 +127,19 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                 return self._conflict(request, stage, locked.run)
             return self._locked_response(request, stage, locked.run)
 
-    def _conflict(self, request, stage, run):
+    def _refused(self, request, stage, run, reason):
+        """The judge page again with ``reason`` and what the judge entered still in it, to save once
+        the reason is gone. A "No show", or a run with no map to judge on, entered nothing: back to
+        the page."""
+        messages.error(request, reason)
+        if "no_show" in request.POST or self._lacks_map(run):
+            return self._judge_redirect(stage, run)
+        context = {**self._context(stage, run, request.POST), "refused": True}
+        return render(request, self.template_name, context, status=400)
+
+    def _conflict(self, request, stage, run, misfit=""):
+        """What the judge entered, shown as text next to the run as it is now. ``misfit``: why the log
+        cannot be saved when it is not the run that changed but its map."""
         # The map itself may have changed. Keep the submitted log independent of the
         # new layout rather than placing its marks on different tiles.
         draft = request.POST
@@ -138,7 +152,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         return render(
             request,
             "rescue/_judge_base.html",
-            self._run_context(stage, run, draft=values),
+            self._run_context(stage, run, draft=values, misfit=misfit),
             status=409,
         )
 
@@ -146,30 +160,34 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         messages.error(request, "This run is locked and can no longer be judged.")
         return self._judge_redirect(stage, run)
 
-    def _load_payload(self, request):
-        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
+    def _load_payload(self, posted):
+        """The judge log of the ``posted`` data as a dict, or ``None`` if it is not a JSON object."""
         try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
+            payload = json.loads(posted.get("judge_log_json") or "{}")
         except TypeError, ValueError:
             return None
         return payload if isinstance(payload, dict) else None
 
     def _score_with_rules(self, request, stage, run, payload):
         """Score ``run`` with its stage's rule set and save it; a refused payload or a stage
-        without rules goes back to the judge page with a message."""
+        without rules answers the judge page with a message and what was entered."""
         try:
             fields = score_run(run, payload)
         except InvalidJudgeLog:
-            messages.error(request, "Judge log was not valid for this map.")
-            return self._judge_redirect(stage, run)
-        except RulesCannotScore as error:
-            messages.error(request, f"The rules cannot score this run: {error.reason}")
-            return self._judge_redirect(stage, run)
-        except NoRuleSet:
-            messages.error(
-                request, "This stage has no scoring rules yet. Choose them on the stage page."
+            return self._conflict(
+                request, stage, run, misfit="Judge log was not valid for this map."
             )
-            return self._judge_redirect(stage, run)
+        except RulesCannotScore as error:
+            return self._refused(
+                request, stage, run, f"The rules cannot score this run: {error.reason}"
+            )
+        except NoRuleSet:
+            return self._refused(
+                request,
+                stage,
+                run,
+                "This stage has no scoring rules yet. Choose them on the stage page.",
+            )
         return self._save_scored(request, stage, run, **fields)
 
     def _save_scored(self, request, stage, run, **fields):

@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.rule_graph import model as graph_model
@@ -506,17 +507,23 @@ class StageRescoreView(StageRulesView):
     @cached_property
     def map_updates(self) -> list[dict]:
         """The stage's locked maps whose embedded types changed at their source: ``{"map", "changes",
-        "chosen"}``; ``chosen`` is the host's "Update this map's types too, for re-scoring" tick."""
-        ticked = {int(i) for i in self._data().getlist("update_maps") if i.isdigit()}
+        "problem", "ticked", "chosen"}``; ``ticked`` is the host's "Update this map's types too, for
+        re-scoring" tick, ``chosen`` a tick the map can take (it has no ``problem``)."""
+        ticked = {parse_pk(i) for i in self._data().getlist("update_maps")}
         return [
-            {**c, "chosen": c["map"].pk in ticked} for c in embed.rescore_candidates(self._stage())
+            {
+                **c,
+                "ticked": c["map"].pk in ticked,
+                "chosen": c["map"].pk in ticked and not c["problem"],
+            }
+            for c in embed.rescore_candidates(self._stage())
         ]
 
     def _options(self) -> dict:
         data = self._data()
         ids = data.getlist("runs")
         return {
-            "run_ids": [int(i) for i in ids if i.isdigit()] if ids else None,
+            "run_ids": [pk for pk in map(parse_pk, ids) if pk is not None] if ids else None,
             "judged": data.get("judged") == "1",
             "include_signed": data.get("include_signed") == "1",
             # the ticked maps, scored with their types brought up to date (in memory; saved on apply)
@@ -557,6 +564,13 @@ class StageRescoreView(StageRulesView):
                     "The rules changed since this page was opened; check the list again.",
                 )
                 return redirect(request.path)
+            for u in self.map_updates:
+                if u["ticked"] and u["problem"]:  # its type changed since the page was opened
+                    messages.error(
+                        request,
+                        f"{u['map'].name} does not fit the changed types: {u['problem']}",
+                    )
+                    return redirect(request.path)
             reason = request.POST.get("reason", "").strip()
             if not reason or len(reason) > rescore.REASON_MAX:
                 return self.render_to_response(

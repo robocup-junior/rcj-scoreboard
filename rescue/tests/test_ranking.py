@@ -100,6 +100,15 @@ def test_compute_ranking_breaks_score_ties_by_faster_time(world):
     assert used_run.pk != slow.pk
 
 
+def test_teams_with_the_same_score_and_time_share_a_place_in_a_stage(world):
+    stage = world[1]
+    for name, score in (("A", 50), ("B", 50), ("C", 40)):
+        team = TeamFactory(league=stage.league, name=name)
+        _played_run(stage=stage, team=team, score=score, time_seconds=60)
+    rows, _, _ = compute_ranking(stage)
+    assert [(r.final_score, r.rank) for r in rows] == [(1, 1), (1, 1), (Decimal("0.8"), 3)]
+
+
 @pytest.mark.sweep
 def test_compute_ranking_applies_adjustment_before_ranking(world):
     stage = world[1]

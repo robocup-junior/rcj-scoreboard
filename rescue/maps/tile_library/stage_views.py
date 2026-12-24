@@ -20,6 +20,7 @@ from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.web.library_copy import update_plan_text
@@ -170,7 +171,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
         stage = self.line_stage
         back = redirect(request.get_full_path())
         action = request.POST.get("action")
-        ids = [int(v) for v in request.POST.getlist("tiles") if v.isdigit()]
+        ids = [parse_pk(v) for v in request.POST.getlist("tiles")]
         mine = stage_tiles.rows(stage)
         if action == "update_all":
             labels = [v for v in request.POST.getlist("label") if v]

@@ -7,12 +7,16 @@ sections. The payload checks that the Line judge view used to do live here, with
 
 from __future__ import annotations
 
+from collections import Counter
+
 from rescue.maps import model as map_model
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.run_writes import InvalidJudgeLog
 
 #: The items of a path position in the order the old judge screen lists them.
 SCORABLE = ("obstacle", "speedbump", "gap", "intersection", "seesaw", "ramp", "checkpoint")
+#: Items worth one tick each when a tile holds several; a gap or speed bump counts once per type.
+WEIGHTED_ITEMS = ("intersection", "ramp", "obstacle", "seesaw")
 
 
 def build_line_path_tiles(doc, *, entry_rules=False):
@@ -20,13 +24,17 @@ def build_line_path_tiles(doc, *, entry_rules=False):
 
     The route (:mod:`rescue.maps.line_route`) lists every passage, repeats included, so section
     lengths advance as the rules say; a passage lists only what it newly scores (a hazard scores once
-    per intended direction through the course, a checkpoint is reached once). With ``entry_rules``
-    (a ramp element counted per run of ramp tiles), consecutive ramp positions collapse into one
-    ramp.
+    per intended direction through the course, a checkpoint is reached once). An item is what a type or
+    a tile link feeds (its input), never the type's id; ``count`` is how many rows it scores, over all
+    the types of the tile that feed it. With ``entry_rules`` (a ramp element counted per run of ramp
+    tiles), consecutive ramp positions collapse into one ramp.
     """
     path = []
     for step in map_model.line_path(doc, entry=entry_rules):
-        counts = {item["item"]: item["count"] for item in step["items"]}
+        counts = Counter()
+        for item in step["items"]:
+            name = item["item"]
+            counts[name] += item["count"] if name in WEIGHTED_ITEMS else 1
         path.append(
             {
                 "index": step["index"],
@@ -37,10 +45,6 @@ def build_line_path_tiles(doc, *, entry_rules=False):
             }
         )
     return path
-
-
-#: Items worth one tick each when a tile holds several; a gap or speed bump counts once per tile.
-WEIGHTED_ITEMS = ("intersection", "ramp", "obstacle", "seesaw")
 
 
 def checkpoint_count(path):
@@ -135,16 +139,15 @@ def observe(run_map, payload, *, entry=False):
                 )
                 last_checkpoint = pos
             else:
-                # A tile with several of a weighted item counts each one on the judge's one mark.
-                rows = item["count"] if name in WEIGHTED_ITEMS else 1
-                items[name].extend({"done": name in done} for _ in range(rows))
+                # A tile with several of an item counts each one on the judge's one mark.
+                items[name].extend({"done": name in done} for _ in range(item["count"]))
     # The stretch after the last checkpoint; it only earns with the exit bonus.
     last_stretch = [{"tiles": len(path) - last_checkpoint - 1, "lop": lops[len(stretches)]}]
     values = {
         **{f"line.items.{kind}": rows for kind, rows in items.items()},
         "line.stretches": stretches,
         "line.last_stretch": last_stretch,
-        "line.lops_evac": lops[evac_index],
+        "line.lops_evac": lops[evac_index] if map_model.has_zone(doc) else 0,
         "line.lops_total": sum(lops),
         "line.live_victims": live,
         "line.victims": [

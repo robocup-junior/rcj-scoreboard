@@ -8,6 +8,7 @@ them.
 import pypdfium2 as pdfium
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -132,6 +133,15 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
     resp = client.post(url, {"name": "Wrong type", "target_stage": maze.pk})
     assert resp.status_code in (302, 303)
     assert not RescueMap.objects.filter(stage=maze).exists()
+
+    # an archived tournament is read-only: not offered, and refused when posted
+    target.is_archived, target.archived_at = True, timezone.now()
+    target.save()
+    resp = client.get(_map_editor_url(source, line.league, line, map_))
+    assert target_stage not in resp.context["save_as_stages"]
+    resp = client.post(url, {"name": "Into the archive", "target_stage": target_stage.pk})
+    assert resp.status_code in (302, 303)
+    assert not RescueMap.objects.filter(name="Into the archive").exists()
 
 
 # ---------------------------------------------------------------------------

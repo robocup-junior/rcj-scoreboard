@@ -119,13 +119,13 @@ def line_path(doc: dict, *, entry: bool = False) -> list[dict]:
     passage lists only what it newly scores: a hazard scores once per intended direction through the
     course (a repeat in the same direction lists nothing), and a checkpoint is reached once.
     ``direction`` numbers the directions of the tile (row ids end ``#<direction>``); ``item`` is the
-    older name of the thing (its type id, or its input's id without ``in_``) for the old judge
-    adapters. ``entry``: Line Entry, one ramp per run of ramp tiles."""
+    old judge adapters' name of the thing (the id of the input it feeds without ``in_``; empty: it
+    feeds none). ``entry``: Line Entry, one ramp per run of ramp tiles."""
     path = []
     for p in line_route.scoring(doc["route"]["passages"], entry=entry):
         items = [
             {
-                "item": e["type"] or e["input"].removeprefix("in_"),
+                "item": (e["input"] or "").removeprefix("in_"),
                 "type": e["type"],
                 "input": e["input"],
                 "count": e["count"],

@@ -127,14 +127,25 @@ def normalized_scores(runs, effective):
     }
 
 
+def share_places(rows, key) -> None:
+    """Set ``rank`` of ``rows`` (best first): counted from 1, shared by rows with the same ``key``
+    (1, 1, 3)."""
+    rank, previous = 0, None
+    for index, row in enumerate(rows, start=1):
+        if key(row) != previous:
+            rank, previous = index, key(row)
+        row.rank = rank
+
+
 def compute_ranking(stage, *, config=None):
     """Return ``(rows, count_mode, best_n)`` for ``stage``.
 
     ``rows`` is the final per-team ranking, best-first, each with ``rank``
-    set. Each row's ``games`` list is sorted best-first with ``.used``
-    marking the best-N games that count toward ``final_score`` -- mirrors
-    the source's ``used`` flag on each game row. Without ``config`` the
-    stage counts as ``default_config`` says.
+    set (teams with the same score and time share it). Each row's ``games``
+    list is sorted best-first with ``.used`` marking the best-N games that
+    count toward ``final_score`` -- mirrors the source's ``used`` flag on
+    each game row. Without ``config`` the stage counts as
+    ``default_config`` says.
     """
     config = config or default_config(stage)
     count_mode, best_n = config.count_mode, config.best_n
@@ -143,7 +154,9 @@ def compute_ranking(stage, *, config=None):
     runs = counting_runs(
         RescueRun.objects.filter(
             stage=stage, team__isnull=False, status__in=RescueRun.PLAYED_STATUSES
-        ).select_related("team", "round"),
+        )
+        .select_related("team", "round")
+        .defer("judge_log"),
         rerun_rule_of(stage.league_id),
     )
 
@@ -189,8 +202,10 @@ def compute_ranking(stage, *, config=None):
             )
         )
 
-    rows.sort(key=lambda r: (-r.final_score, r.total_time_seconds))
-    for index, row in enumerate(rows, start=1):
-        row.rank = index
+    def place(row):
+        return (-row.final_score, row.total_time_seconds)
+
+    rows.sort(key=place)
+    share_places(rows, place)
 
     return rows, count_mode, best_n
