@@ -19,13 +19,7 @@ CHECKED = re.compile(r"\.(py|html|js|css)$")
 SKIPPED = re.compile(r"(^|/)(migrations|vendor)/|\.min\.")
 
 # path -> why it may stay over the limit
-EXCEPTIONS: dict[str, str] = {
-    "static/js/calendar_app.js": (
-        "one closure whose sections share state reassigned at run time (D, G, LW, PXM, the"
-        " indexes); a split means rewriting every reference through a shared object, not"
-        " moving code, and several tests slice the file by text markers"
-    ),
-}
+EXCEPTIONS: dict[str, str] = {}
 
 # path -> its length when it was listed; it may shrink, not grow
 TO_SPLIT: dict[str, int] = {}
