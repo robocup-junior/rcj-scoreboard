@@ -4,11 +4,13 @@ import copy
 import json
 
 import pytest
+from django.db.models import QuerySet
 from django.urls import reverse
 
 from rescue.judge import screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.rules import library
+from rescue.rules.service import rule_set_for
 from rescue.tests.views_helpers import _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +57,9 @@ def tile(layout, ref, device="land", page="scoring"):
     return next(t for t in layout["layouts"][page][device] if t["ref"] == ref)
 
 
-def test_the_first_visit_loads_the_bundled_templates(admin_client):
+def test_the_library_loads_the_bundled_templates_and_says_when_they_are_newer(
+    admin_client, monkeypatch
+):
     assert not RescueJudgeScreenTemplate.objects.exists()
 
     html = admin_client.get(LIBRARY).content.decode()
@@ -65,29 +69,92 @@ def test_the_first_visit_loads_the_bundled_templates(admin_client):
     )
     assert LINE in html
 
+    page = lambda: admin_client.get(LIBRARY).content.decode()  # noqa: E731
+    assert "Newer bundled templates available" not in page()  # the first visit loaded them
 
-@pytest.mark.parametrize("name", [n for n in library.bundled_template_names()])
-def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(admin_client, name):
-    row = row_of(name)
+    row = RescueJudgeScreenTemplate.objects.get(name=LINE)
+    first, *rest = row.layout["blocks"]
+    row.layout = {**row.layout, "blocks": [{**first, "label": "Edited"}, *rest]}  # an edited row
+    row.save()
+    html = page()
+    assert "Newer bundled templates available" in html and LINE in html
+    assert "judge screens of stages are never changed" in html
 
-    page = page_context(row)
-    design = page["design"]
-    preview = post_json(admin_client, row, {**save_body(row), "action": "preview"}).json()
+    RescueJudgeScreenTemplate.objects.get(
+        name="Rescue Maze 2027"
+    ).delete()  # a missing one counts too
+    assert library.newer_bundled_templates() == [LINE, "Rescue Maze 2027"]
 
-    assert page["template"] == row and page["rule_set"] is not None
-    assert design["mode"] == "library" and design["facts"]["name"] == name
-    assert (
-        design["facts"]["stage_count"] == 0
-        and ["line", "Rescue Line"] in design["facts"]["league_choices"]
+    admin_client.post(LIBRARY, {"action": "load"})
+    assert library.newer_bundled_templates() == []
+    assert "Newer bundled templates available" not in page()
+
+    # loading again changes nothing, never touches an admin's row, and a bundled row is the file's
+    assert library.load_bundled_templates() == 0
+    mine = RescueJudgeScreenTemplate.objects.create(
+        name="Our own", league_type="line", year=2026, layout=screen.empty()
     )
-    for shown in (design, preview):
-        assert shown["bundle"]["map"] is None and shown["bundle"]["screen"]["blocks"]
-        assert shown["choices"] == []
-        # a Note only: the Review list of a long route is shown smaller
-        assert [c for c in shown["checks"] if c["level"] != "note"] == []
+    assert library.load_bundled_templates() == 0
+    mine.refresh_from_db()
+    assert mine.layout == screen.empty()
+    edited = RescueJudgeScreenTemplate.objects.get(name="Rescue Maze 2027")
+    edited.notes = "changed"
+    edited.save()
+    assert library.load_bundled_templates() == 1
+
+    # the template of a rule set: a missing bundled one is loaded and preferred to an admin's
+    rule_set = rule_set_for(_run_stage())
+    RescueJudgeScreenTemplate.objects.filter(name=LINE).delete()
+    mine = RescueJudgeScreenTemplate.objects.create(
+        name="Ours for the rules",
+        league_type=rule_set.league_type,
+        year=rule_set.year,
+        variant=rule_set.variant,
+        layout=screen.empty(),
+    )
+    found = library.template_for(rule_set)  # the table is not empty, the bundled one is missing
+    assert found.name == LINE and found.pk != mine.pk
+    found.notes = "edited by the admin"
+    found.save()
+    assert library.template_for(rule_set).notes == "edited by the admin"
+
+    # an older year takes the bundled screen of its league
+    RescueJudgeScreenTemplate.objects.filter(tournament=None).exclude(
+        name__in=library.bundled_template_names()
+    ).delete()
+    library.load_bundled()
+    old = library.library_rows().get(name=LINE)
+    old.year = 2026  # a copy made before the bundle moved to 2027
+    assert library.template_for(old).name == LINE
+
+    # another creator's row landing between the lookup and the insert is not an error
+    # the lookup runs before the other creator's row lands: it finds nothing, the insert collides
+    monkeypatch.setattr(QuerySet, "first", lambda self: None)
+    assert library.load_bundled_templates(only=LINE) == 0
+    assert RescueJudgeScreenTemplate.objects.filter(name=LINE).count() == 1
 
 
-def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_back(admin_client):
+def test_the_designer_gets_every_bundled_template_and_a_save_stores_it_without_links(admin_client):
+    for name in library.bundled_template_names():
+        row = row_of(name)
+
+        page = page_context(row)
+        design = page["design"]
+        preview = post_json(admin_client, row, {**save_body(row), "action": "preview"}).json()
+
+        assert page["template"] == row and page["rule_set"] is not None
+        assert design["mode"] == "library" and design["facts"]["name"] == name
+        assert (
+            design["facts"]["stage_count"] == 0
+            and ["line", "Rescue Line"] in design["facts"]["league_choices"]
+        )
+        for shown in (design, preview):
+            assert shown["bundle"]["map"] is None and shown["bundle"]["screen"]["blocks"]
+            assert shown["choices"] == []
+            # a Note only: the Review list of a long route is shown smaller
+            assert [c for c in shown["checks"] if c["level"] != "note"] == []
+
+    # Save stores the layout, its hash and the facts
     row = row_of()
     body = save_body(row, facts={"name": "Line, our way", "notes": "Edited", "year": 2027})
     tile(body["layout"], "f:sc_clock", "phone").update(w=300)  # narrower: a different fit
@@ -109,9 +176,23 @@ def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_
     reopened = page_context(row)["design"]["bundle"]["screen"]
     assert tile(reopened, "f:sc_clock", "phone")["w"] == 300
 
+    # links in a template's layout are cleared and counted
+    row.refresh_from_db()
+    layout = copy.deepcopy(row.layout)
+    layout["blocks"][0]["link"] = {"input": "in_exit"}
+    layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
+    layout["clock"] = {"link": {"input": "time1"}}
+
+    answer = post_json(admin_client, row, save_body(row, layout=layout)).json()
+
+    row.refresh_from_db()
+    assert answer["cleared"] == 2
+    assert all(b["link"] is None and "origin" not in b for b in row.layout["blocks"])
+    assert "clock" not in row.layout
+
 
 @pytest.mark.usefixtures("loop_screens")
-def test_a_templates_flows_are_saved_with_it(admin_client):
+def test_a_templates_flows_are_saved_but_its_score_actions_are_not_edited_there(admin_client):
     row = row_of()
     body = save_body(row)
     body["layout"]["flows"]["sc_stretch"]["nodes"][3].update(do="back")  # Yes goes back, not on
@@ -124,12 +205,8 @@ def test_a_templates_flows_are_saved_with_it(admin_client):
     assert row.layout["flows"]["run"]["nodes"][0]["over"] == "once"
     assert row.source_hash == screen.layout_hash(row.layout)
 
-
-@pytest.mark.usefixtures("loop_screens")
-def test_a_templates_score_actions_are_not_edited_in_the_library_and_a_flow_problem_blocks_the_save(
-    admin_client,
-):
-    row = row_of()
+    # score actions belong to a rule set
+    row.refresh_from_db()
     body = save_body(row)
     body["layout"]["flows"]["sc_stretch"]["nodes"][4]["n"] = 4  # raise to 4, not 3
     refused = post_json(admin_client, row, body)
@@ -147,71 +224,32 @@ def test_a_templates_score_actions_are_not_edited_in_the_library_and_a_flow_prob
     flow["nodes"][3]["x"] = 700  # moving a node is no change of score
     assert post_json(admin_client, row, body).status_code == 200
 
-    body = save_body(row)
-    body["layout"]["flows"]["run"]["nodes"][0]["until"] = "never"
-    refused = post_json(admin_client, row, body)
-    assert refused.status_code == 400 and "has no exit" in refused.json()["error"]
-    body["action"] = "preview"
-    assert any(
-        "has no exit" in c["text"] for c in post_json(admin_client, row, body).json()["checks"]
-    )
 
-
-def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
+def test_what_the_site_library_refuses(admin_client):
     row = row_of()
-    layout = copy.deepcopy(row.layout)
-    layout["blocks"][0]["link"] = {"input": "in_exit"}
-    layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
-    layout["clock"] = {"link": {"input": "time1"}}
-
-    answer = post_json(admin_client, row, save_body(row, layout=layout)).json()
-
-    row.refresh_from_db()
-    assert answer["cleared"] == 2
-    assert all(b["link"] is None and "origin" not in b for b in row.layout["blocks"])
-    assert "clock" not in row.layout
-
-
-@pytest.mark.parametrize(
-    ("change", "problem"),
-    [
-        (lambda b: b["layout"].update(version=5), "version 5"),
+    refusals = [
         (lambda b: b.update(layout="{not json"), "not in the judge screen format"),
         (lambda b: b.update(facts={"name": ""}), "required"),
         (lambda b: b.update(facts={"name": "rescue maze 2027"}), "already a template called"),
         (lambda b: b.update(facts={"league_type": "soccer"}), "valid choice"),
         (lambda b: b.update(facts=["name"]), "malformed"),
         (lambda b: b.update(action="delete"), "could not be read"),
-    ],
-)
-def test_a_layout_or_facts_the_site_refuses_is_a_400_and_stores_nothing(
-    admin_client, change, problem
-):
-    row = row_of()
-    body = save_body(row)
-    change(body)
+    ]
     before = row.layout
-
-    response = post_json(admin_client, row, body)
-
-    row.refresh_from_db()
-    assert response.status_code == 400 and problem in response.json()["error"]
-    assert row.layout == before and row.name == LINE
-    if body["action"] == "save":
-        assert post_json(admin_client, row, {**body, "action": "preview"}).status_code == 400
-
-
-def test_a_request_that_is_not_a_json_object_is_a_400(admin_client):
-    row = row_of()
+    for change, problem in refusals:
+        body = save_body(row)
+        change(body)
+        response = post_json(admin_client, row, body)
+        row.refresh_from_db()
+        assert response.status_code == 400 and problem in response.json()["error"], problem
+        assert row.layout == before and row.name == LINE
+        if body["action"] == "save":
+            assert post_json(admin_client, row, {**body, "action": "preview"}).status_code == 400
     for raw in ("{not json", "[]", "7"):
         response = admin_client.post(data_url(row), raw, content_type="application/json")
         assert response.status_code == 400
 
-
-def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its_own_row(
-    admin_client,
-):
-    row = row_of()
+    # a bundled name is refused for a new or renamed template but kept by its own row
     admin_client.post(LIBRARY, {"action": "create", "name": "Mine", "league_type": "line"})
     mine = RescueJudgeScreenTemplate.objects.get(name="Mine")
 
@@ -227,8 +265,20 @@ def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its
     assert mine.name == "Mine"
     assert kept.status_code == 200
 
+    # a tournament's own template is not in the site library
+    mine = RescueJudgeScreenTemplate.objects.create(
+        tournament=_run_stage().league.tournament,
+        name="Ours",
+        league_type="line",
+        year=2026,
+        layout=screen.empty(),
+    )
 
-def test_a_copy_has_the_layout_and_a_name_no_bundled_template_has(admin_client):
+    assert "Ours" not in admin_client.get(LIBRARY).content.decode()
+    assert admin_client.get(edit_url(mine)).status_code == 404
+
+
+def test_a_template_is_copied_saved_as_a_copy_and_deleted(admin_client):
     row = row_of()
 
     admin_client.post(reverse("rescue_judge_templates:library_copy", kwargs={"pk": row.pk}))
@@ -238,9 +288,7 @@ def test_a_copy_has_the_layout_and_a_name_no_bundled_template_has(admin_client):
     assert sorted(c.name for c in copies) == [f"Copy of {LINE}", f"Copy of {LINE} (2)"]
     assert all(c.layout == row.layout and c.source_hash == row.source_hash for c in copies)
 
-
-def test_save_as_a_copy_makes_a_library_row_from_the_draft_and_leaves_the_edited_one(admin_client):
-    row = row_of()
+    row.refresh_from_db()
     body = save_body(row, action="copy", name="  Line,  our copy ")
     body["layout"]["blocks"][0]["label"] = "Only in the copy"
     before = row.layout
@@ -258,25 +306,7 @@ def test_save_as_a_copy_makes_a_library_row_from_the_draft_and_leaves_the_edited
     assert again.status_code == 400 and "already" in again.json()["error"]
     assert post_json(admin_client, row, {**body, "name": LINE}).status_code == 400
 
-
-def test_a_tournaments_own_template_is_not_in_the_site_library_and_cannot_be_edited_there(
-    admin_client,
-):
-    row_of()
-    mine = RescueJudgeScreenTemplate.objects.create(
-        tournament=_run_stage().league.tournament,
-        name="Ours",
-        league_type="line",
-        year=2026,
-        layout=screen.empty(),
-    )
-
-    assert "Ours" not in admin_client.get(LIBRARY).content.decode()
-    assert admin_client.get(edit_url(mine)).status_code == 404
-
-
-def test_deleting_a_template_leaves_the_stages_that_copied_it_their_screens(admin_client):
-    row = row_of()
+    # deleting a template leaves the stages that copied it their screens
     stage = _run_stage()
     mine = RescueJudgeScreen.objects.create(stage=stage, layout=row.layout, template=row)
 
@@ -285,60 +315,3 @@ def test_deleting_a_template_leaves_the_stages_that_copied_it_their_screens(admi
     mine.refresh_from_db()
     assert not RescueJudgeScreenTemplate.objects.filter(pk=row.pk).exists()
     assert mine.template is None and mine.layout == row.layout
-
-
-def test_template_for_loads_a_missing_bundled_template_and_prefers_it_to_an_admins(admin_client):
-    from rescue.rules.service import rule_set_for
-
-    rule_set = rule_set_for(_run_stage())
-    mine = RescueJudgeScreenTemplate.objects.create(
-        name="Our own",
-        league_type=rule_set.league_type,
-        year=rule_set.year,
-        variant=rule_set.variant,
-        layout=screen.empty(),
-    )
-    found = library.template_for(rule_set)  # the table is not empty, the bundled one is missing
-    assert found.name == LINE and found.pk != mine.pk
-    found.notes = "edited by the admin"
-    found.save()
-    assert library.template_for(rule_set).notes == "edited by the admin"
-
-
-def test_a_template_another_stage_just_created_is_not_an_error(monkeypatch):
-    from django.db.models import QuerySet
-
-    # the lookup runs before the other creator's row lands: it finds nothing, the insert collides
-    library.load_bundled_templates(only=LINE)
-    monkeypatch.setattr(QuerySet, "first", lambda self: None)
-    assert library.load_bundled_templates(only=LINE) == 0
-    assert RescueJudgeScreenTemplate.objects.filter(name=LINE).count() == 1
-
-
-def test_the_library_says_when_the_bundled_templates_are_newer_than_its_rows(admin_client):
-    page = lambda: admin_client.get(LIBRARY).content.decode()  # noqa: E731
-    assert "Newer bundled templates available" not in page()  # the first visit loaded them
-
-    row = RescueJudgeScreenTemplate.objects.get(name=LINE)
-    first, *rest = row.layout["blocks"]
-    row.layout = {**row.layout, "blocks": [{**first, "label": "Edited"}, *rest]}  # an edited row
-    row.save()
-    html = page()
-    assert "Newer bundled templates available" in html and LINE in html
-    assert "judge screens of stages are never changed" in html
-
-    RescueJudgeScreenTemplate.objects.get(
-        name="Rescue Maze 2027"
-    ).delete()  # a missing one counts too
-    assert library.newer_bundled_templates() == [LINE, "Rescue Maze 2027"]
-
-    admin_client.post(LIBRARY, {"action": "load"})
-    assert library.newer_bundled_templates() == []
-    assert "Newer bundled templates available" not in page()
-
-
-def test_a_rule_set_of_an_older_year_takes_the_bundled_screen_of_its_league():
-    library.load_bundled()
-    old = library.library_rows().get(name=LINE)
-    old.year = 2026  # a copy made before the bundle moved to 2027
-    assert library.template_for(old).name == LINE

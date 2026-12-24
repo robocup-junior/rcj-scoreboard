@@ -53,7 +53,8 @@ def names(rows):
     return [r.run.pk for r in rows]
 
 
-def test_a_judge_gets_their_own_runs_by_time_and_never_another_judges_or_tournaments(tournament):
+def test_a_judge_gets_their_own_visible_runs_by_time(tournament):
+    """Never another judge's or tournament's; unpublished ones only with the right to edit."""
     stage = open_stage(tournament)
     me, other = judge_of(tournament), judge_of(tournament)
     later = run_at(stage, me, 60)
@@ -65,11 +66,8 @@ def test_a_judge_gets_their_own_runs_by_time_and_never_another_judges_or_tournam
 
     assert names(schedule.runs_of(me, tournament)) == [sooner.pk, later.pk]
 
-
-def test_a_judge_who_cannot_edit_the_schedule_sees_only_what_the_public_sees(tournament):
-    stage = open_stage(tournament)
+    RunPerson.objects.filter(user=me).delete()
     drafting = _run_stage(tournament, league=stage.league)  # a draft stage of the same league
-    me = judge_of(tournament)
     placed = run_at(stage, me, 10)
     unplaced = run_at(stage, me, None)
     in_draft = run_at(drafting, me, 20)
@@ -86,12 +84,15 @@ def test_the_status_pill_and_action_follow_the_run_and_the_captains_signature(to
         status: run_at(stage, me, i, status=status)
         for i, status in enumerate(RescueRun.Status.values)
     }
+    run_at(stage, me, 90)  # a second run not started: only the first is Next up
     RunSignature.objects.create(
         run=runs["signed"], role="captain", signed_at=NOW, agrees=False, comment="No"
     )
     RunSignature.objects.create(run=runs["scored"], role="captain", signed_at=NOW, agrees=True)
 
-    rows = {r.run.status: r for r in schedule.runs_of(me, tournament)}
+    listed = schedule.runs_of(me, tournament)
+    assert listed[-1].pill == "Not started"
+    rows = {r.run.status: r for r in listed[:-1]}
 
     assert {s: (r.pill, r.action, r.disputed) for s, r in rows.items()} == {
         "pending": ("Next up", "Score", False),
@@ -107,20 +108,6 @@ def test_the_status_pill_and_action_follow_the_run_and_the_captains_signature(to
     assert len(schedule.matching(list(rows.values()), "done")) == 3
 
 
-def test_only_the_first_run_not_started_is_next_up(tournament):
-    stage = open_stage(tournament)
-    me = judge_of(tournament)
-    run_at(stage, me, 5, status=RescueRun.Status.SCORED)
-    run_at(stage, me, 10)
-    run_at(stage, me, 20)
-
-    assert [r.pill for r in schedule.runs_of(me, tournament)] == [
-        "Scored",
-        "Next up",
-        "Not started",
-    ]
-
-
 # --- My schedule: tabs by role ------------------------------------------------------------------
 
 
@@ -129,7 +116,8 @@ def my_schedule(client, user, tournament, **query):
     return client.get(reverse("tournament:my_matches", kwargs={"slug": tournament.slug}), query)
 
 
-def test_a_judge_without_a_referee_record_sees_the_rescue_runs_and_no_tab_bar(client, tournament):
+def test_my_schedule_tabs_follow_the_role(client, tournament):
+    """Judge: Rescue runs; referee: Soccer; both: two tabs, Soccer first."""
     stage = open_stage(tournament)
     me = judge_of(tournament)
     mine = run_at(stage, me, 10)
@@ -144,8 +132,6 @@ def test_a_judge_without_a_referee_record_sees_the_rescue_runs_and_no_tab_bar(cl
     everything = my_schedule(client, me, tournament, show="all")
     assert names(everything.context["rescue_rows"]) == [mine.pk, scored.pk]
 
-
-def test_a_referee_without_the_judge_role_sees_the_soccer_list_and_no_tab_bar(client, tournament):
     user = UserFactory()
     RefereeFactory(tournament=tournament, person__user=user)
 
@@ -156,9 +142,6 @@ def test_a_referee_without_the_judge_role_sees_the_soccer_list_and_no_tab_bar(cl
     assert "tabs" not in response.context
     assert "upcoming" in response.context
 
-
-def test_someone_who_is_both_gets_both_tabs_with_soccer_first(client, tournament):
-    stage = open_stage(tournament)
     user = UserFactory()
     RefereeFactory(tournament=tournament, person__user=user)
     give_permission(user, tournament, JUDGE)

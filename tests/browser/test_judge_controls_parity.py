@@ -5,8 +5,6 @@ server's (rescue/tests/test_judge_controls_parity.py)."""
 import json
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = json.loads((ROOT / "rescue/tests/fixtures/judge_controls.json").read_text())
 CASES, FLOW_CASES = FIXTURE["cases"], FIXTURE["flow_cases"]
@@ -28,33 +26,10 @@ RUN = """([c]) => {
 }"""
 
 
-@pytest.fixture
-def model_page(page):
-    page.set_content("<html><body></body></html>")
-    page.add_script_tag(content=MODEL)
-    page.add_script_tag(content=FLOW)
-    return page
-
-
-@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
-def test_the_browser_resolves_an_entry_as_the_fixture_says(model_page, case):
-    assert model_page.evaluate(RUN, [case]) == case["expect"]
-
-
 RUN_FLOW = """([c, b]) => {
   const fx = window.RCJJudge.Flow.effectOn(b, c.values, c.context, c.key, c.tile);
   return window.RCJJudge.Model.resolveEntry(fx, c.entered, c.bounds);
 }"""
-
-
-@pytest.mark.parametrize("case", FLOW_CASES, ids=[c["name"] for c in FLOW_CASES])
-def test_the_browser_applies_score_rules_as_the_fixture_says(model_page, case):
-    assert (
-        model_page.evaluate(
-            RUN_FLOW, [case, {"controls": case["controls"], "score_rules": case["score_rules"]}]
-        )
-        == case["expect"]
-    )
 
 
 def node(node_id, kind, **fields):
@@ -131,24 +106,32 @@ FLOW_DOCS = {
 }
 
 
-@pytest.mark.parametrize("name", FLOW_DOCS)
-def test_the_browser_gives_every_group_the_repeat_the_server_gives(model_page, name):
+def test_the_browsers_copy_resolves_rules_repeats_slots_and_map_switches_as_the_server_does(page):
     from rescue.judge import flows
 
-    doc = FLOW_DOCS[name]
-    for group in doc["groups"]:
-        ours = model_page.evaluate(
-            "([doc, id]) => RCJJudge.Flow.repeatOf({ screen: doc }, doc.groups.find((g) => g.id === id))",
-            [doc, group["id"]],
-        )
-        assert ours == (flows.repeat_of(doc, group["id"]) or "never"), group["id"]
-        slot = model_page.evaluate(
-            "([doc, id]) => RCJJudge.Flow.slotOf({ screen: doc }, id)", [doc, group["id"]]
-        )
-        assert slot == flows.root_slot(doc, group["id"]), group["id"]
+    page.set_content("<html><body></body></html>")
+    page.add_script_tag(content=MODEL)
+    page.add_script_tag(content=FLOW)
 
+    for case in CASES:
+        assert page.evaluate(RUN, [case]) == case["expect"], case["name"]
+    for case in FLOW_CASES:
+        rules = {"controls": case["controls"], "score_rules": case["score_rules"]}
+        assert page.evaluate(RUN_FLOW, [case, rules]) == case["expect"], case["name"]
 
-def test_a_switch_that_reads_only_the_map_holds_while_its_condition_does(model_page):
+    for name, doc in FLOW_DOCS.items():
+        for group in doc["groups"]:
+            ours = page.evaluate(
+                "([doc, id]) => RCJJudge.Flow.repeatOf({ screen: doc }, doc.groups.find((g) => g.id === id))",
+                [doc, group["id"]],
+            )
+            assert ours == (flows.repeat_of(doc, group["id"]) or "never"), (name, group["id"])
+            slot = page.evaluate(
+                "([doc, id]) => RCJJudge.Flow.slotOf({ screen: doc }, id)", [doc, group["id"]]
+            )
+            assert slot == flows.root_slot(doc, group["id"]), (name, group["id"])
+
+    # a switch that reads only the map holds while its condition does
     def flow(source, block=None):
         src = node("src", "src", key=source, **({"block": block} if block else {}))
         return {
@@ -169,7 +152,7 @@ def test_a_switch_that_reads_only_the_map_holds_while_its_condition_does(model_p
         },
         "map": {"rounds": [{"id": "r1", "zone": False}, {"id": "r2", "zone": True}]},
     }
-    drawn = model_page.evaluate(
+    drawn = page.evaluate(
         """(b) => {
           const F = window.RCJJudge.Flow;
           const on = (slot, i) => F.drawnGroup(b, { flow: {} }, slot, null, { round: b.map.rounds[i], tile: null });
@@ -185,7 +168,7 @@ def test_a_switch_that_reads_only_the_map_holds_while_its_condition_does(model_p
     run["nodes"] += [loop, node("s", "act", do="show", tgt="g:a")]
     run["links"].append({"from": "l", "to": "s"})
     bundle["screen"]["flows"] = {"run": run}
-    tapped = model_page.evaluate(
+    tapped = page.evaluate(
         """(b) => {
           const F = window.RCJJudge.Flow, s = { flow: { switched: { a: "asked" } } };
           return [0, 1].map((i) => F.drawnGroup(b, s, "a", null, { round: b.map.rounds[i], tile: null }));

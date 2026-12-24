@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from rescue.models import RescueRun
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url
+from tests.browser.judge_pages import new_run
 
 
 @pytest.fixture
@@ -63,65 +64,8 @@ def sign_request(page):
     return page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/judge/sign/"))
 
 
-def test_judge_and_captain_sign_and_submit_locks_the_run(page, judged):
-    open_review(page, judged)
-    judge_signs(page)
-    cap = open_captain(page)
-    captain_agrees(cap)
-    with sign_request(page) as sent:
-        cap.get_by_role("button", name=re.compile("Done")).click()
-    assert sent.value.post_data_json["name"] == "Cap Tain"
-    expect(page.get_by_text("✓ Agrees")).to_be_visible()
-
-    page.get_by_role("button", name="Submit run").click()
-    page.get_by_role("dialog").get_by_role("button", name="Submit run").click()
-    expect(page.get_by_text(re.compile("Submitted and locked"))).to_be_visible()
-    assert judged.refresh().status == RescueRun.Status.SIGNED
-
-
-def test_a_captain_who_cannot_sign_is_recorded_by_name_and_reason(page, judged):
-    open_review(page, judged)
-    judge_signs(page)
-    cap = open_captain(page)
-    cap.get_by_label("Captain cannot sign").check()
-    done = cap.get_by_role("button", name=re.compile("Done"))
-    expect(done).to_be_disabled()
-    cap.locator('[data-in="capReason"]').fill("Hurt hand")
-    expect(done).to_be_disabled()  # the reason alone is not enough: a name is needed too
-    cap.locator('[data-in="capName"]').fill("Sam Speaker")
-    expect(done).to_be_enabled()
-    with sign_request(page) as sent:
-        done.click()
-    body = sent.value.post_data_json
-    assert (body["name"], body["cannot_sign_reason"]) == ("Sam Speaker", "Hurt hand")
-    expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
-
-
-def test_a_locked_run_shows_the_stored_score_and_asks_for_no_new_one(page, judged):
-    run = judged.refresh()
-    run.status, run.score, run.time_seconds = RescueRun.Status.NO_SHOW, 0, 480
-    run.judge_log = {}  # a No show holds no time: the stored result does
-    run.save()
-    asked = []
-    page.on("request", lambda r: asked.append(r.url) if "/judge/preview/" in r.url else None)
-    open_review(page, judged)
-    expect(page.locator("[data-score]").first).to_have_text("0")
-    expect(page.get_by_text("Stored result")).to_be_visible()
-    assert asked == []
-    expect(page.locator(".rj-time", has_text="08:00")).to_be_visible()
-
-
-def test_the_captain_reads_that_submit_replaces_a_stored_score(page, judged):
-    reply = {"score": 78, "stored": 120, "breakdown": []}
-    page.route(PREVIEW, lambda route: route.fulfill(json=reply))
-    open_review(page, judged)
-    note = "Stored score: 120. Submit replaces it with 78."
-    expect(page.locator(".rj-scorecard")).to_contain_text(note)
-    judge_signs(page)
-    expect(open_captain(page)).to_contain_text(note)
-
-
-def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):
+def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_score(page, judged):
+    # a captain who cannot sign, a name composed by an input method, a stored score to be replaced
     """Japanese, Chinese and Korean input methods lose the composition when the field is replaced."""
     open_review(page, judged)
     page.get_by_role("button", name="Type the name instead").click()
@@ -142,19 +86,80 @@ def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):
     field.dispatch_event("compositionend")
     assert not page.evaluate("window.field.isConnected")
     expect(field).to_have_value("やま")
-
-
-def test_the_captain_reads_every_row_of_the_breakdown(page, judged):
     rows = [{"label": f"Row {i}", "value": i} for i in range(1, 13)]
-    page.route(PREVIEW, lambda route: route.fulfill(json={"score": 78, "breakdown": rows}))
+    reply = {"score": 78, "stored": 120, "breakdown": rows}
+    page.route(PREVIEW, lambda route: route.fulfill(json=reply))
+    page.reload()
+    note = "Stored score: 120. Submit replaces it with 78."
+    expect(page.locator(".rj-scorecard")).to_contain_text(note)
+    judge_signs(page)
+    cap = open_captain(page)
+    expect(cap).to_contain_text(note)
+    expect(cap.locator("ol li")).to_have_count(12)  # every row of the breakdown
+    cap.get_by_label("Captain cannot sign").check()
+    done = cap.get_by_role("button", name=re.compile("Done"))
+    expect(done).to_be_disabled()
+    cap.locator('[data-in="capReason"]').fill("Hurt hand")
+    expect(done).to_be_disabled()  # the reason alone is not enough: a name is needed too
+    cap.locator('[data-in="capName"]').fill("Sam Speaker")
+    expect(done).to_be_enabled()
+    with sign_request(page) as sent:
+        done.click()
+    body = sent.value.post_data_json
+    assert (body["name"], body["cannot_sign_reason"]) == ("Sam Speaker", "Hurt hand")
+    expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
+    # both sign and Submit locks the run
+    page.unroute(PREVIEW)
+    new_run(judged, LOG)
     open_review(page, judged)
     judge_signs(page)
-    expect(open_captain(page).locator("ol li")).to_have_count(12)
+    cap = open_captain(page)
+    captain_agrees(cap)
+    with sign_request(page) as sent:
+        cap.get_by_role("button", name=re.compile("Done")).click()
+    assert sent.value.post_data_json["name"] == "Cap Tain"
+    expect(page.get_by_text("✓ Agrees")).to_be_visible()
+
+    page.get_by_role("button", name="Submit run").click()
+    page.get_by_role("dialog").get_by_role("button", name="Submit run").click()
+    expect(page.get_by_text(re.compile("Submitted and locked"))).to_be_visible()
+    assert judged.refresh().status == RescueRun.Status.SIGNED
+    # a locked run asks for no new score
+    new_run(judged, LOG)
+    run = judged.refresh()
+    run.status, run.score, run.time_seconds = RescueRun.Status.NO_SHOW, 0, 480
+    run.judge_log = {}  # a No show holds no time: the stored result does
+    run.save()
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/judge/preview/" in r.url else None)
+    open_review(page, judged)
+    expect(page.locator("[data-score]").first).to_have_text("0")
+    expect(page.get_by_text("Stored result")).to_be_visible()
+    assert asked == []
+    expect(page.locator(".rj-time", has_text="08:00")).to_be_visible()
 
 
-def test_the_captain_reads_a_pending_mark_while_the_server_checks_never_an_earlier_number(
-    page, judged
-):
+#: How the score check fails, and what the captain is told.
+FAILURES = [
+    (lambda route: route.abort(), "Could not reach the server"),  # offline
+    (lambda route: route.fulfill(status=500, body=""), "That did not work"),
+]
+
+
+def failing_once(fails):
+    failed = []
+
+    def handler(route):
+        if failed:
+            return route.continue_()
+        failed.append(route.request.url)
+        return fails(route)
+
+    return handler
+
+
+@pytest.mark.console_errors_ok("the score check is made to fail")
+def test_the_captain_waits_for_the_servers_score_and_can_check_again_when_it_fails(page, judged):
     open_review(page, judged)
     judge_signs(page)
     expect(page.locator("[data-score]").first).to_have_text(NUMBER)
@@ -177,42 +182,24 @@ def test_the_captain_reads_a_pending_mark_while_the_server_checks_never_an_earli
     held[0].continue_()
     expect(cap.locator("[data-score]")).to_have_text(NUMBER)
     expect(done).to_be_enabled()
+    page.unroute(PREVIEW)
+    for fails, message in FAILURES:
+        new_run(judged, LOG)
+        open_review(page, judged)
+        judge_signs(page)
+        expect(page.locator("[data-score]").first).to_have_text(NUMBER)
+        page.route(PREVIEW, failing_once(fails))
+        cap = hand_over(page)
+        expect(cap.get_by_role("alert")).to_contain_text(message)
+        expect(cap.locator("[data-score]")).to_have_text(
+            "\u2013"
+        )  # a dash: no number the server did not check
+        captain_agrees(cap)
+        done = cap.get_by_role("button", name=re.compile("Done"))
+        expect(done).to_be_disabled()  # everything is filled in; only the check is missing
 
-
-@pytest.mark.console_errors_ok("the score check is made to fail once")
-@pytest.mark.parametrize(
-    ("fails", "message"),
-    [
-        (lambda route: route.abort(), "Could not reach the server"),
-        (lambda route: route.fulfill(status=500, body=""), "That did not work"),
-    ],
-    ids=["offline", "server error"],
-)
-def test_a_failed_score_check_is_said_and_check_again_lets_the_captain_finish(
-    page, judged, fails, message
-):
-    open_review(page, judged)
-    judge_signs(page)
-    expect(page.locator("[data-score]").first).to_have_text(NUMBER)
-    failed = []
-
-    def once(route):
-        if failed:
-            return route.continue_()
-        failed.append(route.request.url)
-        return fails(route)
-
-    page.route(PREVIEW, once)
-    cap = hand_over(page)
-    expect(cap.get_by_role("alert")).to_contain_text(message)
-    expect(cap.locator("[data-score]")).to_have_text(
-        "\u2013"
-    )  # a dash: no number the server did not check
-    captain_agrees(cap)
-    done = cap.get_by_role("button", name=re.compile("Done"))
-    expect(done).to_be_disabled()  # everything is filled in; only the check is missing
-
-    cap.get_by_role("button", name="Check again").click()
-    expect(cap.locator("[data-score]")).to_have_text(NUMBER)
-    expect(cap.get_by_role("alert")).to_have_count(0)
-    expect(done).to_be_enabled()
+        cap.get_by_role("button", name="Check again").click()
+        expect(cap.locator("[data-score]")).to_have_text(NUMBER)
+        expect(cap.get_by_role("alert")).to_have_count(0)
+        expect(done).to_be_enabled()
+        page.unroute(PREVIEW)

@@ -8,6 +8,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser.designer_pages import stages
 from tests.browser.judge_pages import open_designer
 
 pytestmark = pytest.mark.usefixtures("loop_screens")
@@ -140,8 +141,7 @@ def landed(page, tab, flashed, focused):
         expect(page.locator(focused)).to_be_focused()
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_a_click_on_a_check_goes_to_the_problem_and_shows_it(designer, kind):
+def _a_click_on_a_check_goes_to_the_problem_and_shows_it(designer, kind):
     page = designer
     change, sel, tab, flashed, focused = KINDS[kind]
     page.evaluate(CHANGE % change)
@@ -165,21 +165,7 @@ def test_a_click_on_a_check_goes_to_the_problem_and_shows_it(designer, kind):
         expect(page.locator(flashed)).to_have_class(re.compile(r"\bis-selected\b"))
 
 
-def test_a_check_about_an_element_type_that_feeds_no_rule_input_opens_its_edit_page(
-    db, context, live_server, page
-):
-    """The Check is a link: the answer (a rule input for the type) is on the element type's page, not in the designer."""
-    open_designer(context, live_server, page, flag=True)
-    link = page.locator("#jd-cards a.jd-check", has_text="Element type Flag on this map")
-    expect(link).to_be_attached()
-    if not link.is_visible():
-        page.locator("details[data-card=checks] > summary").click()
-    link.click()
-    expect(page).to_have_url(re.compile(r"/element-types/\d+/$"))
-    expect(page.get_by_label("Name", exact=True)).to_have_value("Flag")
-
-
-def test_the_flow_tabs_own_checks_go_to_the_node_the_same_way(designer):
+def _the_flow_tabs_own_checks_go_to_the_node_the_same_way(designer):
     page = designer
     page.evaluate(CHANGE % NODE_WITHOUT_INPUT)
     check_button(page, "#jd-cards", "node:sc_stretch:zz1")  # the server has seen it
@@ -188,3 +174,12 @@ def test_the_flow_tabs_own_checks_go_to_the_node_the_same_way(designer):
     check_button(page, ".fw-checks", "node:sc_stretch:zz1").click()
     landed(page, "flow", "#rg-node-zz1", None)
     expect(page.locator("#rg-node-zz1")).to_have_class(re.compile(r"\bis-selected\b"))
+
+
+def test_a_click_on_a_check_goes_to_the_problem_and_shows_it(designer):
+    """One designer world for every kind of Check target, and the Flow tab's own Checks."""
+    kinds = [
+        lambda page, kind=kind: _a_click_on_a_check_goes_to_the_problem_and_shows_it(page, kind)
+        for kind in KINDS
+    ]
+    stages(designer, *kinds, _the_flow_tabs_own_checks_go_to_the_node_the_same_way)

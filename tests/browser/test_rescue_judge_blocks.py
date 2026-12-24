@@ -11,6 +11,7 @@ from core.models import TournamentMembership
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
+from tests.browser.designer_pages import stages
 
 pytestmark = pytest.mark.usefixtures("loop_screens")
 
@@ -52,7 +53,7 @@ def add_block(panel, label, kind, link):
     return panel.locator(".bk-row.is-open")
 
 
-def test_a_new_block_is_linked_marked_as_added_here_and_renamed(designer):
+def _a_new_block_is_linked_marked_as_added_here_and_renamed(designer):
     page = designer
     panel = blocks_tab(page)
     row = add_block(panel, "Robot touched the wall", "counter", LOP)
@@ -70,7 +71,7 @@ def test_a_new_block_is_linked_marked_as_added_here_and_renamed(designer):
     expect(panel.locator(".bk-row", has_text="Robot touched")).to_have_count(0)
 
 
-def test_moving_a_block_in_a_group_keeps_the_focus_and_says_where_it_went(designer):
+def _moving_a_block_in_a_group_keeps_the_focus_and_says_where_it_went(designer):
     page = designer
     panel = blocks_tab(page)
     group = api(page, "a.doc().groups.find((g) => g.members.length > 1)")
@@ -84,7 +85,7 @@ def test_moving_a_block_in_a_group_keeps_the_focus_and_says_where_it_went(design
     expect(panel.locator(f'[data-act="gm-up"][data-m="{first}"]')).to_be_focused()
 
 
-def test_a_composed_label_taken_under_a_press_does_not_eat_the_click(designer):
+def _a_composed_label_taken_under_a_press_does_not_eat_the_click(designer):
     page = designer
     panel = blocks_tab(page)
     add_block(panel, "Gate open", "checkbox", "Not linked")
@@ -100,7 +101,7 @@ def test_a_composed_label_taken_under_a_press_does_not_eat_the_click(designer):
     expect(panel.locator(".bk-head", has_text="Gate shut")).to_have_count(1)
 
 
-def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_its_row(designer):
+def _a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_its_row(designer):
     page = designer
     panel = blocks_tab(page)
     add_block(panel, "Gate open", "checkbox", "Not linked")
@@ -130,7 +131,7 @@ def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_i
     )
 
 
-def test_a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_arrangement(designer):
+def _a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_arrangement(designer):
     page = designer
     panel = blocks_tab(page)
     add_block(panel, "Gate open", "checkbox", "Not linked")
@@ -155,7 +156,7 @@ def test_a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_ar
     )
 
 
-def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_stays_valid(
+def _a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_stays_valid(
     designer,
 ):
     """Runs the operation on a copy of the draft: placing a block by hand takes a long drag."""
@@ -178,7 +179,7 @@ def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_s
     assert result["overlaps"] is False
 
 
-def test_the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_opens_a_linked_new_block(
+def _the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_opens_a_linked_new_block(
     designer,
 ):
     page = designer
@@ -211,3 +212,17 @@ def box(locator):
             return found
         locator.page.evaluate("() => new Promise(requestAnimationFrame)")
     raise AssertionError(f"{locator} is not on screen")
+
+
+def test_the_blocks_tab_makes_links_groups_and_opens_blocks(designer):
+    """One designer world for every Blocks tab operation."""
+    stages(
+        designer,
+        _a_new_block_is_linked_marked_as_added_here_and_renamed,
+        _moving_a_block_in_a_group_keeps_the_focus_and_says_where_it_went,
+        _a_composed_label_taken_under_a_press_does_not_eat_the_click,
+        _a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_its_row,
+        _a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_arrangement,
+        _a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_stays_valid,
+        _the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_opens_a_linked_new_block,
+    )

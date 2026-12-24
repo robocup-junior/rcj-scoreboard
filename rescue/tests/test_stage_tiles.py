@@ -120,6 +120,7 @@ def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world
     assert summary.additional_data["tournament_id"] == stage.league.tournament_id
 
 
+@pytest.mark.sweep
 def test_a_league_that_started_with_the_2026_rules_gets_tiles_from_a_fresh_library(world):
     """A new stage takes its league's first stage's label, which may be a rule set no longer
     bundled: the tiles loaded from the bundle carry it too."""

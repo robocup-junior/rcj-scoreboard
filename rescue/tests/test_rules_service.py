@@ -241,6 +241,7 @@ def test_a_tournament_with_an_empty_rescue_league_can_be_deleted(client, plain):
     assert not Tournament.objects.filter(pk=tournament.pk).exists()
 
 
+@pytest.mark.sweep
 def test_a_new_stage_takes_the_rule_set_of_its_leagues_first_stage(small):
     second = _run_stage(league=small.league)
     assert rule_set_for(second) == rule_set_for(small)

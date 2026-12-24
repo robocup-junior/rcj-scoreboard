@@ -63,7 +63,7 @@ def reached_no(do="raise", **act):
     )
 
 
-def test_the_line_flow_of_the_template_compiles_to_the_starters_rules_and_its_version():
+def _the_line_flow_of_the_template_compiles_to_the_starters_rules_and_its_version():
     rules = flow_rules.compile(reached_no(), targets())
     assert [{k: v for k, v in r.items() if k != "id"} for r in rules] == [
         {k: v for k, v in r.items() if k != "id"} for r in starter(LINE)["score_rules"]
@@ -74,7 +74,7 @@ def test_the_line_flow_of_the_template_compiles_to_the_starters_rules_and_its_ve
     assert version_hash(LINE, layout) == version_hash(LINE, {})
 
 
-def test_a_maze_flow_with_screen_actions_only_has_no_score_rules():
+def _a_maze_flow_with_screen_actions_only_has_no_score_rules():
     flow = doc(
         [
             node("l", "loop", over="once", until="sign"),
@@ -85,7 +85,7 @@ def test_a_maze_flow_with_screen_actions_only_has_no_score_rules():
     assert flow_rules.compile(flow, targets(MAZE)) == []
 
 
-def test_rules_come_in_flow_order_whatever_order_the_document_lists_the_flows():
+def _rules_come_in_flow_order_whatever_order_the_document_lists_the_flows():
     flow = reached_no()
     other = copy.deepcopy(flow["flows"]["stretch"])
     flow["groups"].append({"id": "zz", "label": "Zone", "members": []})
@@ -97,7 +97,7 @@ def test_rules_come_in_flow_order_whatever_order_the_document_lists_the_flows():
     assert [r["id"] for r in flow_rules.compile(flow, targets())] == ids
 
 
-def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_compile_to_an_expression():
+def _conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_compile_to_an_expression():
     nodes = [
         node("zone", "src", key="m_zone"),
         node("victims", "src", key="m_victims"),
@@ -153,7 +153,7 @@ def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_co
     )
 
 
-def test_a_loop_starts_an_action_always_and_an_unconnected_condition_never():
+def _a_loop_starts_an_action_always_and_an_unconnected_condition_never():
     nodes = [
         node("l", "loop", over="stretches", until="end"),
         node("c", "cond", val="yes"),
@@ -167,7 +167,7 @@ def test_a_loop_starts_an_action_always_and_an_unconnected_condition_never():
     assert never["if"] == {"any": []}
 
 
-def test_the_target_of_a_score_action_is_the_input_a_block_links_to_or_one_named_directly():
+def _the_target_of_a_score_action_is_the_input_a_block_links_to_or_one_named_directly():
     flow = reached_no()
     flow["flows"]["stretch"]["nodes"][2]["tgt"] = "b:check"
     (rule,) = flow_rules.compile(flow, targets())
@@ -176,36 +176,35 @@ def test_the_target_of_a_score_action_is_the_input_a_block_links_to_or_one_named
     assert flow_rules.compile(flow, targets())[0]["input"] == "in_exit"
 
 
-@pytest.mark.parametrize(
-    ("change", "says"),
-    [
-        (
-            lambda f: f["blocks"][0].update(kind="checkbox"),
-            "Checkpoint reached is not a Yes/No question with rules",
-        ),
-        (
-            lambda f: f["blocks"][0].update(link={"input": "in_exit"}),
-            "Checkpoint reached is not a Yes/No question with rules",
-        ),
-        (
-            lambda f: f["blocks"][0].update(link={"control": "gone"}),
-            "Checkpoint reached is not a Yes/No question with rules",
-        ),
-        (lambda f: f["flows"]["stretch"]["nodes"][2].update(n="x"), "needs a whole number"),
-        (lambda f: f["flows"]["stretch"]["nodes"][2].update(n=True), "needs a whole number"),
-        (lambda f: f["flows"]["stretch"]["nodes"][2].update(tgt=None), "needs a number to change"),
-        (lambda f: f["blocks"][1].update(link=None), "is not linked to a number"),
-        (
-            lambda f: f["flows"]["stretch"]["nodes"][2].update(scope="always"),
-            "a stretch, a tile or the run",
-        ),
-        (
-            lambda f: f["flows"]["stretch"]["links"].__setitem__(1, {"from": "s", "to": "a"}),
-            "needs a condition",
-        ),
-    ],
-)
-def test_a_flow_that_cannot_be_a_rule_says_why_and_where(change, says):
+A_FLOW_THAT_CANNOT_BE_A_RULE_SAYS_WHY_AND_WHERE_CASES = [
+    (
+        lambda f: f["blocks"][0].update(kind="checkbox"),
+        "Checkpoint reached is not a Yes/No question with rules",
+    ),
+    (
+        lambda f: f["blocks"][0].update(link={"input": "in_exit"}),
+        "Checkpoint reached is not a Yes/No question with rules",
+    ),
+    (
+        lambda f: f["blocks"][0].update(link={"control": "gone"}),
+        "Checkpoint reached is not a Yes/No question with rules",
+    ),
+    (lambda f: f["flows"]["stretch"]["nodes"][2].update(n="x"), "needs a whole number"),
+    (lambda f: f["flows"]["stretch"]["nodes"][2].update(n=True), "needs a whole number"),
+    (lambda f: f["flows"]["stretch"]["nodes"][2].update(tgt=None), "needs a number to change"),
+    (lambda f: f["blocks"][1].update(link=None), "is not linked to a number"),
+    (
+        lambda f: f["flows"]["stretch"]["nodes"][2].update(scope="always"),
+        "a stretch, a tile or the run",
+    ),
+    (
+        lambda f: f["flows"]["stretch"]["links"].__setitem__(1, {"from": "s", "to": "a"}),
+        "needs a condition",
+    ),
+]
+
+
+def _a_flow_that_cannot_be_a_rule_says_why_and_where(change, says):
     flow = reached_no()
     change(flow)
     with pytest.raises(FlowError, match=says) as raised:
@@ -214,7 +213,7 @@ def test_a_flow_that_cannot_be_a_rule_says_why_and_where(change, says):
     assert (raised.value.flow, raised.value.node) == ("stretch", "a")
 
 
-def test_connections_that_come_round_are_refused_but_a_node_two_paths_share_is_not():
+def _connections_that_come_round_are_refused_but_a_node_two_paths_share_is_not():
     nodes = [
         node("a", "act", do="add", tgt="i:in_stretches.lop", n=1),
         node("x", "and"),
@@ -236,7 +235,7 @@ def test_connections_that_come_round_are_refused_but_a_node_two_paths_share_is_n
     }
 
 
-def test_a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep():
+def _a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep():
     nodes = [node("s", "src", key="m_zone"), node("c0", "cond", val="yes")]
     links = [("s", "c0")]
     for i in range(1, 10):  # a chain of nots, nine deep
@@ -285,7 +284,7 @@ def _controls():
     }
 
 
-def test_an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_least_none():
+def _an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_least_none():
     rules = [
         _rule(),
         _rule(id="s", op="set", value=4, **{"if": {"is": {"answer": "reached"}, "value": "yes"}}),
@@ -315,23 +314,22 @@ def test_an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_le
     ]
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"if": {"is": {"answer": "ok"}, "value": "no"}},  # a per-run question on a stretch field
-        {"if": {"all": [{"is": {"answer": "reached"}, "value": "no"}]}},
-        {"if": {"not": {"is": {"answer": "reached"}, "value": "yes"}}},
-        {"if": {"is": {"map": "zone"}, "value": "yes"}},
-        {"if": {"is": {"answer": "gone"}, "value": "no"}},
-        {"scope": "tile"},
-        {"scope": "run"},
-    ],
-)
-def test_a_rule_the_old_code_would_apply_differently_has_no_mirror(change):
+A_RULE_THE_OLD_CODE_WOULD_APPLY_DIFFERENTLY_HAS_NO_MIRROR_CASES = [
+    {"if": {"is": {"answer": "ok"}, "value": "no"}},  # a per-run question on a stretch field
+    {"if": {"all": [{"is": {"answer": "reached"}, "value": "no"}]}},
+    {"if": {"not": {"is": {"answer": "reached"}, "value": "yes"}}},
+    {"if": {"is": {"map": "zone"}, "value": "yes"}},
+    {"if": {"is": {"answer": "gone"}, "value": "no"}},
+    {"scope": "tile"},
+    {"scope": "run"},
+]
+
+
+def _a_rule_the_old_code_would_apply_differently_has_no_mirror(change):
     assert "when" not in flow_rules.mirror_when(_controls(), [_rule(**change)])["reached"]
 
 
-def test_mirror_when_keeps_other_rules_replaces_old_mirrors_and_is_idempotent():
+def _mirror_when_keeps_other_rules_replaces_old_mirrors_and_is_idempotent():
     controls_in = _controls()
     kept = {"is": True, "do": [{"op": "advance"}]}
     stale = {"is": False, "do": [{"op": "add", "input": "x", "n": 9}], "mirror": True}
@@ -344,7 +342,7 @@ def test_mirror_when_keeps_other_rules_replaces_old_mirrors_and_is_idempotent():
     assert flow_rules.mirror_when(once, [])["reached"]["when"] == [kept]  # a removed rule goes
 
 
-def test_a_layout_with_a_rule_and_its_mirror_counts_once_hashes_alike_and_passes_the_check():
+def _a_layout_with_a_rule_and_its_mirror_counts_once_hashes_alike_and_passes_the_check():
     layout = starter(LINE)
     layout["controls"] = flow_rules.mirror_when(_controls() | layout["controls"], [_rule()])
     layout["score_rules"] = [_rule()]
@@ -364,3 +362,27 @@ def test_a_layout_with_a_rule_and_its_mirror_counts_once_hashes_alike_and_passes
     assert [p.code for p in check(layout, LINE) if p.level == MUST] == []
     layout["controls"]["reached"]["when"][0]["do"][0]["input"] = "gone"
     assert [p.code for p in check(layout, LINE) if p.level == MUST] == ["control-target"]
+
+
+def test_the_flows_compile_to_score_rules():
+    _the_line_flow_of_the_template_compiles_to_the_starters_rules_and_its_version()
+    _a_maze_flow_with_screen_actions_only_has_no_score_rules()
+    _rules_come_in_flow_order_whatever_order_the_document_lists_the_flows()
+    _conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_compile_to_an_expression()
+    _a_loop_starts_an_action_always_and_an_unconnected_condition_never()
+    _the_target_of_a_score_action_is_the_input_a_block_links_to_or_one_named_directly()
+
+
+def test_a_flow_that_cannot_be_a_rule_says_why_and_where():
+    for change, says in A_FLOW_THAT_CANNOT_BE_A_RULE_SAYS_WHY_AND_WHERE_CASES:
+        _a_flow_that_cannot_be_a_rule_says_why_and_where(change, says)
+    _connections_that_come_round_are_refused_but_a_node_two_paths_share_is_not()
+    _a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep()
+
+
+def test_the_legacy_when_mirrors_only_what_the_old_code_applies_alike():
+    _an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_least_none()
+    for change in A_RULE_THE_OLD_CODE_WOULD_APPLY_DIFFERENTLY_HAS_NO_MIRROR_CASES:
+        _a_rule_the_old_code_would_apply_differently_has_no_mirror(change)
+    _mirror_when_keeps_other_rules_replaces_old_mirrors_and_is_idempotent()
+    _a_layout_with_a_rule_and_its_mirror_counts_once_hashes_alike_and_passes_the_check()

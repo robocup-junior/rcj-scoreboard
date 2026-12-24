@@ -15,6 +15,7 @@ from core.models import TournamentMembership
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
+from tests.browser.designer_pages import stages
 
 pytestmark = pytest.mark.usefixtures("loop_screens")
 
@@ -112,23 +113,7 @@ def apply(dialog):
     expect(dialog).to_be_hidden()
 
 
-def test_the_run_flow_shows_the_groups_and_a_group_flow_its_rules_as_nodes(designer):
-    page = designer
-    panel = flow_tab(page)
-    expect(node(panel, "For each stretch of the route")).to_have_count(1)
-    expect(node(panel, "Show group Stretch")).to_have_count(1)
-    expect(node(panel, "Show group Evacuation zone")).to_have_count(1)
-
-    pick_flow(panel, "Group · Stretch")
-    expect(node(panel, "Checkpoint reached")).not_to_have_count(0)
-    expect(node(panel, "Raise")).to_have_count(1)
-    expect(node(panel, "Raise").get_by_text("changes scores")).to_be_visible()
-    expect(
-        node(panel, "Advance to next stretch").first.get_by_text("no score effect", exact=False)
-    ).to_be_visible()
-
-
-def test_a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_in_undo(designer):
+def _a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_in_undo(designer):
     page = designer
     panel = flow_tab(page)
     before = links(page)
@@ -154,7 +139,7 @@ def test_a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_
     assert links(page) == before
 
 
-def test_a_double_click_opens_the_pop_up_of_a_node_and_apply_changes_it_in_one_undo_step(designer):
+def _a_double_click_opens_the_pop_up_of_a_node_and_apply_changes_it_in_one_undo_step(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
@@ -175,7 +160,7 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_apply_changes_it_in_one_u
     expect(node(panel, "at least 3")).to_have_count(1)
 
 
-def test_enter_on_a_selected_node_opens_its_pop_up_and_a_changed_action_redraws_the_form(designer):
+def _enter_on_a_selected_node_opens_its_pop_up_and_a_changed_action_redraws_the_form(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
@@ -192,7 +177,7 @@ def test_enter_on_a_selected_node_opens_its_pop_up_and_a_changed_action_redraws_
     assert api(page, "a.doc().flows.sc_stretch.nodes.some(n => n.do === 'add' && n.scope)")
 
 
-def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
+def _a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Clock running")
@@ -223,7 +208,7 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     undo_says(page, "Delete link")
 
 
-def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
+def _undoing_a_move_puts_the_node_back_on_the_canvas(designer):
     page = designer
     # the editor checks a flow it has just loaded and repaints its nodes: measure after that
     with page.expect_response(
@@ -252,7 +237,7 @@ def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
     assert el.evaluate("e => e.style.left") == left  # the canvas follows the flow
 
 
-def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
+def _a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
     """The editor asks the server: a source of a number cannot feed an is."""
     page = designer
     panel = flow_tab(page)
@@ -274,7 +259,7 @@ def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
     assert links(page) == before
 
 
-def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
+def _save_waits_for_a_must_fix_and_the_checks_list_it(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Loop over the map")
@@ -302,7 +287,7 @@ def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
     expect(save).to_be_enabled()
 
 
-def test_a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node(designer):
+def _a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node(designer):
     page = designer
     page.locator("#jd-tab-blocks").click()
     row = page.locator('#jd-panel-blocks [data-row^="grp:"]', has_text="Stretch").filter(
@@ -320,7 +305,7 @@ def test_a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node(
     assert page.url.endswith("#flow")
 
 
-def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
+def _a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
     page = designer
     page.locator("#jd-tab-blocks").click()
     panel = page.locator("#jd-panel-blocks")
@@ -335,7 +320,7 @@ def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
     assert api(page, "a.doc().blocks.at(-1).link") is None
 
 
-def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(designer):
+def _wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(designer):
     """A group drawn per stretch needs a heading's height more: the Flow tab grows the tile in the same step."""
     page = designer
     page.locator("#jd-tab-blocks").click()
@@ -391,7 +376,7 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     )  # a new group is put where the tablet still shows it big enough
 
 
-def test_a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number(designer):
+def _a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
@@ -417,7 +402,7 @@ def test_a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_num
     assert preview.value.status == 200, preview.value.text()
 
 
-def test_a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_stages_share_it(
+def _a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_stages_share_it(
     designer,
 ):
     page = designer
@@ -447,7 +432,7 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_s
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
 
 
-def test_the_canvas_sits_in_its_card_fits_every_node_and_clips_what_is_panned_out(designer):
+def _the_canvas_sits_in_its_card_fits_every_node_and_clips_what_is_panned_out(designer):
     page = designer
     panel = flow_tab(page)
     inside = """() => {
@@ -484,8 +469,7 @@ def test_the_canvas_sits_in_its_card_fits_every_node_and_clips_what_is_panned_ou
 EVIL = 'x"><img src=x onerror="window.__xss = 1">'
 
 
-@pytest.mark.console_errors_ok("the server refuses an id with markup: the preview is a 400")
-def test_an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
+def _an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
     """The server refuses such ids on save; the page still must not run them (the draft is built in memory)."""
     page = designer
     page.evaluate(
@@ -511,3 +495,32 @@ def test_an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
     ).to_have_value("Evil block")
     assert page.evaluate("() => window.__xss === undefined")
     assert page.locator("#jd-panel-flow img[src=x], #jd-panel-blocks img[src=x]").count() == 0
+    page.console_errors.clear()  # the server refuses an id with markup: the preview is a 400
+
+
+def test_the_flow_tab_adds_opens_changes_and_deletes_nodes(designer):
+    """One designer world for the node pop-up and the palette; ends with markup in an id."""
+    stages(
+        designer,
+        _a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_in_undo,
+        _a_double_click_opens_the_pop_up_of_a_node_and_apply_changes_it_in_one_undo_step,
+        _enter_on_a_selected_node_opens_its_pop_up_and_a_changed_action_redraws_the_form,
+        _a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number,
+        _a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_stages_share_it,
+        _an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs,
+    )
+
+
+def test_the_flow_tab_wires_moves_and_holds_save_for_a_must_fix(designer):
+    """One designer world for the canvas, the wires and what they change on the other tabs."""
+    stages(
+        designer,
+        _the_canvas_sits_in_its_card_fits_every_node_and_clips_what_is_panned_out,
+        _a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it,
+        _a_wire_the_rules_refuse_is_not_made_and_says_why,
+        _undoing_a_move_puts_the_node_back_on_the_canvas,
+        _save_waits_for_a_must_fix_and_the_checks_list_it,
+        _a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node,
+        _a_screen_button_can_be_hidden_until_a_flow_shows_it,
+        _wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted,
+    )

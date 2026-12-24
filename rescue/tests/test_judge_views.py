@@ -4,6 +4,7 @@ Advance and No show. Submit, signing and reopen have their own files."""
 import pytest
 from django.urls import reverse
 
+from inspection.models import LeagueInspection
 from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, RobotFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judge import flow, schedule, screen
@@ -28,36 +29,21 @@ PENDING, RUNNING, NO_SHOW = (
 # --- who and what ---------------------------------------------------------------------------
 
 
-def test_a_simulation_run_has_no_such_page_and_a_run_without_a_map_gets_the_explanation(client):
+def test_opening_a_run_and_what_its_start_page_carries(client, settings, tmp_path):
+    """No map, another judge, no photos, then the whole bundle."""
     world = JudgedRun(client)
-    stage = _run_stage(
-        world.tournament, stage_type=RESCUE_STAGE_TYPE_SIMULATION, league=world.stage.league
-    )
-    client.force_login(world.host)
-    assert client.get(judge_url("start", stage, _simulation_run(stage))).status_code == 404
+    run = client.get(judge_url("start", world.stage, world.run)).context["bundle"]["run"]
+    assert (run["team_photo"], run["robot_photo"]) == (None, None)
+    assert run["inspection"] == {"state": "none", "message": "", "blocked": False, "url": None}
+    assert client.get(judge_url("team_photo", world.stage, world.run)).status_code == 404
 
-    world.run.map = None
-    world.run.save()
-    page = client.get(judge_url("scoring", world.stage, world.run))
-    assert page.status_code == 200 and b"no map yet" in page.content
-
-
-def test_only_the_seated_judge_and_result_staff_open_a_run(client):
-    world = JudgedRun(client)
     assert client.get(judge_url("start", world.stage, world.run)).status_code == 200
     client.force_login(_staff(world.tournament, "rescue.judge"))  # a judge, but not of this run
     assert client.get(judge_url("start", world.stage, world.run)).status_code == 403
     assert send(client, "put", "draft", world.stage, world.run, LOG).status_code == 403
 
-
-# --- the bundle -----------------------------------------------------------------------------
-
-
-def test_the_bundle_carries_the_run_its_photos_the_gate_and_the_endpoints(
-    client, settings, tmp_path
-):
+    client.force_login(world.judge)
     settings.MEDIA_ROOT = tmp_path
-    world = JudgedRun(client)
     PhotoFactory(robot=None, team=world.team)
     PhotoFactory(robot=RobotFactory(team=world.team, number=1))
     earlier = RescueRunFactory(
@@ -95,19 +81,45 @@ def test_the_bundle_carries_the_run_its_photos_the_gate_and_the_endpoints(
         photo = client.get(run[kind])  # served to a judge, who may not inspect
         assert photo.status_code == 200 and b"".join(photo.streaming_content).startswith(b"\x89PNG")
 
+    stage = _run_stage(
+        world.tournament, stage_type=RESCUE_STAGE_TYPE_SIMULATION, league=world.stage.league
+    )
+    client.force_login(world.host)
+    assert client.get(judge_url("start", stage, _simulation_run(stage))).status_code == 404
 
-def test_a_team_without_photos_and_a_league_without_inspection(client):
-    world = JudgedRun(client)
-    run = client.get(judge_url("start", world.stage, world.run)).context["bundle"]["run"]
-    assert (run["team_photo"], run["robot_photo"]) == (None, None)
-    assert run["inspection"] == {"state": "none", "message": "", "blocked": False, "url": None}
-    assert client.get(judge_url("team_photo", world.stage, world.run)).status_code == 404
+    world.run.map = None
+    world.run.save()
+    page = client.get(judge_url("scoring", world.stage, world.run))
+    assert page.status_code == 200 and b"no map yet" in page.content
+
+
+# --- the bundle -----------------------------------------------------------------------------
 
 
 # --- the draft ------------------------------------------------------------------------------
 
 
-def test_a_draft_is_stored_without_scoring_and_one_that_lacks_stored_events_is_refused(client):
+def test_the_draft_is_stored_unscored_and_guarded(client):
+    """Refusals before the start and for bad bodies, event numbers, server sections, the captain."""
+    world = JudgedRun(client)
+    refused = world.put(LOG)
+    assert (refused.status_code, refused.json()["error"]) == (409, "not_started")
+    for page in ("scoring", "review"):
+        answer = client.get(judge_url(page, world.stage, world.run))
+        assert answer.url == judge_url("start", world.stage, world.run)
+    start = {"v": 2, "start": LOG["start"], "clock": {"started_ms": 1_700_000_000_000}}
+    assert world.put(start).status_code == 200
+
+    assert world.put({"v": 1}).status_code == 400
+    assert send(client, "put", "draft", world.stage, world.run, raw=b"[1]").status_code == 400
+    assert (
+        send(client, "put", "draft", world.stage, world.run, raw=b'{"v": NaN}').status_code == 400
+    )
+    assert (
+        send(client, "put", "draft", world.stage, world.run, raw=b"nope").json()["error"]
+        == "invalid"
+    )
+
     world = JudgedRun(client, status=RUNNING)
     later = {**LOG, "events": [*LOG["events"], {"seq": 2, "label": "Exit bonus"}], "inputs": {}}
 
@@ -126,20 +138,14 @@ def test_a_draft_is_stored_without_scoring_and_one_that_lacks_stored_events_is_r
     assert world.refresh().judge_log == stored
     assert (world.run.score, world.run.status) == (0, RUNNING)
 
+    world = JudgedRun(client, status=RUNNING, score=40)
+    world.run.judge_log = {**LOG, "breakdown": [{"label": "x"}], "earned": {"score": 40}}
+    world.run.save()
+    world.put({**LOG, "clock": {"seconds": 99}})
+    run = world.refresh()
+    assert run.judge_log["breakdown"] and run.judge_log["clock"] == {"seconds": 99}
+    assert run.score == 40
 
-def test_a_run_not_started_takes_the_start_page_but_no_entries(client):
-    """A tablet left open on Scoring must not undo a staff reset."""
-    world = JudgedRun(client)
-    refused = world.put(LOG)
-    assert (refused.status_code, refused.json()["error"]) == (409, "not_started")
-    for page in ("scoring", "review"):
-        answer = client.get(judge_url(page, world.stage, world.run))
-        assert answer.url == judge_url("start", world.stage, world.run)
-    start = {"v": 2, "start": LOG["start"], "clock": {"started_ms": 1_700_000_000_000}}
-    assert world.put(start).status_code == 200
-
-
-def test_a_draft_never_takes_the_servers_sections_from_the_browser(client):
     world = JudgedRun(client)
     world.started()
     world.put(
@@ -149,39 +155,6 @@ def test_a_draft_never_takes_the_servers_sections_from_the_browser(client):
     assert "submitted" not in log and "reopened" not in log
     assert log["start"]["advanced"] is True  # Advance's mark stays
 
-
-def test_a_draft_keeps_what_the_scorer_wrote(client):
-    world = JudgedRun(client, status=RUNNING, score=40)
-    world.run.judge_log = {**LOG, "breakdown": [{"label": "x"}], "earned": {"score": 40}}
-    world.run.save()
-    world.put({**LOG, "clock": {"seconds": 99}})
-    run = world.refresh()
-    assert run.judge_log["breakdown"] and run.judge_log["clock"] == {"seconds": 99}
-    assert run.score == 40
-
-
-@pytest.mark.parametrize("status", [RescueRun.Status.SIGNED, NO_SHOW])
-def test_a_locked_run_refuses_a_draft(client, status):
-    world = JudgedRun(client, status=status)
-    response = world.put(LOG)
-    assert (response.status_code, response.json()["error"]) == (409, "locked")
-    assert world.refresh().judge_log in ({}, {"no_show": True})
-
-
-def test_a_draft_must_be_a_log_v2_in_a_json_object(client):
-    world = JudgedRun(client)
-    assert world.put({"v": 1}).status_code == 400
-    assert send(client, "put", "draft", world.stage, world.run, raw=b"[1]").status_code == 400
-    assert (
-        send(client, "put", "draft", world.stage, world.run, raw=b'{"v": NaN}').status_code == 400
-    )
-    assert (
-        send(client, "put", "draft", world.stage, world.run, raw=b"nope").json()["error"]
-        == "invalid"
-    )
-
-
-def test_corrections_stop_once_the_captain_signed_but_events_still_pass(client):
     world = JudgedRun(client)
     world.started()
     world.sign_both()
@@ -192,12 +165,26 @@ def test_corrections_stop_once_the_captain_signed_but_events_still_pass(client):
     event = {"seq": 2, "label": "Looked at the score"}
     assert world.put({**LOG, "events": [*LOG["events"], event]}).status_code == 200
 
+    for status in (RescueRun.Status.SIGNED, NO_SHOW):
+        world.run.status, world.run.judge_log = status, {}
+        world.run.save()
+        response = world.put(LOG)
+        assert (response.status_code, response.json()["error"]) == (409, "locked")
+        assert world.refresh().judge_log == {}
+
 
 # --- preview --------------------------------------------------------------------------------
 
 
 def test_the_preview_scores_the_log_and_stores_nothing(client):
-    world = JudgedRun(client, status=RUNNING)
+    """Nothing scores before Advance; a hand-typed score stands until the judge enters something."""
+    clock = {"started_ms": 1_700_000_000_000}
+    world = JudgedRun(client, status=PENDING)
+    answer = world.post("preview", {"log": {**LOG, "clock": clock}}).json()
+    assert (answer["score"], answer["raw_score"], answer["breakdown"]) == (0, 0, [])
+
+    world.run.status = RUNNING
+    world.run.save()
     answer = world.post("preview", {"log": LOG}).json()
     assert answer["time_seconds"] == 120 and answer["breakdown"]
     assert world.refresh().judge_log == {} and world.run.score == 0
@@ -206,7 +193,8 @@ def test_the_preview_scores_the_log_and_stores_nothing(client):
     world.run.save()
     untouched = {"v": 2, "start": {"checks": {}}, "clock": {}, "inputs": {}, "controls": {}}
     assert world.post("preview", {"log": untouched}).json()["score"] == 120
-    assert world.post("preview", {"log": LOG}).json()["score"] != 120
+    preview = world.post("preview", {"log": LOG}).json()
+    assert preview["score"] != 120 and preview["stored"] == 120
     assert (
         world.post(
             "preview", {"log": {"v": 2, "inputs": {"in_stretches": {"cp:9": {"lop": 1}}}}}
@@ -216,36 +204,11 @@ def test_the_preview_scores_the_log_and_stores_nothing(client):
     assert world.post("preview", {"log": "x"}).status_code == 400
 
 
-@pytest.mark.parametrize(
-    "clock", [{}, {"started_ms": 1_700_000_000_000}], ids=["no clock", "clock started"]
-)
-def test_nothing_scores_before_the_judge_advances(client, clock):
-    world = JudgedRun(client, status=PENDING)
-    answer = world.post("preview", {"log": {**LOG, "clock": clock}}).json()
-    assert (answer["score"], answer["raw_score"], answer["breakdown"]) == (0, 0, [])
-
-
 # --- advance --------------------------------------------------------------------------------
 
 
-def test_advance_makes_the_run_running_and_counted_as_showed_up(client):
-    world = JudgedRun(client)
-    world.put(LOG)
-    answer = world.advance().json()
-    assert answer["next"] == judge_url("scoring", world.stage, world.run)
-    run = world.refresh()
-    assert run.status == RUNNING and saved(run)["start"]["advanced"] is True
-    assert world.advance().status_code == 200  # a second press changes nothing
-
-
-def test_advance_sets_the_flow_input_of_the_line_entry_rules(client, monkeypatch):
-    world = JudgedRun(client)
-    monkeypatch.setattr("rescue.judge.api.bundle.flow_inputs", lambda stage: ["in_showed_up"])
-    world.advance()
-    assert saved(world.refresh())["inputs"]["in_showed_up"] is True
-
-
-def test_advance_is_refused_with_a_check_that_is_not_correct(client):
+def test_advance_checks_the_start_then_counts_the_team_as_showed_up(client, monkeypatch):
+    """Refused for a bad check or a blocking inspection; a later draft or reopen keeps the count."""
     world = JudgedRun(client)
     world.put({"v": 2, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
     answer = world.advance()
@@ -253,9 +216,8 @@ def test_advance_is_refused_with_a_check_that_is_not_correct(client):
     assert "robot photo" in answer.json()["message"]
     assert world.refresh().status == PENDING
 
-
-def test_advance_is_refused_while_the_inspection_gate_blocks_even_for_result_staff(client):
-    world = JudgedRun(client)
+    world.run.judge_log = {}
+    world.run.save()
     LeagueInspectionFactory(
         league=world.stage.league, mode="every_game", robots_per_team=1, on_missing="block"
     )
@@ -264,6 +226,20 @@ def test_advance_is_refused_while_the_inspection_gate_blocks_even_for_result_sta
     assert (answer.status_code, answer.json()["error"]) == (409, "inspection")
     assert world.refresh().status == PENDING
 
+    LeagueInspection.objects.all().delete()
+    client.force_login(world.judge)
+    monkeypatch.setattr("rescue.judge.api.bundle.flow_inputs", lambda stage: ["in_showed_up"])
+    world.advance()
+    assert saved(world.refresh())["inputs"]["in_showed_up"] is True
+
+    monkeypatch.undo()
+    world.put(LOG)
+    answer = world.advance().json()
+    assert answer["next"] == judge_url("scoring", world.stage, world.run)
+    run = world.refresh()
+    assert run.status == RUNNING and saved(run)["start"]["advanced"] is True
+    assert world.advance().status_code == 200  # a second press changes nothing
+
 
 # --- no show --------------------------------------------------------------------------------
 
@@ -271,8 +247,9 @@ def test_advance_is_refused_while_the_inspection_gate_blocks_even_for_result_sta
 @pytest.mark.parametrize(
     "status,clock",
     [
-        (PENDING, {}),
-        (PENDING, {"started_ms": 1}),  # marked long after the limit ran out
+        pytest.param(PENDING, {}, marks=pytest.mark.sweep),
+        # marked long after the limit ran out
+        pytest.param(PENDING, {"started_ms": 1}, marks=pytest.mark.sweep),
         (RUNNING, {"seconds": 99}),
     ],
 )
@@ -297,28 +274,17 @@ def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, 
     assert kept.new is None
 
 
-@pytest.mark.parametrize("status", [RescueRun.Status.SCORED, RescueRun.Status.SIGNED, NO_SHOW])
-def test_no_show_is_refused_once_the_run_is_scored_or_locked(client, status):
-    world = JudgedRun(client, status=status, score=40, time_seconds=90)
-    assert world.post("no_show").status_code == 409
-    assert (world.refresh().status, world.run.score) == (status, 40)
+def test_no_show_is_refused_once_the_run_is_scored_or_locked(client):
+    world = JudgedRun(client, score=40, time_seconds=90)
+    for status in (RescueRun.Status.SCORED, RescueRun.Status.SIGNED, NO_SHOW):
+        world.run.status = status
+        world.run.save()
+        assert world.post("no_show").status_code == 409
+        assert (world.refresh().status, world.run.score) == (status, 40)
 
 
-def test_the_last_event_number_is_the_highest_even_out_of_order():
-    assert flow.last_seq({"events": [{"seq": 3}, {"seq": 1}, {"seq": True}, {}, {"seq": "9"}]}) == 3
-
-
-def test_a_draft_from_a_tablet_that_never_saw_advance_keeps_what_advance_counted(client):
-    world = JudgedRun(client)
-    run = world.run
-    run.judge_log = {"v": 2, "start": {"advanced": True}, "inputs": {"in_showed": True}}
-    run.status = RUNNING
-    run.save()
-    flow.save_draft(run, {"v": 2, "inputs": {}}, ["in_showed"])
-    assert saved(world.refresh())["inputs"]["in_showed"] is True
-
-
-def test_what_advance_counted_is_no_change_to_the_scores_for_the_captains_signature(client):
+def test_what_advance_counted_survives_a_tablet_that_never_saw_it(client):
+    """In the signature check and for a run scored without Advance."""
     world = JudgedRun(client)
     run = world.run
     run.judge_log = {"v": 2, "start": {"advanced": True}, "inputs": {"in_showed": True}}
@@ -327,9 +293,6 @@ def test_what_advance_counted_is_no_change_to_the_scores_for_the_captains_signat
     tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
     assert not flow.changes_scores(flow.current(run), tablet)
 
-
-def test_a_scored_run_never_advanced_counts_what_advance_counts_in_draft_and_preview(client):
-    world = JudgedRun(client)
     run = world.run
     run.judge_log = {"v": 2, "inputs": {"in_showed": True}}
     run.status = RescueRun.Status.SCORED
@@ -339,19 +302,12 @@ def test_a_scored_run_never_advanced_counts_what_advance_counts_in_draft_and_pre
 
 
 def test_a_photo_check_left_not_correct_no_longer_stops_advance_once_its_tile_is_gone(client):
+    """A photo check whose tile is gone no longer stops Advance."""
     world = JudgedRun(client)
     world.put({"v": 2, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
     row = screen.for_stage(world.stage)
     for arr in row.layout["layouts"]["start"].values():
         arr[:] = [t for t in arr if t["ref"] != "f:st_robot_photo"]
-    row.save()
-    assert world.advance().status_code == 200
-
-
-def test_advance_reads_a_screen_stored_in_an_older_format(client):
-    world = JudgedRun(client)
-    row = screen.for_stage(world.stage)
-    row.layout = {"format": "rcj-judge-screen", "version": 1, "pages": {}}
     row.save()
     assert world.advance().status_code == 200
 

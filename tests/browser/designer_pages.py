@@ -104,3 +104,22 @@ def draft(page, refs):
             .filter(t => refs.includes(t.ref)).map(t => [t.ref, [t.x, t.y, t.w, t.h]]))""",
         refs,
     )
+
+
+def fresh(page):
+    """The designer loaded again as it was first opened: unsaved changes and what the browser kept are dropped."""
+    if not getattr(page, "_leaves", False):
+        page.on("dialog", lambda d: d.accept())  # "leave with unsaved changes?"
+        page._leaves = True
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    page.goto(page.url.split("#")[0])
+    getattr(page, "pending", set()).clear()  # the left page's requests never report back
+    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
+
+
+def stages(page, *steps):
+    """Runs each step of a page's one flow test on the designer as first opened."""
+    for i, step in enumerate(steps):
+        if i:
+            fresh(page)
+        step(page)

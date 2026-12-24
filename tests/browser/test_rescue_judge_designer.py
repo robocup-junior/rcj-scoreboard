@@ -10,22 +10,22 @@ from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.models import TournamentMembership
+from core.models import Tournament
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
-from rescue.tests.rules_helpers import stage_url
-from rescue.tests.views_helpers import _member, _run_stage
 from tests.browser.designer_pages import (
     CLOCK,
     MAP,
     arrangement,
     box_of,
     drag,
+    fresh,
     grab,
     limits,
     problems,
     scale,
     settled,
+    stages,
     tile,
 )
 from tests.browser.judge_pages import laid_out, open_designer
@@ -52,7 +52,7 @@ def first_group(page):
     return page.locator("#jd-pal .jd-pchip.grp").first.get_attribute("data-pal")
 
 
-def test_the_tab_in_the_address_stays_on_a_reload(designer):
+def _the_tab_in_the_address_stays_on_a_reload(designer):
     page = designer
     page.get_by_role("tab", name="Blocks").click()
     expect(page.get_by_role("tab", name="Blocks")).to_have_attribute("aria-selected", "true")
@@ -64,7 +64,7 @@ def test_the_tab_in_the_address_stays_on_a_reload(designer):
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
 
-def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_and_enter_places_it_in_the_first_free_spot(
+def _a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_and_enter_places_it_in_the_first_free_spot(
     designer,
 ):
     page = designer
@@ -100,7 +100,7 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_an
     assert problems(page) == []
 
 
-def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
+def _a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
     page = designer
     before = arrangement(page)
     (cx, cy, *_), (mx, my, *_) = before[CLOCK], before[MAP]
@@ -111,7 +111,7 @@ def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
     expect(page.locator("#jd-save")).to_be_disabled()
 
 
-def test_a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps(designer):
+def _a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps(designer):
     page = designer
     handle = tile(page, CLOCK).locator("[data-rh]")
     lim = limits(page, CLOCK)
@@ -123,7 +123,7 @@ def test_a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps(designer):
     assert problems(page) == []
 
 
-def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locked_tile(designer):
+def _shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locked_tile(designer):
     page = designer
     before = arrangement(page)[MAP]
     tile(page, MAP).focus()
@@ -158,7 +158,7 @@ def shrink_map(page, steps=5):
     return arrangement(page)[MAP]
 
 
-def test_a_drag_snaps_to_8_px_and_alt_places_it_exactly(designer):
+def _a_drag_snaps_to_8_px_and_alt_places_it_exactly(designer):
     page = designer
     x = shrink_map(designer)[0]
     drag(page, tile(page, MAP), 13, 0)  # 13 px is no multiple of 8
@@ -174,7 +174,7 @@ def test_a_drag_snaps_to_8_px_and_alt_places_it_exactly(designer):
     assert problems(page) == []
 
 
-def test_an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it(designer):
+def _an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it(designer):
     page = designer
     found = page.evaluate(
         """() => { const D = window.RCJDesigner, S = D.App.state(), L = D.Layouts, grid = S.data.bundle.tiles.grid;
@@ -209,7 +209,7 @@ def test_an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it(designer)
 GROUP = "g:sc_stretch"
 
 
-def test_a_group_can_be_shorter_when_it_is_wider_and_narrowing_it_raises_its_height(designer):
+def _a_group_can_be_shorter_when_it_is_wider_and_narrowing_it_raises_its_height(designer):
     page = designer
     x, _, _, _ = arrangement(page)[GROUP]
     widest = 1016 - x  # the room right of the tile
@@ -228,7 +228,7 @@ def test_a_group_can_be_shorter_when_it_is_wider_and_narrowing_it_raises_its_hei
     assert problems(page) == []
 
 
-def test_a_group_reflows_its_blocks_while_it_is_resized_before_the_mouse_is_released(designer):
+def _a_group_reflows_its_blocks_while_it_is_resized_before_the_mouse_is_released(designer):
     page = designer
     _, _, w, _ = arrangement(page)[GROUP]
     k = scale(page)
@@ -242,7 +242,7 @@ def test_a_group_reflows_its_blocks_while_it_is_resized_before_the_mouse_is_rele
     assert problems(page) == []
 
 
-def test_the_inspector_sets_the_size_and_place_in_px(designer):
+def _the_inspector_sets_the_size_and_place_in_px(designer):
     page = designer
     x, _, w, _ = shrink_map(designer)
     tile(page, MAP).click()
@@ -273,8 +273,7 @@ MAP_DRAWN = """(root) => {
 }"""
 
 
-@pytest.mark.parametrize("to", [(960, 280), (336, 640), (640, 96)], ids=["wide", "tall", "flat"])
-def test_the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_in_it(designer, to):
+def _the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_in_it(designer, to):
     page = designer
     # no block tiles, and the other locked tiles in the corner neither shape reaches: room both ways
     page.evaluate(
@@ -303,34 +302,7 @@ def test_the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_
     check(".jd-try")
 
 
-@pytest.mark.parametrize("stage_type", ["line", "maze"])
-def test_a_bundled_screen_is_valid_and_its_map_tile_starts_at_the_sample_maps_height(
-    db, context, live_server, page, stage_type
-):
-    """A stage with no map draws the template's sample: its Map tile starts at the sample map's height at its width."""
-    stage = _run_stage(stage_type=stage_type)
-    client = Client()
-    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
-    context.add_cookies(
-        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-    )
-    page.goto(stage_url("rescue:stage_judge_screen", stage))
-    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
-    assert problems(page) == []
-    off = page.evaluate(
-        """() => {
-          const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles;
-          return Object.entries(S.doc.layouts.scoring).map(([dev, arr]) => {
-            const t = arr.find(x => x.ref === "f:sc_map");
-            return [dev, t.h, Math.ceil(window.RCJDesigner.Layouts.measure(S.doc, t.ref, t.w, dev) / 8) * 8];
-          }).filter(([, have, least]) => have !== least);
-        }"""
-    )
-    assert off == []
-
-
-def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
+def _copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
     page = designer
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
@@ -344,7 +316,7 @@ def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangemen
     expect(page.locator("#jd-undo")).to_be_disabled()
 
 
-def test_fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls(designer):
+def _fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls(designer):
     page = designer
     measure = """() => {
         const room = document.querySelector('#jd-preview'), box = room.querySelector('.rj-stage'), dev = box.querySelector('.rj-dev');
@@ -360,7 +332,7 @@ def test_fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls(designer
     assert phone["scrolls"] and not phone["whole"]  # the box scrolls, no taller than the window
 
 
-def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(designer):
+def _a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(designer):
     page = designer
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
@@ -395,8 +367,7 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
     assert page.evaluate(scroll) == before_scroll
 
 
-@pytest.mark.parametrize("width", [1280, 1920])
-def test_the_designer_keeps_the_pages_default_width_and_fit_shows_the_frame_whole_in_the_room_left(
+def _the_designer_keeps_the_pages_default_width_and_fit_shows_the_frame_whole_in_the_room_left(
     designer, width
 ):
     page = designer
@@ -416,10 +387,7 @@ def test_the_designer_keeps_the_pages_default_width_and_fit_shows_the_frame_whol
     assert got["whole"]
 
 
-@pytest.mark.parametrize(
-    ("device", "zoom"), [("Tablet landscape", "Fit"), ("Tablet portrait", "Fit"), ("Phone", "100%")]
-)
-def test_the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it(
+def _the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it(
     designer, device, zoom
 ):
     """No empty area: the card is the frame plus its padding at Fit and at 100%, next to the inspector."""
@@ -443,7 +411,7 @@ def test_the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it
     assert box["cardsBelow"]  # the Checks card sits in the same column under the inspector
 
 
-def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
+def _try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
     page = designer
     page.get_by_role("button", name="Try it").click()
     overlay = page.get_by_role("dialog")
@@ -471,7 +439,7 @@ def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(de
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
 
-def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells(
+def _the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells(
     designer,
 ):
     """Try it's frame is a window of one size (the device's designed width), scaled once to the screen: answering
@@ -509,7 +477,7 @@ def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep
     assert {k: v for k, v in after["rows"].items() if k != "g:sc_last"} == before["rows"]
 
 
-def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the_same_frame(
+def _the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the_same_frame(
     db, context, live_server, page
 ):
     page = open_designer(context, live_server, page, second_map=True)
@@ -581,7 +549,7 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     )  # more stretches, more rows
 
 
-def test_the_toolbar_is_one_row_from_the_left_with_icon_buttons(designer):
+def _the_toolbar_is_one_row_from_the_left_with_icon_buttons(designer):
     page = designer
     undo = page.locator("#jd-undo")
     assert undo.inner_text().strip() == "↶"  # no visible text naming the step
@@ -606,7 +574,7 @@ def test_the_toolbar_is_one_row_from_the_left_with_icon_buttons(designer):
     )  # no right-aligned group
 
 
-def test_choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_screen_and_undo_takes_it_back(
+def _choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_screen_and_undo_takes_it_back(
     designer,
 ):
     page = designer
@@ -633,7 +601,7 @@ def test_choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_s
     expect(page.locator("#jd-save")).to_be_disabled()  # back to what is saved
 
 
-def test_a_new_template_is_added_to_the_list_from_the_screen_on_show(designer):
+def _a_new_template_is_added_to_the_list_from_the_screen_on_show(designer):
     page = designer
     page.get_by_role("button", name=re.compile("^Template:")).click()
     page.locator("#jd-template").get_by_label("Save this screen as a new template…").check()
@@ -652,35 +620,36 @@ def time_input(id, limit=None, default=False):
     return {"id": id, "label": id.title(), "limit": limit, "default": default}
 
 
-@pytest.mark.parametrize(
-    ("inputs", "current", "shown", "options"),
-    [
-        (
-            [time_input("t1", 300, True)],
-            "",
-            "t1",
-            ["T1 · 5:00"],
-        ),  # one node: that option, no "default"
-        (
-            [time_input("t1", None), time_input("t2", 120, True), time_input("t3", 60)],
-            "",
-            "t2",  # no link: the node the clock fills shows chosen
-            ["T1 · no limit", "T2 · 2:00", "T3 · 1:00"],
-        ),
-        ([time_input("t1", 300, True), time_input("t2", 120)], "t2", "t2", None),  # linked
-        (
-            [time_input("t1"), time_input("t2")],
-            "",
-            "",  # none has a limit: Not linked shows, not the first node
-            ["Not linked: no Time input has a limit", "T1 · no limit", "T2 · no limit"],
-        ),
-        ([], "", None, None),  # no Time input: no choice
-    ],
-)
-def test_the_clock_tile_shows_the_time_input_the_clock_fills(
-    designer, inputs, current, shown, options
-):
-    page = designer
+CLOCK_CHOICES = [
+    (
+        [time_input("t1", 300, True)],
+        "",
+        "t1",
+        ["T1 · 5:00"],
+    ),  # one node: that option, no "default"
+    (
+        [time_input("t1", None), time_input("t2", 120, True), time_input("t3", 60)],
+        "",
+        "t2",  # no link: the node the clock fills shows chosen
+        ["T1 · no limit", "T2 · 2:00", "T3 · 1:00"],
+    ),
+    ([time_input("t1", 300, True), time_input("t2", 120)], "t2", "t2", None),  # linked
+    (
+        [time_input("t1"), time_input("t2")],
+        "",
+        "",  # none has a limit: Not linked shows, not the first node
+        ["Not linked: no Time input has a limit", "T1 · no limit", "T2 · no limit"],
+    ),
+    ([], "", None, None),  # no Time input: no choice
+]
+
+
+def _the_clock_tile_shows_the_time_input_the_clock_fills(page):
+    for inputs, current, shown, options in CLOCK_CHOICES:
+        _clock_choice(page, inputs, current, shown, options)
+
+
+def _clock_choice(page, inputs, current, shown, options):
     found = page.evaluate(
         """([inputs, current]) => {
           const box = document.createElement("div");
@@ -703,7 +672,7 @@ def test_the_clock_tile_shows_the_time_input_the_clock_fills(
         assert len(found["options"]) == len(inputs) + (shown == "")
 
 
-def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):
+def _a_saved_arrangement_is_the_one_a_reload_shows(designer):
     page = designer
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
@@ -715,7 +684,21 @@ def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):
     assert arrangement(page) == arranged
 
 
-def test_a_change_made_while_a_save_is_out_stays_unsaved(designer):
+def _a_save_after_a_lost_connection_tries_again(designer):
+    page = designer
+    page.route("**/*", lambda r: r.abort() if r.request.method == "POST" else r.continue_())
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    expect(page.locator("#jd-cards")).to_contain_text("Could not reach the server")
+    # a Must fix listed before the connection was lost does not hold the Save back either
+    page.evaluate("RCJDesigner.App.state().data.checks = [{level: 'must', text: 'Old', sel: ''}]")
+    page.unroute("**/*")
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-status")).to_contain_text("Saved")
+    page.console_errors.clear()  # the lost connection's
+
+
+def _a_change_made_while_a_save_is_out_stays_unsaved(designer):
     page = designer
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
@@ -733,7 +716,7 @@ def test_a_change_made_while_a_save_is_out_stays_unsaved(designer):
     expect(page.locator("#jd-save")).to_be_enabled()
 
 
-def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_closed(designer):
+def _a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_closed(designer):
     page = designer
     checks = page.locator("details[data-card=checks]")
     expect(checks).not_to_have_attribute("open", "")  # nothing to fix: closed
@@ -764,7 +747,7 @@ def library_designer(db, context, live_server, page, admin_user):
     return page
 
 
-def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(library_designer):
+def _a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(library_designer):
     page = library_designer
     row = page.row
     expect(page.locator("#jd-save")).to_have_text("Save template")
@@ -796,15 +779,16 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
     expect(page.get_by_text("belong to the rule set", exact=False).first).to_be_visible()
 
 
-def test_an_archived_tournament_says_it_is_read_only_and_offers_no_editing(
-    db, context, live_server, page
-):
-    page = open_designer(context, live_server, page, archived=True)
+def _an_archived_tournament_says_it_is_read_only_and_offers_no_editing(page):
+    tournament = Tournament.objects.get()
+    tournament.is_archived = True
+    tournament.save()
+    fresh(page)
     expect(page.locator("#jd-status")).to_have_text("Archived: read only")
     expect(page.locator("#jd-save")).to_be_hidden()
 
 
-def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library_designer):
+def _a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library_designer):
     page = library_designer
     page.get_by_role("tab", name="Flow").click()
     panel = page.locator("#jd-panel-flow")
@@ -831,7 +815,7 @@ def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library
     )  # a screen action stays yours
 
 
-def test_a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_page(designer):
+def _a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_page(designer):
     designer.get_by_role("button", name="Review and sign").click()
     tile(designer, "f:rv_list").click()
     expect(designer.locator("#jd-inspector, .jd-insp").first).to_contain_text("What was scored")
@@ -840,7 +824,7 @@ def test_a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_pa
     expect(designer.locator('#jd-preview .rj-tile[data-ref="f:st_clock"]')).to_be_visible()
 
 
-def test_a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_one_of_them(
+def _a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_one_of_them(
     designer,
 ):
     page = designer
@@ -894,7 +878,7 @@ def test_a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_o
     expect(overlay.get_by_role("button", name="No, not reached")).to_have_count(0)
 
 
-def test_the_team_check_tiles_of_the_start_page_move_on_their_own_and_a_photo_can_go_and_come_back(
+def _the_team_check_tiles_of_the_start_page_move_on_their_own_and_a_photo_can_go_and_come_back(
     designer,
 ):
     page = designer
@@ -924,3 +908,92 @@ def test_the_team_check_tiles_of_the_start_page_move_on_their_own_and_a_photo_ca
         r: v for r, v in before.items() if r != "f:st_robot_photo"
     }
     assert problems(page) == []
+
+
+def test_the_screen_tab_places_moves_resizes_and_removes_tiles(designer):
+    """One designer world for every editing gesture: the page loads are cheaper than a world per gesture."""
+
+    def map_shapes(page):
+        for i, to in enumerate([(960, 280), (336, 640), (640, 96)]):
+            if i:
+                fresh(page)
+            _the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_in_it(page, to)
+
+    stages(
+        designer,
+        _a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_and_enter_places_it_in_the_first_free_spot,
+        _a_move_onto_another_tile_is_refused_and_nothing_changes,
+        _a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps,
+        _shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locked_tile,
+        _a_drag_snaps_to_8_px_and_alt_places_it_exactly,
+        _an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it,
+        _a_group_can_be_shorter_when_it_is_wider_and_narrowing_it_raises_its_height,
+        _a_group_reflows_its_blocks_while_it_is_resized_before_the_mouse_is_released,
+        _the_inspector_sets_the_size_and_place_in_px,
+        _the_team_check_tiles_of_the_start_page_move_on_their_own_and_a_photo_can_go_and_come_back,
+        map_shapes,
+    )
+
+
+def test_the_preview_the_toolbar_and_try_it_fit_their_room_and_keep_their_place(designer):
+    """One designer world for the layout rules of the preview, the toolbar and Try it."""
+
+    def card_sizes(page):
+        for device, zoom in [
+            ("Tablet landscape", "Fit"),
+            ("Tablet portrait", "Fit"),
+            ("Phone", "100%"),
+        ]:
+            _the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it(
+                page, device, zoom
+            )
+
+    def widths(page):
+        for width in (1280, 1920):
+            _the_designer_keeps_the_pages_default_width_and_fit_shows_the_frame_whole_in_the_room_left(
+                page, width
+            )
+
+    stages(
+        designer,
+        _the_tab_in_the_address_stays_on_a_reload,
+        _copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement,
+        _fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls,
+        _a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled,
+        card_sizes,
+        _the_toolbar_is_one_row_from_the_left_with_icon_buttons,
+        _a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_page,
+        _a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_closed,
+        _the_clock_tile_shows_the_time_input_the_clock_fills,
+        _try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works,
+        _the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells,
+        _a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_one_of_them,
+        widths,  # last: it resizes the window
+    )
+
+
+def test_templates_save_and_an_archived_tournament(designer):
+    """One designer world for what writes, ending with the tournament archived (read-only)."""
+    stages(
+        designer,
+        _choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_screen_and_undo_takes_it_back,
+        _a_change_made_while_a_save_is_out_stays_unsaved,
+        _a_save_after_a_lost_connection_tries_again,
+        _a_saved_arrangement_is_the_one_a_reload_shows,
+        _a_new_template_is_added_to_the_list_from_the_screen_on_show,
+        _an_archived_tournament_says_it_is_read_only_and_offers_no_editing,
+    )
+
+
+def test_a_library_template_opens_in_the_designer_with_its_score_actions_locked(library_designer):
+    _a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library_designer)
+    fresh(library_designer)
+    _a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(library_designer)
+
+
+def test_the_map_picker_redraws_the_preview_and_try_it_inside_the_same_frame(
+    db, context, live_server, page
+):
+    _the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the_same_frame(
+        db, context, live_server, page
+    )

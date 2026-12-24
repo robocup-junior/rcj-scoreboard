@@ -1,6 +1,8 @@
 """Stages that share a rule set (D108): a score rule is shared and keyed, so saving a score action in
 one stage writes it through to the others; and the bundled templates round-trip unchanged."""
 
+from functools import partial
+
 import pytest
 
 from rescue.judge import designer_state, screen
@@ -16,6 +18,7 @@ from rescue.tests.judge_designer_helpers import (
     use_template,
 )
 from rescue.tests.views_helpers import _run_stage
+from tests.facets import run_facets
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loop_screens")]
 
@@ -79,7 +82,7 @@ def stored_rules(stage):
     return designer_state.bare_rules(rule_set_for(stage).layout["score_rules"])
 
 
-def test_editing_a_score_action_changes_the_one_rule_for_every_stage_on_the_rule_set(client):
+def _editing_a_score_action_changes_the_one_rule_for_every_stage_on_the_rule_set(client):
     stage = _run_stage()
     other = share_rule_set(stage)  # never opened its screen
     body = save_body(opened(client, stage))
@@ -104,7 +107,7 @@ def test_editing_a_score_action_changes_the_one_rule_for_every_stage_on_the_rule
     }
 
 
-def test_the_other_stage_changing_a_shared_raise_again_changes_it_for_both(client):
+def _the_other_stage_changing_a_shared_raise_again_changes_it_for_both(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     body = save_body(opened(client, stage))
@@ -119,7 +122,7 @@ def test_the_other_stage_changing_a_shared_raise_again_changes_it_for_both(clien
     assert next(n for n in sibling_flow(stage)["nodes"] if n["id"] == "n5")["n"] == 5
 
 
-def test_a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_other_stage(client):
+def _a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_other_stage(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     body = save_body(opened(client, stage))
@@ -140,7 +143,7 @@ def test_a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_o
     assert compiled(other) == stored_rules(stage)
 
 
-def test_a_score_action_only_one_stage_has_appears_in_the_other_under_its_id(client):
+def _a_score_action_only_one_stage_has_appears_in_the_other_under_its_id(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     opened(client, other)  # both have opened their screens
@@ -159,7 +162,7 @@ def test_a_score_action_only_one_stage_has_appears_in_the_other_under_its_id(cli
     assert sibling_node(stage, "sk3f9a")["n"] == 4
 
 
-def test_saving_again_changes_nothing_not_even_the_other_stages_screen(client):
+def _saving_again_changes_nothing_not_even_the_other_stages_screen(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     body = save_body(opened(client, stage))
@@ -175,7 +178,7 @@ def test_saving_again_changes_nothing_not_even_the_other_stages_screen(client):
     assert rule_set_for(stage).current_version() == version
 
 
-def test_a_score_rule_that_an_old_rule_can_express_is_mirrored_in_the_questions_old_format(client):
+def _a_score_rule_that_an_old_rule_can_express_is_mirrored_in_the_questions_old_format(client):
     from rescue.rules.models import version_hash
 
     stage = _run_stage()
@@ -201,7 +204,7 @@ def test_a_score_rule_that_an_old_rule_can_express_is_mirrored_in_the_questions_
     assert rules.layout["controls"]["reached"]["when"] == when  # saved twice: the same mirrors
 
 
-def test_applying_a_template_writes_its_score_actions_through_to_the_other_stages(client):
+def _applying_a_template_writes_its_score_actions_through_to_the_other_stages(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     mine = save_body(opened(client, stage))
@@ -216,7 +219,7 @@ def test_applying_a_template_writes_its_score_actions_through_to_the_other_stage
     assert sibling_node(other, "n5")["n"] == 3
 
 
-def test_a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused(client, monkeypatch):
+def _a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused(client, monkeypatch):
     from rescue.rules.layout import score_rules
 
     stage = _run_stage()
@@ -236,22 +239,22 @@ def test_a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused(cli
     rules.layout = layout
     rules.save()
     body = save_body(opened(client, stage))
-    monkeypatch.setattr(score_rules, "MAX_RULES", 3)  # the screen makes two; with theirs, four
-    resp = post_json(client, stage, body)
+    with monkeypatch.context() as m:
+        m.setattr(score_rules, "MAX_RULES", 3)  # the screen makes two; with theirs, four
+        resp = post_json(client, stage, body)
     assert (
         resp.status_code == 400 and "With the other stages' score actions" in resp.json()["error"]
     )
 
 
-@pytest.mark.parametrize(
-    ("league", "rule_set_name"),
-    [
-        ("line", "Rescue Line 2027"),
-        ("line", "Rescue Line Entry 2026"),
-        ("maze", "Rescue Maze 2027"),
-    ],
-)
-def test_a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_new_rule_version(
+A_STAGE_THAT_TAKES_A_BUNDLED_TEMPLATE_AND_SAVES_IT_UNCHANGED_MAKES_NO_NEW_RULE_VERSION_CASES = [
+    ("line", "Rescue Line 2027"),
+    ("line", "Rescue Line Entry 2026"),
+    ("maze", "Rescue Maze 2027"),
+]
+
+
+def _a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_new_rule_version(
     client, league, rule_set_name
 ):
     from rescue.tests.maze_map_editor_helpers import use_rule_set
@@ -266,7 +269,7 @@ def test_a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_n
     assert screen.for_stage(stage).template.name == rule_set_name
 
 
-def test_the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_only_other_stages_own(
+def _the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_only_other_stages_own(
     client,
 ):
     stage = _run_stage()
@@ -313,7 +316,7 @@ def test_the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_only
     ]
 
 
-def test_a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_version_2(client):
+def _a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_version_2(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     rules = rule_set_for(stage)
@@ -351,7 +354,7 @@ def test_a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_versi
     assert rule_set_for(stage).layout["controls"]["reached"]["when"] == []
 
 
-def test_a_template_whose_score_actions_the_rules_refuse_changes_nothing_and_says_why(client):
+def _a_template_whose_score_actions_the_rules_refuse_changes_nothing_and_says_why(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
     flow_node(body, "n5")["n"] = 4
@@ -372,7 +375,7 @@ def test_a_template_whose_score_actions_the_rules_refuse_changes_nothing_and_say
     assert RescueJudgeScreen.objects.get(stage=stage).layout == screen_before  # nor the screen
 
 
-def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client, monkeypatch):
+def _a_stage_that_joined_later_does_not_put_its_templates_values_back(client, monkeypatch):
     from rescue.judge import flow_share
 
     stage = _run_stage()
@@ -404,8 +407,10 @@ def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client
     assert sibling_node(stage, "n5")["n"] == 2 and sibling_node(late, "n5")["n"] == 2
 
 
-@pytest.mark.parametrize("edit", [None, 2])  # saved as it is, or lowered in the same Save
-def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(client, edit):
+A_SAVE_BRINGS_A_SCORE_ACTION_BACK_INTO_RULES_THAT_WERE_RESET_UNDER_IT_CASES = [None, 2]
+
+
+def _a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(client, edit):
     stage = _run_stage()
     other = share_rule_set(stage)
     body = save_body(opened(client, stage))
@@ -429,7 +434,7 @@ def test_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it(c
     assert not [c for c in opened(client, stage)["checks"] if "rules in force" in c["text"]]
 
 
-def test_an_action_deleted_after_the_rules_were_reset_takes_the_starters_rule_with_it(client):
+def _an_action_deleted_after_the_rules_were_reset_takes_the_starters_rule_with_it(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
     flow_node(body, "n5")["n"] = 4
@@ -446,7 +451,7 @@ def test_an_action_deleted_after_the_rules_were_reset_takes_the_starters_rule_wi
     assert rule_values(stage) == []
 
 
-def test_deleting_an_action_in_force_keeps_the_other_rule_beside_it(client):
+def _deleting_an_action_in_force_keeps_the_other_rule_beside_it(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
     flow_node(body, "n5")["n"] = 5
@@ -466,8 +471,10 @@ def test_deleting_an_action_in_force_keeps_the_other_rule_beside_it(client):
     assert [(k, v) for k, _o, v in rule_values(stage)] == [("x", 3)]
 
 
-@pytest.mark.parametrize("had_screen", [False, True])  # made on joining, or had one already
-def test_a_deleted_score_action_stays_deleted_when_a_later_stage_saves_something_else(
+A_DELETED_SCORE_ACTION_STAYS_DELETED_WHEN_A_LATER_STAGE_SAVES_SOMETHING_ELSE_CASES = [False, True]
+
+
+def _a_deleted_score_action_stays_deleted_when_a_later_stage_saves_something_else(
     client, had_screen
 ):
     stage = _run_stage()
@@ -509,7 +516,7 @@ def add_question(body, block_id="ask1", kind="yesno", link=None):
         body["controls"][block_id] = {"label": "Asked", "kind": "yesno", "per": "round"}
 
 
-def test_an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the_question_along(
+def _an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the_question_along(
     client,
 ):
     stage = _run_stage()
@@ -542,7 +549,7 @@ def test_an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the
     assert compiled(other) == stored_rules(stage)
 
 
-def test_an_action_on_a_block_the_other_stage_lacks_refuses_the_save_and_names_the_stage(client):
+def _an_action_on_a_block_the_other_stage_lacks_refuses_the_save_and_names_the_stage(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     opened(client, other)
@@ -573,7 +580,7 @@ def test_an_action_on_a_block_the_other_stage_lacks_refuses_the_save_and_names_t
     )
 
 
-def test_a_flow_that_would_get_too_big_is_not_written_through():
+def _a_flow_that_would_get_too_big_is_not_written_through():
     from rescue.judge import flow_share
 
     src = {
@@ -637,7 +644,7 @@ def _transfer_world(monkeypatch):
     return flow_share, block, group, flow
 
 
-def test_blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(monkeypatch):
+def _blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(monkeypatch):
     """Blocks and groups made on a stage have random ids, so a write-through goes by id alone: a block
     of another stage that is called the same is another block, a renamed group is still the group."""
     flow_share, block, group, flow = _transfer_world(monkeypatch)
@@ -687,7 +694,7 @@ def test_blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(m
     assert why == "" and changed["groups"][0]["members"] == []
 
 
-def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
+def _a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     mine = save_body(opened(client, stage))  # both stages open the designer ...
@@ -706,7 +713,7 @@ def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_noth
     assert sibling_node(stage, "n5")["n"] == sibling_node(other, "n5")["n"] == 4
 
 
-def test_a_counter_the_other_stage_made_under_another_id_is_not_the_one_the_action_uses(client):
+def _a_counter_the_other_stage_made_under_another_id_is_not_the_one_the_action_uses(client):
     """Stages that each added a counter of the same name made two blocks: the action cannot use theirs."""
     stage = _run_stage()
     other = share_rule_set(stage)
@@ -726,7 +733,7 @@ def test_a_counter_the_other_stage_made_under_another_id_is_not_the_one_the_acti
     assert not any(n["id"] == "sc1" for n in sibling_flow(other, "sc_stretch")["nodes"])
 
 
-def test_a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the_others(client):
+def _a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the_others(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     opened(client, other)
@@ -779,3 +786,74 @@ def test_a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the
     assert [c["text"] for c in preview["checks"] if "Another stage" in c["text"]] == [
         "Another stage on these rules adds 1 score action; they apply to this stage too."
     ]
+
+
+def test_a_score_action_saved_in_one_stage_is_written_through_to_the_others(client):
+    """Several two-stage worlds in turn, each saved through the designer."""
+    run_facets(
+        locals(),
+        _editing_a_score_action_changes_the_one_rule_for_every_stage_on_the_rule_set,
+        _the_other_stage_changing_a_shared_raise_again_changes_it_for_both,
+        _a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_other_stage,
+        _a_score_action_only_one_stage_has_appears_in_the_other_under_its_id,
+        _saving_again_changes_nothing_not_even_the_other_stages_screen,
+        _a_score_rule_that_an_old_rule_can_express_is_mirrored_in_the_questions_old_format,
+        _applying_a_template_writes_its_score_actions_through_to_the_other_stages,
+        _the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_only_other_stages_own,
+        _a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_version_2,
+        _an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the_question_along,
+    )
+
+
+def test_a_save_the_shared_rules_cannot_take_changes_nothing(client, monkeypatch):
+    """Several two-stage worlds in turn, each saved through the designer."""
+    run_facets(
+        locals(),
+        _a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused,
+        _a_template_whose_score_actions_the_rules_refuse_changes_nothing_and_says_why,
+        _an_action_on_a_block_the_other_stage_lacks_refuses_the_save_and_names_the_stage,
+        _a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing,
+        _a_counter_the_other_stage_made_under_another_id_is_not_the_one_the_action_uses,
+        _a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the_others,
+    )
+
+
+def test_a_late_joiner_or_reset_rules_never_bring_old_values_back(client, monkeypatch):
+    """Several two-stage worlds in turn, each saved through the designer."""
+    run_facets(
+        locals(),
+        _a_stage_that_joined_later_does_not_put_its_templates_values_back,
+        *[
+            partial(_a_save_brings_a_score_action_back_into_rules_that_were_reset_under_it, edit=e)
+            for e in A_SAVE_BRINGS_A_SCORE_ACTION_BACK_INTO_RULES_THAT_WERE_RESET_UNDER_IT_CASES
+        ],
+        _an_action_deleted_after_the_rules_were_reset_takes_the_starters_rule_with_it,
+        _deleting_an_action_in_force_keeps_the_other_rule_beside_it,
+        *[
+            partial(
+                _a_deleted_score_action_stays_deleted_when_a_later_stage_saves_something_else,
+                had_screen=had,
+            )
+            for had in A_DELETED_SCORE_ACTION_STAYS_DELETED_WHEN_A_LATER_STAGE_SAVES_SOMETHING_ELSE_CASES
+        ],
+    )
+
+
+def test_a_bundled_template_saved_unchanged_makes_no_new_rule_version(client):
+    """One stage of each bundled template, saved through the designer."""
+    run_facets(
+        locals(),
+        *[
+            partial(
+                _a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_new_rule_version,
+                league=league,
+                rule_set_name=name,
+            )
+            for league, name in A_STAGE_THAT_TAKES_A_BUNDLED_TEMPLATE_AND_SAVES_IT_UNCHANGED_MAKES_NO_NEW_RULE_VERSION_CASES
+        ],
+    )
+
+
+def test_a_write_through_matches_blocks_by_id_and_keeps_the_limits(monkeypatch):
+    _a_flow_that_would_get_too_big_is_not_written_through()
+    _blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(monkeypatch)

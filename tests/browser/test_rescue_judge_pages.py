@@ -1,5 +1,5 @@
 """The judge pages' JavaScript: taps on the map, the server's number, what a reload keeps, a blocked
-start check, and the layout on a tablet and a phone. What the server does with a log is tested
+start check and the renderer's tiles. What the server does with a log is tested
 beside the views (rescue/tests/test_judge_views.py); nothing here checks a score by itself."""
 
 import json
@@ -22,6 +22,7 @@ from tests.browser.judge_pages import (
     FRESH,
     laid_out,
     maze_world,
+    new_run,
     no_advance,
     open_page,
     score,
@@ -65,73 +66,99 @@ DRAWN = """(root) => {
 }"""
 
 
-def test_the_judge_map_is_the_editors_with_no_removed_tile_and_no_line_at_a_line_fields_end(
-    page, judged, context, live_server
-):
-    doc = line_doc(["h* h h h", ". . . ."], {(1, 0): {"speedbump": 1}}, walls=[(0, 1, "north")])
-    judged.map.definition = map_format.read(
-        {**doc, "holes": [[2, 1], [3, 1]], "name": "Cut", "finished": True}
-    )
-    judged.map.save()
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    judge = page.evaluate(DRAWN, "#judge-app svg.rj-img")
-    assert judge["ground"][0].count("M") == 6  # eight cells, two of them removed
-    assert judge["border"] == 0 and len(judge["tiles"]) == 4 == len(judge["routeNumbers"])
-    button = tile(page, "Speed bump").bounding_box()
-    under = page.locator('#judge-app .med-tile[data-x="1"][data-y="0"]').bounding_box()
-    for at, size in (("x", "width"), ("y", "height")):
-        assert abs((button[at] + button[size] / 2) - (under[at] + under[size] / 2)) < 2
-
-    host = Client()
-    host.force_login(judged.host)
-    cookie = host.cookies[settings.SESSION_COOKIE_NAME].value
-    context.add_cookies(
-        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-    )
-    page.goto(
-        live_server.url + stage_url("rescue:stage_map_editor", judged.stage, map_pk=judged.map.pk)
-    )
-    expect(page.locator(".med-svg .med-tile").first).to_be_attached()
-    editor = page.evaluate(DRAWN, ".med-svg")
-    assert editor.pop("border") == 1  # the editor outlines the field; a Line judge map does not
-    judge.pop("border")
-    assert judge == editor
-
-
-def test_review_and_the_captains_step_show_the_scored_map_read_only(page, judged):
-    straight_map(judged)
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    page.get_by_role("button", name="Start clock").click()
-    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
-    tile(page, "Speed bump").click()
-    page.get_by_role("button", name="End of run").click()
-    page.get_by_role("dialog").get_by_role("button", name="End of run").click()
-    for _ in range(40):  # the draft goes out about a second after the tap
-        if saved(judged.refresh()).get("clock", {}).get("seconds") is not None:
-            break
+def wait_saved(page, judged, ready):
+    """The draft goes out about a second after a tap."""
+    for _ in range(40):
+        if ready(saved(judged.refresh())):
+            return
         page.wait_for_timeout(250)
-    signed = judged.post("sign", {"role": "judge", "name": "Jo Judge", "image": png_url()})
-    assert signed.status_code == 200, signed.json()
-    open_page(page, judged, "review")
-    scored = page.locator(".rj-t-rv_map .rj-maptile")
-    expect(scored).to_have_count(1)
-    expect(scored).to_be_disabled()
-    expect(scored).to_have_attribute("aria-pressed", "true")
-    expect(scored.locator(".rj-box")).to_have_text("✓")
-    expect(page.locator(".rj-t-rv_map .rj-frame-tile")).to_have_count(0)
-
-    page.get_by_role("button", name=re.compile("Hand the tablet to the captain")).click()
-    on_step = page.get_by_role("dialog").locator(".rj-maptile")
-    expect(on_step).to_be_disabled()
-    expect(on_step).to_have_attribute("aria-pressed", "true")
+    raise AssertionError(f"the draft never arrived: {saved(judged.run)}")
 
 
-def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another(page, judged):
+def staff_reset(judged):
+    run = judged.refresh()
+    status_change(run, RescueRun.Status.PENDING)
+
+
+def keep_copy(page, judged, **copy):
+    """What the tablet remembers of the run, then a reload."""
+    log = {"v": 2, "start": {}, "clock": {}, "inputs": {}, "controls": {}, **copy}
+    page.evaluate(
+        "([k, v]) => sessionStorage.setItem(k, v)",
+        [f"rcj-judge-log:{judged.run.pk}", json.dumps(log)],
+    )
+    page.reload()
+
+
+def server_number(judged, controls=None, **inputs):
+    """What the server says for a log that holds ``inputs`` and the answers ``controls`` (the rules
+    decide, not the page)."""
+    log = {**FRESH, "inputs": inputs, "controls": controls or {}}
+    return str(judged.post("preview", {"log": log}).json()["score"])
+
+
+CRAFTED = """(() => {
+  const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+  const l = bundle.screen.layouts;
+  %s
+  const holder = document.createElement('div');
+  holder.style.width = '%spx';
+  document.body.prepend(holder);
+  const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} } } });
+  view.setPage('%s');
+  return holder;
+})()"""
+
+
+def crafted(page, setup="", width=1280, name="scoring"):
+    """The renderer drawn in a holder of ``width`` px with the bundle changed by ``setup``."""
+    return page.evaluate_handle(CRAFTED % (setup, width, name))
+
+
+def test_the_start_page_blocks_on_a_wrong_check_and_marks_a_no_show_after_asking(page, judged):
+    open_page(page, judged, "start")
+    advance = page.get_by_role("button", name=re.compile("start scoring"))
+    page.get_by_role("button", name="Confirm all").click()
+    expect(advance).to_be_enabled()
+
+    page.get_by_role("button", name="Undo").first.click()
+    page.get_by_role("button", name="Not correct…").first.click()
+    page.get_by_role("button", name=re.compile("different from the team")).click()
+    expect(page.get_by_text("The run is blocked")).to_be_visible()
+    expect(advance).to_be_disabled()
+    # No show asks first
+    open_page(page, judged, "start")
+    page.get_by_role("button", name="No show").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Mark No show?")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert judged.refresh().status == RescueRun.Status.PENDING  # a refusal changes nothing
+
+    page.get_by_role("button", name="No show").click()
+    page.get_by_role("dialog").get_by_role("button", name="Mark No show").click()
+    page.wait_for_url(lambda url: "/judge/start/" not in url, timeout=10000)
+    run = judged.refresh()
+    assert run.status == RescueRun.Status.NO_SHOW and run.score == 0
+    assert run.time_seconds == time_limit(run.stage_id)
+
+
+def test_a_line_runs_scoring_from_the_clock_to_the_captains_read_only_map(page, judged):
+    # clock
     straight_map(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
+    start = page.get_by_role("button", name="Start clock")
+    expect(start).to_be_visible()
+    start.click()
+    page.get_by_role("dialog").get_by_role("button", name="Not yet").click()
+    expect(start).to_be_visible()  # a refusal starts nothing
+
+    start.click()
+    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
+    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
+    expect(page.get_by_text(re.compile(r"Saved"))).to_be_visible()
+    wait_saved(page, judged, lambda log: log.get("clock", {}).get("started_ms"))
+    # tick
     name = "Speed bump"
     first = tile(page, name)
     expect(first).to_have_attribute("aria-pressed", "false")
@@ -147,12 +174,7 @@ def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another
 
     tile(page, name).click()
     expect(tile(page, name)).to_have_attribute("aria-pressed", "false")
-
-
-def test_redo_puts_back_what_undo_took_and_a_new_tap_ends_it(page, judged):
-    straight_map(judged)
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # redo
     name = "Speed bump"
     redo = page.locator('[data-a="redo"]')
     expect(redo).to_be_disabled()
@@ -173,11 +195,64 @@ def test_redo_puts_back_what_undo_took_and_a_new_tap_ends_it(page, judged):
     expect(redo).to_be_enabled()
     page.get_by_role("button", name="One more: Lack of progress").click()  # a new edit
     expect(redo).to_be_disabled()
+    # review
+    tile(page, "Speed bump").click()
+    page.get_by_role("button", name="End of run").click()
+    page.get_by_role("dialog").get_by_role("button", name="End of run").click()
+    wait_saved(page, judged, lambda log: log.get("clock", {}).get("seconds") is not None)
+    signed = judged.post("sign", {"role": "judge", "name": "Jo Judge", "image": png_url()})
+    assert signed.status_code == 200, signed.json()
+    open_page(page, judged, "review")
+    scored = page.locator(".rj-t-rv_map .rj-maptile")
+    expect(scored).to_have_count(1)
+    expect(scored).to_be_disabled()
+    expect(scored).to_have_attribute("aria-pressed", "true")
+    expect(scored.locator(".rj-box")).to_have_text("✓")
+    expect(page.locator(".rj-t-rv_map .rj-frame-tile")).to_have_count(0)
+
+    page.get_by_role("button", name=re.compile("Hand the tablet to the captain")).click()
+    on_step = page.get_by_role("dialog").locator(".rj-maptile")
+    expect(on_step).to_be_disabled()
+    expect(on_step).to_have_attribute("aria-pressed", "true")
 
 
-def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_only(page, judged):
-    dead_end_map(judged)
+def test_a_line_maps_tiles_keep_taps_a_floor_and_open_their_lists(page, judged):
+    # a score reply that arrives while a button is held, then the floor of an at-least rule
+    with_flows(page, no_advance)  # the judge stays on the stretch to see its number
+    held = []
+    page.route("**/judge/preview/", lambda route: held.append(route))
     judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
+    plus = stepper.get_by_role("button", name="One more")
+    plus.hover()
+    page.mouse.down()
+    while not held:
+        page.wait_for_timeout(50)
+    with page.expect_response("**/judge/preview/"):
+        held.pop().continue_()
+    page.mouse.up()
+    expect(stepper.locator(".rj-n")).to_have_text("1")
+    page.unroute("**/judge/preview/")
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
+    page.get_by_role("button", name="No, not reached").click()
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
+    stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
+    expect(stepper.locator(".rj-n")).to_have_text("4")
+    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 4}}))
+    stepper.get_by_role("button", name="One less").click()
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
+    # a tile passed in two directions
+    expect(page.locator(".rj-sync")).to_have_class(
+        re.compile("ok")
+    )  # nothing left to send before the map changes
+    page.unroute_all()
+    dead_end_map(judged)
+    new_run(judged)
     open_page(page, judged, "scoring")
     bump = tile(page, "Speed bump")
     expect(bump).to_contain_text("0/2")  # out to the dead end and back: one tick per direction
@@ -200,9 +275,44 @@ def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_on
     expect(tile(page, "Speed bump")).to_contain_text("1/2")
 
 
-def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_by_the_tap(
-    page, judged
+def test_the_judge_map_is_the_editors_with_no_removed_tile_and_no_line_at_a_line_fields_end(
+    page, judged, context, live_server
 ):
+    doc = line_doc(["h* h h h", ". . . ."], {(1, 0): {"speedbump": 1}}, walls=[(0, 1, "north")])
+    judged.map.definition = map_format.read(
+        {**doc, "holes": [[2, 1], [3, 1]], "name": "Cut", "finished": True}
+    )
+    judged.map.save()
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    judge = page.evaluate(DRAWN, "#judge-app svg.rj-img")
+    assert judge["ground"][0].count("M") == 6  # eight cells, two of them removed
+    assert judge["border"] == 0 and len(judge["tiles"]) == 4 == len(judge["routeNumbers"])
+    expect(tile(page, "Speed bump")).to_be_visible()
+    laid_out(page)
+    button = tile(page, "Speed bump").bounding_box()
+    under = page.locator('#judge-app .med-tile[data-x="1"][data-y="0"]').bounding_box()
+    for at, size in (("x", "width"), ("y", "height")):
+        assert abs((button[at] + button[size] / 2) - (under[at] + under[size] / 2)) < 2
+
+    host = Client()
+    host.force_login(judged.host)
+    cookie = host.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(
+        live_server.url + stage_url("rescue:stage_map_editor", judged.stage, map_pk=judged.map.pk)
+    )
+    expect(page.locator(".med-svg .med-tile").first).to_be_attached()
+    editor = page.evaluate(DRAWN, ".med-svg")
+    assert editor.pop("border") == 1  # the editor outlines the field; a Line judge map does not
+    judge.pop("border")
+    assert judge == editor
+
+
+def test_a_maze_tile_opens_its_entry_and_a_type_named_with_markup_is_only_text(page, judged):
+    # a lone blue tile and a lone victim are not ticked by the tap
     maze_world(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
@@ -223,11 +333,7 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
         "aria-pressed", "false"
     )
     expect(victim).to_contain_text("0/1")  # opening the entry scores nothing
-
-
-def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(page, judged):
-    """An element type's name is free text that every judge's tablet draws as a tile label and a button."""
-    maze_world(judged)
+    # an element type's name is free text that every judge's tablet draws as a tile label and a button
     name = '<img src=x onerror="window.__xss=1">'
 
     def rename(bundle):
@@ -236,7 +342,7 @@ def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(p
                 row["name"] = name
 
     with_flows(page, rename)
-    judged.started(FRESH)
+    new_run(judged)
     open_page(page, judged, "scoring")
     victim = tile(page, "<img")
     expect(victim).to_have_count(1)
@@ -246,13 +352,102 @@ def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(p
     assert page.evaluate("window.__xss") is None
 
 
-def staff_reset(judged):
-    run = judged.refresh()
-    status_change(run, RescueRun.Status.PENDING)
+#: A refused draft save: status, body, and whether the tablet keeps its copy.
+REFUSALS = [
+    (409, '{"error": "captain_signed", "message": "The captain has signed."}', False),
+    (409, '{"error": "moved", "message": "Another tablet wrote. Reload."}', False),
+    (401, '{"error": "Sign in first."}', True),
+]
 
 
-def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
-    judged.started(FRESH)
+def refusing(status, body):
+    return lambda route: route.fulfill(status=status, content_type="application/json", body=body)
+
+
+@pytest.mark.console_errors_ok("saves are refused (409, 401) and made to fail while offline")
+def test_the_tablets_copy_against_refused_offline_reset_and_locked_saves(page, judged):
+    # a refused save offers a reload; only a final refusal drops the tablet's copy
+    for status, body, kept in REFUSALS:
+        new_run(judged)
+        open_page(page, judged, "scoring")
+        page.route("**/judge/draft/", refusing(status, body))
+        page.get_by_role("button", name="Yes, reached").first.click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Reload" if not kept else "Sign in again")
+        expect(page.locator(".rj-sync")).not_to_contain_text("Saved")
+        page.unroute("**/judge/draft/")
+        dialog.get_by_role("button", name="Reload").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+        # a final refusal's entry is gone and not sent again; a signed-out tablet's is sent after all
+        stretch = 2 if kept else 1  # the Yes closed stretch 1
+        current = re.compile(f"Stretch {stretch}.*current")
+        expect(page.get_by_role("button", name=current)).to_be_visible()
+    # refused as Not started
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    body = '{"error": "not_started", "message": "This run is Not started."}'
+    page.route(
+        "**/judge/draft/",
+        lambda route: route.fulfill(status=409, content_type="application/json", body=body),
+    )
+    page.get_by_role("button", name="Yes, reached").first.click()
+    page.get_by_role("dialog").get_by_role("button", name="Go to Start").click()
+    page.wait_for_url("**/judge/start/")
+    page.unroute("**/judge/draft/")
+    # a clock started offline
+    new_run(judged, log=None)
+    open_page(page, judged, "start")
+    page.route("**/judge/draft/", lambda route: route.abort())
+    page.get_by_role("button", name="Start clock").click()
+    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
+    expect(page.locator(".rj-sync")).to_contain_text("retrying")
+    page.unroute("**/judge/draft/")
+    page.reload()
+    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    assert saved(judged.refresh())["clock"]["started_ms"]
+    # unsent entries that lost to another tablet
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    page.route("**/judge/draft/", lambda route: route.abort())
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.locator(".rj-sync")).to_contain_text("retrying")
+    other = {**FRESH, "events": [{"seq": 1, "label": "Other tablet", "at": "other"}]}
+    assert judged.put(other).status_code == 200
+    page.unroute("**/judge/draft/")
+    page.reload()
+    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
+    # reset and restarted at once
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    staff_reset(judged)
+    assert judged.advance().status_code == 200  # restarted at once, with no event logged
+    events = [{"seq": n, "label": "Before the reset", "at": "old"} for n in (1, 2)]
+    keep_copy(page, judged, events=events, acked=1)  # the second never reached the server
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
+    key = f"rcj-judge-log:{judged.run.pk}"
+    assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
+    assert saved(judged.refresh())["events"] == []
+    # a page left open through a reset
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    staff_reset(judged)
+    assert judged.advance().status_code == 200
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.get_by_role("dialog")).to_contain_text("Staff reset this run")
+    assert saved(judged.refresh())["events"] == []
+    # a reload before a save lands
+    new_run(judged)
+    open_page(page, judged, "scoring")
+    events = [{"seq": 1, "label": "Just saved", "at": 1}]
+    keep_copy(page, judged, events=events, acked=1)  # confirmed, not yet in what the page read
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    settled(page)
+    assert [e["label"] for e in saved(judged.refresh())["events"]] == ["Just saved"]
+    # reset to Not started
+    new_run(judged)
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="Yes, reached").first.click()
     sync = page.locator(".rj-sync")
@@ -265,116 +460,8 @@ def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judg
     open_page(page, judged, "start")  # the tablet's copy has the checks done; the server's is empty
     expect(page.get_by_role("button", name="Confirm all")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("start scoring"))).to_be_disabled()
-
-
-@pytest.mark.console_errors_ok("the refused save is a 409 or 401 in the console")
-@pytest.mark.parametrize(
-    ("status", "body", "kept"),
-    [
-        (409, '{"error": "captain_signed", "message": "The captain has signed."}', False),
-        (409, '{"error": "moved", "message": "Another tablet wrote. Reload."}', False),
-        (401, '{"error": "Sign in first."}', True),
-    ],
-    ids=["captain signed", "another tablet wrote", "signed out"],
-)
-def test_a_refused_save_offers_a_reload_and_only_a_final_one_drops_the_tablets_copy(
-    page, judged, status, body, kept
-):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    page.route(
-        "**/judge/draft/",
-        lambda route: route.fulfill(status=status, content_type="application/json", body=body),
-    )
-    page.get_by_role("button", name="Yes, reached").first.click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog).to_contain_text("Reload" if not kept else "Sign in again")
-    expect(page.locator(".rj-sync")).not_to_contain_text("Saved")
-    page.unroute("**/judge/draft/")
-    dialog.get_by_role("button", name="Reload").click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    # a final refusal's entry is gone and not sent again; a signed-out tablet's is sent after all
-    stretch = 2 if kept else 1  # the Yes closed stretch 1
-    current = re.compile(f"Stretch {stretch}.*current")
-    expect(page.get_by_role("button", name=current)).to_be_visible()
-
-
-@pytest.mark.console_errors_ok("the save is made to fail while offline")
-def test_a_clock_started_offline_is_kept_and_sent_after_a_reload(page, judged):
-    open_page(page, judged, "start")
-    page.route("**/judge/draft/", lambda route: route.abort())
-    page.get_by_role("button", name="Start clock").click()
-    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
-    expect(page.locator(".rj-sync")).to_contain_text("retrying")
-    page.unroute("**/judge/draft/")
-    page.reload()
-    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
-    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    assert saved(judged.refresh())["clock"]["started_ms"]
-
-
-@pytest.mark.console_errors_ok("the save is made to fail while offline")
-def test_unsent_entries_that_lost_to_another_tablet_are_said_not_kept(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    page.route("**/judge/draft/", lambda route: route.abort())
-    page.get_by_role("button", name="Yes, reached").first.click()
-    expect(page.locator(".rj-sync")).to_contain_text("retrying")
-    other = {**FRESH, "events": [{"seq": 1, "label": "Other tablet", "at": "other"}]}
-    assert judged.put(other).status_code == 200
-    page.unroute("**/judge/draft/")
-    page.reload()
-    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
-
-
-def keep_copy(page, judged, **copy):
-    """What the tablet remembers of the run, then a reload."""
-    log = {"v": 2, "start": {}, "clock": {}, "inputs": {}, "controls": {}, **copy}
-    page.evaluate(
-        "([k, v]) => sessionStorage.setItem(k, v)",
-        [f"rcj-judge-log:{judged.run.pk}", json.dumps(log)],
-    )
-    page.reload()
-
-
-def test_a_run_reset_and_restarted_at_once_drops_a_tablets_copy(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    staff_reset(judged)
-    assert judged.advance().status_code == 200  # restarted at once, with no event logged
-    events = [{"seq": n, "label": "Before the reset", "at": "old"} for n in (1, 2)]
-    keep_copy(page, judged, events=events, acked=1)  # the second never reached the server
-    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
-    key = f"rcj-judge-log:{judged.run.pk}"
-    assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
-    assert saved(judged.refresh())["events"] == []
-
-
-@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
-def test_a_page_left_open_through_a_reset_saves_nothing_over_the_new_run(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    staff_reset(judged)
-    assert judged.advance().status_code == 200
-    page.get_by_role("button", name="Yes, reached").first.click()
-    expect(page.get_by_role("dialog")).to_contain_text("Staff reset this run")
-    assert saved(judged.refresh())["events"] == []
-
-
-def test_a_reload_that_reads_the_run_before_a_save_lands_keeps_the_tap(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    events = [{"seq": 1, "label": "Just saved", "at": 1}]
-    keep_copy(page, judged, events=events, acked=1)  # confirmed, not yet in what the page read
-    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    settled(page)
-    assert [e["label"] for e in saved(judged.refresh())["events"]] == ["Just saved"]
-
-
-def test_a_locked_run_says_a_tablets_unsent_entries_were_not_kept(page, judged):
-    judged.started()
+    # a locked run
+    new_run(judged, LOG)
     judged.sign_both()
     assert judged.post("submit", {"log": LOG}).status_code == 200
     open_page(page, judged, "review")
@@ -382,122 +469,23 @@ def test_a_locked_run_says_a_tablets_unsent_entries_were_not_kept(page, judged):
     expect(page.get_by_role("dialog")).to_contain_text("were not kept")
 
 
-def test_a_score_reply_waits_while_a_button_is_held_down_so_the_tap_is_not_lost(page, judged):
-    held = []
-    page.route("**/judge/preview/", lambda route: held.append(route))
-    with_flows(page, no_advance)
+DEVICES = [
+    (1280, 800, "land"),
+    (800, 800, "land"),
+    (799, 800, "port"),
+    (820, 1180, "port"),
+    (600, 900, "port"),
+    (599, 900, "phone"),
+    (390, 844, "phone"),
+    (844, 390, "phone"),  # a phone held sideways is too low for a tablet's one window
+    (1024, 540, "land"),  # a small tablet in a browser
+]
+
+
+def test_the_renderer_places_groups_and_measures_tiles_for_every_device(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    stepper = page.locator(".rj-tile-card .rj-stepper").first
-    plus = stepper.get_by_role("button", name="One more")
-    plus.hover()
-    page.mouse.down()
-    while not held:
-        page.wait_for_timeout(50)
-    with page.expect_response("**/judge/preview/"):
-        held.pop().continue_()
-    page.mouse.up()
-    expect(stepper.locator(".rj-n")).to_have_text("1")
-    page.unroute("**/judge/preview/")
-
-
-def server_number(judged, controls=None, **inputs):
-    """What the server says for a log that holds ``inputs`` and the answers ``controls`` (the rules
-    decide, not the page)."""
-    log = {**FRESH, "inputs": inputs, "controls": controls or {}}
-    return str(judged.post("preview", {"log": log}).json()["score"])
-
-
-def test_checkpoint_not_reached_raises_the_lack_of_progress_and_moves_on_and_reached_moves_on(
-    page, judged
-):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    before = settled(page)
-    assert before == server_number(judged)
-    stepper = page.locator(".rj-tile-card .rj-stepper").first
-    expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
-
-    page.get_by_role("button", name="No, not reached").click()
-    # the stretch is closed and the judge is on the next one; the question about the closed one stays
-    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
-    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
-    expect(stepper.locator(".rj-n")).to_have_text("0")  # stretch 2's own count
-    expect(score(page)).to_have_text(before)  # a stretch that was not reached counts no tiles
-
-    page.locator(".rj-strip").get_by_role("button", name=re.compile("Undo")).click()
-    expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
-    expect(page.locator(".rj-strip")).to_have_count(0)
-    expect(score(page)).to_have_text(before)
-
-    page.get_by_role("button", name="Yes, reached").first.click()
-    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
-    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
-    reached = server_number(judged, controls={"reached": {"cp:1": True}})
-    assert reached != before
-    expect(score(page)).to_have_text(reached)
-
-
-def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):
-    with_flows(page, no_advance)  # the judge stays on the stretch to see its number
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    stepper = page.locator(".rj-tile-card .rj-stepper").first
-    page.get_by_role("button", name="No, not reached").click()
-    expect(stepper.locator(".rj-n")).to_have_text("3")
-    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
-    stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
-    expect(stepper.locator(".rj-n")).to_have_text("4")
-    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 4}}))
-    stepper.get_by_role("button", name="One less").click()
-    expect(stepper.locator(".rj-n")).to_have_text("3")
-    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
-
-
-def test_a_check_that_is_not_correct_blocks_the_run_until_it_is_fixed(page, judged):
-    open_page(page, judged, "start")
-    advance = page.get_by_role("button", name=re.compile("start scoring"))
-    page.get_by_role("button", name="Confirm all").click()
-    expect(advance).to_be_enabled()
-
-    page.get_by_role("button", name="Undo").first.click()
-    page.get_by_role("button", name="Not correct…").first.click()
-    page.get_by_role("button", name=re.compile("different from the team")).click()
-    expect(page.get_by_text("The run is blocked")).to_be_visible()
-    expect(advance).to_be_disabled()
-
-
-def test_the_pages_fit_a_phone_and_every_target_is_big_enough(page, judged):
-    """The tablets are in test_rescue_judge_responsive.py; a phone has its own arrangement."""
-    name = "phone"
-    judged.started(FRESH)
-    page.set_viewport_size({"width": 390, "height": 844})
-    for page_name in ("start", "scoring", "review"):
-        open_page(page, judged, page_name)
-        laid_out(page)
-        wide = page.evaluate(
-            "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-        )
-        assert wide <= 0, f"{name} {page_name}: the page scrolls sideways by {wide}px"
-        small = page.evaluate(
-            """() => [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
-              .filter((n) => n.offsetParent !== null)
-              .map((n) => {
-                const r = n.getBoundingClientRect();
-                const icon = n.matches('.rj-sq, .rj-icon, .rj-dot, .rj-x');
-                const floor = n.matches('.rj-x') ? 36 : n.matches('.rj-secondary, .rj-link') ? 40 : 44;  // a row's remove button is as high as its 36 px row
-                return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
-              })
-              .filter(([, w, h, floor, icon]) => h < floor - 0.5 || (icon && w < floor - 0.5) || (!icon && w < 24))"""
-        )
-        assert small == [], f"{name} {page_name}: targets under 44px (40px if secondary): {small}"
-
-
-def test_design_mode_draws_each_tile_at_its_pixel_place_and_size_and_inert(page, judged):
-    """The designer draws the same renderer in design mode: a tile is at the x, y, w, h it carries (reference
-    px, the grid's top left is the origin), and no tile body takes a tap (the designer's overlay does)."""
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # design mode draws each tile at its pixel place and size, inert
     boxes = page.evaluate(
         """() => {
           const holder = document.createElement('div');
@@ -521,29 +509,7 @@ def test_design_mode_draws_each_tile_at_its_pixel_place_and_size_and_inert(page,
     for ref, data, drawn, pointer in boxes:
         assert drawn == data, ref
         assert pointer == "none", ref
-
-
-def test_no_show_asks_first_and_then_locks_the_run_with_the_limit_as_its_time(page, judged):
-    open_page(page, judged, "start")
-    page.get_by_role("button", name="No show").click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog).to_contain_text("Mark No show?")
-    dialog.get_by_role("button", name="Cancel").click()
-    assert judged.refresh().status == RescueRun.Status.PENDING  # a refusal changes nothing
-
-    page.get_by_role("button", name="No show").click()
-    page.get_by_role("dialog").get_by_role("button", name="Mark No show").click()
-    page.wait_for_url(lambda url: "/judge/start/" not in url, timeout=10000)
-    run = judged.refresh()
-    assert run.status == RescueRun.Status.NO_SHOW and run.score == 0
-    assert run.time_seconds == time_limit(run.stage_id)
-
-
-def test_a_rule_on_a_maze_counter_draws_and_its_answer_clears_without_a_stretch(page, judged):
-    """A Maze has no stretches: a set or at-least rule on a count must not need one."""
-    maze_world(judged)
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # a Maze has no stretches: a set or at-least rule on a count must not need one
     cleared = page.evaluate(
         """() => {
           const b = JSON.parse(document.getElementById('judge-bundle').textContent);
@@ -561,85 +527,7 @@ def test_a_rule_on_a_maze_counter_draws_and_its_answer_clears_without_a_stretch(
         }"""
     )
     assert cleared == [True, "Restarted: answer cleared"]
-
-
-def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    start = page.get_by_role("button", name="Start clock")
-    expect(start).to_be_visible()
-    start.click()
-    page.get_by_role("dialog").get_by_role("button", name="Not yet").click()
-    expect(start).to_be_visible()  # a refusal starts nothing
-
-    start.click()
-    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
-    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
-    expect(page.get_by_text(re.compile(r"Saved"))).to_be_visible()
-    for _ in range(40):  # the draft goes out about a second after the tap
-        if saved(judged.refresh()).get("clock", {}).get("started_ms"):
-            break
-        page.wait_for_timeout(250)
-    assert saved(judged.refresh())["clock"]["started_ms"]
-
-
-CRAFTED = """(() => {
-  const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-  const l = bundle.screen.layouts;
-  %s
-  const holder = document.createElement('div');
-  holder.style.width = '%spx';
-  document.body.prepend(holder);
-  const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} } } });
-  view.setPage('%s');
-  return holder;
-})()"""
-
-
-def crafted(page, setup="", width=1280, name="scoring"):
-    """The renderer drawn in a holder of ``width`` px with the bundle changed by ``setup``."""
-    return page.evaluate_handle(CRAFTED % (setup, width, name))
-
-
-@pytest.mark.parametrize(
-    ("width", "height", "device"),
-    [
-        (1280, 800, "land"),
-        (800, 800, "land"),
-        (799, 800, "port"),
-        (820, 1180, "port"),
-        (600, 900, "port"),
-        (599, 900, "phone"),
-        (390, 844, "phone"),
-        (844, 390, "phone"),  # a phone held sideways is too low for a tablet's one window
-        (1024, 540, "land"),  # a small tablet in a browser
-    ],
-)
-def test_the_device_is_picked_from_the_window(page, judged, width, height, device):
-    judged.started(FRESH)
-    page.set_viewport_size({"width": width, "height": height})
-    open_page(page, judged, "scoring")
-    assert page.evaluate("document.querySelector('.rj-grid').dataset.device") == device
-
-
-def test_a_device_with_no_arrangement_stacks_the_landscape_tiles(page, judged):
-    judged.started(FRESH)
-    page.set_viewport_size({"width": 500, "height": 900})
-    open_page(page, judged, "scoring")
-    holder = crafted(page, "delete l.scoring.phone; delete l.scoring.port;", width=500)
-    tiles = holder.evaluate(
-        """h => [h.querySelector('.rj-grid').dataset.stacked, Number(h.querySelector('.rj-grid').dataset.flow),
-          ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.y, n.dataset.w, n.dataset.h].map(Number))]"""
-    )
-    stacked, width, *boxes = tiles
-    assert stacked == "1"
-    assert all(x == 0 and w == width for x, _, w, _ in boxes)
-    assert all(a[1] + a[3] <= b[1] for a, b in pairwise(boxes)), "the stack has tiles on each other"
-
-
-def test_a_last_round_group_is_drawn_only_on_the_last_stretch(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # a last-round group
     drawn = page.evaluate(
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
@@ -659,33 +547,7 @@ def test_a_last_round_group_is_drawn_only_on_the_last_stretch(page, judged):
         }"""
     )
     assert drawn == [False, True]
-
-
-def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "review")
-    titles = page.evaluate(
-        """() => {
-          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const l = bundle.screen.layouts.scoring;
-          const g = bundle.screen.groups.find((x) => x.id !== 'sc_last' && x.members.length);
-          l.land = l.land.filter((t) => t.ref !== `g:${g.id}`);
-          l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 2000, w: 382, h: 120 }];
-          const holder = document.createElement('div');
-          holder.style.width = '1280px';
-          document.body.prepend(holder);
-          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, signatures: {}, ui: {} } });
-          view.setPage('review');
-          return [g.label, [...holder.querySelectorAll('.rj-grp h3 span')].map((n) => n.textContent)];
-        }"""
-    )
-    assert titles[0] in titles[1]
-
-
-def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
-    """A template links nothing (D109): the same unlinked block is flagged without the flag only."""
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # a template links nothing (D109)
     found = page.evaluate(
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
@@ -709,30 +571,16 @@ def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
     plain, library = found
     assert plain[0] > 0 and plain[1] > 0
     assert library == [0, 0]
-
-
-@pytest.mark.parametrize(("width", "side_by_side"), [(333, False), (900, True)])
-def test_a_group_puts_its_blocks_side_by_side_in_a_wide_tile_and_stacks_them_in_a_narrow_one(
-    page, judged, width, side_by_side
-):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    holder = crafted(page, f"l.scoring.land.find((t) => t.ref === 'g:sc_stretch').w = {width};")
-    tops = holder.evaluate(
-        """h => [...h.querySelectorAll('[data-ref="g:sc_stretch"] .rj-flow > .rj-el')]
-          .map((n) => Math.round(n.getBoundingClientRect().top))"""
-    )
-    assert len(tops) >= 2
-    assert (len(set(tops)) == 1) is side_by_side, tops
-
-
-def test_a_group_needs_less_height_when_it_is_wide_and_the_measure_is_the_tiles_own_content_height(
-    page, judged
-):
-    """Renderer.measureGroup draws the group as its tile does: wide, the blocks sit side by side, so it is shorter, and
-    its number is the height of the content of a real tile of that width."""
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
+    # blocks side by side in a wide tile, stacked in a narrow one
+    for width, side_by_side in ((333, False), (900, True)):
+        holder = crafted(page, f"l.scoring.land.find((t) => t.ref === 'g:sc_stretch').w = {width};")
+        tops = holder.evaluate(
+            """h => [...h.querySelectorAll('[data-ref="g:sc_stretch"] .rj-flow > .rj-el')]
+              .map((n) => Math.round(n.getBoundingClientRect().top))"""
+        )
+        assert len(tops) >= 2
+        assert (len(set(tops)) == 1) is side_by_side, tops
+    # measureGroup is the content height of a real tile
     found = page.evaluate(
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
@@ -754,17 +602,68 @@ def test_a_group_needs_less_height_when_it_is_wide_and_the_measure_is_the_tiles_
     )
     assert found["wide"] < found["narrow"]
     assert [found["wide"], found["narrow"]] == found["real"]
-
-
-@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
-def test_a_save_refused_as_not_started_sends_the_judge_to_start(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    body = '{"error": "not_started", "message": "This run is Not started."}'
-    page.route(
-        "**/judge/draft/",
-        lambda route: route.fulfill(status=409, content_type="application/json", body=body),
+    # a fixed tile holds exactly its measured content, and the map leaves no empty strip
+    for ref, width in (("f:sc_clock", 336), ("f:sc_stretches", 336), ("f:sc_map", 672)):
+        found = page.evaluate(
+            """([ref, width]) => {
+              const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+              delete bundle.run;
+              const measured = RCJJudge.Renderer.measureGroup(bundle, ref, width);
+              const holder = document.createElement('div');
+              document.body.prepend(holder);
+              const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'design', device: 'land' });
+              view.setPage('scoring');
+              view.setZoom('full');
+              const tile = holder.querySelector(`[data-ref="${ref}"]`);
+              const body = tile.firstElementChild;
+              const size = (h) => { tile.style.width = width + 'px'; tile.style.height = h + 'px'; tile.style.setProperty('--th', h + 'px'); };
+              size(measured);
+              const holds = body.scrollHeight - body.clientHeight;
+              const map = body.querySelector('.rj-mapscroll');
+              const strip = map ? body.getBoundingClientRect().bottom - map.getBoundingClientRect().bottom : 0;
+              const play = !!body.querySelector('.rj-icon');
+              size(measured - 8);
+              return { measured, holds, strip, play, short: body.scrollHeight - body.clientHeight };
+            }""",
+            [ref, width],
+        )
+        assert found["measured"] > 0 and found["holds"] <= 1, found
+        assert found["strip"] <= 1, found  # the map ends where its tile does
+        if ref != "f:sc_map":  # the map is fitted into a lower tile, it does not get cut off
+            assert found["short"] > 1, found  # the measure is no more than the content needs
+        assert found["play"] is (ref == "f:sc_clock"), found
+    # Review lists what was placed on Scoring for any device
+    open_page(page, judged, "review")
+    titles = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const l = bundle.screen.layouts.scoring;
+          const g = bundle.screen.groups.find((x) => x.id !== 'sc_last' && x.members.length);
+          l.land = l.land.filter((t) => t.ref !== `g:${g.id}`);
+          l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 2000, w: 382, h: 120 }];
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, signatures: {}, ui: {} } });
+          view.setPage('review');
+          return [g.label, [...holder.querySelectorAll('.rj-grp h3 span')].map((n) => n.textContent)];
+        }"""
     )
-    page.get_by_role("button", name="Yes, reached").first.click()
-    page.get_by_role("dialog").get_by_role("button", name="Go to Start").click()
-    page.wait_for_url("**/judge/start/")
+    assert titles[0] in titles[1]
+    # a device with no arrangement stacks the landscape tiles
+    page.set_viewport_size({"width": 500, "height": 900})
+    open_page(page, judged, "scoring")
+    holder = crafted(page, "delete l.scoring.phone; delete l.scoring.port;", width=500)
+    tiles = holder.evaluate(
+        """h => [h.querySelector('.rj-grid').dataset.stacked, Number(h.querySelector('.rj-grid').dataset.flow),
+          ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.y, n.dataset.w, n.dataset.h].map(Number))]"""
+    )
+    stacked, width, *boxes = tiles
+    assert stacked == "1"
+    assert all(x == 0 and w == width for x, _, w, _ in boxes)
+    assert all(a[1] + a[3] <= b[1] for a, b in pairwise(boxes)), "the stack has tiles on each other"
+    # the device is picked from the window
+    for width, height, device in DEVICES:
+        page.set_viewport_size({"width": width, "height": height})
+        page.reload()
+        expect(page.locator("#judge-app .rj-grid")).to_have_attribute("data-device", device)

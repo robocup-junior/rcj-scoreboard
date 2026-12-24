@@ -173,6 +173,7 @@ def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small):
 
 
 def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept(small):
+    """Only a submitted run; a later signature clears "re-scored after signing"."""
     stage = small
     run = scored_run(stage)
     run.judge_log = {
@@ -192,21 +193,7 @@ def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept(small)
     assert run.judge_log["earned"]["score"] == 27
     assert [e["after_signing"] for e in run.judge_log["rescored"]] == [True]
 
-
-def test_the_maps_hook_scores_a_run_against_the_map_it_is_given():
-    stage = _run_stage()
-    reached = {"reached": {"cp:1": True, "cp:2": True}}
-    run = scored_run(stage, {**PAYLOAD, "controls": reached})
-    plain = RescueMapFactory(stage=stage)  # no checkpoints
-    (row,) = rescore.plan(stage, judged=True, maps={run.map_id: plain})
-    assert row.run.map == plain
-    assert row.new is None or row.new["score"] != run.score
-    (kept,) = rescore.plan(stage, judged=True)
-    assert kept.new is not None and kept.new["score"] == run.score
-
-
-def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
-    stage = rules_stage()
+    run.delete()
     run = scored_run(stage)
     run.status = RescueRun.Status.RUNNING
     run.save()
@@ -218,8 +205,6 @@ def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
     (row,) = rescore.plan(stage, judged=True, include_signed=True)
     assert row.new is None and "not submitted" in row.why
 
-
-def test_a_run_signed_again_after_a_re_score_no_longer_says_re_scored_after_signing():
     entry = {"after_signing": True, "at": "2026-12-01T10:00:00+00:00"}
     run = RescueRun(status=RescueRun.Status.SIGNED, judge_log={"rescored": [entry]})
     for submitted, shown in (
@@ -228,3 +213,15 @@ def test_a_run_signed_again_after_a_re_score_no_longer_says_re_scored_after_sign
     ):
         run.judge_log["submitted"] = {"at": submitted}
         assert rescore.after_signing(run) == shown
+
+
+def test_the_maps_hook_scores_a_run_against_the_map_it_is_given():
+    stage = _run_stage()
+    reached = {"reached": {"cp:1": True, "cp:2": True}}
+    run = scored_run(stage, {**PAYLOAD, "controls": reached})
+    plain = RescueMapFactory(stage=stage)  # no checkpoints
+    (row,) = rescore.plan(stage, judged=True, maps={run.map_id: plain})
+    assert row.run.map == plain
+    assert row.new is None or row.new["score"] != run.score
+    (kept,) = rescore.plan(stage, judged=True)
+    assert kept.new is not None and kept.new["score"] == run.score

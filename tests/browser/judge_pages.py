@@ -12,7 +12,7 @@ from core.models import TournamentMembership
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.elements.schema import validate_type
 from rescue.maps import format as map_format
-from rescue.models import RescueElementType, RunPerson
+from rescue.models import RescueElementType, RescueRun, RunPerson
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import judge_url
 from rescue.tests.line_map_helpers import DESIGNS, line_doc
@@ -72,6 +72,17 @@ def maze_world(world):
     )
     world.run = RescueRunFactory(stage=stage, map=world.map, team=world.team)
     RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
+
+
+def new_run(world, log=FRESH):
+    """Another run of the same team, map and judge (the tablet keeps its copy per run, so nothing carries
+    over), advanced with ``log`` as its draft; ``log=None`` leaves it Not started."""
+    world.run = RescueRunFactory(
+        stage=world.stage, map=world.map, team=world.team, status=RescueRun.Status.PENDING
+    )
+    RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
+    if log:
+        world.started(log)
 
 
 BUNDLE = re.compile(r'(<script id="judge-bundle" type="application/json">)(.*?)(</script>)', re.S)

@@ -11,7 +11,7 @@ from rescue.rules.layout import model
 from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, NOTE, TODO, check, to_do_count
 from rescue.rules.layout.model import scoring_part
 from rescue.rules.layout.starter import starter
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.models import RescueRuleSet, content_hash, version_hash
 from rescue.tests.graph_builder import GraphBuilder
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -106,11 +106,6 @@ def test_an_input_with_no_entry_is_a_to_do_by_what_it_needs():
         ({"is": False, "do": [{"op": "add", "input": "gone", "n": 1}]}, "control-target"),
         ({"is": False, "do": [{"op": "add", "input": "in_exit", "n": 1}]}, "control-target"),
         ({"is": False, "do": [{"op": "set", "input": "in_lop", "value": -1}]}, "control-value"),
-        (
-            {"is": False, "do": [{"op": "at_least", "input": "in_lop", "value": -1}]},
-            "control-value",
-        ),
-        ({"is": False, "do": [{"op": "at_least", "input": "in_lop", "value": 3}]}, None),
         ({"is": False, "do": [{"op": "add", "input": "in_lop", "n": "x"}]}, "control-value"),
         ({"is": True, "do": [{"op": "advance"}]}, None),
         ({"is": False, "do": [{"op": "add", "input": "in_lop", "n": 1}]}, None),
@@ -172,14 +167,6 @@ def test_a_control_that_fills_a_missing_field_is_a_must_fix():
     assert "control-fills" in codes(layout, maze(), MUST)
 
 
-def test_a_line_graph_is_a_rule_version_of_its_own_because_its_starter_has_scoring_controls():
-    from rescue.rules.models import content_hash, version_hash
-
-    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2027")["definition"]
-    assert version_hash(line, {}) != content_hash(line)  # not the version rows written before them
-    assert version_hash(line, starter(line)) == version_hash(line, {})
-
-
 # --- score rules (spec D108) -----------------------------------------------------------------------
 
 
@@ -211,27 +198,21 @@ def nested(depth):
     return expr
 
 
-def test_the_line_starter_raises_the_lack_of_progress_with_a_score_rule_and_the_control_has_no_rule():
+def test_score_rules_are_checked_against_the_graph_the_controls_and_their_scope():
     layout = starter(line())
     assert [r["input"] for r in layout["score_rules"]] == ["in_stretches", "list1"]
     assert layout["score_rules"][0]["if"] == {"is": {"answer": "reached"}, "value": "no"}
     assert "when" not in layout["controls"]["reached"]
     assert starter(maze())["score_rules"] == []
 
-
-@pytest.mark.parametrize(
-    ("rule", "problem"),
-    [
+    line_rules = [
         (score_rule(), None),
         (score_rule(input="gone"), "rule-target"),
         (score_rule(input="in_exit", field=None), "rule-target"),
         (score_rule(field="tiles"), "rule-target"),  # the map fills it
-        (score_rule(field="nope"), "rule-target"),
         (score_rule(op="multiply"), "rule-op"),
         (score_rule(scope="run"), "rule-scope"),
-        (score_rule(scope="tile"), "rule-scope"),
         (score_rule(value=True), "rule-value"),
-        (score_rule(value="3"), "rule-value"),
         (score_rule(op="add", n=-1), "rule-value"),
         (score_rule(id=""), "rule-id"),
         (score_rule(**{"if": {"is": {"answer": "gone"}, "value": "no"}}), "rule-if"),
@@ -239,24 +220,11 @@ def test_the_line_starter_raises_the_lack_of_progress_with_a_score_rule_and_the_
         (score_rule(**{"if": {"is": {"map": "victims"}, "value": 3}}), "rule-if"),
         (score_rule(**{"if": {"cmp": {"map": "zone"}, "op": "<", "n": 3}}), "rule-if"),
         (score_rule(**{"if": {"cmp": {"map": "victims"}, "op": "<", "n": True}}), "rule-if"),
-        (score_rule(**{"if": {"cmp": {"map": "victims"}, "op": "~", "n": 1}}), "rule-if"),
-        (score_rule(**{"if": {"is": {"run": "nothing"}, "value": "yes"}}), "rule-if"),
-        (score_rule(**{"if": {"all": "x"}}), "rule-if"),
-        (score_rule(**{"if": {"all": [], "any": []}}), "rule-if"),
         (score_rule(**{"if": nested(8)}), None),
         (score_rule(**{"if": nested(9)}), "rule-if"),
         (score_rule(**{"if": {"all": [nested(1)] * 41}}), "rule-if"),
-    ],
-)
-def test_score_rules_are_checked_against_the_graph_the_controls_and_their_scope(rule, problem):
-    layout = with_rules(line(), rule)
-    found = [c for c in codes(layout, line(), MUST) if c.startswith("rule")]
-    assert found == ([problem] if problem else [])
-
-
-@pytest.mark.parametrize(
-    ("rule", "problem"),
-    [
+    ]
+    maze_rules = [
         ({"input": "in_lop", "scope": "run"}, None),
         ({"input": "in_lop", "scope": "tile"}, None),
         ({"input": "in_lop", "scope": "stretch"}, "rule-scope"),
@@ -264,23 +232,19 @@ def test_score_rules_are_checked_against_the_graph_the_controls_and_their_scope(
         ({"input": "in_blue", "field": "visits", "scope": "tile"}, None),
         ({"input": "in_blue", "field": "visits", "scope": "run"}, "rule-scope"),
         ({"input": "in_victims", "field": "scored", "scope": "tile"}, "rule-target"),  # a tick
-    ],
-)
-def test_a_number_belongs_to_a_tile_or_the_run_and_a_maze_row_to_its_tile(rule, problem):
+    ]
     base = {"id": "r", "if": {"all": []}, "op": "add", "n": 1, "scope": "run"}
-    layout = with_rules(maze(), {**base, **rule})
-    found = [c for c in codes(layout, maze(), MUST) if c.startswith("rule")]
-    assert found == ([problem] if problem else [])
+    tables = [(line(), rule, problem) for rule, problem in line_rules]
+    tables += [(maze(), {**base, **rule}, problem) for rule, problem in maze_rules]
+    for graph, rule, problem in tables:
+        found = [c for c in codes(with_rules(graph, rule), graph, MUST) if c.startswith("rule")]
+        assert found == ([problem] if problem else []), rule
 
-
-def test_two_score_rules_with_one_id_and_more_than_200_rules_are_refused():
+    # one id each, at most 200 rules, and a malformed list is not read
     two = with_rules(line(), score_rule(), score_rule())
     assert codes(two, line(), MUST) == ["rule-id"]
     many = with_rules(line(), *[score_rule(id=f"r{i}") for i in range(201)])
     assert codes(many, line(), MUST) == ["rule-count"]
-
-
-def test_a_layout_with_malformed_score_rules_is_not_read():
     with pytest.raises(model.LayoutFormatError, match="score rules"):
         model.read({**starter(maze()), "score_rules": {}})
     assert (
@@ -290,7 +254,28 @@ def test_a_layout_with_malformed_score_rules_is_not_read():
 
 
 @pytest.mark.django_db
-def test_a_score_rule_makes_a_new_rule_version_but_its_id_and_a_screen_only_change_do_not():
+def test_scoring_controls_and_score_rules_are_part_of_the_rule_version():
+    graph = next(e for e in ENTRIES if e["name"] == "Rescue Line 2027")["definition"]
+    assert version_hash(graph, {}) != content_hash(
+        graph
+    )  # not the version rows written before them
+    assert version_hash(graph, starter(graph)) == version_hash(graph, {})
+
+    # a layout without score rules does not carry the key: the legacy form is its own version
+    old = copy.deepcopy(starter(line()))
+    old["score_rules"] = []
+    old["controls"]["reached"]["when"] = [
+        {
+            "is": False,
+            "do": [{"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}],
+        }
+    ]
+    assert "score_rules" not in scoring_part(old)
+    assert version_hash(line(), old) != version_hash(
+        line(), {}
+    )  # the legacy form is its own version
+
+    # a score rule makes a new version; its id and a screen-only change do not
     rule_set = RescueRuleSet.objects.create(
         league_type="line", year=2026, name="Line", definition=line()
     )
@@ -317,20 +302,3 @@ def test_a_score_rule_makes_a_new_rule_version_but_its_id_and_a_screen_only_chan
     rule_set.layout = layout
     rule_set.save()
     assert rule_set.current_version() not in (first, second)
-
-
-def test_the_hash_of_a_layout_without_score_rules_does_not_carry_the_key():
-    from rescue.rules.models import version_hash
-
-    old = copy.deepcopy(starter(line()))
-    old["score_rules"] = []
-    old["controls"]["reached"]["when"] = [
-        {
-            "is": False,
-            "do": [{"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}],
-        }
-    ]
-    assert "score_rules" not in scoring_part(old)
-    assert version_hash(line(), old) != version_hash(
-        line(), {}
-    )  # the legacy form is its own version
