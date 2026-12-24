@@ -29,6 +29,10 @@ def designer(db, context, live_server, page):
     context.add_cookies(
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
+    page.pending = set()
+    page.on("request", lambda r: page.pending.add(r))
+    page.on("requestfinished", lambda r: page.pending.discard(r))
+    page.on("requestfailed", lambda r: page.pending.discard(r))
     page.goto(stage_url("rescue:stage_judge_screen", stage))
     expect(page.locator("#jd-tab-flow")).to_be_visible()
     return page
@@ -43,6 +47,15 @@ def PREVIEW(response):
         and response.url.rstrip("/").endswith("data")
         and "json" in request.headers.get("content-type", "")
     )
+
+
+def settled(page):
+    """Wait until no request has been open for 500 ms: a change is followed by the graph editor's
+    check and, 200 ms later, the designer's preview, and each answer repaints the nodes."""
+    quiet = 0
+    while quiet < 5:
+        page.wait_for_timeout(100)
+        quiet = 0 if page.pending else quiet + 1
 
 
 def api(page, expression):
@@ -183,9 +196,8 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Clock running")
-    with page.expect_response(PREVIEW) as preview:
-        add_node(panel, "is")
-    preview.value.finished()  # the answer redraws the tab: measure after it
+    add_node(panel, "is")
+    settled(page)  # the answers redraw the tab: measure after them
     before = links(page)
 
     panel.locator(".fw-canvas").evaluate(
@@ -429,11 +441,9 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_s
     dialog.get_by_role("button", name="Delete the score action").click()
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
 
-    with page.expect_response(PREVIEW) as again:
-        add_node(panel, "Add N")
-    again.value.finished()  # the answer brings the server's data back: no stage shares this node
-    node(panel, "Add 1").first.locator(".rg-node-head").click()
-    page.keyboard.press("Delete")  # nobody shares it: nothing is asked
+    add_node(panel, "Add N")
+    settled(page)  # the answer brings the server's data back: no stage shares this node
+    node(panel, "Add 1").first.press("Delete")  # nobody shares it: nothing is asked
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
 
 
