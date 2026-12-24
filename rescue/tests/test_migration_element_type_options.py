@@ -109,19 +109,20 @@ def content_hash_of(doc):
 @pytest.mark.django_db(transaction=False)
 def test_states_of_a_tournaments_own_rules_keep_what_they_gave():
     migration = importlib.import_module("rescue.migrations.0011_element_type_options")
-    doc = migration.convert_type(old_type("smiley"), {"harmed", "very bad", "unharmed"})
-    assert validate_type(doc)["options"]
-    assert {o["id"]: o["values"].get("state") for o in doc["options"]} == {
-        "harmed": "harmed",
-        "stable": "stable",
-        "unharmed": "unharmed",
-        "very-bad": "very bad",
-    }
-    placed = {"id": "v", "type": "smiley", "tile": [0, 0, 0], "attrs": {"state": "very bad"}}
-    (element,) = migration.convert_map(
-        {"types": [old_type("smiley")], "elements": [placed]}, {}, {"very bad"}
-    )["elements"]
-    assert element["option"] == "very-bad"
+    listed = {"Harmed", "very bad", "very-bad", "unharmed"}  # keys that read alike
+    doc = validate_type(migration.convert_type(old_type("smiley"), listed))
+    ids = {o["values"].get("state"): o["id"] for o in doc["options"]}
+    assert set(ids) == {"harmed", "stable", "unharmed", "Harmed", "very bad", "very-bad", None}
+    assert len(set(ids.values())) == len(ids)
+    states = ["very-bad", "very bad", "unharmed", None]
+    placed = [
+        {"id": f"v{n}", "type": "smiley", "attrs": {"state": s} if s else {}}
+        for n, s in enumerate(states)
+    ]
+    converted = migration.convert_map(
+        {"types": [old_type("smiley")], "elements": placed}, {}, listed
+    )
+    assert [e["option"] for e in converted["elements"]] == [ids[s] for s in states]
 
 
 def test_it_runs_on_an_empty_database():

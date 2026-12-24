@@ -81,7 +81,23 @@ def _options_of(doc: dict, rings: dict | None, listed: set) -> list[dict]:
         return [_option(str(fixed), doc["icon"], listed, state=str(fixed))]
     text = (doc["icon"] or {}).get("kind") == "text"
     faces = {**FACES, **{n: None for n in sorted(listed - set(FACES))}}  # states of own rules
-    return [_option(n, None if text else face, listed, state=n) for n, face in faces.items()]
+    options = [_option(n, None if text else face, listed, state=n) for n, face in faces.items()]
+    if "unharmed" in listed:  # what a placement that never said a state gave: none
+        options.append(_option("not said", None, listed))
+    return options
+
+
+def _told_apart(options: list[dict]) -> list[dict]:
+    """``options`` with ids and names that differ (two state keys may read the same)."""
+    ids, names = set(), set()
+    for option in options:
+        id_, name, n = option["id"], option["name"], 1
+        while option["id"] in ids or option["name"].casefold() in names:
+            n += 1
+            option["id"], option["name"] = f"{id_[:56]}-{n}", f"{name} ({n})"
+        ids.add(option["id"])
+        names.add(option["name"].casefold())
+    return options
 
 
 def convert_type(doc: dict, listed: set = frozenset()) -> dict:
@@ -99,7 +115,7 @@ def convert_type(doc: dict, listed: set = frozenset()) -> dict:
     )
     if not victims:
         return out
-    out["options"] = _options_of(doc, rings, listed)
+    out["options"] = _told_apart(_options_of(doc, rings, listed))
     out["link"] = {**link, "values": {k: v for k, v in link["values"].items() if k != "state"}}
     out["fields"] = [{k: v for k, v in f.items() if k != "decides"} for f in doc.get("fields", [])]
     return out
@@ -115,10 +131,14 @@ def _picked(old: dict, options: list[dict], attrs: dict) -> str:
         if isinstance(pattern, list) and all(c in rule["colours"] for c in pattern):
             total = sum(rule["colours"][c] for c in pattern)
             wanted = next((n for n, v in rule["states"].items() if v == total), rule.get("other"))
-    if isinstance(wanted, str) and _id(wanted) in ids:
-        return _id(wanted)
-    # no state said: it gave none
-    return "unharmed" if "unharmed" in ids else ids[0]
+    if wanted is not None:
+        same = next((o["id"] for o in options if o["values"].get("state") == wanted), None)
+        if same or wanted in ids:
+            return same or wanted
+    # no state said: it gave none ("fake" rings of another name land on "No victim")
+    if rings and wanted == rings["rings"].get("other"):
+        return next((o["id"] for o in options if o["none"]), ids[0])
+    return next((o["id"] for o in options if not o["values"] and not o["none"]), ids[0])
 
 
 def listed_states(definition) -> set:
@@ -196,6 +216,8 @@ def to_options(apps, schema_editor):
         else:  # "changed here" compares with the library's hash
             row.source_hash = hashes[None].get(row.source_hash, row.source_hash)
         new = convert_type(old, states.get(tournament_id, set()))
+        if row.source_id and new != convert_type(old):
+            row.edited = True  # "Update from the library" must not take the own states away
         if new != old:
             hashes.setdefault(tournament_id, {})[content_hash(old)] = content_hash(new)
             row.document = new
