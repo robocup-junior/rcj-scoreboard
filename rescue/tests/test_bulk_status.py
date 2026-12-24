@@ -257,5 +257,5 @@ def test_the_run_edit_page_follows_the_same_rules(client, world):
         0,
         0,
         0,
-        {},
+        {"generation": 1},
     )
