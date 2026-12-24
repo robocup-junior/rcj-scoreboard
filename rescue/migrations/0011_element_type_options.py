@@ -128,7 +128,12 @@ def _picked(old: dict, options: list[dict], attrs: dict) -> str:
     wanted = attrs.get("state")
     if rings and any((o["icon"] or {}).get("kind") == "rings" for o in options):
         rule, pattern = rings["rings"], attrs.get(rings["key"])
-        if isinstance(pattern, list) and all(c in rule["colours"] for c in pattern):
+        wanted = rule.get("other")  # no full pattern counted as a fake
+        if (
+            isinstance(pattern, list)
+            and len(pattern) == rule.get("count", 5)
+            and all(c in rule["colours"] for c in pattern)
+        ):
             total = sum(rule["colours"][c] for c in pattern)
             wanted = next((n for n, v in rule["states"].items() if v == total), rule.get("other"))
     if wanted is not None:
