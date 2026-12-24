@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load i18n static ui %}
-{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
+{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note, arrival and departure, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
 
 {% block title %}{% translate "Accommodation" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -10,9 +10,12 @@
 {% if not tournament.accommodation_enabled %}
 <p>{% blocktranslate with tournament=tournament.name %}{{ tournament }} does not offer beds to volunteers.{% endblocktranslate %}</p>
 {% elif not approved %}
+{% if bed %}<p>{% blocktranslate trimmed %}
+  You asked for a bed with your application: {{ asked }}. The organizers decide about it once you are accepted as a volunteer.
+{% endblocktranslate %}</p>{% else %}
 <p>{% blocktranslate trimmed with tournament=tournament.name %}
-  Once you are accepted as a volunteer of {{ tournament }}, you can ask for a bed here.
-{% endblocktranslate %}</p>
+  You can ask for a bed in your application. Once you are accepted as a volunteer of {{ tournament }}, you can also do it here.
+{% endblocktranslate %}</p>{% endif %}
 {% else %}
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
@@ -23,31 +26,26 @@
     {% if bed.decision_note %}<p class="small mb-2">{% blocktranslate with note=bed.decision_note %}Note from the organizers: {{ note }}{% endblocktranslate %}</p>{% endif %}
     {% if confirmed %}<p class="small mb-2">{% blocktranslate %}Confirmed: {{ confirmed }}. You asked for {{ asked }}.{% endblocktranslate %}</p>{% endif %}
     {% if bed.state == "rework" %}<p class="small mb-2">{% translate "The organizers sent your request back. Change it and save to ask again." %}</p>{% endif %}
+    {% if bed.state != "confirmed" %}{% include "people/_bed_note.html" %}{% endif %}
     {% with field=form.need_bed %}
     <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
     {% endwith %}
     <fieldset class="mb-2">
       <legend class="form-label fs-6">{{ form.nights.label }}</legend>
       <div class="form-text mt-0 mb-1">{% blocktranslate trimmed %}
-        Each tick between two days is the night from the evening of the first to the morning of the second. Filled in from the days you said you can help: the night after each of them. Change them if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again.
+        Each tick between two days is the night from the evening of the first to the morning of the second. The nights between the days you said you can help are ticked. You can tick the other nights too, but we may not be able to offer them. Changing the nights of a confirmed bed asks for it again.
       {% endblocktranslate %}</div>
       {% include "people/_nights_picker.html" with field=form.nights days=days only %}
     </fieldset>
-    <div class="row g-2 mb-2">
-      {% for field in form %}{% if field.name == "arrival_at" or field.name == "departure_at" %}
-      <div class="col-sm-6">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-        {% include "people/_field_errors.html" %}
-      </div>
-      {% endif %}{% endfor %}
-    </div>
     <div class="mb-0">
       <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
+  {% endcard %}
+
+  {% card title=_("Arrival and departure") id="travel-times" %}
+    {% include "people/_travel_times.html" %}
   {% endcard %}
 
   {% card title=_("Proof of travel") id="accommodation-proof" %}
@@ -81,6 +79,7 @@
   {% endblocktranslate %}</p>
 </form>
 <script src="{% static 'js/nights_picker.js' %}" defer></script>
+<script src="{% static 'js/travel_times.js' %}" defer></script>
 {% endif %}
 </div>
 {% endblock %}

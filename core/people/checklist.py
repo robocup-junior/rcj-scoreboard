@@ -134,8 +134,12 @@ def _accommodation(tournament, user, person) -> State:
     if person is not None and person.status == Person.Status.DECLINED:
         return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        return State(WAITING, _("Once you are accepted, you can ask for a bed."))
+        if person is not None and request_of(person):
+            return State(WAITING, _("Once you are accepted, the organizers decide about your bed."))
+        return State(WAITING, _("You can ask for a bed in your application."))
     request = request_of(person)
+    if request is None and person.staying_with_team:
+        return State(DONE, _("You stay with your team."), (page, _("Ask for a bed")))
     if request is None:
         return State(TODO, _("Ask for a bed if you need one."), (page, _("Ask for a bed")))
     if request.state == BedState.DECLINED:

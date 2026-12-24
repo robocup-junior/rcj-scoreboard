@@ -92,19 +92,9 @@ msgid "I need a bed"
 msgstr "Ich brauche ein Bett"
 
 # agent-translated
-#: core/forms/accommodation.py
+#: core/forms/accommodation.py core/forms/join.py
 msgid "Nights"
 msgstr "Nächte"
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "Arrival (optional)"
-msgstr "Ankunft (optional)"
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "Departure (optional)"
-msgstr "Abreise (optional)"
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -149,14 +139,9 @@ msgid "%(file)s: File is too large (max %(size)s MB)."
 msgstr "%(file)s: Die Datei ist zu groß (höchstens %(size)s MB)."
 
 # agent-translated
-#: core/forms/accommodation.py
+#: core/forms/accommodation.py core/forms/join.py
 msgid "Tick the nights you need a bed."
 msgstr "Kreuz die Nächte an, in denen Du ein Bett brauchst."
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "The departure is after the arrival."
-msgstr "Die Abreise muss nach der Ankunft liegen."
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -386,6 +371,35 @@ msgstr "Name des Teams"
 
 # agent-translated
 #: core/forms/join.py
+msgid ""
+"You specified you are travelling with a team. Are you also staying in the same place as that "
+"team?"
+msgstr ""
+"Du hast angegeben, dass Du mit einem Team reist. Übernachtest Du auch am selben Ort wie dieses "
+"Team?"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Yes"
+msgstr "Ja"
+
+# agent-translated
+#: core/forms/join.py
+msgid "No"
+msgstr "Nein"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I would like to request a bed in the volunteer accommodation"
+msgstr "Ich möchte ein Bett in der Unterkunft für Volunteers anfragen"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Note about your bed (optional)"
+msgstr "Anmerkung zu Deinem Bett (optional)"
+
+# agent-translated
+#: core/forms/join.py
 msgid "Note to the organizers"
 msgstr "Nachricht an das Organisationsteam"
 
@@ -525,6 +539,26 @@ msgstr "Das Organisationsteam sieht ihn zusammen mit Deiner Anfrage."
 #: core/forms/spoken.py
 msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wähl weniger Sprachen aus (höchstens %(limit)s Zeichen)."
+
+# agent-translated
+#: core/forms/travel.py
+msgid "I don't know yet"
+msgstr "Weiß ich noch nicht"
+
+# agent-translated
+#: core/forms/travel.py
+msgid "Arrival"
+msgstr "Ankunft"
+
+# agent-translated
+#: core/forms/travel.py
+msgid "Departure"
+msgstr "Abreise"
+
+# agent-translated
+#: core/forms/travel.py
+msgid "The departure is after the arrival."
+msgstr "Die Abreise muss nach der Ankunft liegen."
 
 # agent-translated
 #: core/ical/blocks.py
@@ -1071,7 +1105,8 @@ msgid "this address was entered on the team's public schedule page"
 msgstr "diese Adresse auf der öffentlichen Zeitplanseite des Teams eingegeben wurde"
 
 # agent-translated
-#: core/people/accommodation.py templates/people/_nights_picker.html
+#: core/people/accommodation.py templates/people/_bed_request.html
+#: templates/people/_nights_picker.html
 msgctxt "date format"
 msgid "D j"
 msgstr "D j."
@@ -1264,18 +1299,28 @@ msgstr "Das Organisationsteam registriert Dich in Cvent."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "Once you are accepted, you can ask for a bed."
-msgstr "Sobald Du angenommen bist, kannst Du ein Bett anfragen."
+msgid "Once you are accepted, the organizers decide about your bed."
+msgstr "Sobald Du angenommen bist, entscheidet das Organisationsteam über Dein Bett."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "Ask for a bed if you need one."
-msgstr "Frag ein Bett an, wenn Du eins brauchst."
+msgid "You can ask for a bed in your application."
+msgstr "In Deiner Bewerbung kannst Du ein Bett anfragen."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You stay with your team."
+msgstr "Du übernachtest bei Deinem Team."
 
 # agent-translated
 #: core/people/checklist.py
 msgid "Ask for a bed"
 msgstr "Bett anfragen"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Ask for a bed if you need one."
+msgstr "Frag ein Bett an, wenn Du eins brauchst."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1373,8 +1418,8 @@ msgid "Your RoboCup registration, which may be free for accepted volunteers."
 msgstr "Deine RoboCup-Registrierung, die für angenommene Volunteers eventuell kostenlos ist."
 
 # agent-translated
-#: core/people/checklist.py templates/people/volunteer_accommodation.html
-#: templates/people/volunteer_form.html
+#: core/people/checklist.py templates/people/_application_cards.html
+#: templates/people/volunteer_accommodation.html templates/people/volunteer_form.html
 msgid "Accommodation"
 msgstr "Unterkunft"
 
@@ -1697,8 +1742,8 @@ msgstr "Du brauchst kein Bett: Deine Anfrage und der Nachweis sind gelöscht."
 
 # agent-translated
 #: core/views/accommodation.py
-msgid "Nothing saved. Tick \"I need a bed\" to ask for one."
-msgstr "Nichts gespeichert. Kreuz „Ich brauche ein Bett“ an, um eins anzufragen."
+msgid "Saved. You asked for no bed."
+msgstr "Gespeichert. Du hast kein Bett angefragt."
 
 # agent-translated
 #: core/views/accommodation.py
@@ -2506,6 +2551,11 @@ msgid "About you"
 msgstr "Über Dich"
 
 # agent-translated
+#: templates/people/_application_cards.html templates/people/volunteer_accommodation.html
+msgid "Arrival and departure"
+msgstr "Ankunft und Abreise"
+
+# agent-translated
 #: templates/people/_application_cards.html
 msgid "Registration and visa"
 msgstr "Registrierung und Visum"
@@ -2537,6 +2587,52 @@ msgstr "Ganzer Tag"
 msgctxt "times of a day"
 msgid "From–to"
 msgstr "Von–bis"
+
+# agent-translated
+#: templates/people/_bed_note.html
+msgid ""
+"Beds are subject to availability and cannot be guaranteed. Please consider booking a room with "
+"free cancellation: you can use it if you do not get a bed, and you do not have to pay for it if "
+"you do."
+msgstr ""
+"Betten gibt es nur, solange welche frei sind. Wir können Dir keins garantieren. Buch am besten "
+"ein Zimmer, das Du kostenlos stornieren kannst: Du kannst es nutzen, wenn Du kein Bett bekommst,"
+" und musst es nicht bezahlen, wenn Du eins bekommst."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "You cannot request a bed, because you stay with your team."
+msgstr "Du kannst kein Bett anfragen, weil Du bei Deinem Team übernachtest."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid ""
+"These are the days you ticked under \"When you can help\". The nights between them are ticked. "
+"You can tick the other nights too, but we may not be able to offer them."
+msgstr ""
+"Das sind die Tage, die Du unter „Wann Du helfen kannst“ angekreuzt hast. Die Nächte dazwischen "
+"sind angekreuzt. Du kannst auch die anderen Nächte ankreuzen, aber vielleicht können wir sie "
+"nicht anbieten."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "not helping"
+msgstr "nicht dabei"
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "I need a bed for the night %(night)s"
+msgstr "Ich brauche ein Bett für die Nacht %(night)s"
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "You show your ticket later, on your volunteer page."
+msgstr "Dein Ticket zeigst Du später auf Deiner Volunteer-Seite."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "Request or change your bed on your accommodation page"
+msgstr "Bett auf Deiner Unterkunftsseite anfragen oder ändern"
 
 # agent-translated
 #: templates/people/_consent_fields.html
@@ -2727,9 +2823,21 @@ msgstr "%(tournament)s bietet Volunteers keine Betten an."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
-msgid "Once you are accepted as a volunteer of %(tournament)s, you can ask for a bed here."
+msgid ""
+"You asked for a bed with your application: %(asked)s. The organizers decide about it once you "
+"are accepted as a volunteer."
 msgstr ""
-"Sobald Du als Volunteer bei %(tournament)s angenommen bist, kannst Du hier ein Bett anfragen."
+"Du hast mit Deiner Bewerbung ein Bett angefragt: %(asked)s. Das Organisationsteam entscheidet "
+"darüber, sobald Du als Volunteer angenommen bist."
+
+# agent-translated
+#: templates/people/volunteer_accommodation.html
+msgid ""
+"You can ask for a bed in your application. Once you are accepted as a volunteer of "
+"%(tournament)s, you can also do it here."
+msgstr ""
+"In Deiner Bewerbung kannst Du ein Bett anfragen. Sobald Du als Volunteer bei %(tournament)s "
+"angenommen bist, geht das auch hier."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
@@ -2757,13 +2865,14 @@ msgstr ""
 #: templates/people/volunteer_accommodation.html
 msgid ""
 "Each tick between two days is the night from the evening of the first to the morning of the "
-"second. Filled in from the days you said you can help: the night after each of them. Change them"
-" if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again."
+"second. The nights between the days you said you can help are ticked. You can tick the other "
+"nights too, but we may not be able to offer them. Changing the nights of a confirmed bed asks "
+"for it again."
 msgstr ""
-"Jedes Häkchen zwischen zwei Tagen steht für die Nacht vom Abend des ersten bis zum Morgen des "
-"zweiten Tages. Ausgefüllt ist jeweils die Nacht nach den Tagen, an denen Du helfen kannst. "
-"Ändere die Nächte, wenn Du früher ankommst oder später abreist. Wenn Du die Nächte eines "
-"bestätigten Bettes änderst, wird es neu angefragt."
+"Jedes Häkchen zwischen zwei Tagen ist die Nacht vom Abend des ersten bis zum Morgen des zweiten."
+" Die Nächte zwischen den Tagen, an denen Du helfen kannst, sind angekreuzt. Du kannst auch die "
+"anderen Nächte ankreuzen, aber vielleicht können wir sie nicht anbieten. Wenn Du die Nächte "
+"eines bestätigten Betts änderst, fragst Du es neu an."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html

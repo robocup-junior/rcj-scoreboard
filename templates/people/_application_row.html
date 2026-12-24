@@ -22,7 +22,9 @@
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
       </dl>
     {% endif %}
-    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}</small></div>{% endif %}
+    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</small></div>{% endif %}
+    {% if person.bed_nights %}<div class="mt-1"><small class="text-muted">Asks for a bed:</small> <small>{{ person.bed_nights }}</small></div>{% endif %}
+    {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<div class="mt-1"><small>{% include "people/_travel_answer.html" %}</small></div>{% endif %}
     {% if person.visa_letter %}<div class="mt-1"><small>Needs a visa invitation letter</small></div>{% endif %}
     {% if person.application_note %}<div class="mt-1"><small class="text-muted">Note:</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
   </div></td>

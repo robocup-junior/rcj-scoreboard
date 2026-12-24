@@ -146,10 +146,11 @@
     </div>
   {% endcard %}
 
-  {% if object.travelling_with_team or object.visa_letter %}
+  {% if object.travelling_with_team or object.visa_letter or object.arrival_at or object.arrival_unknown or object.departure_at or object.departure_unknown %}
     {% card title="Travel" id="travel" %}
       <dl class="kv mb-0">
-        {% if object.travelling_with_team %}<dt>Travels with team</dt><dd>{{ object.team_name|default:"—" }}</dd>{% endif %}
+        {% if object.travelling_with_team %}<dt>Travels with team</dt><dd>{{ object.team_name|default:"—" }}{% if object.staying_with_team %}, stays with them{% elif object.staying_with_team is False %}, stays elsewhere{% endif %}</dd>{% endif %}
+        {% if object.arrival_at or object.arrival_unknown or object.departure_at or object.departure_unknown %}<dt>Journey</dt><dd>{% include "people/_travel_answer.html" with person=object %}</dd>{% endif %}
         {% if object.visa_letter %}<dt>Visa invitation letter</dt><dd>Needed</dd>{% endif %}
       </dl>
     {% endcard %}

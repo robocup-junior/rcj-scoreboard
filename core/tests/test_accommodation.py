@@ -105,8 +105,6 @@ def _ask(person, **fields):
     values = {
         "nights": _keys(person.tournament)[:1],
         "note": "",
-        "arrival_at": None,
-        "departure_at": None,
         "proof_link": "",
         "proof_note": "",
         "uploads": [],
@@ -440,16 +438,16 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
 def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
     tour.timezone = "Europe/Berlin"
     tour.save(update_fields=["timezone"])
-    person = _accepted(tour)
     arrival = datetime.datetime(2027, 4, 8, 14, 0, tzinfo=zoneinfo.ZoneInfo(tour.timezone))
-    bed = _bed(person, arrival_at=arrival)
+    person = _accepted(tour, arrival_at=arrival, departure_unknown=True)
+    bed = _bed(person)
 
     confirm_page = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
     overview = host_client.get(_url(tour, "accommodation"))
     own_page = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
 
     assert "Arrives Thu 8 Apr, 14:00 CEST." in confirm_page.content.decode()
-    assert "arrives Thu 8 Apr, 14:00 CEST" in overview.content.decode()
+    assert "Arrives Thu 8 Apr, 14:00 CEST. Departure not known yet." in overview.content.decode()
     assert own_page.content.decode().count("Time zone: Europe/Berlin.") == 2
 
 
@@ -482,13 +480,13 @@ def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start
     for before, after, first, last in ((0, 0, 0, 2), (2, 1, -2, 3)):
         tour.availability_days_before, tour.availability_days_after = before, after
         tour.save(update_fields=["availability_days_before", "availability_days_after"])
-        assert _keys(tour) == _keys_at(tour, *range(first, last + 1))
+        assert _keys(tour) == _keys_at(tour, *range(first, last))
 
-    # The nights start ticked from the days the volunteer can help.
+    # The nights between two days the volunteer can help start ticked.
     tour.availability_days_before = tour.availability_days_after = 1
     tour.save(update_fields=["availability_days_before", "availability_days_after"])
     tz = zoneinfo.ZoneInfo(tour.timezone)
-    for days in ((0, 1, 2), (-1, 0, 2, 3)):  # the night of each day; two runs of days
+    for days, nights in (((0, 1, 2), (0, 1)), ((-1, 0, 2, 3), (-1, 2)), ((1,), ())):
         person = _accepted(tour)
         for offset in days:
             day = _day(tour, offset)
@@ -497,7 +495,7 @@ def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start
                 starts_at=datetime.datetime.combine(day, datetime.time(9), tz),
                 ends_at=datetime.datetime.combine(day, datetime.time(12), tz),
             )
-        assert prefilled_nights(person) == _keys_at(tour, *days)
+        assert prefilled_nights(person) == _keys_at(tour, *nights)
 
     # The organizer adds the days before the tournament volunteers can help on.
     day = _day(tour, -1)
@@ -520,10 +518,9 @@ def _decided(person, state):
 
 
 @pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
+def test_a_decided_request_is_asked_again_when_its_nights_change(tour):
     for state, change, reopened in (
         (State.CONFIRMED, {"nights": "all"}, True),
-        (State.CONFIRMED, {"arrival_at": "set"}, True),
         (State.CONFIRMED, {"note": "Vegan breakfast"}, False),
         (State.CONFIRMED, {"proof_link": "https://example.test/ticket"}, False),
         (State.DECLINED, {"nights": "all"}, True),
@@ -534,8 +531,6 @@ def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
         values = {"note": "Late train"} | change
         if values.get("nights") == "all":
             values["nights"] = _keys(tour)
-        if values.get("arrival_at") == "set":
-            values["arrival_at"] = timezone.now()
 
         bed, said = _ask(person, **values)
 
@@ -660,14 +655,13 @@ def test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times(
     tour, django_capture_on_commit_callbacks
 ):
     arrival = timezone.now()
-    retained = _accepted(tour, retain_data_at=timezone.now())
-    unretained = _accepted(tour)
+    retained = _accepted(tour, retain_data_at=arrival, arrival_at=arrival)
+    unretained = _accepted(tour, arrival_at=arrival)
     files = []
     for person in (retained, unretained):
         bed = _bed(
             person,
             note="Late train",
-            arrival_at=arrival,
             proof_link="https://example.test/ticket",
             uploads=[_upload()],
         )
@@ -679,8 +673,8 @@ def test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times(
     assert not ProofFile.objects.exists()
     assert not any(path.exists() for path in files)
     rows = {
-        r.person_id: (r.proof_link, r.note, r.arrival_at is not None, r.nights)
-        for r in AccommodationRequest.objects.all()
+        r.person_id: (r.proof_link, r.note, r.person.arrival_at is not None, r.nights)
+        for r in AccommodationRequest.objects.select_related("person")
     }
     night = _keys(tour)[:1]
     assert rows == {

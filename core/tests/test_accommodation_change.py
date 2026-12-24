@@ -41,10 +41,10 @@ THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
 @pytest.fixture
 def tour(public_tournament):
-    """Beds on both sides from Thu 8 to Sat 10 Apr 2027, so three nights (the last until Sun 11),
+    """Beds on both sides from Thu 8 to Sun 11 Apr 2027, so three nights,
     in one default block of two beds a night."""
     tour = public_tournament
-    tour.start_date, tour.end_date = datetime.date(2027, 4, 8), datetime.date(2027, 4, 10)
+    tour.start_date, tour.end_date = datetime.date(2027, 4, 8), datetime.date(2027, 4, 11)
     tour.accommodation_enabled, tour.approval_mode = True, ApprovalMode.INTERNATIONAL
     tour.save(update_fields=["start_date", "end_date", "accommodation_enabled", "approval_mode"])
     AccommodationBlock.objects.create(

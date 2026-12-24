@@ -352,15 +352,13 @@ audit_register(VoucherIssue, tournament="person__tournament")
 audit_register(RegistrationCase, tournament="person__tournament")
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
 # masked like a volunteer's other details: the entry says who decided and which nights were
-# asked and confirmed (the beds are counted by night), never the notes, times or ticket.
+# asked and confirmed (the beds are counted by night), never the notes or the ticket.
 audit_register(AccommodationBlock, tournament="tournament")
 audit_register(
     AccommodationRequest,
     tournament="person__tournament",
     mask_fields=[
         "note",
-        "arrival_at",
-        "departure_at",
         "proof_link",
         "proof_note",
         "decision_note",
@@ -417,6 +415,11 @@ audit_register(
         "travelling_with_team",
         "team_name",
         "visa_letter",
+        "staying_with_team",
+        "arrival_at",
+        "departure_at",
+        "arrival_unknown",
+        "departure_unknown",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

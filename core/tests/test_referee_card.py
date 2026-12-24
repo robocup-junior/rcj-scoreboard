@@ -112,6 +112,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
         "about-you",
         "roles",
         "referee-card",
+        "travel-times",
         "anything-else",
         "your-data",
     ]

@@ -8,8 +8,8 @@ from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
-from core.forms.datetime import localize_datetime_fields
 from core.forms.translations import TranslationsMixin
+from core.forms.travel import TravelTimesMixin
 from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
 from core.people.accommodation import (
     MAX_FILE_BYTES,
@@ -17,6 +17,7 @@ from core.people.accommodation import (
     MAX_FILES,
     block_tree,
     night_label,
+    nights_with,
     offered_nights,
 )
 from core.web.widgets import PickList
@@ -401,9 +402,10 @@ class MultipleFileField(forms.FileField):
         return [single(data, initial)] if data else []
 
 
-class VolunteerAccommodationForm(forms.Form):
-    """A volunteer's request for a bed: the nights, a note and times, and the proof of travel
-    (files, a link or both, with a note). A missing proof only warns (the view says so)."""
+class VolunteerAccommodationForm(TravelTimesMixin):
+    """A volunteer's request for a bed: the nights, a note and the proof of travel (files, a
+    link or both, with a note), and when they arrive and leave, saved with or without a bed. A
+    missing proof only warns (the view says so)."""
 
     need_bed = forms.BooleanField(required=False, label=_("I need a bed"))
     nights = forms.MultipleChoiceField(
@@ -411,8 +413,6 @@ class VolunteerAccommodationForm(forms.Form):
         label=_("Nights"),
         widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
     )
-    arrival_at = forms.DateTimeField(required=False, label=_("Arrival (optional)"))
-    departure_at = forms.DateTimeField(required=False, label=_("Departure (optional)"))
     note = forms.CharField(
         required=False,
         max_length=1000,
@@ -441,13 +441,15 @@ class VolunteerAccommodationForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.request = request
         self.stored = list(request.files.all()) if request else []
-        self.fields["nights"].choices = [(n.key, n.label) for n in offered_nights(tournament)]
+        self.fields["nights"].choices = [
+            (n.key, n.label) for n in nights_with(tournament, request.nights if request else ())
+        ]
         self.fields["remove"].choices = [(str(f.pk), f.original_name) for f in self.stored]
         self.fields["files"].widget.attrs["accept"] = "application/pdf,image/*"
         self.fields["files"].help_text = _(
             "A PDF or a photo of your ticket or booking. Up to %(files)s files, %(size)s MB each."
         ) % {"files": MAX_FILES, "size": MAX_FILE_MB}
-        localize_datetime_fields(self, tournament, "arrival_at", "departure_at")
+        self.localize_times(tournament)
         _style(self)
 
     def clean_remove(self):
@@ -466,13 +468,11 @@ class VolunteerAccommodationForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        self.clean_times(data)
         if not data.get("need_bed"):
             return data
         if not data.get("nights"):
             self.add_error("nights", _("Tick the nights you need a bed."))
-        arrival, departure = data.get("arrival_at"), data.get("departure_at")
-        if arrival and departure and departure <= arrival:
-            self.add_error("departure_at", _("The departure is after the arrival."))
         kept = len(self.stored) - len(data.get("remove", ()))
         if kept + len(data.get("files", ())) > MAX_FILES:
             self.add_error(
@@ -520,9 +520,9 @@ class ConfirmForm(forms.Form):
     #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
     override = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, tournament, blocks, **kwargs):
+    def __init__(self, *args, tournament, blocks, asked=(), **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["nights"].choices = [(n.key, n.label) for n in offered_nights(tournament)]
+        self.fields["nights"].choices = [(n.key, n.label) for n in nights_with(tournament, asked)]
         self.fields["block"].choices = [(str(b.pk), b.name) for b in blocks]
         self.fields["block"].required = bool(blocks)
 

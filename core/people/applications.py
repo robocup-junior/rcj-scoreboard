@@ -515,11 +515,26 @@ DETAILS = (
     "availability_note",
     "travelling_with_team",
     "team_name",
+    "staying_with_team",
+    "arrival_at",
+    "arrival_unknown",
+    "departure_at",
+    "departure_unknown",
     "application_note",
 )
 #: The details an accepted volunteer clears by sending them empty; another empty one keeps what
 #: is stored.
-CLEARED_WHEN_EMPTY = frozenset({"dietary", "dietary_note", "availability_note", "team_name"})
+CLEARED_WHEN_EMPTY = frozenset(
+    {
+        "dietary",
+        "dietary_note",
+        "availability_note",
+        "team_name",
+        "staying_with_team",
+        "arrival_at",
+        "departure_at",
+    }
+)
 
 
 def applications_closed(tournament, now=None) -> bool:

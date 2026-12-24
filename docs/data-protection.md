@@ -54,7 +54,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, English level, T-shirt size, notes, preferences, languages, dietary
   requirements, the symposium answer, the wishes, the application note, the note about their days, the team they
-  travel with, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
+  travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
   application's marker. From the release of #692 on, that covers everything archiving blanks; a
@@ -371,18 +371,20 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 - **The days and the team** ([#841](https://github.com/robocup-junior/rcj-scoreboard/issues/841)).
   The volunteer form asks for an optional note about the days and whether the volunteer travels
-  with a competing team, and its name. Whoever can see the volunteer's application reads them, and
+  with a competing team, and its name. It also asks when they arrive and leave, or that they do not
+  know yet, and, where the tournament offers beds, whether they stay with that team
+  ([#842](https://github.com/robocup-junior/rcj-scoreboard/issues/842)). Whoever can see the volunteer's application reads them, and
   the visa letter answer. All of them are masked in the audit log, blanked at the archive for those
   without "Retain my data", and deleted with the application.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
-  offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
-  a free note, optional arrival and departure times, and a proof of travel (files, a link, or
+  offers beds, a volunteer asks for one in their application (the nights and a free note) or, once
+  accepted, on their accommodation page, where they also give a proof of travel (files, a link, or
   both, with an optional note). Only those who ask give a proof; a missing one only warns.
   - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
     and, while the tournament offers beds, the members of an approver group
     (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
-    included. The files are served only by an access-checked view, never from a public media
+    included. The nights asked for also show on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
     URL.
   - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
     one, several or all, without "Email teams of the sport and read the outgoing messages": they
@@ -394,7 +396,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
     when the application is retracted or deleted, and at the archive for everyone, "Retain my
     data" or not (with the site switch on, see 2026-12-17). The archive also blanks the
-    free note and the times for those without
+    free note, and the arrival and departure times on the person, for those without
     "Retain my data"; the nights and the decision stay as a record of the tournament.
   - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
     or decided and which nights were asked and confirmed (the beds are counted by night), never

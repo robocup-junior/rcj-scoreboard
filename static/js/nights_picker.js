@@ -1,7 +1,7 @@
 // The nights picker (people/_nights_picker.html). Says the ticked nights below the days as stays,
 // each from its first evening to its last morning, as core.people.accommodation.night_words
 // does; marks an unticked night between two ticked ones "no bed"; and, while a confirmed bed is
-// changed (data-final), marks each night "new" or "dropped". Without JS the ticks still work.
+// changed (data-final), marks each night "new" or "dropped". data-no-gap leaves out "no bed". Without JS the ticks still work.
 (function () {
   "use strict";
 
@@ -34,6 +34,7 @@
     var lead = picker.getAttribute("data-lead");
     var asked = keys(picker, "data-asked") || [];
     var final = keys(picker, "data-final");
+    var noGap = picker.hasAttribute("data-no-gap");
     // Bar i is the night between days[i] and days[i + 1].
     var nights = bars.map(function (bar) {
       return bar.querySelector("input").value;
@@ -62,7 +63,7 @@
         var on = bar.querySelector("input").checked;
         var kind = "";
         if (final && on !== (final.indexOf(nights[i]) >= 0)) kind = on ? "new" : "dropped";
-        else if (!on && i > first && i < last) kind = "gap";
+        else if (!noGap && !on && i > first && i < last) kind = "gap";
         bar.classList.toggle("new", kind === "new");
         bar.classList.toggle("dropped", kind === "dropped");
         bar.classList.toggle("gap", kind === "gap");

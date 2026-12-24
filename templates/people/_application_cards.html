@@ -2,7 +2,8 @@
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
   tournament's volunteer page and on a join link's page: When you can help (and the team they travel
   with), T-shirt, About you, Roles you would like, Refereeing and Documents you can review (each only
-  while its role is picked: static/js/referee_card.js, review_counts.js), Registration and visa,
+  while its role is picked: static/js/referee_card.js, review_counts.js), Accommodation (the bed
+  request, arrival and departure), Registration and visa,
   Anything else, Your data (the privacy notice and the two opt-in boxes), then the action row. Needs
   ``form``; ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
 {% translate "Not sent" as summary_title %}
@@ -54,6 +55,19 @@
 
 {% include "people/_referee_card.html" %}
 {% include "people/_review_counts.html" %}
+
+{% if form.offers_beds %}
+{% card title=_("Accommodation") id="accommodation" %}
+  {% include "people/_bed_request.html" %}
+  <h3 class="h6 mt-3 mb-1">{% translate "Arrival and departure" %}</h3>
+  {% include "people/_travel_times.html" %}
+{% endcard %}
+{% else %}
+{% card title=_("Arrival and departure") id="travel-times" %}
+  {% include "people/_travel_times.html" %}
+{% endcard %}
+{% endif %}
+<script src="{% static 'js/travel_times.js' %}" defer></script>
 
 {% if "registration_support" in form.fields %}
 {% card title=_("Registration and visa") id="registration" %}

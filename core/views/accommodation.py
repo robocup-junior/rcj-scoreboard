@@ -19,6 +19,7 @@ from core.forms.accommodation import (
     block_formset,
     night_days,
 )
+from core.forms.travel import TRAVEL_TIMES, times_initial
 from core.mail.models import MailTemplate
 from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin, RoleRequiredMixin
 from core.people.accommodation import (
@@ -40,6 +41,7 @@ from core.people.accommodation import (
     may_ask,
     night_words,
     offered_nights,
+    open_requests,
     prefilled_nights,
     request_of,
     roles_label,
@@ -50,7 +52,7 @@ from core.people.accommodation import (
     withdraw,
 )
 from core.people.accommodation_change import confirm_change, final_at
-from core.people.accommodation_models import AccommodationRequest, ProofFile
+from core.people.accommodation_models import ProofFile
 from core.people.approval_models import Side
 from core.people.models import Person
 from core.roles import Cap
@@ -212,9 +214,8 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
     def locked_post(self, request, *args, **kwargs):
         back = redirect(safe_next_url(request) or self.url("tournament:accommodation"))
         bed = (
-            AccommodationRequest.objects.filter(
-                person__tournament=self.tournament, pk=_int(request.POST.get("request"))
-            )
+            open_requests(self.tournament)
+            .filter(pk=_int(request.POST.get("request")))
             .select_related("person")
             .first()
         )
@@ -245,6 +246,11 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         return back
 
 
+def _all_nights(bed) -> set:
+    """Every night ``bed`` names, asked or given: offered even if the days changed since."""
+    return {*bed.nights, *current_nights(bed)}
+
+
 class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
     """``people/<pk>/accommodation/``: one request with its proof, and the decision on it."""
 
@@ -252,9 +258,8 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
 
     def bed(self):
         return (
-            AccommodationRequest.objects.filter(
-                person__tournament=self.tournament, person__pk=self.kwargs["pk"]
-            )
+            open_requests(self.tournament)
+            .filter(person__pk=self.kwargs["pk"])
             .select_related("person")
             .first()
         )
@@ -267,6 +272,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         form = ConfirmForm(
             tournament=self.tournament,
             blocks=ledger.blocks,
+            asked=_all_nights(bed),
             initial={"nights": current_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
         )
         return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
@@ -347,7 +353,12 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         if bed is None:
             return self._none()
         ledger = Ledger(self.tournament)
-        form = ConfirmForm(request.POST, tournament=self.tournament, blocks=ledger.blocks)
+        form = ConfirmForm(
+            request.POST,
+            tournament=self.tournament,
+            blocks=ledger.blocks,
+            asked=_all_nights(bed),
+        )
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
         data, name, side = form.cleaned_data, bed.person.full_name, self.side
@@ -385,7 +396,9 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             # Nothing is saved: the same decision again, with the beds over to say yes to.
             post = request.POST.copy()
             post["override"] = exc.text
-            form = ConfirmForm(post, tournament=self.tournament, blocks=ledger.blocks)
+            form = ConfirmForm(
+                post, tournament=self.tournament, blocks=ledger.blocks, asked=_all_nights(bed)
+            )
             form.is_valid()
             context = self.get_context_data(bed=bed, ledger=ledger, form=form, ask=exc.lines)
             return self.render_to_response(context)
@@ -510,13 +523,15 @@ class VolunteerAccommodationView(
     def get_context_data(self, *, person, form=None, **kwargs):
         bed = request_of(person) if person else None
         if form is None and may_ask(person):
-            initial = {"need_bed": bed is not None, "nights": prefilled_nights(person)}
+            initial = {
+                "need_bed": bed is not None,
+                "nights": prefilled_nights(person),
+                **times_initial(person),
+            }
             if bed is not None:
                 initial.update(
                     nights=bed.nights,
                     note=bed.note,
-                    arrival_at=bed.arrival_at,
-                    departure_at=bed.departure_at,
                     proof_link=bed.proof_link,
                     proof_note=bed.proof_note,
                 )
@@ -560,20 +575,21 @@ class VolunteerAccommodationView(
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(person=person, form=form))
         data = form.cleaned_data
+        for name in TRAVEL_TIMES:
+            setattr(person, name, data[name])
+        person.save(update_fields=TRAVEL_TIMES)
         if not data["need_bed"]:
             if withdraw(person):
                 messages.success(
                     request, _("You need no bed: your request and its proof are deleted.")
                 )
             else:
-                messages.info(request, _('Nothing saved. Tick "I need a bed" to ask for one.'))
+                messages.success(request, _("Saved. You asked for no bed."))
             return back
         bed, reopened = save_request(
             person,
             nights=data["nights"],
             note=data["note"],
-            arrival_at=data["arrival_at"],
-            departure_at=data["departure_at"],
             proof_link=data["proof_link"],
             proof_note=data["proof_note"],
             uploads=data["files"],

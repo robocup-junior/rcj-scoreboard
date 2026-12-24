@@ -423,7 +423,7 @@ class Person(models.Model):
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
-    # The database trigger core_archive_application (migration 0028) clears these four when a
+    # The database trigger core_archive_application (migration 0029) clears these nine when a
     # tournament is archived, like the dietary answers.
     availability_note = models.TextField(
         blank=True,
@@ -445,6 +445,24 @@ class Person(models.Model):
         default=False,
         db_default=False,
         help_text="They need a visa invitation letter (international tournaments).",
+    )
+    staying_with_team = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Whether they stay in the same place as that team; empty: not answered.",
+    )
+    arrival_at = models.DateTimeField(null=True, blank=True)
+    departure_at = models.DateTimeField(null=True, blank=True)
+    # "I don't know yet" is an answer of its own: someone never asked has neither it nor a time.
+    arrival_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they arrive.",
+    )
+    departure_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they leave.",
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]

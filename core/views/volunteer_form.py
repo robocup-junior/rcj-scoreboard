@@ -28,6 +28,7 @@ from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
+from core.people.accommodation import record_bed_request
 from core.people.applications import (
     DETAILS,
     WAITING,
@@ -287,6 +288,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     qualifications=form.qualification_values(),
                 )
                 record_answers(person, **form.consent_answers())
+                record_bed_request(person, form.bed_request())
                 delete_draft(tournament, user)
                 if person.status in WAITING:
                     notify_hosts(

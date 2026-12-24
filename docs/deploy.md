@@ -236,6 +236,15 @@ trigger clears them when a tournament is archived, for volunteers without "Retai
 the site keeps data at the archive. After a rollback leave the schema in place: the previous image
 ignores the columns.
 
+## Notes for the bed request release (#842, migration core 0029_travel_times_on_person)
+
+Moves `arrival_at` and `departure_at` from `core_accommodationrequest` to `core_person`, copies the
+stored times, and adds `staying_with_team`, `arrival_unknown` and `departure_unknown`. The archive
+trigger of 0028 clears the new columns too. The previous image reads the two dropped columns, so its
+accommodation pages fail on this schema: before a rollback run `python manage.py migrate core 0028`
+with this image. That copies the times back for volunteers with a bed request; the times of the
+others, and the three new answers, are lost.
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their

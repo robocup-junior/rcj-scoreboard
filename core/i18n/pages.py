@@ -63,6 +63,7 @@ PYTHON = (
     "core/forms/referee_card.py",
     "core/forms/retract.py::RetractRequestForm",
     "core/forms/spoken.py",
+    "core/forms/travel.py",
     "core/ical/blocks.py",
     "core/ical/team_events.py",
     "core/ical/views.py::_scope_label,build_body",
