@@ -6,9 +6,21 @@
   state and rings pick its option, so it keeps what it gave the rules; a fake cognitive target is
   now "No victim".
 
-Hand fields of a type and every other attribute of a placement stay as they are. There is no reverse:
-the step changes no schema, the code before it reads the new documents (it ignores ``options``), and
-rebuilding the old form of an edited option list is not possible."""
+Hand fields of a type and every other attribute of a placement stay as they are.
+
+The reverse writes the old form back: states into the link (a type of one option) or into
+``attrs.state``, ``decides`` on the rings, "Ends a stretch" on the types linked to the checkpoint
+input, and the hashes to match. It cannot bring back what the old form had no place for, and picks
+what lets the map open:
+
+* Options an organizer added or edited go with their names and icons; a placement keeps the values
+  its option gave, in its attributes.
+* "No victim" on a type without rings gives no state (the old code still counts the victim). With
+  rings it is marked "fake".
+* "Unharmed" and "no state said" both come back as ``unharmed``, which scores the same unless the
+  rules list it.
+* A type of the organizer's own that had "Ends a stretch" without that link stays without it.
+* The ``edited`` marks stay, and a ``reset`` note on an option is dropped."""
 
 import hashlib
 import importlib
@@ -256,7 +268,127 @@ def to_options(apps, schema_editor):
         )
 
 
+# --- the reverse -----------------------------------------------------------------------------
+
+
+def _ringed(options: list[dict]) -> bool:
+    return any((o["icon"] or {}).get("kind") == "rings" for o in options)
+
+
+def restore_type(doc: dict) -> dict:
+    """The type document in the old form (itself when nothing changes)."""
+    if doc.get("league") != "maze":
+        return doc
+    out = dict(doc)
+    link = doc.get("link")
+    if link and link["input"] == "in_checkpoint":  # the Maze Checkpoint had the flag
+        out["effects"] = {**doc.get("effects", {}), "ends_stretch": True}
+    options = out.pop("options", None)
+    if not options:
+        return out
+    if _ringed(options):
+        out["fields"] = [
+            {**f, "decides": "state"} if f["kind"] == "rings" else f for f in doc.get("fields", [])
+        ]
+    elif link and len(options) == 1:  # the state the type fixed
+        (only,) = options
+        state = only["values"].get("state") or (only["id"] == "unharmed" and "unharmed")
+        if state:
+            out["link"] = {**link, "values": {**link["values"], "state": state}}
+    return out
+
+
+def _restored_attrs(new: dict, old: dict, element: dict) -> dict:
+    """What the old code reads of a placement: the values its option gave and its type does not."""
+    options = new["options"]
+    option = next((o for o in options if o["id"] == element.get("option")), options[0])
+    attrs = dict(element.get("attrs") or {})
+    rings = next((f for f in new.get("fields", []) if f["kind"] == "rings"), None)
+    if rings and _ringed(options):  # the rings say the state; a fake is marked
+        if option["none"] and (other := rings["rings"].get("other")):
+            attrs["state"] = other
+        return attrs
+    fixed = (old.get("link") or {}).get("values") or {}
+    attrs.update({k: v for k, v in option["values"].items() if k not in fixed})
+    if option["id"] == "unharmed" and "state" not in fixed:
+        attrs.setdefault("state", "unharmed")
+    return attrs
+
+
+def restore_map(definition, hashes: dict[str, str]):
+    """:func:`convert_map` undone, or None when nothing changes."""
+    if not isinstance(definition, dict) or not isinstance(definition.get("types"), list):
+        return None
+    types, restored = [], {}
+    for new in definition["types"]:
+        try:
+            old = restore_type(new)
+        except KeyError, TypeError, AttributeError:
+            old = new
+        if old != new:
+            old = {**old, "hash": hashes.get(new.get("hash"), new.get("hash", ""))}
+            restored[new.get("id")] = (new, old)
+        types.append(old)
+    if not restored:
+        return None
+    elements = []
+    for element in definition.get("elements") or []:
+        new, old = restored.get(element.get("type"), ({}, {}))
+        if new.get("options"):
+            element = {**element, "attrs": _restored_attrs(new, old, element)}
+            element.pop("option", None)
+            reset = {k: v for k, v in element.pop("reset", {}).items() if k != "option"}
+            if reset:
+                element["reset"] = reset
+        elements.append(element)
+    return {**definition, "types": types, "elements": elements}
+
+
+def to_fields(apps, schema_editor):
+    Type = apps.get_model("rescue", "RescueElementType")
+    RescueMap = apps.get_model("rescue", "RescueMap")
+    hashes: dict[int | None, dict[str, str]] = {None: {}}
+    rows = list(Type.objects.select_related("stage__league").order_by("stage_id", "id"))
+    rows.sort(key=lambda r: r.stage_id is not None)  # the library first
+    changed: dict[int, int] = {}
+    for row in rows:
+        new = row.document
+        tournament_id = None if row.stage_id is None else row.stage.league.tournament_id
+        if row.stage_id is not None:
+            row.source_hash = hashes[None].get(row.source_hash, row.source_hash)
+        old = restore_type(new)
+        if old != new:
+            hashes.setdefault(tournament_id, {})[content_hash(new)] = content_hash(old)
+            row.document = old
+            if tournament_id is not None:
+                changed[tournament_id] = changed.get(tournament_id, 0) + 1
+    Type.objects.bulk_update(rows, ["document", "source_hash"])
+    maps: dict[int, int] = {}
+    for map_row in RescueMap.objects.select_related("stage__league").iterator():
+        tournament_id = map_row.stage.league.tournament_id
+        definition = restore_map(
+            map_row.definition, {**hashes[None], **hashes.get(tournament_id, {})}
+        )
+        if definition is None:
+            continue
+        map_row.definition = definition
+        map_row.save(update_fields=["definition"])
+        maps[tournament_id] = maps.get(tournament_id, 0) + 1
+    for tournament_id in sorted({*changed, *maps}):
+        text = f"{changed.get(tournament_id, 0)} types, {maps.get(tournament_id, 0)} maps"
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"element types with options": [text, None]},
+            note=(
+                "Maze element types no longer list options: each victim's state is back in its "
+                "type or on the map. Options added or edited since are gone."
+            ),
+            migration=MIGRATION,
+        )
+
+
 class Migration(migrations.Migration):
     dependencies = [("rescue", "0009_judge_screens")]
 
-    operations = [migrations.RunPython(to_options, migrations.RunPython.noop)]
+    operations = [migrations.RunPython(to_options, to_fields)]

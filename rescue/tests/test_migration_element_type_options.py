@@ -125,9 +125,89 @@ def test_states_of_a_tournaments_own_rules_keep_what_they_gave():
     assert [e["option"] for e in converted["elements"]] == [ids[s] for s in states]
 
 
+def test_the_reverse_gives_the_old_types_and_placements_back():
+    leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
+    stage = _run_stage()
+    ids = ("smiley", "cognitive", "checkpoint", "phi", "omega")
+    old = {i: old_type(i) for i in ids}
+    placed = [
+        ("smiley", {"state": "stable"}),
+        ("smiley", {"state": "unharmed"}),
+        ("cognitive", {"rings": ["G", "Y", "Y", "Y", "Y"]}),
+        ("cognitive", {"rings": ["Y", "Y", "Y", "Y", "K"], "state": "fake"}),
+        ("phi", {}),
+        ("omega", {}),
+    ]
+    definition = {
+        "types": [{**old[i], "hash": content_hash_of(old[i])} for i in ids],
+        "elements": [
+            {"id": f"e{n}", "type": t, "tile": [n, 0, 0], "wall": "north", "attrs": a}
+            for n, (t, a) in enumerate(placed)
+        ],
+    }
+    try:
+        migrate(BEFORE)
+        RescueElementType.objects.filter(stage__isnull=False).delete()
+        RescueElementType.objects.all().delete()
+        rows = {
+            i: RescueElementType.objects.create(
+                league="maze", group=old[i]["group"], name=old[i]["name"], document=old[i]
+            )
+            for i in ids
+        }
+        copy = RescueElementType.objects.create(
+            stage=stage,
+            source=rows["smiley"],
+            source_hash=content_hash_of(old["smiley"]),
+            league="maze",
+            group=old["smiley"]["group"],
+            name=old["smiley"]["name"],
+            document=old["smiley"],
+        )
+        map_ = RescueMapFactory(stage=stage)
+        own = RescueMapFactory(stage=stage)
+        for each in (map_, own):
+            each.definition = definition
+            each.save()
+        migrate(leaves)
+        # an option of the organizer's own, placed
+        own.refresh_from_db()
+        smiley = own.definition["types"][0]
+        smiley["options"].append(
+            {
+                "id": "o1",
+                "name": "Critical",
+                "values": {"state": "harmed"},
+                "none": False,
+                "icon": {"kind": "text", "value": "C"},
+            }
+        )
+        own.definition["elements"][0].update(option="o1", reset={"option": "o1"})
+        own.save()
+        migrate(BEFORE)
+
+        for i, row in [*rows.items(), ("smiley", copy)]:
+            row.refresh_from_db()
+            assert row.document == old[i], i
+        assert copy.source_hash == content_hash_of(old["smiley"])
+        assert RescueMap.objects.get(pk=map_.pk).definition == definition
+        back = RescueMap.objects.get(pk=own.pk).definition
+        assert validate_type(back["types"][0]) == {
+            **old["smiley"],
+            "hash": back["types"][0]["hash"],
+        }
+        first = back["elements"][0]
+        assert first["attrs"] == {"state": "harmed"} and not {"option", "reset"} & set(first)
+        assert LogEntry.objects.filter(additional_data__migration=NAME).count() == 2
+    finally:
+        migrate(leaves)
+
+
 def test_it_runs_on_an_empty_database():
     leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
     try:
+        migrate(BEFORE)
+        migrate(leaves)
         migrate(BEFORE)
         migrate(leaves)
         assert not LogEntry.objects.filter(additional_data__migration=NAME).exists()
