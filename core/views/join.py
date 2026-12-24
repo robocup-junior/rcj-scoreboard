@@ -1,4 +1,4 @@
-"""Referee self-join: ``/join/`` takes a code, ``/join/<code>/`` signs the caller up.
+"""Referee self-join: ``/join/<code>/`` signs the caller up.
 
 A valid code is a credential, so only failed lookups count against the caller's IP:
 a crowd of referees on the event's shared network never throttles itself, but guessing does.
@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
-from django.views.generic import TemplateView, View
+from django.views.generic import View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
@@ -121,16 +121,12 @@ class JoinCodeForm(forms.Form):
         return code
 
 
-class JoinCodeEntryView(TemplateView):
-    """``/join/?code=…`` hops to ``/join/<code>/``; without a code it shows the entry form."""
-
-    template_name = "join/enter_code.html"
+class JoinCodeEntryView(View):
+    """``/join/``, the code's old page: ``/volunteer/`` takes the code now, also as ``?code=…``."""
 
     def get(self, request, *args, **kwargs):
-        form = JoinCodeForm(request.GET) if "code" in request.GET else JoinCodeForm()
-        if form.is_bound and form.is_valid():
-            return redirect("core:join_code", code=form.cleaned_data["code"])
-        return self.render_to_response(self.get_context_data(form=form))
+        query = f"?{request.GET.urlencode()}" if request.GET else ""
+        return redirect(f"{reverse('core:volunteer_list')}{query}#join")
 
 
 class JoinView(FormView):

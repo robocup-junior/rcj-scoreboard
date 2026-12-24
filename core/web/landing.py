@@ -8,7 +8,11 @@ from django.urls import reverse
 from core.models import OrganizerRequest, TournamentMembership
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
-from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
+from core.scopes import (
+    TEAM_CONTACT_ROLE,
+    can_create_tournaments,
+    user_is_committee_anywhere,
+)
 from core.teams.contacts import linked_teams
 
 
@@ -122,8 +126,17 @@ def _dashboard_url(tournament) -> str:
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
-def landing_tournament_url(user) -> str | None:
-    """The dashboard of ``landing_tournament(user)``, or None."""
+def landing_url(user) -> str | None:
+    """Where sign-in and ``/`` take ``user``, else None (Home). Someone with a volunteer
+    application and no organizer role: its volunteer page when it is all they have going on
+    (``core.web.current_things``), Home when there is more. Everyone else: the dashboard of
+    ``landing_tournament(user)``."""
+    from core.web.current_things import current_things
+
+    if user.is_authenticated and not user_is_committee_anywhere(user):
+        things = current_things(user)
+        if any(thing.kind == "application" for thing in things):
+            return things[0].url if len(things) == 1 else None
     tournament = landing_tournament(user)
     return _dashboard_url(tournament) if tournament else None
 
@@ -133,7 +146,7 @@ def post_login_url(user) -> str:
     exactly one team with no other role (``member_portal_url``); My reviews when the user's only
     role is document reviewer in exactly one tournament, My interviews when it is interviewer
     there; else (a user who is also staff, team contact, referee or admin, or both reviewer and
-    interviewer, too) the dashboard of ``landing_tournament``; else
+    interviewer, too) ``landing_url``; else
     ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
@@ -161,7 +174,7 @@ def post_login_url(user) -> str:
         or linked_teams(user).exists()
         or user.person_records.filter(referee__isnull=False).exists()
     ):
-        return landing_tournament_url(user) or settings.LOGIN_REDIRECT_URL
+        return landing_url(user) or settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 
@@ -242,7 +255,8 @@ def _group(cards: list[dict]) -> dict:
 
 def tournament_cards(user) -> dict:
     """The home page's card groups ``{"yours", "others"}``: each ``{"shown", "more_past",
-    "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles"}``.
+    "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles", "badge"}``
+    (``badge``: what is left to do for the caller's application, else None).
 
     "Yours" holds the tournaments the caller is linked to, plus the private ones they see as
     an admin; "others" the rest of the visible (public) ones.
@@ -251,7 +265,9 @@ def tournament_cards(user) -> dict:
 
     from core.models import League, tournament_tz
     from core.scopes import own_tournament_roles, tournaments_visible_to
+    from core.web.current_things import current_applications, todo_badge
 
+    badges = {t.tournament.pk: todo_badge(t, user) for t in current_applications(user)}
     roles = own_tournament_roles(user)
     tournaments = list(
         tournaments_visible_to(user).annotate(team_count=Count("leagues__teams", distinct=True))
@@ -279,6 +295,7 @@ def tournament_cards(user) -> dict:
             ],
             "teams": tournament.team_count,
             "roles": roles.get(tournament.pk, []),
+            "badge": badges.get(tournament.pk),
         }
         mine = tournament.pk in roles or not tournament.is_public
         (yours if mine else others).append(card)

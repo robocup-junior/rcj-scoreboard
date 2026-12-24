@@ -127,7 +127,7 @@ def test_a_member_of_one_team_lands_in_the_portal_and_anyone_else_on_the_dashboa
         ("one_tournament", dashboard),
         ("referee", dashboard),
         ("volunteer", dashboard),
-        ("request", dashboard),
+        ("request", home),  # an application and a team: Home shows both
         ("organizer request", dashboard),
         ("host", dashboard),
         ("grant", dashboard),

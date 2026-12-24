@@ -1,5 +1,6 @@
-{# One tournament as a card (core.web.landing.tournament_cards). The whole card is the link. #}
+{# One tournament as a card (core.web.landing.tournament_cards). The whole card is the link; the badge of the reader's application is a link of its own on top of it. #}
 {% with t=card.tournament %}
+{% if card.badge %}<div class="t-card-with-badge">{% endif %}
 <a class="t-card" href="{% url 'tournament:dashboard' slug=t.slug %}">
   <span class="t-card-band" aria-hidden="true">
     {% for sport in card.sports %}<span class="sport-{{ sport.key }}"></span>{% empty %}<span></span>{% endfor %}
@@ -35,4 +36,5 @@
     {% endif %}
   </span>
 </a>
+{% if card.badge %}<a class="pill {{ card.badge.tone }} t-card-badge" href="{{ card.badge.url }}">{{ card.badge.label }}<span class="visually-hidden"> · {{ t.name }}</span></a></div>{% endif %}
 {% endwith %}

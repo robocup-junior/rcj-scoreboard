@@ -1,4 +1,4 @@
-"""Referee self-join: /join/, /join/<code>/ and the host's join code actions."""
+"""Referee self-join: the code entry, /join/<code>/ and the host's join code actions."""
 
 import datetime
 import re
@@ -44,7 +44,7 @@ from tests.helpers import (
 
 pytestmark = pytest.mark.django_db
 
-ENTRY_URL = reverse("core:join")
+ENTRY_URL = reverse("core:volunteer_list")
 #: What someone who joins sends: their name, and the privacy notice confirmed.
 GRACE = {"first_name": "Grace", "last_name": "Hopper", **TICK}
 G_H = {**GRACE, "first_name": "G", "last_name": "H"}

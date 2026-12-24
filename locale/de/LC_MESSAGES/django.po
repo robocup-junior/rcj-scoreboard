@@ -1934,6 +1934,35 @@ msgid "Your proof of travel is missing. The organizers see this when they confir
 msgstr "Dein Reisenachweis fehlt. Das Organisationsteam sieht das, wenn es Dein Bett bestätigt."
 
 # agent-translated
+#: core/web/current_things.py
+msgid "%(count)s thing to do"
+msgid_plural "%(count)s things to do"
+msgstr[0] "%(count)s Sache zu tun"
+msgstr[1] "%(count)s Sachen zu tun"
+
+# agent-translated
+#: core/web/current_things.py
+msgid "Nothing to do"
+msgstr "Nichts zu tun"
+
+# agent-translated
+#: core/web/current_things.py
+msgctxt "volunteer application"
+msgid "Waiting for a decision"
+msgstr "Wartet auf eine Entscheidung"
+
+# agent-translated
+#: core/web/current_things.py
+msgid "Accepted as %(roles)s"
+msgstr "Angenommen als %(roles)s"
+
+# agent-translated
+#: core/web/current_things.py
+msgctxt "volunteer application"
+msgid "Accepted"
+msgstr "Angenommen"
+
+# agent-translated
 #: core/web/widgets.py
 msgctxt "after a number"
 msgid "selected"
@@ -2064,9 +2093,9 @@ msgid "Loser %(match)s"
 msgstr "Verlierer %(match)s"
 
 # agent-translated
-#: templates/_crumbs.html templates/_sidebar.html templates/join/enter_code.html
-#: templates/join/form.html templates/join/invalid.html templates/join/requested.html
-#: templates/join/slot_manager.html
+#: templates/_crumbs.html templates/_sidebar.html templates/join/form.html
+#: templates/join/invalid.html templates/join/requested.html templates/join/slot_manager.html
+#: templates/people/volunteer_list.html
 msgid "Home"
 msgstr "Startseite"
 
@@ -2328,43 +2357,6 @@ msgstr ""
 "die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
 
 # agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgid "Join a Tournament"
-msgstr "Einem Turnier beitreten"
-
-# agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgid "Join a tournament"
-msgstr "Einem Turnier beitreten"
-
-# agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgctxt "above the page heading"
-msgid "referee"
-msgstr "Schiedsrichter*in"
-
-# agent-translated
-#: templates/join/enter_code.html
-msgid ""
-"Enter the join code your organizer shared. You will sign in, then add your name and the leagues "
-"you can referee."
-msgstr ""
-"Gib den Beitrittscode ein, den Du vom Organisationsteam hast. Danach meldest Du Dich an und "
-"gibst Deinen Namen und die Ligen an, in denen Du pfeifen kannst."
-
-# agent-translated
-#: templates/join/enter_code.html
-msgctxt "button"
-msgid "Continue"
-msgstr "Weiter"
-
-# agent-translated
-#: templates/join/enter_code.html templates/people/_application_cards.html
-msgctxt "button"
-msgid "Cancel"
-msgstr "Abbrechen"
-
-# agent-translated
 #: templates/join/form.html templates/join/requested.html templates/join/slot_manager.html
 msgid "Join %(tournament)s"
 msgstr "%(tournament)s beitreten"
@@ -2446,6 +2438,22 @@ msgstr "Die Rollen, die Du anfragst:"
 #: templates/join/form.html
 msgid "You can add wishes of your own below, best first."
 msgstr "Unten kannst Du eigene Wünsche hinzufügen, den liebsten zuerst."
+
+# agent-translated
+#: templates/join/invalid.html
+msgid "Join a Tournament"
+msgstr "Einem Turnier beitreten"
+
+# agent-translated
+#: templates/join/invalid.html
+msgid "Join a tournament"
+msgstr "Einem Turnier beitreten"
+
+# agent-translated
+#: templates/join/invalid.html
+msgctxt "above the page heading"
+msgid "referee"
+msgstr "Schiedsrichter*in"
 
 # agent-translated
 #: templates/join/invalid.html
@@ -2688,6 +2696,12 @@ msgstr "Registrierung und Visum"
 #: templates/people/_application_cards.html
 msgid "Anything else"
 msgstr "Sonst noch etwas"
+
+# agent-translated
+#: templates/people/_application_cards.html
+msgctxt "button"
+msgid "Cancel"
+msgstr "Abbrechen"
 
 # agent-translated
 #: templates/people/_availability_times.html
@@ -3113,7 +3127,7 @@ msgstr ""
 "Organisationsteam</a>."
 
 # agent-translated
-#: templates/people/volunteer_form.html
+#: templates/people/volunteer_form.html templates/people/volunteer_list.html
 msgctxt "page title"
 msgid "Volunteer"
 msgstr "Volunteer"
@@ -3306,6 +3320,114 @@ msgstr "Die Bewerbungsfrist endet am %(date)s."
 #: templates/people/volunteer_form.html
 msgid "Send changes"
 msgstr "Änderungen abschicken"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgctxt "above the page heading"
+msgid "volunteer"
+msgstr "Volunteer"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Volunteer at RoboCupJunior"
+msgstr "Volunteer bei RoboCupJunior werden"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid ""
+"Judge, referee, run a field or help behind the scenes. Pick a tournament and tell the organizers"
+" how you can help."
+msgstr ""
+"Bewerte Teams, leite Spiele, betreue ein Spielfeld oder hilf hinter den Kulissen. Such Dir ein "
+"Turnier aus und sag dem Organisationsteam, wie Du helfen kannst."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Tournaments"
+msgstr "Turniere"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Ask your organizers personally to be added to this tournament"
+msgstr "Bitte Dein Organisationsteam persönlich, Dich zu diesem Turnier hinzuzufügen"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Applications were open until %(day)s. You can still send one, it is marked as late."
+msgstr ""
+"Bewerbungen waren bis %(day)s möglich. Du kannst noch eine abschicken, sie wird als verspätet "
+"markiert."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Applications open until %(day)s"
+msgstr "Bewerbungen möglich bis %(day)s"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgctxt "button"
+msgid "Apply"
+msgstr "Bewerben"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "No tournaments to show yet."
+msgstr "Noch keine Turniere."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Join with a code"
+msgstr "Mit Code beitreten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "The organizers sent you a link or a code? Enter the code here."
+msgstr "Das Organisationsteam hat Dir einen Link oder Code geschickt? Gib den Code hier ein."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgctxt "button"
+msgid "Continue"
+msgstr "Weiter"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "No tournament that fits? Hear about the next one"
+msgstr "Kein passendes Turnier dabei? Erfahre vom nächsten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid ""
+"On the RoboCupJunior Discord server you hear about calls for volunteers at super-regional and "
+"international tournaments."
+msgstr ""
+"Auf dem Discord-Server von RoboCupJunior erfährst Du, wenn für überregionale und internationale "
+"Turniere Volunteers gesucht werden."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Join the Discord server"
+msgstr "Dem Discord-Server beitreten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Open <strong>Channels &amp; Roles</strong> at the top of the channel list."
+msgstr "Öffne <strong>Channels &amp; Roles</strong> (Kanäle &amp; Rollen) oben in der Kanalliste."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Give yourself one of these roles:"
+msgstr "Gib Dir eine dieser Rollen:"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "<strong>Volunteer</strong>, if you have volunteered before"
+msgstr "<strong>Volunteer</strong>, wenn Du schon einmal als Volunteer geholfen hast"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "<strong>Future Volunteer</strong>, if you want to volunteer in the future"
+msgstr "<strong>Future Volunteer</strong>, wenn Du in Zukunft als Volunteer helfen möchtest"
 
 # agent-translated
 #: templates/tournament/_base_tournament.html
