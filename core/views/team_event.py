@@ -28,6 +28,7 @@ from core.archive import TournamentArchived
 from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
+from core.ids import parse_pk, parse_pks
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.roles import Cap
 from core.team_events import categories as cats
@@ -100,9 +101,9 @@ class TeamEventListView(_EventAccessMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         params = {"view": "list"}
         get = request.GET
-        if get.get("league", "").isdigit():
+        if parse_pk(get.get("league")) is not None:
             params["league"] = get["league"]
-        if get.get("team", "").isdigit():
+        if parse_pk(get.get("team")) is not None:
             params["team"] = get["team"]
         if get.get("day"):
             params["day"] = get["day"]
@@ -196,19 +197,21 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             initial["categories"] = [get["kind"]]
         if get.get("categories"):  # the first category is the primary one
             initial["categories"] = [c.strip() for c in get["categories"].split(",") if c.strip()]
-        if get.get("length", "").isdigit() and 1 <= int(get["length"]) <= 480:
-            initial["length"] = int(get["length"])
-        if get.get("table", "").isdigit():
+        length = parse_pk(get.get("length"))
+        if length is not None and 1 <= length <= 480:
+            initial["length"] = length
+        if parse_pk(get.get("table")) is not None:
             initial["tables"] = [get["table"]]
         if get.get("when") in ("once", "multiple", "per_team"):
             initial["when"] = get["when"]
-        if get.get("instances", "").isdigit():
-            initial["instances"] = int(get["instances"])
+        instances = parse_pk(get.get("instances"))
+        if instances is not None:
+            initial["instances"] = instances
         if get.getlist("leagues"):
             # A drag on the calendar names leagues: the teams of those leagues.
-            initial["audience"] = [f"l:teams:{v}" for v in get.getlist("leagues") if v.isdigit()]
+            initial["audience"] = [f"l:teams:{pk}" for pk in parse_pks(get.getlist("leagues"))]
         if get.getlist("tables"):
-            initial["tables"] = [v for v in get.getlist("tables") if v.isdigit()]
+            initial["tables"] = [str(pk) for pk in parse_pks(get.getlist("tables"))]
         try:
             if get.get("date") and get.get("start") and get.get("end"):
                 begin = datetime.time.fromisoformat(get["start"])

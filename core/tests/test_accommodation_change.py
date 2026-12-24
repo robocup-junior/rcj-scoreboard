@@ -8,6 +8,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
@@ -24,6 +25,7 @@ from core.tests.factories import RoleFactory, UserFactory
 from core.tests.retract_helpers import signed_in
 from core.tests.test_accommodation import (
     _accepted,
+    _ask,
     _bed,
     _block_items,
     _blocks_post,
@@ -54,11 +56,11 @@ def tour(public_tournament):
 
 
 def _confirmed(tour, nights):
-    """A bed both sides confirmed on ``nights``, its e-mail sent."""
+    """A bed both sides confirmed on ``nights``, its e-mail out of the way."""
     bed = _bed(_accepted(tour), nights=nights)
     for side in (Side.INTERNATIONAL, Side.LOCAL):
         confirm(bed, side=side, by=UserFactory())
-    mail.outbox.clear()
+    OutboundEmail.objects.all().delete()
     return bed
 
 
@@ -96,7 +98,9 @@ def test_a_change_takes_its_beds_at_once_and_is_final_on_its_own_after_the_hold_
     assert "is confirmed for 2 nights: Fri 9 \u2013 Sun 11 Apr." in sent.html_body
 
 
-def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
+def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(
+    tour, django_capture_on_commit_callbacks
+):
     bed = _confirmed(tour, [THU, FRI])
     by = UserFactory()
     confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
@@ -105,13 +109,18 @@ def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
         confirm(bed, side=Side.INTERNATIONAL, by=by, nights=[THU, FRI])
     with pytest.raises(Refused, match="Only the international side confirms"):
         confirm_change(bed, side=Side.LOCAL, by=by)
-    signed_in(_in_group(tour, Side.INTERNATIONAL)).post(
-        _url(tour, "accommodation"), {"request": bed.pk, "action": "confirm_change"}
-    )
+    with django_capture_on_commit_callbacks(execute=True):
+        response = signed_in(_in_group(tour, Side.INTERNATIONAL)).post(
+            _url(tour, "accommodation"), {"request": bed.pk, "action": "confirm_change"}
+        )
+        assert mail.outbox == []  # the send waits for the commit, so it holds no lock
 
     bed.refresh_from_db()
     assert (bed.confirmed_nights, bed.changed_at) == ([THU], None)
     [sent] = mail.outbox
+    assert [str(m) for m in get_messages(response.wsgi_request)] == [
+        f"Confirmed the change to {bed.person.full_name}'s bed."
+    ]
     assert "is confirmed for 1 night: Thu 8 \u2013 Fri 9 Apr." in sent.body
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
 
@@ -127,7 +136,7 @@ def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     bed.refresh_from_db()
     assert (bed.confirmed_nights, bed.change_nights, bed.changed_at) == ([THU, FRI], [], None)
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
-    assert mail.outbox == []
+    assert not OutboundEmail.objects.exists()
 
     # The volunteer sees only the final nights while a change waits.
     bed = _confirmed(tour, [THU, FRI, SAT])
@@ -242,7 +251,7 @@ def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc
 
     bed.refresh_from_db()
     assert (bed.block_id, bed.confirmed_nights, bed.changed_at) == (judges.pk, [THU], None)
-    assert (mail.outbox, _change_mails(bed)) == ([], [])
+    assert not OutboundEmail.objects.exists()
     assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
     page = loc.get(response.url)
     initial = page.context["form"].initial
@@ -374,6 +383,38 @@ def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a
         bed.refresh_from_db()
         assert bed.block == soccer
         assert _block_items(tour, host) == {}, sides
+
+
+def test_nights_changed_since_the_page_opened_are_not_confirmed(tour, host_client):
+    # The volunteer asks for more nights while the approver has the request open.
+    bed = _bed(_accepted(tour), nights=[THU])
+    url = _url(tour, "accommodation_confirm", pk=bed.person.pk)
+    form = host_client.get(url).context["form"]
+    post = {"decision": "approve", "block": form["block"].value(), "token": form["token"].value()}
+    _ask(bed.person, nights=[THU, FRI, SAT])
+
+    response = host_client.post(url, post | {"note": "See you"})
+
+    bed.refresh_from_db()
+    assert (response.status_code, bed.state) == (409, State.ASKED)
+    kept = response.context["form"]
+    assert (kept["note"].value(), kept["token"].value()) == ("See you", post["token"])
+    assert response.context["nights"] == "Thu 8 \u2013 Sun 11"  # what they ask for now
+    fresh = host_client.get(url).context["form"]["token"].value()
+    assert host_client.post(url, post | {"token": fresh}).status_code == 302
+
+    # The LOC changes its waiting change again while the international side has the list open.
+    bed = _confirmed(tour, [THU, FRI])
+    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[THU])
+    approver, overview = signed_in(_in_group(tour, Side.INTERNATIONAL)), _url(tour, "accommodation")
+    rows = approver.get(overview).context["rows"]
+    [token] = [row["token"] for row in rows if row["request"].pk == bed.pk]
+    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI])
+
+    post = {"request": bed.pk, "action": "confirm_change", "token": token}
+    assert approver.post(overview, post).status_code == 409
+    bed.refresh_from_db()
+    assert (bed.confirmed_nights, bed.change_nights) == ([THU, FRI], [FRI])
 
 
 def test_a_block_whose_roles_changed_since_the_page_opened_is_not_saved(tour, host_client):

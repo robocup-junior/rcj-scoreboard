@@ -11,6 +11,7 @@ from django.shortcuts import redirect
 from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
+from core.ids import parse_pk
 from core.mail.volunteer_texts import notify_grant
 from core.mixins import RoleRequiredMixin, archived_response
 from core.models import User
@@ -65,8 +66,7 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
 
     def _apply(self, request):
         tournament, actor = self.tournament, request.user
-        user_id = request.POST.get("user", "")
-        person = User.objects.filter(pk=user_id).first() if user_id.isdigit() else None
+        person = User.objects.filter(pk=parse_pk(request.POST.get("user"))).first()
         grants = (
             {
                 g.role.permission: g

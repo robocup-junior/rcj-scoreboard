@@ -6,7 +6,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
-from core.models import Person, RoleAssignment, TournamentMembership
+from core.models import OutboundEmail, Person, RoleAssignment, TournamentMembership
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import give_role, permission_role, referee_by_name, referee_role
 from core.tests.factories import (
@@ -127,7 +127,7 @@ def facet_the_league_filter_finds_holders_of_its_roles_and_its_referees(
 # -- organizers -------------------------------------------------------------------------
 
 
-def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament, mailoutbox):
+def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament):
     response = host_client.post(
         _url("people", tournament), {"action": "add_organizer", "email": "New.Host@Example.org"}
     )
@@ -135,11 +135,11 @@ def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tourname
     added = TournamentMembership.objects.get(
         tournament=tournament, user__email="new.host@example.org"
     )
-    assert [m.to for m in mailoutbox] == [["new.host@example.org"]]
+    assert OutboundEmail.objects.get().to_email == "new.host@example.org"
     host_client.post(
         _url("people", tournament), {"action": "add_organizer", "email": "new.host@example.org"}
     )
-    assert len(mailoutbox) == 1, "an organizer already is one: no second mail"
+    assert OutboundEmail.objects.count() == 1, "an organizer already is one: no second mail"
 
     response = host_client.post(
         _url("people", tournament), {"action": "remove_organizer", "pk": added.pk}
@@ -619,7 +619,7 @@ def test_the_everyone_page_filters_and_remembers_what_it_lists(
 
 
 def test_the_people_pages_organizers_committees_and_sport_pages(
-    host_client, tournament, host, vocabulary, mailoutbox, client, tour
+    host_client, tournament, host, vocabulary, client, tour
 ):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(

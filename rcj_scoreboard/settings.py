@@ -57,6 +57,7 @@ MIDDLEWARE = [
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.web.nul_query.NulQueryMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     # After CommonMiddleware (the Host is validated): test mode remembers the served address
@@ -170,7 +171,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # - DATA_UPLOAD_MAX_MEMORY_SIZE bounds a request body apart from its files (form fields,
 #   JSON posts); past it Django answers 400.
 # - FILE_UPLOAD_MAX_MEMORY_SIZE is where an upload moves from memory to a temp file, so a
-#   10 MB robot photo (inspection.photos.ROBOT_PHOTO_MAX_BYTES) or a 500 MB document is spooled
+#   20 MB robot photo (inspection.photos.ROBOT_PHOTO_MAX_BYTES) or a 500 MB document is spooled
 #   to disk instead of held in a worker's memory.
 # File sizes are capped by each form's own limit and by the proxy's client_max_body_size
 # (docs/deploy.md).
@@ -236,7 +237,7 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # Wall-clock budget for one bulk mail request; teams not reached in time are
 # reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
-# gunicorn worker timeout (120 s in scripts/start-web.sh).
+# gunicorn worker timeout (120 s in gunicorn.conf.py).
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
 # address: {"help@example.org": {"tournament_ids": [42], "host": "imap.example.org",
@@ -249,12 +250,12 @@ ENQUIRY_MAILBOXES = json.loads(env("ENQUIRY_MAILBOXES", default="") or "{}")
 # call. The stack's `scheduler` service calls it every minute (scripts/run-scheduler.sh); it
 # sends only while a site admin has switched sending on (SiteSettings.mail_sending_enabled).
 # Links in these mails cannot come from a request, so notifications stay off without this.
+# iCal export UIDs use its host.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
-# Test mode (the default): nothing is delivered. Outgoing mail is marked sent with the reason
-# "would have been sent (test mode)" and no SMTP call is made. Without PUBLIC_BASE_URL, links
+# Test mode (the default): only sign-in links are delivered. Other mail is marked sent with the
+# reason "would have been sent (test mode)" and no SMTP call is made. Without PUBLIC_BASE_URL, links
 # use the address the instance's pages are served on (core/site_address.py), and
 # MAIL_TEST_BASE_URL only before the first page was served. Production sets RCJ_PRODUCTION=1.
-# The variable name is to be confirmed with mrshu (docs/deploy.md, "Test mode").
 MAIL_TEST_MODE = not env.bool("RCJ_PRODUCTION", default=False)
 MAIL_TEST_BASE_URL = "http://localhost:8000"
 # Sends per rolling minute across the site (the pass counts what already went out).
@@ -281,10 +282,6 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 )
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
-
-# Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
-# its host.
-PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
 
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).
@@ -354,12 +351,10 @@ if not DEBUG:
         "NOTIFY_EMAILS_PER_HOUR",
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
         "FOLLOW_EMAILS_PER_HOUR",
+        "ICAL_EXPORT_MAX_EVENTS",
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")
-    for _ical_name in ("ICAL_EXPORT_MAX_EVENTS",):
-        if globals()[_ical_name] < 1:
-            raise ImproperlyConfigured(f"{_ical_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

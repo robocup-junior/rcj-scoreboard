@@ -88,7 +88,7 @@ class ScreenConfigForm(_TournamentForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = self.fields["leagues"]
-        leagues.queryset = self.scope.leagues.order_by("order", "name")
+        leagues.queryset = self.scope.leagues.select_related("tournament").order_by("order", "name")
         leagues.error_messages["required"] = "Tick at least one league."
 
     def clean_panels(self):

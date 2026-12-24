@@ -5,11 +5,12 @@ tournament's hold hours (``Tournament.approval_hold_hours``) the change is final
 Either way "Accommodation confirmed" goes out again when the nights changed."""
 
 import datetime
+from collections.abc import Callable
 from html import escape
 
 from django.utils import timezone
 
-from core.mail.volunteer_texts import queue, send_now
+from core.mail.volunteer_texts import queue, send_on_commit
 from core.people.accommodation import (
     Confirmed,
     Refused,
@@ -29,17 +30,19 @@ def final_at(request, tournament) -> datetime.datetime | None:
     return request.changed_at + datetime.timedelta(hours=tournament.approval_hold_hours)
 
 
-def confirm_change(request, *, side, by) -> Confirmed:
+def confirm_change(request, *, side, by, then: Callable[[bool], None] | None = None) -> Confirmed:
     """The international side confirms the change waiting on ``request`` now. Refused for the
-    LOC, and when none waits (it was final already, or the LOC took it back)."""
+    LOC, and when none waits (it was final already, or the LOC took it back). ``then`` is told
+    whether the e-mail went out, as for :func:`core.people.accommodation.confirm`."""
     if side != Side.INTERNATIONAL:
         raise Refused("Only the international side confirms a change the LOC made.")
     if request.state != State.CONFIRMED or request.changed_at is None:
         raise Refused("No change of this bed waits for the international side.")
     request.international_by, request.international_at = by, timezone.now()
-    if not apply_change(request):
-        return Confirmed(final=True)
-    return Confirmed(final=True, mailed=send_now(confirmed_mail(request)))
+    changed = apply_change(request)
+    if changed:
+        send_on_commit(confirmed_mail(request), then)
+    return Confirmed(final=True, mails=changed)
 
 
 def moved_message(tournament, request_pk, was_pk) -> tuple[AccommodationRequest, str, str] | None:

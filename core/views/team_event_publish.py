@@ -9,6 +9,7 @@ from django.views import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import Stale, check_token, check_tokens
+from core.ids import parse_pk, parse_pks
 from core.models import TeamEvent
 from core.roles import Cap
 from core.team_events.display import scope_q
@@ -35,12 +36,13 @@ class TeamEventPublishView(_EventAccessMixin, View):
     def scope_events(self):
         events = self.event_queryset()
         data = self.request.GET if self.request.method != "POST" else self.request.POST
-        series, league, one = data.get("series"), data.get("league"), data.get("event")
-        if one and one.isdigit():  # the edit screen's "Publish the change"
-            events = events.filter(pk=int(one))
+        series = data.get("series")
+        league, one = parse_pk(data.get("league")), parse_pk(data.get("event"))
+        if one is not None:  # the edit screen's "Publish the change"
+            events = events.filter(pk=one)
         if series:
             events = events.filter(series=series)
-        league_row = self.tournament.leagues.filter(pk=league).first() if league else None
+        league_row = self.tournament.leagues.filter(pk=league).first()
         if league_row is not None:
             events = events.filter(scope_q(league=league_row)).distinct()
         # Publishing in bulk stays with the caller's own leagues (``may_publish``).
@@ -61,12 +63,8 @@ class TeamEventPublishView(_EventAccessMixin, View):
         matches = []
         if "items" in request.GET:
             keys = request.GET["items"].split(",")
-            event_ids = {
-                int(key[6:]) for key in keys if key.startswith("event:") and key[6:].isdigit()
-            }
-            match_ids = {
-                int(key[6:]) for key in keys if key.startswith("match:") and key[6:].isdigit()
-            }
+            event_ids = parse_pks(key[6:] for key in keys if key.startswith("event:"))
+            match_ids = parse_pks(key[6:] for key in keys if key.startswith("match:"))
             events = [event for event in events if event.pk in event_ids]
             matches = [
                 match
@@ -105,8 +103,8 @@ class TeamEventPublishView(_EventAccessMixin, View):
     def post(self, request, *args, **kwargs):
         if request.GET.get("plain") != "1":
             return self.get(request, *args, **kwargs)
-        event_ids = {int(value) for value in request.POST.getlist("ids") if value.isdigit()}
-        match_ids = {int(value) for value in request.POST.getlist("match_ids") if value.isdigit()}
+        event_ids = set(parse_pks(request.POST.getlist("ids")))
+        match_ids = set(parse_pks(request.POST.getlist("match_ids")))
         try:
             from core.publish import notice as publish_notice
             from core.team_events.writes import publish_events

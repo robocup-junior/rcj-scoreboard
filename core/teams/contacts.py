@@ -4,6 +4,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db.models.functions import Upper
 from django.utils.timezone import now
 
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
@@ -298,3 +299,17 @@ def linked_teams(user):
         .select_related("league__tournament")
         .distinct()
     )
+
+
+def linked_team_ids(users, team_ids) -> dict[int, set[int]]:
+    """``{user pk: {team pk}}``: the teams of ``team_ids`` each of ``users`` is a contact of, by
+    the rule of ``linked_teams``, in one query."""
+    user_of = {u.email.upper(): u.pk for u in users if u.is_authenticated and u.is_active}
+    linked: dict[int, set[int]] = {}
+    for email, team_id in (
+        TeamContact.objects.annotate(key=Upper("email"))
+        .filter(key__in=user_of, team_id__in=team_ids)
+        .values_list("key", "team_id")
+    ):
+        linked.setdefault(user_of[email], set()).add(team_id)
+    return linked

@@ -25,7 +25,7 @@ from django.utils.datastructures import MultiValueDict
 
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.volunteer import VolunteerRoleForm
-from core.models import Tournament
+from core.models import OutboundEmail, Tournament
 from core.people.accommodation import (
     MAX_FILES,
     ROLE_BLOCK,
@@ -248,7 +248,7 @@ def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_y
 @pytest.mark.sweep
 @pytest.mark.parametrize(("first", "changed"), [(Side.INTERNATIONAL, False), (Side.LOCAL, True)])
 def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email(
-    tour, first, changed
+    tour, first, changed, django_capture_on_commit_callbacks
 ):
     tour.approval_mode = ApprovalMode.INTERNATIONAL
     tour.save(update_fields=["approval_mode"])
@@ -259,14 +259,16 @@ def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email
 
     assert not confirm(bed, side=first, by=by).final
     ledger = Ledger(tour)
-    assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (0, 1, [])
+    assert (to_confirm(ledger, first), to_confirm(ledger, last)) == (0, 1)
     if changed:  # other nights than the first side confirmed wait for it again
         assert not confirm(bed, side=last, by=by, nights=_keys(tour)[:1]).final
         ledger = Ledger(tour)
-        assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (1, 0, [])
+        assert (to_confirm(ledger, first), to_confirm(ledger, last)) == (1, 0)
         last = first
+    assert not OutboundEmail.objects.exists()
 
-    assert confirm(bed, side=last, by=by).mailed
+    with django_capture_on_commit_callbacks(execute=True):
+        assert confirm(bed, side=last, by=by).mails
     # A later change by the LOC waits for the international side and sends nothing yet.
     assert not confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2]).final
     with pytest.raises(Refused, match="Only the LOC can change it now"):
@@ -428,13 +430,14 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
         response = host_client.post(url, post | {"override": override})
 
         bed.refresh_from_db()
-        assert (response.status_code, bed.state, len(mail.outbox)) == (200, State.ASKED, 1)
+        assert (response.status_code, bed.state) == (200, State.ASKED)
+        assert OutboundEmail.objects.count() == 1  # the first bed's
         assert len(response.context["ask"]) == 2  # the default block and the total
 
     host_client.post(url, post | {"override": response.context["form"]["override"].value()})
 
     bed.refresh_from_db()
-    assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, 2)
+    assert (bed.state, OutboundEmail.objects.count()) == (State.CONFIRMED, 2)
 
 
 def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):

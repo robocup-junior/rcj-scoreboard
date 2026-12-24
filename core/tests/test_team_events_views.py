@@ -188,8 +188,14 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     )
     created.refresh_from_db()
     assert created.status == "cancelled"
-    reinstate = host_client.post(url("team_event_reinstate", tournament, pk=created.pk))
-    assert reinstate.status_code == 302
+    # Without JavaScript Reinstate is a plain form with the item's token: an old tab is refused.
+    reinstate = url("team_event_reinstate", tournament, pk=created.pk)
+    assert host_client.post(reinstate, {"token": "an older version"}).status_code == 409
+    created.refresh_from_db()
+    assert created.status == "cancelled"
+    token = created.updated_at.isoformat()
+    assert f'name="token" value="{token}"' in host_client.get(edit).content.decode()
+    assert host_client.post(reinstate, {"token": token}).status_code == 302
     created.refresh_from_db()
     assert created.status == "scheduled"
 

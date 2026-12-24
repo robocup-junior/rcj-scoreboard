@@ -89,7 +89,35 @@ class Recipients:
         }
 
 
-def _resolve_audience(tournament, audience: dict) -> dict:
+class People:
+    """What ``evaluate`` reads of one tournament. A page that evaluates many rules passes the
+    same one to each, so what one rule loaded is not read again for the next."""
+
+    def __init__(self, tournament):
+        from core import audience as aud
+
+        self.tournament = tournament
+        self.directory = aud.Directory(tournament)
+        self._rows: dict[type, dict] = {}
+        self._missing: dict[tuple, dict] = {}
+
+    def load(self, queryset, pks) -> dict:
+        """``{pk: row}`` of the ``pks`` that ``queryset`` has (always the same one per model)."""
+        known = self._rows.setdefault(queryset.model, {})
+        if new := set(pks) - known.keys():
+            known |= dict.fromkeys(new) | {row.pk: row for row in queryset.filter(pk__in=new)}
+        return {pk: known[pk] for pk in pks if known[pk] is not None}
+
+    def missing_documents(self, names) -> dict[int, list[str]]:
+        from documents.submissions import missing_documents
+
+        key = tuple(names or ())
+        if key not in self._missing:
+            self._missing[key] = missing_documents(self.tournament, names)
+        return self._missing[key]
+
+
+def _resolve_audience(people: People, audience: dict) -> dict:
     """The audience's people as rows: ``{"teams": {team pk: contact kinds}, "referees": {pk:
     Referee}, "volunteers": {pk: Person}, "users": {pk: User}}``. The reading is
     ``core.audience.resolve``, the one resolver every "who is it for" uses (P-M15b)."""
@@ -98,35 +126,23 @@ def _resolve_audience(tournament, audience: dict) -> dict:
     from core.people.models import Person
     from soccer.models import Referee
 
-    directory = aud.Directory(tournament)
+    tournament, directory = people.tournament, people.directory
     found = aud.resolve(tournament, audience or {}, directory)
-    referees = (
-        {
-            r.pk: r
-            for r in Referee.objects.filter(
-                tournament=tournament, active=True, pk__in=found.referees
-            ).select_related("person__user")
-        }
-        if found.referees
-        else {}
-    )
-    volunteers = (
-        {
-            v.pk: v
-            for v in Person.objects.filter(
-                tournament=tournament, pk__in=found.volunteers
-            ).select_related("user")
-        }
-        if found.volunteers
-        else {}
-    )
-    account_ids = found.users & directory.accounts
-    users = {u.pk: u for u in User.objects.filter(pk__in=account_ids)} if account_ids else {}
     return {
         "teams": {pk: set(found.team_kinds.get(pk) or ()) for pk in found.teams},
-        "referees": referees,
-        "volunteers": volunteers,
-        "users": users,
+        "referees": people.load(
+            Referee.objects.filter(tournament=tournament, active=True).select_related(
+                "person__user"
+            ),
+            found.referees,
+        ),
+        "volunteers": people.load(
+            Person.objects.filter(tournament=tournament).select_related("user"), found.volunteers
+        ),
+        # Without a named account the tournament's accounts are not read.
+        "users": people.load(User.objects.all(), found.users & directory.accounts)
+        if found.users
+        else {},
     }
 
 
@@ -134,28 +150,26 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
-def evaluate(rule, tournament=None, now=None) -> Recipients:
+def evaluate(rule, tournament=None, now=None, people: People | None = None) -> Recipients:
     """The people ``rule`` reaches at ``now`` (default: now). Accepts ``evaluate(rule, tournament=…)``
     and ``evaluate(tournament, rule)``. ``now`` only matters to the hand-in state, which is read
-    live; it is part of the signature so a scheduled send passes its own time."""
+    live; it is part of the signature so a scheduled send passes its own time. ``people``: the
+    lookup a page shares between several rules of the tournament."""
     if isinstance(rule, Tournament):
         rule, tournament = tournament or {}, rule
     rule = rule or {}
-    resolved = _resolve_audience(tournament, rule.get("audience") or {})
+    people = people or People(tournament)
+    resolved = _resolve_audience(people, rule.get("audience") or {})
     handin = rule.get("handin") or HANDIN_ANY
     excluded = {int(i) for i in rule.get("excluded") or []}
 
     names = rule.get("items") if handin != HANDIN_ANY else None
-    from documents.submissions import missing_documents
-
-    missing = missing_documents(tournament, names)
-    teams = (
-        Team.objects.filter(pk__in=resolved["teams"])
-        .select_related("league")
-        .prefetch_related("contacts")
+    missing = people.missing_documents(names)
+    teams = people.load(
+        Team.objects.select_related("league").prefetch_related("contacts"), resolved["teams"]
     )
     out = Recipients()
-    for team in sorted(teams, key=lambda t: (t.league.order, t.league.name, t.name)):
+    for team in sorted(teams.values(), key=lambda t: (t.league.order, t.league.name, t.name)):
         if team.pk in excluded:
             continue
         gaps = missing.get(team.pk, [])
@@ -265,13 +279,14 @@ def open_reviews(rule, tournament) -> dict[str, str]:
     return open_review_texts(tournament, list(leagues), reviews.get("item") or None)
 
 
-def describe(rule, tournament) -> str:
+def describe(rule, tournament, people: People | None = None) -> str:
     """The rule in words, for Drafts and Outgoing mails: "SE teams still missing the Poster
-    (7 now) · Soccer referees · Chris Weber"."""
+    (7 now) · Soccer referees · Chris Weber". ``people`` as for :func:`evaluate`."""
     rule = rule or {}
     audience = rule.get("audience") or {}
-    result = evaluate(rule, tournament=tournament)
-    leagues = {lg.pk: lg for lg in League.objects.filter(tournament=tournament)}
+    people = people or People(tournament)
+    result = evaluate(rule, tournament=tournament, people=people)
+    leagues = people.directory.leagues
     team_parts, other_parts = [], []
     if audience.get("everyone"):
         team_parts.append("Everyone")

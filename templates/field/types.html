@@ -5,9 +5,10 @@
 
 {% block tournament_content %}
 <p class="text-muted">The kinds of field this tournament plays on. Soccer fields and rescue fields each have one type of their own group; rooms and other locations have none. A league can name the type it plays on: new fields of that type start with the league ticked. Soccer 1v1, Soccer 2v2, Line, Maze and "Other" (soccer) are built in: they are always there and keep their name. Add your own types for anything else.</p>
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if error %}{% if stale %}<div class="alert alert-warning" role="alert">{{ error }} {% include "_stale_form.html" %}</div>{% else %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endif %}
 <form method="post">
   {% csrf_token %}
+  {% if can_edit %}<input type="hidden" name="token" value="{{ token }}">{% endif %}
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Field types">
     <thead><tr><th>Name</th><th class="d-none d-sm-table-cell">Group</th><th>In use</th><th></th></tr></thead>

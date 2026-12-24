@@ -754,7 +754,7 @@ def next_external_id(tournament) -> str:
     """
     highest = 0
     for value in tournament.people.exclude(external_id="").values_list("external_id", flat=True):
-        if value.isdigit():
+        if value.isdecimal():
             highest = max(highest, int(value))
     return str(highest + 1)
 

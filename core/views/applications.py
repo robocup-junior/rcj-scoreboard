@@ -69,7 +69,7 @@ from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import approver_move, notice_handlers, notify_hold
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
-from core.people.consent import current_notice, own_text
+from core.people.consent import current_notice, edit_token, own_text
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
@@ -392,6 +392,7 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
             notice_own=own_text(self.tournament) if organizer else "",
+            notice_token=edit_token(self.tournament) if organizer else "",
             notice_shown=current_notice(self.tournament) if organizer else None,
             notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),

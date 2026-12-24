@@ -11,6 +11,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
+from core.notifications.models import NotificationOptIn
 from core.roles import Cap
 
 
@@ -19,11 +20,16 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def rows(self):
-        from core.notifications import optin
         from core.team_events.notify import notifiable_users
 
+        on = {
+            email.lower()
+            for email in NotificationOptIn.objects.filter(
+                tournament=self.tournament, opted_out_at__isnull=True
+            ).values_list("email", flat=True)
+        }
         return [
-            {"user": user, "on": optin.has_active_optin(self.tournament, user.email)}
+            {"user": user, "on": user.email.strip().lower() in on}
             for user in notifiable_users(self.tournament).order_by("email")
         ]
 
@@ -32,7 +38,7 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
         ctx.update(rows=self.rows(), errors=kwargs.get("errors", []))
         return ctx
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         from core.notifications import optin
 
         errors, done = [], 0

@@ -3,6 +3,7 @@
 import csv
 import io
 import logging
+import uuid
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -163,6 +164,9 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
         return self.url("tournament:team_list")
 
     def form_valid(self, form):
+        # A stash from an earlier upload must never outlive a newer, failing one: the old
+        # Confirm button would import the old file.
+        self.request.session.pop(_session_key_for(self.league), None)
         parsed = parse_teams_csv(form.cleaned_data["csv_file"], self.league)
         if parsed.file_errors:
             return self.render_to_response(
@@ -181,8 +185,12 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 team_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
+        preview_id = None
         if not has_errors:
+            # Bound to this preview: a confirm from an older tab carries another id.
+            preview_id = uuid.uuid4().hex
             self.request.session[_session_key_for(self.league)] = {
+                "preview_id": preview_id,
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -204,6 +212,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
+                "preview_id": preview_id,
                 "consent_losses": sum(len(row.decisions) for row in parsed.rows),
                 # The decision pick lists sit in the table, outside the confirm form.
                 "confirm_form_attrs": {"form": "import-confirm-form"},
@@ -332,10 +341,18 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def post(self, request, *args, **kwargs):
-        # Popped up front: every outcome (success or failure) consumes the stash.
-        stash = request.session.pop(_session_key_for(self.league), None)
+        key = _session_key_for(self.league)
+        stash = request.session.get(key)
         if not stash:
             return self.fail("Import session expired; please re-upload your CSV.")
+        if request.POST.get("preview_id") != stash.get("preview_id"):
+            # Another tab uploaded a newer file; keep its stash so that preview still works.
+            return self.fail(
+                "This preview is out of date because a newer file was uploaded. "
+                "Confirm the latest preview instead."
+            )
+        # Popped before any work: every other outcome (success or failure) consumes the stash.
+        request.session.pop(key)
 
         row = None
         try:
@@ -345,6 +362,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 lock_tournament(self.tournament.pk)
                 League.objects.select_for_update().get(pk=self.league.pk)
                 before = conflicted_assignments(tournament_id=self.tournament.pk, lock=True)
+                self.free_start_numbers(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)
                 # Referees assigned to a team the file now puts in conflict with them are
@@ -384,6 +402,23 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             f"Import complete: {summary['create']} created, {summary['update']} updated.",
         )
         return redirect(self.url("tournament:team_list"))
+
+    def free_start_numbers(self, rows):
+        """Take their start number from the teams that get another one while a different row of
+        the file wants theirs (two teams that swap): each number is unique in the league at
+        every write, so the rows could not be saved one after the other."""
+        wanted = {
+            row["data"]["start_number"]: row["existing_pk"]
+            for row in rows
+            if row["data"].get("start_number") is not None
+        }
+        moving = set(wanted.values()) - {None}
+        for team in Team.objects.select_for_update().filter(
+            league=self.league, pk__in=moving, start_number__in=wanted
+        ):
+            if wanted[team.start_number] != team.pk:
+                team.start_number = None
+                team.save(update_fields=["start_number"])
 
     def apply_row(self, row):
         data = row["data"].copy()

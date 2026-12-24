@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
+from django.forms import model_to_dict
 from django.urls import reverse
 from django.utils import timezone
 
@@ -82,6 +83,17 @@ def build_source():
     schedule.default_match_duration = datetime.timedelta(minutes=45)
     schedule.grid_anchor = datetime.time(10)
     schedule.referees_per_match = 2
+    schedule.referees_per_match_max = 4
+    schedule.rest_threshold_minutes = 60
+    schedule.transition_minutes = 5
+    schedule.conflict_rule_recorded = False
+    schedule.conflict_rule_organization = False
+    schedule.conflict_rule_region = False
+    schedule.rest_suggest_candidates = False
+    schedule.rest_spread_evenly = False
+    schedule.rest_prefer_low_stakes = True
+    schedule.autoplace_enabled = False
+    schedule.last_match_number = 17
     schedule.save()
     sir = LeagueFactory(
         tournament=t,
@@ -196,6 +208,15 @@ def test_the_setup_is_copied_and_remapped(source):
         grid_after="keep",
         leagues=both,
     )
+    make_event_block(
+        tournament=source,
+        name="Called off",
+        date=D(2025, 7, 2),
+        starts_at=datetime.time(12),
+        ends_at=datetime.time(13),
+        kind="blocked",
+        status="cancelled",
+    )
     MailTemplate.objects.create(
         tournament=source,
         name="Reminder",
@@ -234,12 +255,12 @@ def test_the_setup_is_copied_and_remapped(source):
     target.refresh_from_db()
     assert target.setup_template == "copy:last-year"
     assert (target.day_starts_at, target.day_ends_at) == (datetime.time(9), datetime.time(18))
-    schedule = target.schedule_template
-    assert (schedule.default_match_duration, schedule.grid_anchor, schedule.referees_per_match) == (
-        datetime.timedelta(minutes=45),
-        datetime.time(10),
-        2,
+    # Every schedule setting comes along, the match numbers already given out do not.
+    own = ("id", "tournament", "last_match_number")
+    assert model_to_dict(target.schedule_template, exclude=own) == model_to_dict(
+        source.schedule_template, exclude=own
     )
+    assert target.schedule_template.last_match_number == 0
     sir, sv = target.leagues.order_by("order")
     assert (sir.abbrev, sir.catalog_key, sir.table_type, sir.day_starts_at) == (
         "SIR",

@@ -14,6 +14,7 @@ from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.fields import types as field_types
 from core.forms.tournament import _DAY_WINDOW_LABELS, _DAY_WINDOW_WIDGETS
+from core.ids import parse_pk
 from core.models import (
     SOCCER_GOAL_DIFF_CAP_DEFAULT,
     SOCCER_POINTS_DRAW_DEFAULT,
@@ -145,8 +146,8 @@ class TiebreakOrderWidget(forms.Widget):
         keys = list(TIEBREAK_CRITERIA)
 
         def position(key):
-            raw = str(data.get(f"{name}__pos_{key}", "")).strip()
-            return (int(raw) if raw.isdigit() else 10_000, keys.index(key) if key in keys else 0)
+            place = parse_pk(data.get(f"{name}__pos_{key}"))
+            return (10_000 if place is None else place, keys.index(key) if key in keys else 0)
 
         chosen = [_normalise_criterion(x) for x in _getlist(data, name)]
         return sorted(dict.fromkeys(chosen), key=position)

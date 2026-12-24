@@ -510,6 +510,8 @@ class ConfirmForm(forms.Form):
     )
     #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
     override = forms.CharField(required=False, widget=forms.HiddenInput)
+    #: What the page showed (``core.people.accommodation.decision_token``); the view compares it.
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, tournament, blocks, **kwargs):
         super().__init__(*args, **kwargs)

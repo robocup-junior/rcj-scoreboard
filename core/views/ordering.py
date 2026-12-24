@@ -82,7 +82,7 @@ class ReorderMixin:
         except json.JSONDecodeError, UnicodeDecodeError:
             return JsonResponse({"error": "invalid_json"}, status=400)
 
-        ordered_ids = body.get("ordered_ids")
+        ordered_ids = body.get("ordered_ids") if isinstance(body, dict) else None
         if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
             return JsonResponse({"error": "malformed_body"}, status=400)
         # Checked before the set diff: [1, 1, 2] vs {1, 2} would pass it.

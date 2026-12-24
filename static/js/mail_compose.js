@@ -91,19 +91,21 @@
     var t = templates[picked()];
     if (!t || !t.purpose) { return; }
     window.rcjConfirm('Replace the message template "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
-      post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {
+      post(form.dataset.saveTextUrl, { purpose: t.purpose, token: t.token, subject: subject.value, html_body: body.value }).then(function (res) {
         if (!res.ok) { say(res.json.error || "The message template was not replaced."); return; }
-        t.subject = subject.value; t.html_body = body.value;
+        t.subject = subject.value; t.html_body = body.value; t.token = res.json.token;
         say('The message template "' + t.name + '" was replaced.');
       });
     }, 'Replace "' + t.name + '" with this text', { anchor: saveText });
   });
   var initialPurpose = purposeField.value;
   if (initialPurpose) {
-    Object.keys(templates).forEach(function (id) {
-      if (templates[id].purpose === initialPurpose) { pick.value = id; }
+    // No change event: the page already holds the text, maybe one edited in a draft.
+    pick.querySelectorAll('input[type="radio"]').forEach(function (box) {
+      if ((templates[box.value] || {}).purpose === initialPurpose) { box.checked = true; }
     });
-    var chosen = templates[pick.value];
+    if (pick.picklist) { pick.picklist.refresh(); }
+    var chosen = templates[picked()];
     if (chosen) { saveText.hidden = false; saveText.textContent = 'Save to "' + chosen.name + '"'; }
   }
 

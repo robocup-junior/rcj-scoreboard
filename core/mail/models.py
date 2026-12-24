@@ -332,18 +332,18 @@ class Mailing(models.Model):
     def __str__(self):
         return f"{self.subject} ({self.status})"
 
-    @property
-    def who(self) -> str:
-        """Who gets it, in words: the frozen list, or the rule that is checked when it goes."""
+    def who(self, people=None) -> str:
+        """Who gets it, in words: the frozen list, or the rule that is checked when it goes.
+        ``people``: the ``core.mail.recipients.People`` a list of mailings shares."""
         if self.fixed:
             count = len(self.fixed_recipients or [])
             return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
         if (self.recipient_rule or {}).get("audience") is not None:
-            from core.mail.recipients import describe
+            from core.mail.recipients import People, describe
 
-            return (
-                f"{describe(self.recipient_rule, self.tournament)} (checked again when it is sent)"
-            )
+            people = people or People(self.tournament)
+            who = describe(self.recipient_rule, people.tournament, people)
+            return f"{who} (checked again when it is sent)"
         return "everyone who matches (checked again when it is sent)"
 
     def hold(self, *, actor=None) -> bool:

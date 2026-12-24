@@ -114,6 +114,31 @@ def test_the_tick_copy_from_league_and_save_league(host_client, two_leagues):
     assert not blank.stages.exists()
 
 
+def test_stages_saved_since_the_page_was_loaded_are_not_overwritten(host_client, two_leagues):
+    _mine, other = two_leagues
+    url = _url(other.tournament)
+    draft = _posted_by(host_client.get(url).content.decode(), other)
+    stage = other.stages.get(name="Swiss")
+    stage.name = "Renamed by another host"
+    stage.save()
+    # Add stage keeps the draft and the version it started from, so Save still sees the change.
+    draft["s.SE.0.name"] = "Mine"
+    added = host_client.post(url, {**draft, "add_stage": "SE"})
+    assert added.status_code == 200
+    draft = _posted_by(added.content.decode(), other)
+    refused = host_client.post(url, draft)
+    assert refused.status_code == 409
+    shown = _posted_by(refused.content.decode(), other)
+    assert (shown["s.SE.0.name"], shown["s.SE.token"]) == ("Mine", draft["s.SE.token"])
+    # Neither does "Copy from league" replace stages the page did not show.
+    third = _league(other.tournament, "TH", 3)
+    series.apply_series(third, [series.Row(name="Third", kind=series.SWISS, rounds=2)])
+    copy = {**draft, "copy_source.SE": "TH", "copy_confirm": "SE"}
+    assert host_client.post(url, copy).status_code == 409
+    names = other.stages.order_by("order").values_list("name", flat=True)
+    assert list(names) == ["Renamed by another host", "Final"]
+
+
 class _Form(HTMLParser):
     """The fields one ``<form id=...>`` posts as a browser would: enabled named inputs, ticked
     boxes only, no buttons."""

@@ -3,6 +3,7 @@
 import logging
 import smtplib
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.mail import send_mail
@@ -33,12 +34,15 @@ def reviewers_for(organizer_request) -> list[User]:
 
 
 def _notify(recipients, *, level, text, subject, body):
-    """In-app toast for every recipient plus a best-effort email."""
+    """In-app toast for every recipient plus a best-effort email (none in test mode)."""
     PendingToast.objects.bulk_create(
         PendingToast(recipient=user, level=level, text=text) for user in recipients
     )
     emails = [user.email for user in recipients if user.email]
     if not emails:
+        return
+    if settings.MAIL_TEST_MODE:
+        logger.info("Test mode: no organizer request mail to %s recipient(s)", len(emails))
         return
     try:
         send_mail(subject=subject, message=body, from_email=None, recipient_list=emails)

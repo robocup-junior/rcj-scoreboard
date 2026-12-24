@@ -10,7 +10,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import JoinLink, PendingToast, RoleAssignment
+from core.models import JoinLink, OutboundEmail, PendingToast, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
 from core.people.availability import save_days
@@ -486,7 +486,8 @@ class TestWishesChanged:
         changed.refresh_from_db()
         assert changed.status == "approved"
         assert RoleAssignment.objects.filter(person=changed, role=inspector).exists()
-        assert [m.subject for m in mail.outbox] == [f"You have a role at {tournament.name}"]
+        [told] = OutboundEmail.objects.filter(to_email=changed.user.email)
+        assert told.subject == f"You have a role at {tournament.name}"
         page = host_client.get(_url("applications_approved", tournament))
         [row] = page.context["people"]
         assert not row.wishes_changed

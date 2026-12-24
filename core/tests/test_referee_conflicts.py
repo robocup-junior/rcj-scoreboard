@@ -5,13 +5,12 @@ import time
 
 import pytest
 from auditlog.models import LogEntry
-from django.core import mail
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from core.activity.audit import REDACTED
 from core.forms.referee import RefereeCardForm, conflict_team_choices
-from core.models import Tournament
+from core.models import OutboundEmail, Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from soccer.models import Referee, RefereeTeamConflict
@@ -192,7 +191,7 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     referee.person.refresh_from_db()
     assert referee.person.user_id is None
     assert referee.person.email != "ada@example.test"
-    assert mail.outbox == []
+    assert not OutboundEmail.objects.exists()
 
     # Saving the confirm step without the tick asks again.
     response = host_client.post(url, {**data, "unassign_step": "1"})

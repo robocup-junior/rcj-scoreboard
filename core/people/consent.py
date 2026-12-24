@@ -28,6 +28,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from core.concurrency import snapshot_token
+
 #: The words of the two boxes, as the owner set them. The same on every page that shows them.
 RETAIN_LABEL = "Retain my data and my volunteering record for easier sign up in the future"
 OTHER_EVENTS_LABEL = "Notify me of other RoboCup and related events that are looking for volunteers"
@@ -114,6 +116,11 @@ def own_text(tournament) -> str:
     """The text ``tournament`` saved last for itself; "" while it shows the site's notice."""
     latest = _latest(tournament)
     return latest.body if latest is not None else ""
+
+
+def edit_token(tournament) -> str:
+    """Snapshot of ``tournament``'s own text, for the page that edits it."""
+    return snapshot_token(tournament, own_text(tournament))
 
 
 def site_notice() -> PrivacyNotice:

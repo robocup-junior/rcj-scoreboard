@@ -11,7 +11,9 @@ from core.models import Team, TeamContact
 from core.teams.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from core.tests.team_import_views_helpers import (
+    HEADER,
     _confirm,
+    _confirm_preview,
     _contacts_body,
     _messaging_row,
     _reupload,
@@ -27,7 +29,7 @@ pytestmark = pytest.mark.django_db
 def _import(client, league, *rows):
     """Upload rows, then confirm; returns the followed confirm response."""
     _upload(client, league, *rows)
-    return client.post(_url("team_import_confirm", league), follow=True)
+    return _confirm_preview(client, league, follow=True)
 
 
 def _flash(response):
@@ -101,9 +103,30 @@ def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_cli
     assert host_client.session[_stash_key(other)]["rows"][0]["data"]["name"] == "Bob"
 
 
+def test_an_old_preview_never_imports_another_file(host_client, league):
+    _upload(host_client, league, "Old,SK,,,,,")
+    old_id = host_client.session[_stash_key(league)]["preview_id"]
+    page = _upload(host_client, league, "New,SK,,,,,")
+    new_id = host_client.session[_stash_key(league)]["preview_id"]
+    assert f'name="preview_id" value="{new_id}"' in page.content.decode()
+
+    # The older tab imports nothing and leaves the newer preview usable.
+    stale = _confirm_preview(host_client, league, {"preview_id": old_id}, follow=True)
+    assert stale.redirect_chain == [(_url("team_import", league), 302)]
+    assert not league.teams.exists()
+    _confirm_preview(host_client, league)
+    assert [t.name for t in league.teams.all()] == ["New"]
+
+    # A failing upload drops the preview before it.
+    for failing in ({"body": b"country\nSK\n"}, {"body": f"{HEADER}\nBad,,x,,,,\n".encode()}):
+        _upload(host_client, league, "Late,SK,,,,,")
+        _upload(host_client, league, **failing)
+        assert _stash_key(league) not in host_client.session
+
+
 @pytest.mark.sweep
 def test_confirm_creates_updates_and_rolls_back(host_client, league):
-    response = host_client.post(_url("team_import_confirm", league))
+    response = _confirm_preview(host_client, league)
     assert response.status_code == 302 and response.url == _url("team_import", league)
 
     response = _import(
@@ -136,7 +159,7 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     # Rolls back on an integrity error (a start number taken after the preview) ...
     _upload(host_client, league, "Dan,SK,,,,,", "Eve,US,,9,,,")
     TeamFactory(league=league, name="Intruder", start_number=9)  # races Eve's start number
-    response = host_client.post(_url("team_import_confirm", league), follow=True)
+    response = _confirm_preview(host_client, league, follow=True)
     assert response.redirect_chain == [(_url("team_import", league), 302)]
     assert not Team.objects.filter(name__in=["Dan", "Eve"]).exists()
     assert _stash_key(league) not in host_client.session
@@ -145,11 +168,23 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     assert any("another constraint collision" in m for m in messages), messages
     assert not any("UNIQUE constraint failed" in m for m in messages), messages
 
+    # Two teams can swap their start numbers, and a new team can take one that is given up.
+    alice.start_number = 8
+    alice.save()
+    _import(host_client, league, "Alice,,,7,,,", "Bob,,,8,,,", "Carol,,,43,,,", "Hal,US,,42,,,")
+    assert dict(league.teams.values_list("name", "start_number")) == {
+        "Alice": 7,
+        "Bob": 8,
+        "Carol": 43,
+        "Hal": 42,
+        "Intruder": 9,
+    }
+
     # ... and when an update target was deleted after the preview.
     gone = TeamFactory(league=league, name="Frank")
     _upload(host_client, league, "Frank,SK,,,,,", "Grace,US,,,,,")
     gone.delete()
-    response = host_client.post(_url("team_import_confirm", league), follow=True)
+    response = _confirm_preview(host_client, league, follow=True)
     assert response.redirect_chain == [(_url("team_import", league), 302)]
     assert any("deleted after preview" in m for m in _flash(response))
     assert not Team.objects.filter(name__in=["Frank", "Grace"]).exists()
@@ -172,7 +207,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     )
     response = _upload(host_client, league, body=body)
     assert "contacts: 1 replaced by 2" in response.content.decode()
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     pat_and_alex = {
         ("mentor", "Pat", "pat@example.org"),
         ("member", "Alex", "alex@example.org"),
@@ -188,7 +223,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     ]
     # A team without contact lines keeps its contacts.
     _upload(host_client, league, body=_contacts_body({"name": "Team", "seed": "3"}))
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     team.refresh_from_db()
     assert team.seed == 3 and _contacts(team) == pat_and_alex
 
@@ -213,7 +248,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     body = _contacts_body({"name": "Winteam", "contacts": contacts}, columns=(*COLUMNS, "contacts"))
     assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
     _upload(host_client, league, body=body)
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     assert _contacts(Team.objects.get(league=league, name="Winteam")) == {
         ("mentor", "Pat", "pat@example.org"),
         ("member", "", "alex@example.org"),
@@ -225,7 +260,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     body = _contacts_body({"name": "One", **contact}, {"name": "Two", **contact})
     _upload(host_client, league, body=body)
     assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     teams = TeamContact.objects.filter(email="shared@example.org")
     assert sorted(teams.values_list("team__name", flat=True)) == ["Elsewhere", "One", "Two"]
 
@@ -245,7 +280,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     summary = host_client.session[_stash_key(league)]["summary"]
     assert summary == {"create": 3, "update": 0, "error": 0}
     assert "Discord juergen.m" in response.content.decode()
-    response = host_client.post(_url("team_import_confirm", league), follow=True)
+    response = _confirm_preview(host_client, league, follow=True)
     assert "Import complete: 3 created" in _flash(response)[0]
     teams = {
         t.name: t
@@ -281,7 +316,7 @@ def test_messaging_cells_consent_and_reimports(host_client, host, league):
         contact_keep="yes",
     )
     _upload(host_client, league, body=_contacts_body(raw))
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     contact = TeamContact.objects.get(email="raw@example.org")
     assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
     assert contact.keep_after_archive is True
@@ -297,14 +332,14 @@ def test_messaging_cells_consent_and_reimports(host_client, host, league):
     assert "Discord pat.m" in html and "+491512345678" in html and "deleted on archive" in html
     row["contact_keep"] = "yes"
     _upload(host_client, league, body=_contacts_body(row))
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     contact = TeamContact.objects.get(email="pat@example.org")
     first = contact
 
     def reimport(narrow=True, **cells):
         columns = NARROW if narrow else COLUMNS
         _upload(host_client, league, body=_contacts_body(_messaging_row(**cells), columns=columns))
-        host_client.post(_url("team_import_confirm", league))
+        _confirm_preview(host_client, league)
         return TeamContact.objects.get(email="pat@example.org")
 
     # A file without the new cells keeps what is stored.

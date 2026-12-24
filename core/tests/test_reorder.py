@@ -52,8 +52,9 @@ def test_reorder_assigns_ranks_in_submitted_order_and_refuses_bad_bodies(
     for body, error in [
         ("not json", "invalid_json"),
         ({"foo": "bar"}, "malformed_body"),
+        ([], "malformed_body"),
         ({"ordered_ids": ["a", "b"]}, "malformed_body"),
-    ][: 1 if kind == "league" else 3]:
+    ][: 1 if kind == "league" else 4]:
         response = _post(host_client, url, body)
         assert response.status_code == 400, body
         assert response.json()["error"] == error, body

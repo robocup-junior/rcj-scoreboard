@@ -32,11 +32,12 @@
   <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if section.unsaved %} data-wizard-unsaved{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="save_league" value="{{ section.league.abbrev }}">
+    <input type="hidden" name="{{ section.token_name }}" value="{{ section.token }}">
     <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
       <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
       <div class="p-3">
-        {% if section.error %}<div class="alert alert-danger" role="alert">{{ section.error }}</div>{% endif %}
+        {% if section.stale %}<div class="alert alert-warning" role="alert">{{ section.error }} {% include "_stale_form.html" %}</div>{% elif section.error %}<div class="alert alert-danger" role="alert">{{ section.error }}</div>{% endif %}
         {% if section.copy_sources %}
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2" data-copy-from>
             <span class="form-label mb-0" aria-hidden="true">Copy from league</span>

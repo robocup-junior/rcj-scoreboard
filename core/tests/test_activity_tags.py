@@ -331,11 +331,13 @@ def test_markers_cannot_set_derived_tags_or_name_an_unknown_source_or_event():
 def test_team_csv_import_is_tagged_as_an_import(host_client, league):
     from django.core.files.uploadedfile import SimpleUploadedFile
 
+    from core.tests.team_import_views_helpers import _confirm_preview
+
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
     body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nAlice,SK,,,,,\n"
     upload = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
     host_client.post(reverse("tournament:team_import", kwargs=kwargs), {"csv_file": upload})
-    host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+    _confirm_preview(host_client, league)
     data = _latest(Team.objects.get(league=league, name="Alice"), CREATE).additional_data
     assert (data["source"], data["import"]) == ("import", "team_csv")
 

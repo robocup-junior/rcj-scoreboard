@@ -7,14 +7,17 @@ outbox keeps the text that went out, to whom and when (:func:`volunteer_mail_log
 cleaned like any staff-written HTML and every placeholder value is escaped, whoever typed it.
 
 :func:`send_now` sends a mail at once, from the request that caused it (:func:`claim` and
-:func:`send_claimed` are its two halves); :func:`queue` leaves it to the notifier
+:func:`send_claimed` are its two halves); :func:`send_on_commit` does so once the caller's
+transaction commits, for a mail caused under a lock; :func:`queue` leaves it to the notifier
 (``send_due_notifications``).
 
 This module sits below the people code and imports none of it.
 """
 
 import logging
+from collections.abc import Callable
 
+from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -193,6 +196,20 @@ def send_claimed(row: OutboundEmail) -> bool:
     return True
 
 
+def send_on_commit(row: OutboundEmail, then: Callable[[bool], None] | None = None) -> None:
+    """Save ``row`` claimed in the caller's transaction, so it lands with what caused it, and
+    send it once that commits: the send holds no lock, and a rollback sends nothing. ``then`` is
+    told whether it went out (:func:`send_now`'s answer). Sends at once outside a transaction."""
+    claimed = claim(row)
+
+    def send():
+        sent = claimed and send_claimed(row)
+        if then is not None:
+            then(sent)
+
+    transaction.on_commit(send)
+
+
 def queue(row: OutboundEmail) -> bool:
     """Save ``row`` for the notifier to send. False when it has nobody to go to or a mail with
     its ``dedupe_key`` exists already."""
@@ -243,10 +260,11 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
 
 
 def notify_grant(recipient, tournament, roles) -> None:
-    """Tell ``recipient`` they were given ``roles`` (see :func:`grant_mails`). A failed send
-    leaves the error on the mail row; the grant stands."""
+    """Tell ``recipient`` they were given ``roles`` (see :func:`grant_mails`) once the grant is
+    committed (:func:`send_on_commit`). A failed send leaves the error on the mail row; the
+    grant stands."""
     for row in grant_mails(recipient, tournament, roles):
-        send_now(row)
+        send_on_commit(row)
 
 
 def acceptance_mails(person, roles) -> list[OutboundEmail]:

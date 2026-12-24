@@ -13,6 +13,7 @@ from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
 from core.tests.person_page_helpers import post_person_page
+from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import team_edit_token
@@ -154,7 +155,7 @@ def _team_csv(*rows: dict) -> SimpleUploadedFile:
 
 def _team_import(client, league, *rows):
     client.post(_team_url("team_import", league), {"csv_file": _team_csv(*rows)})
-    return client.post(_team_url("team_import_confirm", league), follow=True)
+    return _confirm_preview(client, league, follow=True)
 
 
 def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_ones(
@@ -231,7 +232,7 @@ def test_team_import_template_carries_the_new_columns_and_files_without_them_sti
         _team_url("team_import", league),
         {"csv_file": SimpleUploadedFile("t.csv", f"{header}\nPlain,,,,,\n".encode())},
     )
-    host_client.post(_team_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     plain = Team.objects.get(name="Plain")
     assert (plain.organizations, plain.regions) == ([], [])
 

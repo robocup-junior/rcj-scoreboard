@@ -143,15 +143,9 @@ def copy_setup(source, target) -> CopyReport:
         ]
     )
     old, new = source.schedule_template, target.schedule_template
-    for name in (
-        "default_match_duration",
-        "default_period_duration",
-        "default_half_time_duration",
-        "grid_anchor",
-        "referees_per_match",
-        "autoplace_enabled",
-    ):
-        setattr(new, name, getattr(old, name))
+    # Every setting, a new one too; the match numbers given out are the source's own.
+    for name, value in _values(old, skip={"tournament", "last_match_number"}).items():
+        setattr(new, name, value)
     new.save()
 
     _copy_field_types(source, target, report)
@@ -337,7 +331,7 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
 
     An event keeps its time of day and its scope; one limited to leagues that are not copied is
     left out, because it would turn into a whole-competition event. Events of single teams are
-    never copied (the teams are not).
+    never copied (the teams are not), nor are cancelled ones (they did not take place).
     """
     dropped = 0
     dropped_leagues = 0
@@ -346,7 +340,8 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
     src_tz = zoneinfo.ZoneInfo(source.timezone)
     dst_tz = zoneinfo.ZoneInfo(target.timezone)
     kinds = VENUE_KINDS | {TeamEvent.Kind.CEREMONY, TeamEvent.Kind.AWARD, TeamEvent.Kind.BRIEFING}
-    for event in source.team_events.filter(kind__in=kinds).prefetch_related(
+    events = source.team_events.filter(kind__in=kinds).exclude(status=TeamEvent.Status.CANCELLED)
+    for event in events.prefetch_related(
         "leagues", "teams", "fields", "staff_referees", "staff_users"
     ):
         rule = deepcopy(audience_readers.effective(event))

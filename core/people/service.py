@@ -37,6 +37,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.text import slugify
 
+from core.ids import parse_pk, parse_pks
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
 from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
@@ -822,8 +823,8 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     wanted_keys = tokens & ROLES.keys()
     add_keys = sorted((wanted_keys - shown) - held_keys)
     drop_keys = sorted((shown - wanted_keys) & held_keys)
-    wanted_pks = {int(t) for t in tokens if t.isdigit()}
-    held_pks = {int(t) for t in held if t.isdigit()}
+    wanted_pks = set(parse_pks(tokens))
+    held_pks = set(parse_pks(held))
     custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
     gone = {pk for pk, r in custom.items() if r.is_referee and str(pk) in shown}
     add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks - gone) if pk in custom]
@@ -880,9 +881,8 @@ class SeatPerson:
 def split_key(key: str) -> tuple[str, int] | None:
     """``("user", 5)`` for ``"user:5"``; ``None`` for anything else."""
     kind, _, pk = (key or "").partition(":")
-    if kind in ("user", "referee") and pk.isdigit():
-        return kind, int(pk)
-    return None
+    number = parse_pk(pk)
+    return (kind, number) if kind in ("user", "referee") and number is not None else None
 
 
 def role_key(label: str) -> str:
@@ -925,9 +925,10 @@ def clean_needs(rows) -> list[dict]:
         if not label:
             raise ValueError("Name the role of each person needed.")
         count = count or "1"
-        if not count.isdigit() or int(count) > MAX_COUNT:
+        number = parse_pk(count)
+        if number is None or number > MAX_COUNT:
             raise ValueError(f"Give how many {label} are needed (0 to {MAX_COUNT}).")
-        if int(count) == 0:
+        if number == 0:
             continue
         role = role_key(label)
         if not role:

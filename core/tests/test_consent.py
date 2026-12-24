@@ -8,7 +8,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, PrivacyNotice
-from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
+from core.people.consent import (
+    BUILT_IN_NOTICE,
+    current_notice,
+    own_text,
+    record_answers,
+    save_notice,
+)
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
@@ -210,6 +216,16 @@ class TestNoticeText:
         host_client.post(_notice_url(public_tournament), {"body": "x\r\n" * 5000})
         notice = PrivacyNotice.objects.filter(tournament=public_tournament).latest("pk")
         assert len(notice.body) == 9999
+
+    def test_a_page_somebody_saved_over_since_is_refused(self, host_client, public_tournament):
+        page = reverse("tournament:applications_settings", args=[public_tournament.slug])
+        token = host_client.get(page).context["notice_token"]
+        save_notice(public_tournament, "Another host's words.", by=None)
+        refused = host_client.post(
+            _notice_url(public_tournament), {"body": "My words.", "token": token}
+        )
+        assert refused.status_code == 409 and "My words." in refused.content.decode()
+        assert own_text(public_tournament) == "Another host's words."
 
     @pytest.mark.sweep
     def test_the_admin_measures_and_compares_the_sites_text_as_it_is_stored(self, admin_client):

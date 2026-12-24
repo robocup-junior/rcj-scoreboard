@@ -5,9 +5,9 @@ person, and moves no account it could not give every role of."""
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core import mail
 
 from core.forms.volunteer import VolunteerForm
+from core.models import OutboundEmail
 from core.people.models import RoleAssignment
 from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
@@ -242,7 +242,6 @@ def facet_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer(client_
 def facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, tour):
     ada = _volunteer(tour, "rescue", email="")
     account = UserFactory(email="ada@example.org")
-    mail.outbox.clear()
     response = post_person_page(
         client_for("rescue.committee"),
         tour,
@@ -254,7 +253,7 @@ def facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, 
     assert response.status_code == 302
     ada.refresh_from_db()
     assert ada.user_id == account.pk and _held(ada) == {"rescue.judge"}
-    assert [m.to for m in mail.outbox] == [["ada@example.org"]]
+    assert OutboundEmail.objects.get().to_email == "ada@example.org"
 
 
 def test_the_person_page_of_a_committee_and_a_referee_card(client_for, tour):

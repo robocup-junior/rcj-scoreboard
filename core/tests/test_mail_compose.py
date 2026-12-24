@@ -319,7 +319,7 @@ def test_sending_now_scheduling_and_refused_posts(world):
     mailing = _latest_mailing()
     assert not mailing.fixed and mailing.recipient_rule["handin"] == "missing"
     assert mailing.recipient_rule["scope"]["referees"] is True
-    assert "Gap" not in mailing.who and "SE" in mailing.who
+    assert "Gap" not in mailing.who() and "SE" in mailing.who()
     # Gap hands in before the time: the list is checked again and Gap is left out
     SubmissionFactory(team=world.gap, document=world.poster, submitted_at=timezone.now())
     mailing.send_at = timezone.now() - dt.timedelta(minutes=1)
@@ -344,10 +344,24 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     again = _form(world, action="save_draft", draft=draft.pk, subject="Poster, now")
     world.c.post(_url(world), again)
     assert Mailing.objects.count() == 1 and Mailing.objects.get().subject == "Poster, now"
-    send = _form(world, draft=draft.pk, handin="any", teams=[world.gap.pk])
+    # The page opened before that save neither saves over it nor sends its old text.
+    first = opened.context["draft_token"]
+    for action in ("save_draft", "send_now"):
+        old = _form(world, action=action, draft=draft.pk, draft_token=first, subject="My words")
+        refused = world.c.post(_url(world), old | {"confirm_recipients": "2"})
+        assert refused.status_code == 409 and "My words" in refused.content.decode()
+        assert refused.context["draft_token"] == first
+    assert Mailing.objects.get().subject == "Poster, now" and not mail.outbox
+    now = world.c.get(_url(world), {"draft": draft.pk}).context["draft_token"]
+    send = _form(world, draft=draft.pk, draft_token=now, handin="any", teams=[world.gap.pk])
     send["confirm_recipients"] = "2"
-    world.c.post(_url(world), send)
+    assert world.c.post(_url(world), send).status_code == 302
     assert Mailing.objects.count() == 1 and Mailing.objects.get().status == "sent"
+    # A second click on "Send now", or a save from another tab, finds the draft sent.
+    for action in ("send_now", "save_draft"):
+        assert world.c.post(_url(world), send | {"action": action}).status_code == 409
+    assert Mailing.objects.get().status == "sent"
+    assert len(mail.outbox) == 2  # Gap's member and mentor, once
 
     # A post without who is refused, and the older team list still works.
     data = _form(world, audience=[], handin="any")
@@ -410,6 +424,16 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert response.status_code == 200
     text = MailTemplate.objects.get(tournament=world.t, purpose="handin_reminder")
     assert text.subject == "New subject" and "<script>" not in text.html_body
+    # Two pages with the same text open: the second save is refused, the first saves on.
+    page = world.c.get(_url(world), {"template": "nope"})  # not an id: a plain new message
+    shown = json.loads(page.context["templates_json"])[str(text.pk)]["token"]
+    post = {"purpose": "handin_reminder", "html_body": "<p>x</p>"}
+    saved = world.c.post(url, post | {"subject": "First", "token": shown})
+    assert world.c.post(url, post | {"subject": "Second", "token": shown}).status_code == 409
+    text.refresh_from_db()
+    assert text.subject == "First"
+    again = world.c.post(url, post | {"subject": "Third", "token": saved.json()["token"]})
+    assert again.status_code == 200
     assert world.c.post(url, {"purpose": "nope", "subject": "x"}).status_code == 400
 
 

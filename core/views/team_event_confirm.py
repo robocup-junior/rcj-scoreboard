@@ -89,6 +89,10 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
     def apply(self):
         raise NotImplementedError
 
+    def done_url(self):
+        """Where a plain form post goes once it is done."""
+        return self.url("tournament:team_event_list")
+
     def state(self) -> dict:
         event = TeamEvent.objects.filter(pk=self.event.pk, tournament=self.tournament).first()
         status_html = ""
@@ -183,7 +187,7 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             return _archived(request, exc)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
-        return redirect(self.url("tournament:team_event_list"))
+        return redirect(self.done_url())
 
 
 class TeamEventCancelView(_EventConfirmView):
@@ -209,20 +213,8 @@ class TeamEventReinstateView(_EventConfirmView):
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=False)
 
-    def post(self, request, *args, **kwargs):
-        if _wants_json(request):
-            return self.command(request)
-        if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
-            return self.render_to_response(
-                self.get_context_data(leagues_unconfirmed=True), status=400
-            )
-        try:
-            self.apply()
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEvent.DoesNotExist:
-            raise Http404 from None
-        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
+    def done_url(self):
+        return self.url("tournament:team_event_edit", pk=self.event.pk)
 
 
 class TeamEventDeleteView(_EventConfirmView):

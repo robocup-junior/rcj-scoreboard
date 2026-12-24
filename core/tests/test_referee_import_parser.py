@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from core.calendar.hours import day_label
 from core.referees.csv_import import (
     parse_referee_file,
     parse_windows,
@@ -176,11 +177,16 @@ def test_the_row_of_an_existing_referee_says_what_it_changes(tournament, league,
     TeamFactory(league=vis, name="Zed")
     RefereeTeamConflictFactory(referee=ref, team=old_team)
     day = _day(tournament)
+    shown, zone = (
+        day_label(tournament.start_date),
+        ref.person.availability.get().starts_at.astimezone(_tz(tournament)).tzname(),
+    )
     (row,) = _parse(tournament, f'Mia,Schulz,,,VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Zed').rows
     assert row.action == "update"
     assert row.diff == {
         "eligible_leagues": "IR → VIS",
-        "available_windows": f"{day} 09:00-12:00 → {day} 09:00-12:00, {day} 13:00-17:00",
+        "available_windows": f"{shown} 09:00-12:00 {zone} → "
+        f"{shown} 09:00-12:00 {zone}, {shown} 13:00-17:00 {zone}",
         "cannot_host": "Robonauts (IR) → Zed (VIS)",
     }
 

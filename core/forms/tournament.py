@@ -276,7 +276,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         sources = tournaments_editable_by(self._user).order_by("-start_date", "name")
         self.fields["copy_from"].choices = [
             ("", "No, start fresh"),
-            *[(t.slug, f"{t.name} ({t.start_date:%Y-%m-%d})") for t in sources],
+            *[(t.slug, f"{t.name} ({t.start_date.day} {t.start_date:%b %Y})") for t in sources],
         ]
         templates = setup_templates.available()
         self.fields["start_from"].choices = [

@@ -4,9 +4,10 @@
 
 {% block tournament_content %}
 <p class="text-muted">The kinds of team contact: what each contact on a team is (Member and Mentor to begin with). Messages and calendar items can be sent to one kind of contact or to all of them: every kind here is a tick under a team group when you choose who it is for. Member and Mentor are built in; you can rename them but not delete them.</p>
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if error %}{% if stale %}<div class="alert alert-warning" role="alert">{{ error }} {% include "_stale_form.html" %}</div>{% else %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endif %}
 <form method="post">
   {% csrf_token %}
+  {% if can_edit %}<input type="hidden" name="token" value="{{ token }}">{% endif %}
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Contact kinds">
     <thead><tr><th>Name</th><th class="text-end">Contacts</th><th></th></tr></thead>

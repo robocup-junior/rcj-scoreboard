@@ -24,6 +24,7 @@ import zoneinfo
 from decimal import Decimal
 
 from core.calendar.availability import AVAILABLE, UNAVAILABLE
+from core.ids import parse_pks
 
 EXPERIENCE_CHOICES = [
     ("any", "Any"),
@@ -42,12 +43,12 @@ def params(tournament, get) -> dict:
     leagues = {lg.pk for lg in tournament.leagues.all()}
     return {
         "mode": MODE_COUNT if get.get("mode") == MODE_COUNT else MODE_PER,
-        "league_ids": [int(v) for v in get.getlist("league") if v.isdigit() and int(v) in leagues],
+        "league_ids": [pk for pk in parse_pks(get.getlist("league")) if pk in leagues],
         "experience": get.get("experience")
         if get.get("experience") in ("experienced", "very")
         else "any",
         "q": get.get("q", "").strip(),
-        "only": [int(v) for v in get.getlist("referee") if v.isdigit()] or None,
+        "only": parse_pks(get.getlist("referee")) or None,
     }
 
 

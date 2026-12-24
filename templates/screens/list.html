@@ -167,6 +167,7 @@
   {% if can_edit and ready_tickable %}
     <form id="ready-public" method="post" action="{% url 'tournament:screen_ready_public' slug=tournament.slug %}" class="bulk-bar">
       {% csrf_token %}
+      <input type="hidden" name="token" value="{{ ready_token }}">
       <button type="submit" class="btn btn-primary">Save</button>
     </form>
   {% endif %}

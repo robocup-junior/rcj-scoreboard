@@ -33,13 +33,13 @@
 {% card title="Decision" id="accommodation-decision" %}
   <form method="post" id="accommodation-decision-form">
     {% csrf_token %}
-    {{ form.override }}
+    {{ form.override }}{{ form.token }}
     {% if ask %}<div class="alert alert-warning small" role="alert" id="accommodation-ask">
       <p class="fw-semibold mb-1">Over the beds</p>
       <p class="mb-1">Nothing has been saved. Confirming {{ bed.person.full_name }}'s bed goes over the beds:</p>
       <ul class="mb-0">{% for line in ask %}<li>{{ line }}</li>{% endfor %}</ul>
     </div>{% endif %}
-    {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
+    {% include "_error_summary.html" %}
     {% if change_rule %}<p class="small mb-2" id="accommodation-change-rule">{{ change_rule }}</p>{% endif %}
     <fieldset class="mb-2">
       <legend class="form-label fs-6">{{ form.decision.label }}</legend>

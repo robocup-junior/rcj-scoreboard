@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from core.calendar import hours as hours_module
 from core.calendar.default_hours import DEFAULT_DAY_START
+from core.ids import parse_pk, parse_pks
 from core.models import Field, Team
 from core.team_events import planner as event_planner
 from core.team_events.service import (
@@ -55,7 +56,7 @@ def parse(tournament, body: dict) -> Params:
         raise PlanError("Choose Once, Multiple times or One slot per team.")
 
     def ints(name):
-        return tuple(int(v) for v in body.get(name, []) if str(v).isdigit())
+        return tuple(parse_pks(body.get(name, [])))
 
     try:
         length = 60 if body.get("length") in (None, "") else int(body["length"])
@@ -98,9 +99,7 @@ def parse(tournament, body: dict) -> Params:
         leagues=ints("leagues"),
         teams=ints("teams"),
         audience=audience,
-        exclude_event=int(body["exclude_event"])
-        if str(body.get("exclude_event", "")).isdigit()
-        else None,
+        exclude_event=parse_pk(body.get("exclude_event")),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
         if body.get("scheduling") in ("info", "try", "avoid")
@@ -228,9 +227,9 @@ def items_from_json(tournament, raw: list) -> list[dict]:
     """The items the screen holds after dragging, back from JSON (local ISO times)."""
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     out = []
-    table_ids = {int(t) for item in raw for t in item.get("tables", []) if str(t).isdigit()}
+    table_ids = {pk for item in raw for pk in parse_pks(item.get("tables", []))}
     tables = {f.pk: f for f in Field.objects.filter(tournament=tournament, pk__in=table_ids)}
-    team_ids = {int(i["team"]) for i in raw if str(i.get("team") or "").isdigit()}
+    team_ids = set(parse_pks(item.get("team") for item in raw))
     teams = {
         t.pk: t
         for t in Team.objects.filter(league__tournament=tournament, pk__in=team_ids).select_related(
@@ -245,18 +244,18 @@ def items_from_json(tournament, raw: list) -> list[dict]:
             raise PlanError("An item has no valid start and end.") from exc
         if end <= start:
             raise PlanError("An item must end after it starts.")
-        wanted = [int(t) for t in item.get("tables", []) if str(t).isdigit()]
+        wanted = parse_pks(item.get("tables", []))
         if any(t not in tables for t in wanted):
             raise PlanError("Choose fields of this tournament.")
-        team = item.get("team")
-        if team and int(team) not in teams:
+        team = parse_pk(item.get("team"))
+        if item.get("team") and team not in teams:
             raise PlanError("A team of another tournament cannot be added.")
         out.append(
             {
                 "start": start,
                 "end": end,
                 "tables": [tables[t] for t in wanted],
-                "team": teams[int(team)] if team else None,
+                "team": teams[team] if team else None,
                 "name": (item.get("name") or "").strip(),
             }
         )

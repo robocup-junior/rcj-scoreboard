@@ -3,9 +3,8 @@
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core import mail
 
-from core.models import Person, Role
+from core.models import OutboundEmail, Person, Role
 from core.people.service import permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import (
@@ -63,7 +62,7 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
     assert (custom.name, custom.sport, custom.description) == (*before, "Keeps the maze log.")
 
 
-def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabulary, mailoutbox):
+def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabulary):
     response = host_client.post(
         _url("person_create", tournament),
         {
@@ -79,7 +78,7 @@ def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabu
     assert ada.status == Person.Status.APPROVED
     assert ada.user.email == "ada@example.org"
     assert held_keys(tournament, ada.user) == {"rescue.judge", "rescue.committee"}
-    assert [m.to for m in mailoutbox] == [["ada@example.org"]]
+    assert OutboundEmail.objects.get().to_email == "ada@example.org"
 
     # A sport committee adds people too, with the roles it may give.
     chair = _committee(client, tournament, "rescue")
@@ -126,7 +125,7 @@ def facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(
     assert not get_user_model().objects.filter(email="ghost@example.org").exists()
 
 
-def facet_the_grid_sends_no_sign_in_mail_for_the_referee_role(host_client, tournament, mailoutbox):
+def facet_the_grid_sends_no_sign_in_mail_for_the_referee_role(host_client, tournament):
     referee = referee_role(tournament)
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     data = {
@@ -140,7 +139,7 @@ def facet_the_grid_sends_no_sign_in_mail_for_the_referee_role(host_client, tourn
         assert response.json()["ok"]
 
     # It grants no permissions, so there is nothing to sign in for: no mail.
-    assert [m for m in mailoutbox if m.to == ["ada@example.org"]] == []
+    assert not OutboundEmail.objects.filter(to_email="ada@example.org").exists()
     assert [a.role for a in person.assignments.all()] == [referee]
 
 
@@ -458,10 +457,9 @@ def facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
         row for _group, rows in everyone.context["role_pick"] for row in rows
     ]
     assert ">Score desk</span>" in everyone.content.decode()
-    mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
-    [message] = mail.outbox  # the mail names the role as this tournament calls it
-    assert "You have a role at" in message.subject and "Score desk" in message.body
+    message = OutboundEmail.objects.get()  # the mail names the role as this tournament calls it
+    assert "You have a role at" in message.subject and "Score desk" in message.html_body
 
     for taken in ("RESCUE JUDGE", "Soccer committee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
@@ -593,7 +591,7 @@ def _submitted_reviews_by(user, league, count):
 
 
 def test_the_people_grid_and_roles_page(
-    client, tournament, vocabulary, host_client, mailoutbox, tour, host, monkeypatch
+    client, tournament, vocabulary, host_client, tour, host, monkeypatch
 ):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(

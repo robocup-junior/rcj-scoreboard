@@ -43,6 +43,7 @@ from core.concurrency import page_submitted
 from core.fields import types as field_types
 from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
@@ -317,7 +318,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             return HttpResponseBadRequest("Unknown action.")
         location = get_object_or_404(
             Field.objects.prefetch_related("leagues"),
-            pk=request.POST.get("pk") if str(request.POST.get("pk", "")).isdigit() else 0,
+            pk=parse_pk(request.POST.get("pk")),
             tournament=self.tournament,
         )
         if not may_edit_location(self.staff, location, self.tournament):

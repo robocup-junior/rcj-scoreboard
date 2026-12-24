@@ -12,10 +12,12 @@ from dataclasses import dataclass
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.db.models import Count
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged, seed_context
+from core.concurrency import snapshot_token
 from core.models import ContactKind, TeamContact, Tournament
 
 
@@ -65,6 +67,12 @@ def kinds_of(tournament) -> list[ContactKind]:
     return rows or seed_rows(tournament.pk)
 
 
+def edit_token(tournament) -> str:
+    """Snapshot what the Contact kinds page shows and saves. By key, so that the seed shown
+    before it is stored counts as the rows ``ensure`` then stores."""
+    return snapshot_token(tournament, [(k.key, k.name) for k in kinds_of(tournament)])
+
+
 def keys_of(tournament) -> tuple[str, ...]:
     return tuple(k.key for k in kinds_of(tournament))
 
@@ -80,6 +88,16 @@ def attach_names(tournament, contacts):
     for contact in contacts:
         contact._kind_names = names
     return contacts
+
+
+def use_counts(tournament) -> dict[str, int]:
+    """Contacts per kind key, for the whole list in one query."""
+    return dict(
+        TeamContact.objects.filter(team__league__tournament=tournament)
+        .order_by()
+        .values_list("kind")
+        .annotate(n=Count("pk"))
+    )
 
 
 def in_use(kind: ContactKind) -> int:

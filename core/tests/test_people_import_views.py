@@ -43,14 +43,15 @@ def facet_the_import_never_creates_a_role_named_like_a_built_in(tournament, voca
 
 
 def facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(host_client, tournament):
-    for rows, header in (
-        ([{"first_name": "Bad", "last_name": "Row", "country": "XX"}], None),  # row errors
-        ([], "nonsense"),  # whole-file errors
+    for rows, header, status in (
+        ([{"first_name": "Bad", "last_name": "Row", "country": "XX"}], None, 200),  # row errors
+        ([], "nonsense", 400),  # whole-file errors
     ):
         _upload(host_client, tournament, {"first_name": "Ada", "last_name": "Lovelace"})
-        host_client.post(
+        response = host_client.post(
             _url("people_import", tournament), {"csv_file": volunteer_csv(*rows, header=header)}
         )
+        assert response.status_code == status, header
 
         _confirm(host_client, tournament)
 

@@ -73,6 +73,7 @@
   <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
   <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
     {% csrf_token %}
+    <input type="hidden" name="token" value="{{ notice_token }}">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <label class="form-label" for="notice-body">This tournament's own text</label>
     <textarea class="form-control" id="notice-body" name="body" rows="8" maxlength="10000" aria-describedby="notice-body-help">{{ notice_own }}</textarea>

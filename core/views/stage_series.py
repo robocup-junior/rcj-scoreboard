@@ -12,19 +12,26 @@ import json
 
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.stage import STAGE_NAME_HELP
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap, Sport
 from core.web.widgets import league_label
-from soccer.models import MAX_RR_LEGS, Match
+from soccer.models import MAX_RR_LEGS
 from soccer.stages import series
+
+
+def _token_name(league) -> str:
+    return f"s.{league.abbrev}.token"
 
 
 class StageSeriesView(CapabilityRequiredMixin, TemplateView):
@@ -35,6 +42,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
     posted: dict | None = None
     errors: dict | None = None
+    #: The leagues whose stages somebody saved since this page was loaded.
+    stale: frozenset = frozenset()
     #: The leagues whose shown rows are not saved yet (``None``: every league in ``posted``).
     unsaved: set | None = None
     #: Id of the field to focus (and scroll to) after "Add stage".
@@ -59,14 +68,16 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         rows = []
         for league in self.soccer_leagues():
             stages = []
-            for stage in league.stages.order_by("order", "pk"):
-                matches = Match.objects.filter(stage=stage, is_bye=False)
-                total = matches.count()
+            played = Q(matches__is_bye=False)
+            for stage in league.stages.order_by("order", "pk").annotate(
+                fixtures=Count("matches", filter=played),
+                unplaced=Count("matches", filter=played & Q(matches__scheduled_start=None)),
+            ):
                 stages.append(
                     {
                         "stage": stage,
-                        "fixtures": total,
-                        "unplaced": matches.filter(scheduled_start__isnull=True).count(),
+                        "fixtures": stage.fixtures,
+                        "unplaced": stage.unplaced,
                         "url": reverse(
                             "tournament:entry_list",
                             kwargs={
@@ -87,8 +98,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         leagues = self.soccer_leagues()
         for league in leagues:
             rows = (self.posted or {}).get(league.abbrev)
-            if rows is None:
-                rows = series.rows_for(league)
+            # A draft keeps the token of the page it was started on.
+            token = self.request.POST.get(_token_name(league)) if rows is not None else None
+            if rows is None or token is None:
+                saved = series.rows_for(league)
+                token = series.edit_token(league, saved)
+                rows = saved if rows is None else rows
             if not rows:
                 rows = [series.next_row([])]
             # Only a league the caller configures can be copied from (``_copy`` checks the same).
@@ -116,6 +131,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             zip(rows, series.team_counts(rows, teams), strict=True)
                         )
                     ],
+                    "token_name": _token_name(league),
+                    "token": token,
+                    "stale": league.abbrev in self.stale,
                     "error": (self.errors or {}).get(league.abbrev, ""),
                     "copy_sources": sources,
                     "copy_options": [(o.abbrev, league_label(o)) for o in sources],
@@ -174,9 +192,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         abbrev, _, index = request.POST.get("remove_row", "").rpartition(".")
         if abbrev in posted:
             rows = posted[abbrev]
-            if index.isdigit() and int(index) < len(rows) and rows[int(index)].stage_id is None:
+            at = parse_pk(index)
+            if at is not None and at < len(rows) and rows[at].stage_id is None:
                 # "Remove" drops a new row from the page only; nothing is saved until Save.
-                del rows[int(index)]
+                del rows[at]
             self.focus = f"add-stage-{abbrev}"
             shown = {a: r for a, r in posted.items() if r}
             # Back to what the page shows untouched (Add stage, then Remove): not marked unsaved,
@@ -191,10 +210,13 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         summary = []
         try:
             with transaction.atomic():
-                lock_tournament(self.tournament.pk)
+                self.tournament = lock_tournament(self.tournament.pk)
                 for league in leagues:
                     rows = posted[league.abbrev]
                     if not rows:
+                        continue
+                    if not self._current(league):
+                        errors[league.abbrev] = FORM_STALE
                         continue
                     try:
                         with transaction.atomic():
@@ -212,6 +234,16 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         self._report(request, summary)
         return redirect("tournament:stage_series", slug=self.tournament.slug)
 
+    def _current(self, league) -> bool:
+        """Whether ``league``'s stages are still as the posting page showed them; else it is
+        marked stale. Under the tournament lock."""
+        league.tournament = self.tournament  # the locked row, with the series memory as it is
+        token = series.edit_token(league, series.rows_for(league))
+        if posted_token_matches(token, self.request.POST, _token_name(league)):
+            return True
+        self.stale |= {league.abbrev}
+        return False
+
     def _copy(self, request, leagues, abbrev, posted):
         """ "Copy from league": the first press shows what it replaces, the second does it."""
         by_abbrev = {lg.abbrev: lg for lg in leagues}
@@ -223,7 +255,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         if request.POST.get("copy_confirm"):
             try:
                 with transaction.atomic():
-                    lock_tournament(self.tournament.pk)
+                    self.tournament = source.tournament = lock_tournament(self.tournament.pk)
+                    if not self._current(target):
+                        return self._show({abbrev: posted[abbrev]}, {abbrev: FORM_STALE})
                     result = series.copy_series(source, target, actor=request.user)
             except TournamentArchived as exc:
                 return archived_response(request, exc.tournament)
@@ -246,7 +280,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
 
     def _show(self, posted, errors):
         self.posted, self.errors = posted, errors
-        return self.render_to_response(self.get_context_data())
+        return self.render_to_response(self.get_context_data(), status=409 if self.stale else 200)
 
     def _report(self, request, summary):
         for league, result in summary:

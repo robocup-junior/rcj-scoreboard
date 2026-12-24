@@ -42,14 +42,16 @@ is deleted) and, for everyone, when the tournament is archived with the site swi
 
 import datetime
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.db.models import Prefetch, Q
 from django.utils import timezone
 
 from core.calendar.hours import availability_days, day_label
+from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, send_now, volunteer_mail
+from core.mail.volunteer_texts import address, send_on_commit, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalMode, Side
 from core.people.approvers import group_sides
@@ -680,6 +682,24 @@ def _over_line(name, night, taken, beds) -> list[str]:
     ]
 
 
+def decision_token(request, ledger) -> str:
+    """The token of what a confirmer decides on: the state of ``request``, its nights, times and
+    block, and the change waiting on it (``core.concurrency``)."""
+    return snapshot_token(
+        request,
+        [
+            request.state,
+            request.nights,
+            request.arrival_at,
+            request.departure_at,
+            request.confirmed_nights,
+            ledger.block_of[request.pk],
+            request.change_nights,
+            request.change_block_id,
+        ],
+    )
+
+
 def roles_label(person) -> str:
     """``Soccer: Referee, Rescue: Judge``: the roles ``person`` has (assignments prefetched)."""
     return ", ".join(assignment.role.label for assignment in person.assignments.all())
@@ -734,11 +754,11 @@ _KEEP = object()
 @dataclass(frozen=True)
 class Confirmed:
     """What :func:`confirm` did: ``final`` when the bed is now confirmed by all it needs,
-    ``mailed`` whether the e-mail went out (None: none was due), ``moved`` when a change of
-    only the block moved the bed (no e-mail goes out for it)."""
+    ``mails`` when an e-mail about it goes out once the transaction commits, ``moved`` when a
+    change of only the block moved the bed (no e-mail goes out for it)."""
 
     final: bool
-    mailed: bool | None = None
+    mails: bool = False
     moved: bool = False
 
 
@@ -777,13 +797,23 @@ def _guard(request, side):
 
 
 def confirm(
-    request, *, side, by, nights=None, block=_KEEP, note="", ledger=None, override=""
+    request,
+    *,
+    side,
+    by,
+    nights=None,
+    block=_KEEP,
+    note="",
+    ledger=None,
+    override="",
+    then: Callable[[bool], None] | None = None,
 ) -> Confirmed:
     """Confirm ``request`` for ``side``, with the ``nights`` and ``block`` (a block pk, None
     when the tournament has none) a confirmer changed; the nights default to those it is about
     (the other side's, when it confirmed first). Raises :class:`Refused` when the rules say no,
     and :class:`NeedsConfirm` when the LOC goes over the beds without ``override`` naming each
-    bed over as the question did."""
+    bed over as the question did. ``then`` is told whether the e-mail it causes
+    (:attr:`Confirmed.mails`) went out."""
     _guard(request, side)
     ledger = ledger or Ledger(request.person.tournament)
     nights = current_nights(request) if nights is None else sorted(nights)
@@ -796,7 +826,9 @@ def confirm(
     if side == Side.LOCAL:
         request.role_blocks_seen = role_block_ids(request.person)
     if request.state == State.CONFIRMED:
-        return _change(request, ledger, by=by, nights=nights, block_id=block_id, note=note)
+        return _change(
+            request, ledger, by=by, nights=nights, block_id=block_id, note=note, then=then
+        )
     was = request.state
     same = (nights, block_id) == (request.confirmed_nights, request.block_id)
     request.confirmed_nights, request.block_id, request.decision_note = nights, block_id, note
@@ -815,12 +847,12 @@ def confirm(
         if was == State.CONFIRMED_LOCAL and not same:
             request.decided_by = request.decided_at = None
     request.save()
-    if not final:
-        return Confirmed(final=False)
-    return Confirmed(final=True, mailed=send_now(confirmed_mail(request)))
+    if final:
+        send_on_commit(confirmed_mail(request), then)
+    return Confirmed(final=final, mails=final)
 
 
-def _change(request, ledger, *, by, nights, block_id, note) -> Confirmed:
+def _change(request, ledger, *, by, nights, block_id, note, then) -> Confirmed:
     """The LOC changes a bed confirmed by all it needs. The same nights and block as now: any
     change waiting is dropped. The same nights in another block: final at once, with no
     e-mail, as no night's yes or no changes (the LOC tells the volunteer itself). Else the
@@ -847,7 +879,9 @@ def _change(request, ledger, *, by, nights, block_id, note) -> Confirmed:
     request.changed_by, request.changed_at = by, request.changed_at if again else now
     if ledger.loc_alone(request, block_id):
         changed = apply_change(request)
-        return Confirmed(final=True, mailed=send_now(confirmed_mail(request)) if changed else None)
+        if changed:
+            send_on_commit(confirmed_mail(request), then)
+        return Confirmed(final=True, mails=changed)
     request.save()
     return Confirmed(final=False)
 

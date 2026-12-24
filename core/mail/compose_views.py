@@ -10,14 +10,17 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import get_connection
+from django.db import transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, View
 
+from core.concurrency import Stale, posted_token_matches, token_for
 from core.forms.mail import MailComposeForm, MailDirectory
 from core.ids import parse_pk
 from core.mail.html_text import html_to_text
-from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
+from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview, saved_text_token
 from core.mail.views import (
     _append_open_pixel,
     _batch_deadlines,
@@ -117,6 +120,15 @@ class _LocMailMixin:
         }
 
 
+class DraftRefused(Exception):
+    """The posted draft cannot be saved or sent any more. The message says why; ``latest_url``
+    is the page that shows what became of it."""
+
+    def __init__(self, message, latest_url):
+        self.latest_url = latest_url
+        super().__init__(message)
+
+
 class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
@@ -153,16 +165,40 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
 
     # --- the form's starting point ----------------------------------------------------------
 
-    def _draft(self, request):
-        draft_id = request.POST.get("draft") or request.GET.get("draft")
-        if not self.mails_teams or parse_pk(draft_id) is None:  # the LOC's sends keep no draft
+    def _draft_id(self, request) -> int | None:
+        """The draft the page is about; None for a new message."""
+        if not self.mails_teams:  # the LOC's sends keep no draft
+            return None
+        return parse_pk((request.POST if request.method == "POST" else request.GET).get("draft"))
+
+    def _draft(self, request, *, lock=False):
+        draft_id = self._draft_id(request)
+        if draft_id is None:
             return None
         drafts = Mailing.objects.filter(
-            pk=parse_pk(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
+            pk=draft_id, tournament=self.tournament, status=Mailing.Status.DRAFT
         )
+        if lock:
+            drafts = drafts.select_for_update()
         if not self.staff.everything:
             drafts = drafts.filter(created_by=request.user)
         return drafts.first()
+
+    def _check_draft(self, request, draft) -> None:
+        """Raise ``DraftRefused`` when the posted draft is a draft no more (it was sent, queued
+        or deleted) or was saved again since the page was opened."""
+        if self._draft_id(request) is None:
+            return
+        slug = {"slug": self.tournament.slug}
+        if draft is None:
+            raise DraftRefused(
+                "This message is not a draft any more: it was already sent, queued or deleted. "
+                "Nothing was saved or sent now.",
+                reverse("tournament:mail_outgoing", kwargs=slug),
+            )
+        if not posted_token_matches(token_for(draft), request.POST, "draft_token"):
+            compose = reverse("tournament:mail_compose", kwargs=slug)
+            raise DraftRefused(str(Stale(draft)), f"{compose}?draft={draft.pk}")
 
     def _team_audience(self, team_ids=(), league=None) -> dict:
         """The audience of these teams (and of a league's whole team list): one teams section per
@@ -301,7 +337,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = _template_pool(self.tournament).filter(pk=template_id).first()
+        template = _template_pool(self.tournament).filter(pk=parse_pk(template_id) or 0).first()
         if template is None:
             return {}
         return {
@@ -342,6 +378,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                         "html_body": t.html_body,
                         "purpose": t.purpose,
                         "name": t.name,
+                        "token": saved_text_token(t) if t.purpose else "",
                     }
                     for g in groups
                     for t in g["templates"]
@@ -353,6 +390,10 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             "handin": rule["handin"],
             "handin_checked": rule["items"],
             "draft": draft,
+            # After an error the posted draft and its first token stay, so the next save is
+            # judged against them.
+            "draft_id": self.request.POST.get("draft", draft.pk if draft else ""),
+            "draft_token": self.request.POST.get("draft_token", token_for(draft) if draft else ""),
             "draft_saved_by": (
                 draft.created_by.get_full_name() or draft.created_by.email
                 if draft is not None and draft.created_by
@@ -556,6 +597,14 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             tournament=self.tournament,
             scope=self._scope(),
         )
+        try:
+            self._check_draft(request, self._draft(request))
+            return self._handle(request, form)
+        except DraftRefused as exc:
+            form.add_error(None, str(exc))
+            return self._rerender(request, form, status=409, stale=True, latest_url=exc.latest_url)
+
+    def _handle(self, request, form):
         if not form.is_valid():
             return self._rerender(request, form)
         action = request.POST.get("action") or "send_now"
@@ -569,8 +618,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         plain_override = form.cleaned_data["plain_body"]
         plain_raw = plain_override or html_to_text(html_raw)
         rule, found = self._resolve(request, form)
-        draft = self._draft(request)
-        user = request.user if request.user.is_authenticated else None
         links = localhost_links(html_raw, plain_override)
 
         if action == "save_draft":
@@ -579,7 +626,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             # A draft keeps the override as typed: blank stays blank, so the plain text is
             # derived again from whatever the HTML says when it is sent.
             return self._save_draft(
-                request, draft, rule, found, subject_raw, html_raw, plain_override, form
+                request, rule, found, subject_raw, html_raw, plain_override, form
             )
 
         if not found["rows"]:
@@ -618,25 +665,26 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 self._confirm_context(form, action, count, found, text),
             )
 
-        mailing = self._mailing_for(draft, user)
-        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
-        mailing.purpose = form.cleaned_data.get("purpose") or ""
-        mailing.recipient_rule = rule or {}
-        mailing.fixed = action != "send_rule"
-        mailing.fixed_recipients = found["rows"] if mailing.fixed else []
+        fixed = action != "send_rule"
+        mailing = self._store(
+            request,
+            subject=subject_raw,
+            html_body=html_raw,
+            plain_body=plain_raw,
+            purpose=form.cleaned_data.get("purpose") or "",
+            recipient_rule=rule or {},
+            fixed=fixed,
+            fixed_recipients=found["rows"] if fixed else [],
+            send_at=when,
+            status=Mailing.Status.SENDING if when is None else Mailing.Status.SCHEDULED,
+        )
         if when is not None:
-            mailing.send_at = when
-            mailing.status = Mailing.Status.SCHEDULED
-            mailing.save()
             local = when.astimezone(tournament_tz_of(self.tournament))
             messages.success(
                 request,
                 f"Queued for {local:%a} {local.day} {local:%b %H:%M %Z}. See Outgoing messages.",
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
-        mailing.send_at = None
-        mailing.status = Mailing.Status.SENDING
-        mailing.save()
         sent, errors, unsent = self._deliver(
             request, mailing, found, form, subject_raw, html_raw, plain_raw
         )
@@ -649,24 +697,35 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             return redirect(request.path)
         return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
 
-    def _mailing_for(self, draft, user):
-        """The draft being edited is the row that is sent or queued (it leaves Drafts); else a new one."""
-        if draft is not None:
-            return draft
-        return Mailing(tournament=self.tournament, created_by=user)
+    def _store(self, request, **values) -> Mailing:
+        """Save the message with ``values``: the draft being edited is the row that is sent or
+        queued (it leaves Drafts), else a new one. The draft is read again under its row lock,
+        so of two posts of one draft only the first sends it (``DraftRefused``)."""
+        with transaction.atomic():
+            draft = self._draft(request, lock=True)
+            self._check_draft(request, draft)
+            mailing = draft or Mailing(
+                tournament=self.tournament,
+                created_by=request.user if request.user.is_authenticated else None,
+            )
+            for name, value in values.items():
+                setattr(mailing, name, value)
+            mailing.save()
+        return mailing
 
-    def _save_draft(self, request, draft, rule, found, subject_raw, html_raw, plain_raw, form):
-        mailing = self._mailing_for(draft, request.user if request.user.is_authenticated else None)
-        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
-        mailing.purpose = form.cleaned_data.get("purpose") or ""
-        if rule is not None:
-            mailing.recipient_rule, mailing.fixed, mailing.fixed_recipients = rule, False, []
-        else:
-            mailing.recipient_rule, mailing.fixed = {}, True
-            mailing.fixed_recipients = found["rows"]
-        mailing.send_at = None
-        mailing.status = Mailing.Status.DRAFT
-        mailing.save()
+    def _save_draft(self, request, rule, found, subject_raw, html_raw, plain_raw, form):
+        self._store(
+            request,
+            subject=subject_raw,
+            html_body=html_raw,
+            plain_body=plain_raw,
+            purpose=form.cleaned_data.get("purpose") or "",
+            recipient_rule=rule or {},
+            fixed=rule is None,
+            fixed_recipients=found["rows"] if rule is None else [],
+            send_at=None,
+            status=Mailing.Status.DRAFT,
+        )
         count = Mailing.objects.filter(
             tournament=self.tournament, status=Mailing.Status.DRAFT
         ).count()

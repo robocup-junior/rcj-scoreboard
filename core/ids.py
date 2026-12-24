@@ -11,3 +11,8 @@ def parse_pk(value) -> int | None:
     if text and text.isascii() and text.isdecimal() and len(text) < 19:
         return int(text)
     return None
+
+
+def parse_pks(values) -> list[int]:
+    """The ids among ``values``, in their order; anything ``parse_pk`` refuses is left out."""
+    return [pk for value in values if (pk := parse_pk(value)) is not None]

@@ -11,6 +11,7 @@ from typing import NamedTuple
 from django.urls import reverse
 
 from core.calendar.screen_setting import Setting
+from core.concurrency import snapshot_token
 from core.models import Field, HiddenReadyDisplay, League
 from core.numbering import natural_name_key
 from core.team_events.display import public_events
@@ -30,6 +31,11 @@ class ReadyDisplay:
     public: bool
     # The leagues it spans: whoever changes its tick must set up screens for all of them.
     league_pks: frozenset
+
+
+def edit_token(tournament, rows) -> str:
+    """Snapshot of the Public ticks of ``rows``, the ready-made displays an editor may tick."""
+    return snapshot_token(tournament, [(row.key, row.public) for row in rows])
 
 
 def display_path(slug: str, config) -> str:

@@ -7,8 +7,9 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
+from core.concurrency import Stale, posted_token_matches
 from core.forms.mail import MailTemplateForm
-from core.mail.texts import ensure_mail_texts
+from core.mail.texts import ensure_mail_texts, saved_text_token
 from core.mail.views import _template_pool, template_groups
 from core.mail.volunteer_texts import PURPOSES, ensure_volunteer_texts
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
@@ -119,10 +120,12 @@ class SaveAsTemplateView(_MailTemplatesMixin, View):
 
 class SaveAsSavedTextView(_MailTemplatesMixin, View):
     """POST subject + body for one purpose: writes the tournament's saved text back
-    (the "Save to" button on the compose screen). Answers JSON."""
+    (the "Save to" button on the compose screen). Answers JSON: a 409 when someone else changed
+    the text since the page was opened, else the new ``token`` for the next save."""
 
     http_method_names = ["post", "options"]
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
         subject = (request.POST.get("subject") or "").strip()
@@ -130,10 +133,13 @@ class SaveAsSavedTextView(_MailTemplatesMixin, View):
             return JsonResponse(
                 {"error": "Pick a message template and give it a subject."}, status=400
             )
+        text = MailTemplate.objects.select_for_update().get(pk=text.pk)
+        if not posted_token_matches(saved_text_token(text), request.POST):
+            return JsonResponse({"error": str(Stale(text))}, status=409)
         text.subject = subject[:255]
         text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
         text.save(update_fields=["subject", "html_body"])
-        return JsonResponse({"name": text.name})
+        return JsonResponse({"name": text.name, "token": saved_text_token(text)})
 
 
 class MailTemplateEditView(_MailTemplatesMixin, View):

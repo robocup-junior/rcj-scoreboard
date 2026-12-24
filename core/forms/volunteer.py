@@ -18,6 +18,7 @@ from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.team import PinnedParentUniqueMixin
+from core.ids import parse_pks
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.accommodation import astray_pks, astray_warnings
@@ -688,7 +689,7 @@ class VolunteerForm(
             row.match_id
             for row in uncovered_assignments(person, self.availability_picks(), changed)
         ]
-        shown = {int(pk) for pk in self.unassign_shown.split(",") if pk.isdigit()}
+        shown = set(parse_pks(self.unassign_shown.split(",")))
         if not choice:
             self.unassign_shown = ",".join(map(str, current))
             self.add_error(

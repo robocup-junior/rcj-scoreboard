@@ -6,6 +6,7 @@ tournament has an editable text per purpose and every send of that purpose opens
 editor prefilled with it. The text is a plain ``MailTemplate`` with ``purpose`` set, so the
 template list and the compose picker show it like any other."""
 
+from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate
 
 #: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline (a
@@ -137,6 +138,11 @@ def ensure_mail_texts(tournament) -> dict[str, MailTemplate]:
                 tournament=tournament, name=name, subject=subject, html_body=html, purpose=purpose
             )
     return {purpose: existing[purpose] for purpose in DEFAULTS}
+
+
+def saved_text_token(text) -> str:
+    """The token of a saved text's subject and body, for "Save to" on the compose screen."""
+    return snapshot_token(text, [text.subject, text.html_body])
 
 
 def sample_team(tournament):

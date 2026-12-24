@@ -178,7 +178,7 @@ def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
         f'Mia,Schulz,yes,,IR,"{day} 09:00-13:00; {day} 12:00-16:00",',
     )
     html = response.content.decode()
-    assert "2027-03-03 09:00-17:00" in html
+    assert "Wed 3 Mar 09:00-17:00 CET" in html and "Fri 5 Mar 20:00 - Sat 6 Mar 02:00 CET" in html
     # Overlapping windows warn and still import (the 24:00 and meet cases: the parser tests).
     assert "1 warning" in html
     assert "alert-warning" in html

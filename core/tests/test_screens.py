@@ -337,6 +337,15 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
     _post_ready(host_client, t, keys, keys)
     assert not HiddenReadyDisplay.objects.exists()
 
+    # A Save from a page somebody saved over since is refused.
+    token = host_client.get(page).context["ready_token"]
+    _post_ready(host_client, t, ["next"], [])
+    url = reverse("tournament:screen_ready_public", args=[t.slug])
+    stale = {"token": token, "shown": keys, "public": keys}
+    assert host_client.post(url, stale).status_code == 409
+    assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {"next"}
+    _post_ready(host_client, t, keys, keys)
+
     # Save changes only the rows it was shown and the caller may tick.
     LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
     league_key, room_key = f"next-{league.pk}", f"room-{room.pk}"

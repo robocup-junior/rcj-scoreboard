@@ -131,6 +131,15 @@ def test_the_types_page_adds_gates_edits_and_deletes_through_the_red_page(host_c
     host_client.post(_url("field_types", tournament), {f"name_{own.pk}": "Big arena"})
     own.refresh_from_db()
     assert own.name == "Big arena"
+    # A page somebody saved over since is refused and keeps what was typed.
+    token = host_client.get(_url("field_types", tournament)).context["token"]
+    field_types.rename_type(own, "Bigger arena")
+    draft = {"token": token, f"name_{own.pk}": "Small arena"}
+    refused = host_client.post(_url("field_types", tournament), draft)
+    assert refused.status_code == 409 and refused.context["token"] == token
+    assert "Small arena" in {r["t"].name for r in refused.context["rows"] if r["t"]}
+    own.refresh_from_db()
+    assert own.name == "Bigger arena"
     # A rescue type is added from the page; the panel offers the tournament's types; built-ins
     # come first by group, then the tournament's own.
     response = host_client.post(
@@ -147,7 +156,7 @@ def test_the_types_page_adds_gates_edits_and_deletes_through_the_red_page(host_c
         "Other",
         "Line",
         "Maze",
-        "Big arena",
+        "Bigger arena",
         "Pitch",
         "Super team arena",
     ]

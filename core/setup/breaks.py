@@ -20,6 +20,7 @@ from django.db import transaction
 
 from core import audience
 from core.calendar.default_hours import DEFAULT_DAY_START
+from core.ids import parse_pk
 from core.models import Field, League, TeamEvent
 from core.team_events.categories import default_scheduling
 from core.team_events.models import AVOID
@@ -181,10 +182,8 @@ def parse_time(raw: str) -> datetime.time | None:
 
 def parse_minutes(raw) -> int | None:
     """A length in minutes (1 to 480) from a form value; ``None`` when it is not one."""
-    raw = (raw or "").strip()
-    if not raw.isdigit() or not 1 <= int(raw) <= 480:
-        return None
-    return int(raw)
+    minutes = parse_pk(raw)
+    return minutes if minutes is not None and 1 <= minutes <= 480 else None
 
 
 def create(

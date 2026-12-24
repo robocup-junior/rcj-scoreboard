@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 
+from core.calendar.hours import day_label
 from core.referees.csv_import import assignment_problems, normalize_name
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_parser_helpers import _day, _parse, _tz
@@ -61,10 +62,11 @@ def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament,
         "Mia Schulz is assigned to IR#1:3 but would no longer be active"
     )
     row = _file_row(tournament, window="13:00-17:00")
+    tz = _tz(tournament)
     assert row.action == "error"
     assert row.errors["assignments"] == (
         f"Mia Schulz is assigned to IR#1:3 but would no longer be available "
-        f"{_day(tournament)} 10:00-10:30"
+        f"{day_label(tournament.start_date)} 10:00-10:30 {match.scheduled_start.astimezone(tz):%Z}"
     )
     row = _file_row(tournament, window="09:00-10:20")  # the window must cover the whole match
     assert "no longer be available" in row.errors["assignments"]

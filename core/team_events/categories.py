@@ -17,6 +17,7 @@ from django.dispatch import receiver
 
 from core import audience as audience_module
 from core.activity.audit import created_changes, log_bulk, not_yet_logged, seed_context
+from core.concurrency import snapshot_token
 from core.models import Tournament
 from core.people import service as people
 from core.team_events.models import (
@@ -115,6 +116,26 @@ def categories_of(tournament, *, for_events=False) -> list[EventCategory]:
     if for_events:
         rows = [r for r in rows if r.key not in NON_EVENT_KEYS]
     return rows
+
+
+def edit_token(tournament) -> str:
+    """Snapshot what the Calendar item categories page shows and saves. By key, so that the seed
+    shown before it is stored counts as the rows ``ensure`` then stores."""
+    return snapshot_token(
+        tournament,
+        [
+            (
+                c.key,
+                c.label,
+                c.colour,
+                c.default_who,
+                c.default_scheduling,
+                c.default_public,
+                c.needs,
+            )
+            for c in categories_of(tournament)
+        ],
+    )
 
 
 def label_map(tournament) -> dict[str, str]:

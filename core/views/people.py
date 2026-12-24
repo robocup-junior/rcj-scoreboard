@@ -26,7 +26,7 @@ from django.views.generic.edit import CreateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.volunteer import VolunteerForm
-from core.ids import parse_pk
+from core.ids import parse_pk, parse_pks
 from core.mail.volunteer_texts import address, notify_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
@@ -559,7 +559,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
         return {option.token for option in self.options}
 
     def locked_post(self, request, *args, **kwargs):
-        row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
+        row_pks = parse_pks(request.POST.getlist("row"))
         rows = self.tournament.people.filter(pk__in=row_pks, status=Person.Status.APPROVED)
         if not self.is_host:
             rows = in_discipline(rows, self.sport)

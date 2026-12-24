@@ -310,7 +310,17 @@ def _replay_all(incomplete: dict) -> dict:
             except ValidationError:
                 continue
         links = _link_names(model)
-        rows = model._base_manager.filter(pk__in=ids).prefetch_related(*links)
+        # select_related(): the linked rows are shown by name, and most names name a parent.
+        linked = [
+            Prefetch(
+                name,
+                queryset=model._meta.get_field(
+                    name
+                ).related_model._default_manager.select_related(),
+            )
+            for name in links
+        ]
+        rows = model._base_manager.filter(pk__in=ids).prefetch_related(*linked)
         for obj in rows:
             state = {
                 name: _bounded(_canonical(model, name, value))

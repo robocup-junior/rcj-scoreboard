@@ -25,7 +25,9 @@ from django.views.generic import TemplateView
 
 from core.activity.audit import log_change
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pks
 from core.mail.models import Mailing, OutboundEmail
+from core.mail.recipients import People
 from core.mail.views import _MailScopeMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
@@ -39,7 +41,7 @@ Status = OutboundEmail.Status
 
 
 def _ints(values) -> set[int]:
-    return {int(v) for v in values if str(v).isdigit()}
+    return set(parse_pks(values))
 
 
 class _OutgoingScope(_MailScopeMixin):
@@ -208,7 +210,7 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
             row.can_open = bool(row.pk) and not row.future and row.pk in openable
 
         mailings = self.scoped_mailings(upcoming.scheduled_mailings(self.tournament))
-        for row in upcoming.mailing_rows(mailings, tz):
+        for row in upcoming.mailing_rows(self.tournament, mailings, tz):
             if f.keeps(row):
                 rows.append(row)
         for row in upcoming.planned_rows(
@@ -403,11 +405,12 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         }[kind](request, obj, action)
         if done:
             messages.success(request, done)
-        else:
+        elif done is not None:
             messages.error(request, "That message changed meanwhile; nothing was changed.")
         return back
 
-    # Each returns the message to show, or "" when the row was no longer in the state.
+    # Each returns the message to show, "" when the row was no longer in the state, or None when
+    # it showed its own.
 
     def _mail(self, request, mail, action):
         now = timezone.now()
@@ -461,11 +464,16 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 pending_since=now - window
             )
             plans = plan_tournament(self.tournament, now, only_email=email)
+            done = ""
             for plan in plans:
                 for notice in plan.deliveries:
                     if notice.pk is not None and OutboundEmail.Kind.CHANGE in notice.types:
-                        self._mail(request, notice, "send_now")
-            return "Queued to go out on the next pass (within a minute)."
+                        done = self._mail(request, notice, "send_now") or done
+            held = next((plan.held for plan in plans if plan.held), "")
+            if not done and held:
+                messages.warning(request, f"The changes are not queued: {held}.")
+                return None
+            return done
         # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
         count = len(states)
         recipient = audience(self.tournament, conf=conf).get(email)
@@ -546,8 +554,9 @@ class MailDraftsView(_OutgoingScope, TemplateView):
         drafts = self.scoped_mailings(
             Mailing.objects.filter(tournament=self.tournament, status=Mailing.Status.DRAFT)
         ).select_related("created_by")
+        people = People(self.tournament)
         ctx.update(
-            drafts=drafts.order_by("-updated_at", "-id"),
+            drafts=[(draft, draft.who(people)) for draft in drafts.order_by("-updated_at", "-id")],
             tz_name=str(tournament_tz(self.tournament)),
         )
         return ctx

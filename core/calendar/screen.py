@@ -251,7 +251,7 @@ def _standings(leagues, top) -> dict:
     results (a knockout's places once its final ranking is published, else its table), or of a
     Rescue league's Overall ranking while published. OnStage: none."""
     from rescue.publishing import public_overall
-    from soccer.views.standings import _standings_context, shown_stages
+    from soccer.views.standings import LeaguePage, shown_stages
 
     out = {}
     soccer = [lg for lg in leagues if lg.league_type == League.Type.SOCCER]
@@ -260,7 +260,7 @@ def _standings(leagues, top) -> dict:
         title = f"Standings · {league.name}"
         if league.league_type == League.Type.SOCCER and stages.get(league.pk):
             stage = stages[league.pk][-1]
-            context = _standings_context(league, stage)
+            context = LeaguePage(league, frozenset()).card(stage)
             if context["ranking"] is not None:
                 out[league.pk] = {
                     "kind": RANKING,

@@ -16,6 +16,7 @@ from core.teams.contacts import legacy_contacts, linked_teams, parse_contact_lin
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from core.tests.team_contact_messaging_helpers import _edit_url
+from core.tests.team_import_views_helpers import _confirm_preview
 from rescue.tests.factories import (
     RescueRunFactory,
 )
@@ -294,7 +295,7 @@ def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
             {"csv_file": SimpleUploadedFile("teams.csv", content)},
         )
         assert response.status_code == 200
-        confirm = host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+        confirm = _confirm_preview(host_client, target)
         assert confirm.status_code == 302
         return content
 

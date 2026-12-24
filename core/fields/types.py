@@ -12,6 +12,7 @@ missing standard type back when a catalog league needs it.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 from django.db import transaction
@@ -20,6 +21,7 @@ from django.dispatch import receiver
 from django.utils.text import slugify
 
 from core.activity.audit import seed_context
+from core.concurrency import snapshot_token
 from core.models import OTHER_TABLE_TYPE, Field, FieldType, League, Tournament
 
 SOCCER = FieldType.Group.SOCCER
@@ -86,6 +88,12 @@ def types_of(tournament, group: str | None = None) -> list[FieldType]:
     if not rows:
         rows = [_seed_row(tournament, code) for code, _n, _g in SEED]
     return [r for r in rows if group is None or r.group == group]
+
+
+def edit_token(tournament) -> str:
+    """Snapshot what the Field types page shows and saves. By code, so that the seed shown
+    before it is stored counts as the rows ``ensure`` then stores."""
+    return snapshot_token(tournament, [(t.code, t.name) for t in types_of(tournament)])
 
 
 def label_map(tournament_or_id) -> dict[str, str]:
@@ -164,6 +172,20 @@ def use_of(row: FieldType) -> Use:
         ).count(),
         leagues=League.objects.filter(tournament_id=row.tournament_id, table_type=row.code).count(),
     )
+
+
+def uses_of(tournament) -> dict[tuple[str, str], Use]:
+    """``{(group, code): Use}`` for every type, for the whole list at once."""
+
+    def counts(rows, *key):
+        return Counter(rows.filter(tournament=tournament).values_list(*key))
+
+    fields = counts(Field.objects, "group", "table_type")
+    leagues = counts(League.objects, "table_type")
+    return {
+        (t.group, t.code): Use(fields[t.group, t.code], leagues[t.code,])
+        for t in types_of(tournament)
+    }
 
 
 def _clean_name(tournament, name: str, *, exclude=None) -> str:

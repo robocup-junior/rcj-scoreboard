@@ -6,13 +6,19 @@ import io
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core import mail
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
-from core.models import League, Person, Role, RoleAssignment, TournamentMembership
+from core.models import (
+    League,
+    OutboundEmail,
+    Person,
+    Role,
+    RoleAssignment,
+    TournamentMembership,
+)
 from core.people.csv_import import COLUMN_ORDER, parse_volunteers_csv
 from core.people.service import assign_roles, grantable_keys
 from core.tests.factories import (
@@ -137,7 +143,7 @@ def facet_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cl
     assert _held(tournament, "merged@example.test") == {JUDGE}
     assert JUDGE in _listed_tokens(host_client, tournament, holder)
     assert JUDGE not in _listed_tokens(host_client, tournament, bystander)
-    assert any("merged@example.test" in message.to for message in mail.outbox)
+    assert OutboundEmail.objects.filter(to_email="merged@example.test").exists()
 
 
 def facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(
@@ -336,7 +342,6 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     new_id = host_client.session[_session_key_for(tournament)]["preview_id"]
     assert old_id != new_id
     assert f'name="preview_id" value="{new_id}"' in preview.content.decode()
-    mail.outbox.clear()
 
     stale = host_client.post(
         _url("people_import_confirm", tournament),
@@ -354,7 +359,7 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
         .exists()
     )
     assert not get_user_model().objects.filter(email="new@example.test").exists()
-    assert mail.outbox == []
+    assert not OutboundEmail.objects.exists()
 
     # The newest preview still confirms.
     post_confirm(host_client, tournament, {"confirm_staff": "on"})

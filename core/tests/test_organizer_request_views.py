@@ -126,6 +126,15 @@ class TestSubmit:
         client.post(REQUEST_URL, _request_payload(region))
         assert PendingToast.objects.get().recipient == admin_user
 
+    def test_test_mode_records_the_request_and_mails_nobody(
+        self, client, region, reviewer, settings
+    ):
+        settings.MAIL_TEST_MODE = True
+        client.force_login(UserFactory())
+        client.post(REQUEST_URL, _request_payload(region))
+        assert PendingToast.objects.filter(recipient=reviewer).exists()
+        assert mail.outbox == []
+
     def test_mail_outage_still_records_the_request(self, client, region, reviewer, monkeypatch):
         def dead_send_mail(**_kwargs):
             raise OSError("simulated outage")

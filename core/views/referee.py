@@ -20,6 +20,7 @@ from core.forms.referee import (
     RefereePlanSettingsForm,
 )
 from core.ical.views import referee_calendar
+from core.ids import parse_pk
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -198,11 +199,11 @@ class RefereePastEventsView(
 
     def post(self, request, *args, **kwargs):
         referee = self.referee
-        raw = (request.POST.get("past_events") or "").strip()
-        if raw.isdigit() and int(raw) <= 32767:
-            referee.past_events = int(raw)
+        number = parse_pk(request.POST.get("past_events"))
+        if number is not None and number <= 32767:
+            referee.past_events = number
             referee.save(update_fields=["past_events"])
-            messages.success(request, f"Past tournaments set to {raw}.")
+            messages.success(request, f"Past tournaments set to {number}.")
         else:
             messages.error(request, "Choose a whole number of past tournaments.")
         return redirect(self.referee_page_url())

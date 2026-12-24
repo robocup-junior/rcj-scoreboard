@@ -10,6 +10,8 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
+from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.fields import types as field_types
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import FieldType
@@ -20,7 +22,7 @@ class _TypesAccess(CapabilityRequiredMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
 
 
-class FieldTypesView(_TypesAccess, TemplateView):
+class FieldTypesView(TournamentLockedPostMixin, _TypesAccess, TemplateView):
     template_name = "field/types.html"
 
     def rows(self):
@@ -36,32 +38,37 @@ class FieldTypesView(_TypesAccess, TemplateView):
             (t for t in types if t.code not in field_types.BUILT_IN),
             key=lambda t: (groups.index(t.group), t.order, t.name.casefold()),
         )
+        uses = field_types.uses_of(self.tournament)
         other = {"t": None, "use": field_types.Use(0, 0), "built_in": True}
-        rows = [
-            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)} for t in built
-        ]
-        for row in rows:
-            row["built_in"] = True
+        rows = [{"t": t, "use": uses[t.group, t.code], "built_in": True} for t in built]
         soccer = sum(1 for r in rows if r["t"].group == field_types.SOCCER)
         rows.insert(soccer, other)
-        return rows + [{"t": t, "use": field_types.use_of(t), "built_in": False} for t in own]
+        for t in own:
+            # A refused save keeps the names as typed.
+            t.name = self.request.POST.get(f"name_{t.pk}", t.name)
+        return rows + [{"t": t, "use": uses[t.group, t.code], "built_in": False} for t in own]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        post = self.request.POST
         ctx.update(
             rows=self.rows(),
             can_edit=not self.tournament.is_archived,
+            token=post.get("token") or field_types.edit_token(self.tournament),
             error=kwargs.get("error", ""),
-            new_name=kwargs.get("new_name", ""),
-            new_group=kwargs.get("new_group", FieldType.Group.SOCCER),
+            stale=kwargs.get("stale", False),
+            new_name=post.get("new_name", ""),
+            new_group=post.get("new_group", FieldType.Group.SOCCER),
             groups=FieldType.Group.choices,
         )
         return ctx
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
+    def locked_post(self, request, *args, **kwargs):
         post = request.POST
+        if not posted_token_matches(field_types.edit_token(self.tournament), post):
+            return self.render_to_response(
+                self.get_context_data(error=FORM_STALE, stale=True), status=409
+            )
         field_types.ensure(self.tournament)  # a write: only this POST stores a missing seed
         changed = 0
         try:
@@ -77,14 +84,7 @@ class FieldTypesView(_TypesAccess, TemplateView):
                     )
                     changed += 1
         except field_types.FieldTypeError as exc:
-            return self.render_to_response(
-                self.get_context_data(
-                    error=str(exc),
-                    new_name=post.get("new_name", ""),
-                    new_group=post.get("new_group", FieldType.Group.SOCCER),
-                ),
-                status=400,
-            )
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
         messages.success(request, "Saved the field types." if changed else "Nothing changed.")
         return redirect("tournament:field_types", slug=self.tournament.slug)
 

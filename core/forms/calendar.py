@@ -6,6 +6,7 @@ import json
 from django import forms
 
 from core.calendar.availability import MODES
+from core.ids import parse_pk
 
 _TIME = ["%H:%M", "%H:%M:%S"]
 RESTORE = "restore"
@@ -15,7 +16,7 @@ class _IdList(forms.MultipleChoiceField):
     """Table ids sent as repeated ``fields`` values."""
 
     def valid_value(self, value):
-        return str(value).isdigit() and int(value) > 0
+        return bool(parse_pk(value))
 
 
 class CalendarPaintForm(forms.Form):

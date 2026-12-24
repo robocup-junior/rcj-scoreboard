@@ -13,7 +13,7 @@ import zoneinfo
 from django.utils import timezone
 
 from core.calendar.api_replies import json_reply
-from core.publish import bar as publish_bar
+from core.ids import parse_pks
 from core.roles import Cap
 from core.team_events.models import SEAT_ROWS
 from core.views.calendar_api import _Api
@@ -42,7 +42,7 @@ class CalendarPublishPreviewView(_Api):
     def get(self, request, *args, **kwargs):
         ids, event_ids = parse_items(request.GET.get("items", ""), request.GET.get("matches", ""))
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        limit = publish_bar.short_notice_minutes(self.tournament)
+        limit = self.tournament.schedule_template.short_notice_minutes
         now = timezone.now()
         rows = (
             Match.objects.filter(pk__in=ids, stage__league__tournament=self.tournament)
@@ -137,14 +137,14 @@ class CalendarPublishPreviewView(_Api):
 
 def parse_items(items: str, matches: str = "") -> tuple[list[int], list[int]]:
     """``(match ids, event ids)`` of ``match:1,event:2`` plus the older ``matches=1,2``."""
-    match_ids = [int(i) for i in matches.split(",") if i.isdigit()]
+    match_ids = parse_pks(matches.split(","))
     event_ids = []
     for key in items.split(","):
         kind, _, ident = key.strip().partition(":")
-        if ident.isdigit() and kind == "match":
-            match_ids.append(int(ident))
-        elif ident.isdigit() and kind == "event":
-            event_ids.append(int(ident))
+        if kind == "match":
+            match_ids += parse_pks([ident])
+        elif kind == "event":
+            event_ids += parse_pks([ident])
     return list(dict.fromkeys(match_ids)), list(dict.fromkeys(event_ids))
 
 

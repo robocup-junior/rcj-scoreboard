@@ -376,7 +376,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     ctx["featured_ranking"] = (
                         featured_ranking if featured_ranking.has_results else None
                     )
-                    ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
+                    ctx["final_ready"] = (
+                        featured is stages[-1] and featured.fixture_summary.is_complete
+                    )
                 ctx["unpublished_ranking_change"] = (
                     ctx["can_publish_overall"]
                     and featured is stages[-1]

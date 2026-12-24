@@ -15,7 +15,21 @@ _MIDNIGHT_CLIP = datetime.time(23, 59)
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
-    """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
+    """``Sat 14 Mar 09:00-17:00 CET`` on ``tz``'s wall clock; the end names its day when that
+    differs, and the start its zone when summer time starts or ends in between."""
+    from core.calendar.hours import day_label
+
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    first = f"{day_label(start.date())} {start:%H:%M}"
+    if start.tzname() != end.tzname():
+        first += f" {start:%Z}"
+    if start.date() == end.date():
+        return f"{first}-{end:%H:%M %Z}"
+    return f"{first} - {day_label(end.date())} {end:%H:%M %Z}"
+
+
+def window_cell(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+    """The window as an import file writes it (``core.referees.csv_import.parse_windows``)."""
     start, end = start.astimezone(tz), end.astimezone(tz)
     if start.date() == end.date():
         return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
@@ -47,11 +61,11 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
     """Raise ``ValidationError`` unless the window overlaps the days volunteers can help."""
     window_start, window_end = _availability_bounds(tournament)
     if ends_at <= window_start or starts_at >= window_end:
-        last = (window_end - datetime.timedelta(days=1)).date()
+        first, last = window_start, window_end - datetime.timedelta(days=1)
         raise ValidationError(
             {
                 "starts_at": "Availability window is fully outside the tournament's days "
-                f"[{window_start.date()} .. {last}] ({tournament.timezone})."
+                f"({first.day} {first:%b %Y} to {last.day} {last:%b %Y}, {tournament.timezone})."
             }
         )
 

@@ -10,6 +10,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, posted_token_matches
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
@@ -32,6 +33,7 @@ from core.people.accommodation import (
     confirm,
     confirm_side,
     current_nights,
+    decision_token,
     decline,
     has_proof,
     held,
@@ -104,7 +106,7 @@ def _waits(ledger, request) -> str:
 
 def _said(request, done, name, side, *, hold_hours=None):
     """Tell the confirmer what :func:`confirm` did; ``hold_hours`` when it changed a bed
-    confirmed by all it needs."""
+    confirmed by all it needs. One that sends an e-mail is told by :func:`_mail_said`."""
     if not done.final and hold_hours is not None:
         messages.success(
             request,
@@ -114,10 +116,21 @@ def _said(request, done, name, side, *, hold_hours=None):
     elif not done.final:
         other = "the international side" if side == Side.LOCAL else "the LOC"
         messages.success(request, f"Saved your approval of {name}'s bed. It waits for {other}.")
-    elif done.mailed is False:
-        messages.warning(request, f"Confirmed {name}'s bed, but the e-mail could not be sent.")
-    else:
+    elif not done.mails:
         messages.success(request, f"Confirmed {name}'s bed.")
+
+
+def _mail_said(request, what):
+    """The ``then`` of a confirmation: once its e-mail went out (after the commit) or could not
+    be sent, tell the confirmer ``what`` they did."""
+
+    def then(sent):
+        if sent:
+            messages.success(request, f"{what}.")
+        else:
+            messages.warning(request, f"{what}, but the e-mail could not be sent.")
+
+    return then
 
 
 class BedConfirmersGate(RoleRequiredMixin):
@@ -162,6 +175,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             rows.append(
                 {
                     "request": request,
+                    "token": decision_token(request, ledger),
                     "roles": roles_label(request.person),
                     "block": ledger.names.get(ledger.block_of[request.pk], ""),
                     "nights": night_words(nights),
@@ -216,6 +230,10 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         if bed is None:
             messages.error(request, "Pick a request.")
             return back
+        if not posted_token_matches(decision_token(bed, Ledger(self.tournament)), request.POST):
+            # The page again, with the request as it is now to decide on.
+            messages.error(request, str(Stale(bed)))
+            return self.render_to_response(self.get_context_data(), status=409)
         name, action, side = bed.person.full_name, request.POST.get("action"), self.side
         try:
             if action == "decline":
@@ -225,14 +243,12 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                 undo(bed, side=side)
                 messages.success(request, f"{name}'s request is open again.")
             elif action == "confirm_change":
-                done = confirm_change(bed, side=side, by=request.user)
-                if done.mailed is False:
-                    messages.warning(
-                        request,
-                        f"Confirmed the change to {name}'s bed, but the e-mail could not be sent.",
-                    )
-                else:
-                    messages.success(request, f"Confirmed the change to {name}'s bed.")
+                what = f"Confirmed the change to {name}'s bed"
+                done = confirm_change(
+                    bed, side=side, by=request.user, then=_mail_said(request, what)
+                )
+                if not done.mails:
+                    messages.success(request, f"{what}.")
             else:
                 messages.error(request, "Nothing to record.")
         except Refused as exc:
@@ -262,7 +278,11 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         form = ConfirmForm(
             tournament=self.tournament,
             blocks=ledger.blocks,
-            initial={"nights": current_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
+            initial={
+                "nights": current_nights(bed),
+                "block": str(ledger.block_of[bed.pk] or ""),
+                "token": decision_token(bed, ledger),
+            },
         )
         return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
 
@@ -343,10 +363,15 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             return self._none()
         ledger = Ledger(self.tournament)
         form = ConfirmForm(request.POST, tournament=self.tournament, blocks=ledger.blocks)
+        if not posted_token_matches(decision_token(bed, ledger), request.POST):
+            form.add_error(None, str(Stale(bed)))
+            context = self.get_context_data(bed=bed, ledger=ledger, form=form, stale=True)
+            return self.render_to_response(context, status=409)
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
         data, name, side = form.cleaned_data, bed.person.full_name, self.side
         hold_hours = self.tournament.approval_hold_hours if bed.state == State.CONFIRMED else None
+        then = _mail_said(request, f"Confirmed {name}'s bed")
         try:
             if data["decision"] == ConfirmForm.REWORK:
                 send_back(bed, side=side, by=request.user, note=data["note"])
@@ -362,6 +387,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
                     note=data["note"],
                     ledger=ledger,
                     override=data["override"],
+                    then=then,
                 )
                 if done.moved:
                     return self._moved(bed, was)
@@ -374,6 +400,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
                     note=data["note"],
                     ledger=ledger,
                     override=data["override"],
+                    then=then,
                 )
                 _said(request, done, name, side, hold_hours=hold_hours)
         except NeedsConfirm as exc:

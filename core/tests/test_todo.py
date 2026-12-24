@@ -34,10 +34,13 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    UserFactory,
 )
 from rescue.tests import factories as rescue_factories
 from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.results import place_overrides
+from soccer.results.stage_ranking import stage_ranking
 from soccer.stages import series
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
@@ -437,6 +440,14 @@ def test_a_single_round_stage_asks_for_the_places_by_hand_only_with_level_losers
     assert sorted(i.step for i in items) == ["shared_place_1", "shared_place_3"]
     assert all("share place" in i.title and "set the places by hand" in i.title for i in items)
     assert all(i.stage == stage for i in items)
+    # Setting the places by hand closes them; one place of two is not enough.
+    rows = stage_ranking(stage)
+    for row, place, left in zip(rows, (1, 2, 3, 4), (["1", "3"], ["3"], ["3"], []), strict=True):
+        place_overrides.set_override(stage, row.team, place, "Drawn lots", UserFactory())
+        steps = [i.step for i in _items(soccer) if i.step.startswith("shared_place_")]
+        assert steps == [f"shared_place_{number}" for number in left]
+    place_overrides.reset_override(stage, rows[1].team)
+    assert [i.step for i in _items(soccer) if i.step == "shared_place_1"]
     seeded = LeagueFactory(tournament=soccer.tournament, abbrev="SD", league_type="soccer")
     _semis(seeded, seeded=True)
     assert not [i for i in _items(seeded) if i.step.startswith("shared_place_")]
@@ -466,7 +477,10 @@ def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
     items = _items(rescue)
     stage = rescue.stages.get(name="Main competition")
     assert not _by_step(items, "map", stage).done
-    assert not _by_step(items, "ranking_settings", stage).required
+    ranking_settings = _by_step(items, "ranking_settings", stage)
+    assert not ranking_settings.required
+    runs_tab = reverse("rescue:ranking_runs", kwargs={"slug": rescue.tournament.slug})
+    assert ranking_settings.url.startswith(runs_tab)  # where the settings are
     rescue_factories.RescueMapFactory(stage=stage, is_finished=True)
     rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
     TeamFactory(league=rescue)

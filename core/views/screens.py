@@ -21,11 +21,13 @@ from core.calendar.ready_displays import (
     NEXT_MATCHES,
     ROOM_DOORS,
     display_path,
+    edit_token,
     public_displays,
     ready_displays,
 )
 from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
@@ -171,6 +173,7 @@ class ScreensView(_ScopedMixin, TemplateView):
             screens=screens,
             groups=scope.groups.prefetch_related("screens", "configs"),
             ready=ready,
+            ready_token=edit_token(tournament, [row for row in ready if row.can_tick]),
             ready_groups=[
                 (
                     [r for r in ready if r.group == NEXT_MATCHES],
@@ -389,9 +392,26 @@ class ReadyDisplayPublicView(TournamentLockedPostMixin, _ScopedMixin, View):
         shown = set(request.POST.getlist("shown"))
         public = set(request.POST.getlist("public"))
         managed = {lg.pk for lg in self.scope.leagues}
-        for row in ready_displays(self.tournament):
-            if row.key not in shown or not row.league_pks <= managed:
-                continue
+        rows = [
+            row
+            for row in ready_displays(self.tournament)
+            if row.key in shown and row.league_pks <= managed
+        ]
+        if not posted_token_matches(edit_token(self.tournament, rows), request.POST):
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "latest_url": self.url("tournament:screens") + "#step-ready",
+                    "settings": {
+                        f"{row.group}: {row.label}": "Public" if row.key in public else "Not public"
+                        for row in rows
+                    },
+                },
+                status=409,
+            )
+        for row in rows:
             if row.key in public:
                 HiddenReadyDisplay.objects.filter(tournament=self.tournament, key=row.key).delete()
             else:

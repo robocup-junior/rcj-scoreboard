@@ -13,6 +13,7 @@ from core.mail.volunteer_texts import (
     Purpose,
     acceptance_mails,
     ensure_volunteer_texts,
+    notify_grant,
     queue,
     send_now,
     volunteer_mail,
@@ -237,6 +238,15 @@ class TestMailRecord:
         to_approvers = {Purpose.APPROVAL_WAITING, Purpose.PENDING_APPROVALS, Purpose.NEW_COMMENT}
         logged = {kind for row in volunteer_mail_log(tournament) for kind in row.types[1:]}
         assert logged == {purpose.value for purpose in VOLUNTEER_PURPOSES - to_approvers}
+
+    def test_a_role_mail_waits_for_the_grant_to_commit(
+        self, tournament, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        person, role = make_applicant(tournament=tournament), RoleFactory(tournament=tournament)
+        with django_capture_on_commit_callbacks(execute=True):
+            notify_grant(person, tournament, [role])
+            assert mailoutbox == []  # a slow mail server holds up no write, a rollback mails nobody
+        assert [m.to for m in mailoutbox] == [[person.user.email]]
 
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
         row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")

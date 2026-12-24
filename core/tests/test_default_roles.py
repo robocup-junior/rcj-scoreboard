@@ -6,12 +6,18 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.core import mail
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
-from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
+from core.models import (
+    OutboundEmail,
+    Person,
+    Role,
+    RoleAssignment,
+    Tournament,
+    TournamentMembership,
+)
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.csv_import import COLUMN_ORDER
 from core.people.default_roles import (
@@ -219,8 +225,8 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     )
     assert response.status_code == 302
     assert _held(tournament, "ada@example.org") == set(keep), "an untick is honoured"
-    assert len(mail.outbox) == 1
-    assert "Soccer committee" in mail.outbox[0].body
+    assert OutboundEmail.objects.count() == 1
+    assert "Soccer committee" in OutboundEmail.objects.get().html_body
     response = host_client.post(
         _url("person_create", tournament),
         {
@@ -234,7 +240,7 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     assert response.status_code == 302
     assert _held(tournament, "p@example.test") == ALL
     assert not TournamentMembership.objects.filter(user__email="p@example.test").exists()
-    assert len(mail.outbox) == 2, "one mail per person"
+    assert OutboundEmail.objects.count() == 2, "one mail per person"
     # The new volunteer form pre-ticks only the narrowed set; editing does not pre-tick.
     _narrow(tournament, ["rescue.judge"])
     form = VolunteerForm(tournament=tournament, actor=host)
@@ -330,7 +336,7 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
     _import(host_client, tournament, ROWS)
     assert _held(tournament, "judy@example.test") == DEFAULTS
     assert Person.objects.get(first_name="Nomail").user_id is None
-    assert len(mail.outbox) == 1
+    assert OutboundEmail.objects.count() == 1
     # Unticked default roles are honoured.
     ann = {"first_name": "Ann", "last_name": "A", "email": "ann@example.test"}
     _import(
@@ -341,7 +347,7 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
         default_roles=["rescue.judge", "soccer.inspector"],
     )
     assert _held(tournament, "ann@example.test") == {"rescue.judge", "soccer.inspector"}
-    assert len(mail.outbox) == 2
+    assert OutboundEmail.objects.count() == 2
 
     # The choices stay alongside a role from the file: with the staff tick and nothing chosen,
     # then without the tick (a 400 whose retry page carries the controls) and one chosen.
@@ -355,12 +361,12 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
         payload = {"default_roles_shown": "1", "default_roles": selected}
         if confirm_staff:
             payload["confirm_staff"] = "on"
-        before = len(mail.outbox)
+        before = OutboundEmail.objects.count()
         response = post_confirm(host_client, tournament, payload)
         if not confirm_staff:
             assert response.status_code == 400
             assert not Person.objects.filter(email=email).exists()
-            assert len(mail.outbox) == before
+            assert OutboundEmail.objects.count() == before
             # Submit the retry page's role controls as a browser would.
             payload = {"confirm_staff": "on", "default_roles": []}
             for tag in re.findall(r"<input\b[^>]*>", response.content.decode()):
@@ -376,9 +382,11 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
         assert response.status_code == 302
         expected = {"soccer.inspector", *selected}
         assert _held(tournament, email) == expected
-        assert len(mail.outbox) == before + 1
+        assert OutboundEmail.objects.count() == before + 1
         for key, role in ROLES.items():
-            assert (role.display_label in mail.outbox[-1].body) == (key in expected)
+            assert (role.display_label in OutboundEmail.objects.first().html_body) == (
+                key in expected
+            )
 
 
 # -- settings form --------------------------------------------------------------

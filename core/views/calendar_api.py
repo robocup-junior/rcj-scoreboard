@@ -38,7 +38,7 @@ from core.calendar.api_replies import (
 from core.calendar.moves import event_marks, move_event
 from core.calendar.page import build_calendar_data, event_days
 from core.concurrency import FORM_STALE, Stale, check_token, check_tokens, token_matches
-from core.ids import parse_pk
+from core.ids import parse_pk, parse_pks
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Team
 from core.notifications import reminders, reminders_describe
@@ -197,8 +197,8 @@ class CalendarMarksView(_Api):
 
     def span(self):
         def number(name, default):
-            raw = self.request.GET.get(name, "")
-            return int(raw) if raw.isdigit() and int(raw) <= 1440 else default
+            minutes = parse_pk(self.request.GET.get(name))
+            return minutes if minutes is not None and minutes <= 1440 else default
 
         return number("from", 480), number("to", 1080)
 
@@ -216,10 +216,11 @@ class CalendarMarksView(_Api):
         return mover.marks(self, request, self.days(), minutes_from, minutes_to)
 
     def _event(self, raw):
-        if not str(raw).isdigit():
+        pk = parse_pk(raw)
+        if pk is None:
             raise BadRequest("Name a calendar item.")
         event = (
-            self.tournament.team_events.filter(pk=int(raw))
+            self.tournament.team_events.filter(pk=pk)
             .prefetch_related(
                 "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
             )
@@ -295,15 +296,15 @@ class CalendarPublishView(_Api):
 
     def items(self, body) -> tuple[list[int], list[int]]:
         raw = body.get("matches")
-        match_ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+        match_ids = parse_pks(raw) if isinstance(raw, list) else []
         event_ids = []
         for item in body.get("items") or []:
-            if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+            if not isinstance(item, dict):
                 continue
             if item.get("kind") == "match":
-                match_ids.append(int(item["id"]))
+                match_ids += parse_pks([item.get("id")])
             elif item.get("kind") == "event":
-                event_ids.append(int(item["id"]))
+                event_ids += parse_pks([item.get("id")])
         return list(dict.fromkeys(match_ids)), list(dict.fromkeys(event_ids))
 
     def post(self, request, *args, **kwargs):
@@ -380,15 +381,12 @@ class CalendarEventMoveView(_Api):
 
     def post(self, request, *args, **kwargs):
         body = self.body()
-        raw = str(body.get("event", ""))
         event = (
-            self.tournament.team_events.filter(pk=int(raw))
+            self.tournament.team_events.filter(pk=parse_pk(body.get("event")))
             .prefetch_related(
                 "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
             )
             .first()
-            if raw.isdigit()
-            else None
         )
         if event is None:
             raise Http404
@@ -400,8 +398,10 @@ class CalendarEventMoveView(_Api):
         # ``from``/``table``: dropped from one of its locations onto another (any group).
         swap_field = None
         if body.get("table") is not None:
-            source = next((f for f in event.fields.all() if f.pk == _int(body.get("from"))), None)
-            target = self.tournament.fields.filter(pk=_int(body.get("table"))).first()
+            source = next(
+                (f for f in event.fields.all() if f.pk == parse_pk(body.get("from"))), None
+            )
+            target = self.tournament.fields.filter(pk=parse_pk(body.get("table"))).first()
             if source is None or target is None:
                 raise BadRequest(
                     "Choose one of the item's locations and the location to move it to."
@@ -506,14 +506,14 @@ class CalendarRemindersView(_Api):
         kind = raw.get("type")
         if kind == "team":
             team = Team.objects.filter(
-                pk=raw.get("team") if str(raw.get("team")).isdigit() else 0,
+                pk=parse_pk(raw.get("team")),
                 league__tournament=self.tournament,
             ).first()
             if team is None:
                 raise BadRequest("Choose a team of this tournament.")
             return {"type": "team", "team": team.pk}
         if kind == "league":
-            league = self.tournament.leagues.filter(pk=raw.get("league")).first()
+            league = self.tournament.leagues.filter(pk=parse_pk(raw.get("league"))).first()
             if league is None:
                 raise BadRequest("Choose a league of this tournament.")
             return {"type": "league", "league": league.pk}
@@ -660,7 +660,3 @@ class CalendarMoveColumnView(_Api):
     def post(self, request, *args, **kwargs):
         body = self.body()
         return self.mover(body, "move_column").move_column(self, request, body)
-
-
-def _int(raw):
-    return int(raw) if str(raw).isdigit() else None

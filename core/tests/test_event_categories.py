@@ -171,6 +171,24 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert row.default_scheduling == "try" and row.default_public
     new = tournament.event_categories.get(key="jury_walk")
     assert new.who == ["referees"] and not new.default_public
+    # A page somebody saved over since is refused and keeps what was typed.
+    page = host_client.get(url("event_categories", tournament))
+    lunch = tournament.event_categories.get(key="lunch")
+    cats.add_category(tournament, "Another host's")
+    draft = {
+        "token": page.context["token"],
+        f"label_{lunch.pk}": "Dinner",
+        f"who_{lunch.pk}": ["referees"],
+        "new_label": "Mine",
+        "new_who": ["volunteers"],
+    }
+    refused = host_client.post(url("event_categories", tournament), draft)
+    assert refused.status_code == 409 and refused.context["token"] == draft["token"]
+    typed = next(r["c"] for r in refused.context["rows"] if r["c"].pk == lunch.pk)
+    assert (typed.label, typed.who) == ("Dinner", ["referees"])
+    assert 'name="new_who" value="volunteers" checked' in refused.content.decode()
+    lunch.refresh_from_db()
+    assert lunch.label == "Lunch" and not tournament.event_categories.filter(label="Mine").exists()
     # The edit is logged as an update.
     assert _entries(tournament, action=LogEntry.Action.UPDATE, object_pk=str(row.pk)).exists()
     # The event form offers the tournament's categories, never the match one.
@@ -194,7 +212,9 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
         and b"2 calendar items" in page.content
         and b"Move them to" in page.content
     )
-    refused = host_client.post(url("event_category_delete", tournament, pk=row.pk))
+    refused = host_client.post(
+        url("event_category_delete", tournament, pk=row.pk), {"move_to": "abc"}
+    )
     assert refused.status_code == 400 and EventCategory.objects.filter(pk=row.pk).exists()
     other = tournament.event_categories.get(key="other")
     done = host_client.post(

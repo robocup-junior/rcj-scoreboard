@@ -151,6 +151,16 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
         parse_teams_csv(io.BytesIO(text.replace("coach", "wizard").encode()), league).rows[0].errors
     )
 
+    # A page somebody saved over since is refused and keeps what was typed.
+    token = host_client.get(url).context["token"]
+    assert host_client.post(url, {"token": token, "new_name": "Parent"}).status_code == 302
+    draft = {"token": token, f"name_{coach.pk}": "Trainer"}
+    refused = host_client.post(url, draft)
+    assert refused.status_code == 409 and refused.context["token"] == token
+    assert "Trainer" in {row["kind"].name for row in refused.context["rows"]}
+    coach.refresh_from_db()
+    assert coach.name == "Coach"
+
     # Renaming keeps the key; deleting a kind in use asks where its contacts go.
     assert host_client.post(url, {f"name_{coach.pk}": "Head coach"}).status_code == 302
     coach.refresh_from_db()
@@ -161,6 +171,7 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     page = host_client.get(delete)
     assert page.status_code == 200 and "1 contact" in page.content.decode()
     assert host_client.post(delete).status_code == 400
+    assert host_client.post(delete, {"move_to": "abc"}).status_code == 400
     assert ContactKind.objects.filter(pk=coach.pk).exists()
     mentor = tournament.contact_kinds.get(key="mentor")
     assert host_client.post(delete, {"move_to": mentor.pk}).status_code == 302

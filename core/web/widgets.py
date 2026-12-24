@@ -32,6 +32,8 @@ import itertools
 from django import forms
 from django.forms.models import ModelChoiceIterator
 
+from core.ids import parse_pk
+
 GROUP_ALL = "all"
 GROUP_VALUE = "value"
 
@@ -334,9 +336,9 @@ class RankedPicker(forms.SelectMultiple):
         prefix = f"{name}_"
         ranked = []
         for position, key in enumerate(data):
-            raw = (data.get(key) or "").strip() if key.startswith(prefix) else ""
-            if raw.isdigit() and int(raw) > 0:
-                ranked.append((int(raw), position, key.removeprefix(prefix)))
+            rank = parse_pk(data.get(key)) if key.startswith(prefix) else None
+            if rank:
+                ranked.append((rank, position, key.removeprefix(prefix)))
         return [value for _, _, value in sorted(ranked)]
 
     def value_omitted_from_data(self, data, files, name):

@@ -130,6 +130,7 @@
           action="{% url 'tournament:team_import_confirm' slug=tournament.slug abbrev=league.abbrev %}"
           class="d-inline" id="import-confirm-form">
       {% csrf_token %}
+      <input type="hidden" name="preview_id" value="{{ preview_id }}">
       {% if affiliation_conflicts %}
         <div class="confirm-box mb-3" role="alert">
           <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with these teams</h3>

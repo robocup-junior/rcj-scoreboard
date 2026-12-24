@@ -32,6 +32,13 @@ def _upload(client, league, *rows, **kwargs):
     return client.post(_url("team_import", league), {"csv_file": _csv(*rows, **kwargs)})
 
 
+def _confirm_preview(client, league, data=None, **extra):
+    """POST the confirm form of the preview now in ``client``'s session, with its preview id."""
+    stash = client.session.get(_stash_key(league)) or {}
+    payload = {"preview_id": stash.get("preview_id", ""), **(data or {})}
+    return client.post(_url("team_import_confirm", league), payload, **extra)
+
+
 def _contacts_body(*rows: dict, columns=COLUMNS) -> bytes:
     """A file with every column; ``rows`` give the nonblank cells."""
     out = io.StringIO()
@@ -59,7 +66,7 @@ def _seed_consented_pat(host_client, league):
             _messaging_row(contact_name="Pat Old", contact_discord="pat.m", contact_consent="yes")
         ),
     )
-    host_client.post(_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     return TeamContact.objects.get()
 
 
@@ -77,6 +84,4 @@ def _reupload(host_client, league, **cells):
 def _confirm(host_client, league, choice):
     stash = host_client.session[_stash_key(league)]
     [row] = [r for r in stash["rows"] if r["decisions"]]
-    return host_client.post(
-        _url("team_import_confirm", league), {f"decision-{row['row_number']}-0": choice}
-    )
+    return _confirm_preview(host_client, league, {f"decision-{row['row_number']}-0": choice})

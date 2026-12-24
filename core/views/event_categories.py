@@ -9,6 +9,9 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
+from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, posted_token_matches
+from core.ids import parse_pk
 from core.mixins import archived_response
 from core.roles import Cap
 from core.team_events import categories as cats
@@ -35,7 +38,7 @@ def _reminder_text(rule) -> str:
     return text + " before" if befores else text
 
 
-class EventCategoriesView(_EventAccessMixin, TemplateView):
+class EventCategoriesView(TournamentLockedPostMixin, _EventAccessMixin, TemplateView):
     """Calendar -> Event categories: one table of every category with its defaults. Everyone who
     sees the calendar reads it; hosts edit it (a category is tournament-local)."""
 
@@ -72,20 +75,47 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        post = self.request.POST
         ctx.update(
-            rows=kwargs.get("rows") or self.rows(),
+            rows=self.typed_rows(post) if post else self.rows(),
             who_values=cats.WHO_VALUES,
             scheduling_choices=cats.SCHEDULING_CHOICES,
             can_edit=self.is_host and not self.tournament.is_archived,
+            token=post.get("token") or cats.edit_token(self.tournament),
             error=kwargs.get("error", ""),
-            new=kwargs.get("new", {}),
+            stale=kwargs.get("stale", False),
+            new=post,
+            new_who=post.getlist("new_who"),
         )
         return ctx
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
+    def typed_rows(self, post):
+        """The rows as a refused save typed them, not as stored."""
+        rows = self.rows()
+        for row in rows:
+            c = row["c"]
+            if f"label_{c.pk}" not in post:
+                continue
+            c.label = post[f"label_{c.pk}"]
+            c.colour = "" if post.get(f"auto_{c.pk}") else post.get(f"colour_{c.pk}", "")
+            c.default_who = cats.clean_who(post.getlist(f"who_{c.pk}"))
+            c.default_scheduling = cats.clean_scheduling(post.get(f"scheduling_{c.pk}", ""))
+            c.default_public = post.get(f"public_{c.pk}") == "1"
+            needs = _posted_needs(post, f"need_label_{c.pk}", f"need_count_{c.pk}")
+            if needs is not None:
+                c.needs = [
+                    {"label": label, "count": count}
+                    for label, count in needs
+                    if label.strip() or count.strip()
+                ]
+        return rows
+
+    def locked_post(self, request, *args, **kwargs):
         post = request.POST
+        if not posted_token_matches(cats.edit_token(self.tournament), post):
+            return self.render_to_response(
+                self.get_context_data(error=FORM_STALE, stale=True), status=409
+            )
         cats.ensure(self.tournament)  # a write: only this POST stores a missing seed
         try:
             with transaction.atomic():
@@ -114,20 +144,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         needs=_posted_needs(post, "new_need_label", "new_need_count") or (),
                     )
         except cats.CategoryError as exc:
-            rows = self.rows()
-            for row in rows:  # the People needed cells as typed, not as stored
-                typed = _posted_needs(
-                    post, f"need_label_{row['c'].pk}", f"need_count_{row['c'].pk}"
-                )
-                if typed is not None:
-                    row["c"].needs = [
-                        {"label": label, "count": count}
-                        for label, count in typed
-                        if label.strip() or count.strip()
-                    ]
-            return self.render_to_response(
-                self.get_context_data(error=str(exc), new=post, rows=rows), status=400
-            )
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
         messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))
 
@@ -163,9 +180,9 @@ class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
-        move_to = None
-        if request.POST.get("move_to"):
-            move_to = self.tournament.event_categories.filter(pk=request.POST["move_to"]).first()
+        move_to = self.tournament.event_categories.filter(
+            pk=parse_pk(request.POST.get("move_to"))
+        ).first()
         try:
             moved = cats.delete_category(self.category, move_to=move_to)
         except cats.CategoryError as exc:

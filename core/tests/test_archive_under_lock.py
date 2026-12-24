@@ -36,6 +36,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.person_page_helpers import person_page_data
+from core.tests.team_import_views_helpers import _confirm_preview
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -759,7 +760,7 @@ def team_import_confirm(w):
     assert w.client.post(upload, {"csv_file": csv_file}).status_code == 200
     yield w.tournament
     before = _pks(w.league.teams)
-    _assert_locked_page(w.client.post(f"{upload}confirm/"))
+    _assert_locked_page(_confirm_preview(w.client, w.league))
     assert _pks(w.league.teams) == before
 
 

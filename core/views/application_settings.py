@@ -8,16 +8,24 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.defaultfilters import linebreaksbr
 from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.application_rules import ApplicationRulesForm
 from core.forms.response_times import ResponseTimesForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
-from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice
+from core.people.consent import (
+    NOTICE_MAX,
+    NOTICE_TOO_LONG,
+    clean_text,
+    edit_token,
+    save_notice,
+)
 from core.people.drafts import remind_drafts
 from core.people.notice_mail import mail_notice_change
 from core.roles import Cap
@@ -116,6 +124,17 @@ class ApplicationNoticeView(_SettingsWrite):
         # Measured as it is stored: the browser counts a line break as one character (the
         # field's maxlength) but sends two.
         body = clean_text(request.POST.get("body") or "")
+        if not posted_token_matches(edit_token(tournament), request.POST):
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "latest_url": safe_next_url(request) or self.url(self.done),
+                    "settings": {"Privacy notice": linebreaksbr(body)},
+                },
+                status=409,
+            )
         if len(body) > NOTICE_MAX:
             messages.error(request, NOTICE_TOO_LONG)
         elif not save_notice(tournament, body, by=request.user):

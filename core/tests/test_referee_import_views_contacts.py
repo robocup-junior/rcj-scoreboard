@@ -120,7 +120,7 @@ def test_the_login_email_column_sets_validates_and_overwrites_the_email(host_cli
 
 @pytest.mark.sweep
 def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
-    host_client, tournament, mailoutbox, monkeypatch
+    host_client, tournament, monkeypatch
 ):
     rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
     sync_children = referee_import.RefereeImportConfirmView.sync_children
@@ -135,12 +135,13 @@ def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
     _login_upload(host_client, tournament, *rows)
     response = _confirm(host_client, tournament)
     assert "No rows were committed" in " ".join(_flash(response))
-    assert mailoutbox == []
+    assert not OutboundEmail.objects.exists()
 
     monkeypatch.undo()
     _login_upload(host_client, tournament, *rows)
     _commit(host_client, tournament)
-    assert sorted(mail.to[0] for mail in mailoutbox) == ["mia@example.test", "tim@example.test"]
+    mailed = OutboundEmail.objects.order_by("to_email").values_list("to_email", flat=True)
+    assert list(mailed) == ["mia@example.test", "tim@example.test"]
 
 
 def _linked(tournament, first):

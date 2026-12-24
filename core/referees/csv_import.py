@@ -26,7 +26,7 @@ from core.affiliation import (
 )
 from core.csv_safe import csv_unsafe
 from core.models import League, PersonAvailability, Team
-from core.people.availability import check_window_in_tournament, format_window
+from core.people.availability import check_window_in_tournament, format_window, window_cell
 from core.people.service import new_referee_joins, referee_email_holder
 from core.teams.csv_import import (
     _EXTRA_CELLS_KEY,
@@ -219,8 +219,8 @@ def window_warning(name: str, windows, tz) -> str | None:
         overlap = any(
             later[0] < max(end for _, end in group[:i]) for i, later in enumerate(group) if i
         )
-        shown = " and ".join(format_window(start, end, tz) for start, end in group)
-        merged = format_window(group[0][0], max(end for _, end in group), tz)
+        shown = " and ".join(window_cell(start, end, tz) for start, end in group)
+        merged = window_cell(group[0][0], max(end for _, end in group), tz)
         parts.append(
             f'{shown} {"overlap" if overlap else "meet"}; write "{merged}" '
             "if that is one stretch of time"
@@ -432,7 +432,7 @@ def _parse_windows_cell(text: str, tournament, tz, errors: dict, data: dict) -> 
             try:
                 check_window_in_tournament(tournament, start, end)
             except ValidationError as exc:
-                raise ValueError(f"{format_window(start, end, tz)}: {exc.messages[0]}") from None
+                raise ValueError(f"{window_cell(start, end, tz)}: {exc.messages[0]}") from None
     except ValueError as exc:
         errors["available_windows"] = str(exc)
         return
@@ -894,7 +894,9 @@ def _or_none(value) -> str:
 
 def _show(items: set, tz) -> str:
     """Leagues / teams are strings, windows are ``(start, end)`` pairs."""
-    shown = sorted(format_window(*item, tz) if isinstance(item, tuple) else item for item in items)
+    shown = [
+        format_window(*item, tz) if isinstance(item, tuple) else item for item in sorted(items)
+    ]
     return ", ".join(shown) or "(none)"
 
 

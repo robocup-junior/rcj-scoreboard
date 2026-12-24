@@ -9,7 +9,13 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from core.models import PersonAvailability
-from core.people.availability import crossing_days, day_picks, save_days, whole_day_hours
+from core.people.availability import (
+    crossing_days,
+    day_picks,
+    format_window,
+    save_days,
+    whole_day_hours,
+)
 from core.people.models import Person
 from core.people.service import give_role, referee_role
 from core.tests.factories import (
@@ -50,6 +56,20 @@ def _hours(start=None, end=None):
 
 def _day(tournament, n=0):
     return tournament.start_date + datetime.timedelta(days=n)
+
+
+@pytest.mark.parametrize(
+    ("start", "hours", "shown"),
+    [
+        ((2027, 3, 3, 9), 8, "Wed 3 Mar 09:00-17:00 CET"),
+        ((2027, 3, 5, 20), 6, "Fri 5 Mar 20:00 - Sat 6 Mar 02:00 CET"),
+        ((2027, 3, 27, 22), 8, "Sat 27 Mar 22:00 CET - Sun 28 Mar 07:00 CEST"),
+    ],
+)
+def test_a_window_names_its_days_and_its_zone(start, hours, shown):
+    tz = zoneinfo.ZoneInfo("Europe/Berlin")
+    begin = datetime.datetime(*start, tzinfo=tz).astimezone(datetime.UTC)
+    assert format_window(begin, begin + datetime.timedelta(hours=hours), tz) == shown
 
 
 def facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues():

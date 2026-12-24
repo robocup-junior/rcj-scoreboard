@@ -80,6 +80,7 @@
             <form method="post" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="request" value="{{ bed.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
               {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}

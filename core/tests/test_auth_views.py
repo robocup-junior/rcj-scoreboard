@@ -13,6 +13,7 @@ from django.db import IntegrityError
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from core.models import OutboundEmail
 from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_NEXT_KEY
@@ -358,7 +359,6 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
 
     _post(Client(), "a@example.test")
     _post(Client(), "b@example.test")  # spends the ceiling
-    mail.outbox.clear()
     volunteer = PersonFactory(tournament=tournament, email="added@example.test")
     response = host_client.post(
         reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug}),
@@ -370,7 +370,7 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
         HTTP_X_REQUESTED_WITH="fetch",
     )
     assert response.status_code == 200
-    assert any("added@example.test" in m.to for m in mail.outbox)
+    assert OutboundEmail.objects.filter(to_email="added@example.test").exists()
 
 
 def test_logout_is_post_only_and_clears_session(client):
