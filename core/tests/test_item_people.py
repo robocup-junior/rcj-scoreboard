@@ -75,7 +75,7 @@ def _people(tournament, event):
     endpoint is in each scenario; the others read the service it calls)."""
     event.refresh_from_db()
     category = EventCategory.objects.get(tournament=tournament, key=event.kind)
-    return staffing(needs_of(category), event_people(tournament, [event.pk])[event.pk])
+    return staffing(needs_of(category), event_people(tournament, [event.pk])[event.pk], {})
 
 
 def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_role(

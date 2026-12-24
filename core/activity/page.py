@@ -423,6 +423,10 @@ def _display(entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo) -> 
     for label, values in _datetime_changes(entry):
         if label in display:
             display[label] = [_local_datetime(value, tz) for value in values]
+    # A daily hour has no zone: drop the blank TIME_FORMAT leaves in its place.
+    for field, label, _ in _labelled_fields(entry):
+        if field.get_internal_type() == "TimeField" and label in display:
+            display[label] = [value.rstrip() for value in display[label]]
     return display
 
 

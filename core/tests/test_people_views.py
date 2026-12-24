@@ -221,7 +221,7 @@ def facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tour
     from django.core.exceptions import ValidationError
     from django.test import RequestFactory
 
-    from core.views.people import PeopleImportConfirmView
+    from core.views.people_import import PeopleImportConfirmView
 
     boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
     chair = UserFactory()

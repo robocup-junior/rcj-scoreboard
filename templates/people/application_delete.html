@@ -7,7 +7,7 @@
 {% block confirm_lead %}
   {% if person.retraction_requested_at %}
     {% timezone tournament.timezone %}
-    <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"Y-m-d" }} to retract their application.</p>
+    <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"j M Y" }} to retract their application.</p>
     {% endtimezone %}
   {% endif %}
   {% if confirm_refused %}<div class="alert alert-danger" role="alert">{{ confirm_refused }}</div>{% endif %}

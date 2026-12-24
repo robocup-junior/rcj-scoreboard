@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui %}
+{% load static ui role_marks %}
 {# The Schedule tab (interviews.schedule_views.ScheduleView): tick interviews, rooms, days and a time window, preview the planned interviews on the calendar (calendar/_mini.html, several days side by side; static/js/plan_preview.js lets the host drag them and checks them again), the teams that could not be placed, then Schedule saves them as drafts. #}
 {% block page_title %}Schedule · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
@@ -59,7 +59,7 @@
             <td data-label="Time" data-slot-when>{{ item.when }}</td>
             <td data-label="Location" data-slot-where>{{ item.where }}</td>
             <th scope="row" data-label="Teams">{% for t in slot.teams %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %} <span class="muted">({% for i in slot.interviews %}{{ i.name }} · {{ i.league.abbrev }}{% if not forloop.last %}; {% endif %}{% endfor %})</span></th>
-            <td data-label="Interviewers">{% for u in slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
+            <td data-label="Interviewers">{% for u in slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}{% role_mark u %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
             <td data-label="Checks" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>
           </tr>
         {% endfor %}

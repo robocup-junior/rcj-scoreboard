@@ -209,7 +209,7 @@ def _planned_rounds(team, *, public):
                 venue="To be decided",
                 stage=round_.stage.name,
                 round=(
-                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M}"
+                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M %Z}"
                 ),
                 finished=public and last < timezone.now(),
                 ends=last,

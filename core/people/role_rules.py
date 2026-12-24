@@ -52,12 +52,15 @@ def _level(qualification: Qualification, text: str) -> int | None:
         return None
 
 
-def shortfall(requirement: RoleRequirement, person) -> str | None:
-    """Why ``person`` does not meet ``requirement``, or ``None`` when they do."""
+def shortfall(requirement: RoleRequirement, person, *, given_only=False) -> str | None:
+    """Why ``person`` does not meet ``requirement``, or ``None`` when they do.
+
+    ``given_only``: only for a value the person gave that is too low, not for a missing one. A
+    yes/no qualification stores only a yes, so its missing one never counts then."""
     q, role, minimum = requirement.qualification, requirement.role, requirement.minimum
     have = value_of(q, person)
     if q.kind == Qualification.Kind.YES_NO:
-        if have == YES:
+        if have == YES or given_only:
             return None
         return f"{role.label} asks for {q.name}; this person has not said they have it."
     if q.kind == Qualification.Kind.NUMBER:
@@ -67,18 +70,21 @@ def shortfall(requirement: RoleRequirement, person) -> str | None:
     if asked is None:  # a minimum no longer valid asks for nothing
         return None
     if held is None:
+        if given_only:
+            return None
         return f"{role.label} asks for {q.name} {wording}; {q.name} is not given."
     if held < asked:
         return f"{role.label} asks for {q.name} {wording}; this person has {have}."
     return None
 
 
-def warnings_for(person, role) -> list[str]:
-    """The warnings for giving ``role`` to ``person``, in the qualifications' order."""
+def warnings_for(person, role, *, given_only=False) -> list[str]:
+    """The warnings for ``person`` in ``role``, in the qualifications' order (``given_only``:
+    :func:`shortfall`)."""
     found = []
     for requirement in role.requirements.all():
         requirement.role = role  # the label without a query per row
-        if text := shortfall(requirement, person):
+        if text := shortfall(requirement, person, given_only=given_only):
             found.append(text)
     return found
 

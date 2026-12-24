@@ -3,6 +3,9 @@
 ## 2026-12-24
 
 ### Added
+- **People** A person's page keeps showing which requirements of their roles they do not meet.
+- **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
+- **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.
 - **Languages** The sign-in pages can be read in German. The language menu is in the top bar, and your account remembers the choice.
 
 ## 2026-12-14

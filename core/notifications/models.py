@@ -312,7 +312,7 @@ class NotificationRecipientState(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.email} baselined {self.baselined_at:%Y-%m-%d %H:%M}"
+        return f"{self.email} baselined {self.baselined_at:%-d %b %Y %H:%M %Z}"
 
 
 class NotifiedItemState(models.Model):
