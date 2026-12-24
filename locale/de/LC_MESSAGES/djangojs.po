@@ -8,6 +8,184 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 # agent-translated
+#: static/js/autosave.js static/js/portal_submit.js static/js/portal_upload.js
+msgid "The tournament is archived."
+msgstr "Das Turnier ist archiviert."
+
+# agent-translated
+#: static/js/autosave.js static/js/portal_form.js
+msgid "This document is closed."
+msgstr "Dieses Dokument ist geschlossen."
+
+# agent-translated
+#: static/js/autosave.js
+msgid "Could not save this answer."
+msgstr "Diese Antwort konnte nicht gespeichert werden."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "The calendar could not be loaded. Reload the page to try again."
+msgstr ""
+"Der Kalender konnte nicht geladen werden. Lade die Seite neu, um es noch "
+"einmal zu versuchen."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Nothing is published yet."
+msgstr "Noch ist nichts veröffentlicht."
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "%(start)s to %(end)s"
+msgstr "%(start)s bis %(end)s"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "%(name)s (cancelled)"
+msgstr "%(name)s (abgesagt)"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "a team"
+msgstr "ein Team"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Whole tournament"
+msgstr "Ganzes Turnier"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "%(n)s team"
+msgid_plural "%(n)s teams"
+msgstr[0] "%(n)s Team"
+msgstr[1] "%(n)s Teams"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "TEAM"
+msgstr "TEAM"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "GROUP %(n)s"
+msgstr "GRUPPE %(n)s"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "ALL"
+msgstr "ALLE"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "No location"
+msgstr "Kein Ort"
+
+# agent-translated
+#: static/js/calendar_export.js static/js/calendar_grid.js
+msgid "Cancelled"
+msgstr "Abgesagt"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Run"
+msgstr "Lauf"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Match"
+msgstr "Spiel"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "%(n)s scheduled item"
+msgid_plural "%(n)s scheduled items"
+msgstr[0] "%(n)s Termin"
+msgstr[1] "%(n)s Termine"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "No scheduled items match this selection."
+msgstr "Zu dieser Auswahl passen keine Termine."
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Days"
+msgstr "Tage"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Fields and rooms"
+msgstr "Felder und Räume"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Leagues"
+msgstr "Ligen"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Calendar"
+msgstr "Kalender"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Time"
+msgstr "Uhrzeit"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Date"
+msgstr "Datum"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Location"
+msgstr "Ort"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "League"
+msgstr "Liga"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgctxt "calendar"
+msgid "Item"
+msgstr "Eintrag"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Calendar items"
+msgstr "Kalendereinträge"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Location to be confirmed"
+msgstr "Ort noch offen"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "For everyone"
+msgstr "Für alle"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "For %(audience)s"
+msgstr "Für %(audience)s"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Result: %(result)s"
+msgstr "Ergebnis: %(result)s"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/rcj.js
+msgctxt "button"
+msgid "Close"
+msgstr "Schließen"
+
+# agent-translated
 #: static/js/card_notice.js
 msgid "Go to them"
 msgstr "Dorthin springen"
@@ -174,9 +352,11 @@ msgstr "Navigationsmenü öffnen"
 
 # agent-translated
 #: static/js/nav.js
-msgid "Switch the language? What you entered on this page and did not save is lost."
+msgid ""
+"Switch the language? What you entered on this page and did not save is lost."
 msgstr ""
-"Sprache wechseln? Was Du auf dieser Seite eingegeben und nicht gespeichert hast, geht verloren."
+"Sprache wechseln? Was Du auf dieser Seite eingegeben und nicht gespeichert "
+"hast, geht verloren."
 
 # agent-translated
 #: static/js/nights_picker.js
@@ -256,6 +436,431 @@ msgid "%(count)s selected"
 msgstr "%(count)s ausgewählt"
 
 # agent-translated
+#: static/js/portal_form.js
+msgid "%(n)s selected"
+msgstr "%(n)s ausgewählt"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "(empty)"
+msgstr "(leer)"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid ""
+"Changed by someone else. Your save at %(time)s replaced their answer "
+"(%(answer)s)."
+msgstr ""
+"Von jemand anderem geändert. Beim Speichern um %(time)s hast Du die Antwort "
+"der anderen Person ersetzt (%(answer)s)."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Use theirs"
+msgstr "Andere Antwort nehmen"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Keep mine"
+msgstr "Meine behalten"
+
+# agent-translated
+#: static/js/portal_form.js static/js/rcj.js
+msgid "Saving…"
+msgstr "Speichert…"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Unsaved changes…"
+msgstr "Nicht gespeicherte Änderungen …"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved. Check your connection; trying again shortly."
+msgstr ""
+"Nicht gespeichert. Prüf Deine Verbindung; gleich folgt ein neuer Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: sign in again. Trying again shortly."
+msgstr "Nicht gespeichert: Melde Dich neu an. Gleich folgt ein neuer Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: fix the answer marked below."
+msgstr "Nicht gespeichert: Korrigiere die unten markierte Antwort."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Saved %(time)s"
+msgstr "Gespeichert um %(time)s"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Changes are saved as you go."
+msgstr "Änderungen werden laufend gespeichert."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Your unsaved text stays on screen so you can copy it."
+msgstr ""
+"Dein nicht gespeicherter Text bleibt stehen, damit Du ihn kopieren kannst."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Answers that were not saved"
+msgstr "Nicht gespeicherte Antworten"
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Picked %(n)s of %(max)s."
+msgstr "%(n)s von %(max)s ausgewählt."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Could not keep the autosave delay."
+msgstr ""
+"Die Wartezeit bis zum automatischen Speichern konnte nicht übernommen "
+"werden."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Share this hand-in with the other teams of the tournament"
+msgstr "Diese Abgabe mit den anderen Teams des Turniers teilen"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "%(n)s minute left."
+msgid_plural "%(n)s minutes left."
+msgstr[0] "Noch %(n)s Minute."
+msgstr[1] "Noch %(n)s Minuten."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"After the deadline you can still submit, marked late, with a %(penalty)s "
+"penalty."
+msgstr ""
+"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet "
+"markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "After the deadline you can still submit, marked late."
+msgstr ""
+"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet "
+"markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Only submitted answers count: press Submit before %(deadline)s."
+msgstr ""
+"Nur abgegebene Antworten zählen: Klick vor %(deadline)s auf „Abgeben“."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Your submitted version counts; changes after the deadline are not kept."
+msgstr ""
+"Deine abgegebene Fassung zählt; Änderungen nach der Frist werden nicht "
+"übernommen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can change it and submit again at any time."
+msgstr "Du kannst sie jederzeit ändern und noch einmal abgeben."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline passed on %(deadline)s."
+msgstr "Die Frist ist am %(deadline)s abgelaufen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can still change it until %(deadline)s."
+msgstr "Du kannst sie noch bis %(deadline)s ändern."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
+"late, with a %(penalty)s penalty."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen "
+"und als verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
+"late."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen "
+"und als verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still "
+"accepted, marked late, with a %(penalty)s penalty."
+msgstr ""
+"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
+"angenommen und als verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still "
+"accepted, marked late."
+msgstr ""
+"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
+"angenommen und als verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Required answers are missing"
+msgstr "Pflichtantworten fehlen"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "%(n)s required question has no answer yet. Answer it, then submit."
+msgid_plural ""
+"%(n)s required questions have no answer yet. Answer them, then submit."
+msgstr[0] ""
+"%(n)s Pflichtfrage hat noch keine Antwort. Beantworte sie und gib dann ab."
+msgstr[1] ""
+"%(n)s Pflichtfragen haben noch keine Antwort. Beantworte sie und gib dann "
+"ab."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit changes"
+msgstr "Änderungen abgeben"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit"
+msgstr "Abgeben"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Keep editing"
+msgstr "Weiter bearbeiten"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit changes to %(name)s?"
+msgstr "Änderungen an %(name)s abgeben?"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit %(name)s?"
+msgstr "%(name)s abgeben?"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Reviewers see this version once you submit."
+msgstr "Nach dem Abgeben sieht die Dokumentenprüfung diese Fassung."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Your session ended, so nothing was changed. Sign in again, then try again; "
+"your answers on this page are kept."
+msgstr ""
+"Deine Sitzung ist abgelaufen, deshalb wurde nichts geändert. Melde Dich neu "
+"an und versuch es noch einmal; Deine Antworten auf dieser Seite bleiben "
+"erhalten."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s · changes not submitted"
+msgstr "Abgegeben: %(when)s · Änderungen nicht abgegeben"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s"
+msgstr "Abgegeben: %(when)s"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit…"
+msgstr "Abgeben …"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submit changes…"
+msgstr "Änderungen abgeben …"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Submitted ✓"
+msgstr "Abgegeben ✓"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed. This document is now read-only."
+msgstr "Die Frist ist abgelaufen. Dieses Dokument lässt sich nur noch lesen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed."
+msgstr "Die Frist ist abgelaufen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline has passed. You can still submit, marked late, with a "
+"%(penalty)s penalty."
+msgstr ""
+"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als "
+"verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed. You can still submit, marked late."
+msgstr ""
+"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als "
+"verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Not changed: sign in again."
+msgstr "Nicht geändert: Melde Dich neu an."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not change sharing."
+msgstr "Das Teilen konnte nicht geändert werden."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not change sharing: no connection."
+msgstr "Das Teilen konnte nicht geändert werden: keine Verbindung."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Not submitted"
+msgstr "Nicht abgegeben"
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"A file or image is still uploading. Wait until it finishes, then submit."
+msgstr ""
+"Eine Datei oder ein Bild wird noch hochgeladen. Warte, bis das fertig ist, "
+"und gib dann ab."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Some answers are not saved yet. Check your connection and the answers marked"
+" below, then try again."
+msgstr ""
+"Einige Antworten sind noch nicht gespeichert. Prüf Deine Verbindung und die "
+"unten markierten Antworten und versuch es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not check your answers. Try again."
+msgstr "Deine Antworten konnten nicht geprüft werden. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not submit. Try again."
+msgstr "Die Abgabe hat nicht geklappt. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Something went wrong. Your answers are kept; try again."
+msgstr ""
+"Etwas ist schiefgegangen. Deine Antworten bleiben erhalten; versuch es noch "
+"einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "%(n)s bytes"
+msgstr "%(n)s Byte"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "%(n)s KB"
+msgstr "%(n)s KB"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "%(n)s MB"
+msgstr "%(n)s MB"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Open %(name)s"
+msgstr "%(name)s öffnen"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Replace"
+msgstr "Ersetzen"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Remove"
+msgstr "Entfernen"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Remove %(name)s"
+msgstr "%(name)s entfernen"
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "This file type is not accepted. Choose a %(types)s file."
+msgstr "Dieser Dateityp wird nicht angenommen. Erlaubt ist: %(types)s."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "This file is too large (%(size)s). The limit is %(limit)s."
+msgstr "Diese Datei ist zu groß (%(size)s). Erlaubt sind höchstens %(limit)s."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then upload the file again."
+msgstr ""
+"Deine Sitzung ist abgelaufen. Melde Dich neu an und lade die Datei noch "
+"einmal hoch."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Try again."
+msgstr "Das Hochladen hat nicht geklappt. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Check your connection and try again."
+msgstr ""
+"Das Hochladen hat nicht geklappt. Prüf Deine Verbindung und versuch es noch "
+"einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then remove the file again."
+msgstr ""
+"Deine Sitzung ist abgelaufen. Melde Dich neu an und entferne die Datei noch "
+"einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The file could not be removed."
+msgstr "Die Datei konnte nicht entfernt werden."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The file could not be removed. Check your connection and try again."
+msgstr ""
+"Die Datei konnte nicht entfernt werden. Prüf Deine Verbindung und versuch es"
+" noch einmal."
+
+# agent-translated
 #: static/js/ranked_picker.js
 msgid "choice %(rank)s"
 msgstr "%(rank)s. Wunsch"
@@ -278,7 +883,9 @@ msgstr "Der Server hat mit %(status)s geantwortet."
 # agent-translated
 #: static/js/rcj.js
 msgid "Could not reach the server. Nothing was changed; try again."
-msgstr "Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch einmal."
+msgstr ""
+"Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch "
+"einmal."
 
 # agent-translated
 #: static/js/rcj.js
@@ -308,27 +915,17 @@ msgstr "Das hat nicht geklappt"
 
 # agent-translated
 #: static/js/rcj.js
-msgctxt "button"
-msgid "Close"
-msgstr "Schließen"
-
-# agent-translated
-#: static/js/rcj.js
 msgid "OK"
 msgstr "OK"
 
 # agent-translated
 #: static/js/rcj.js
 msgid "That kept asking for confirmation. Nothing was changed."
-msgstr "Es wurde immer wieder nach einer Bestätigung gefragt. Nichts wurde geändert."
+msgstr ""
+"Es wurde immer wieder nach einer Bestätigung gefragt. Nichts wurde geändert."
 
 # agent-translated
-#: static/js/rcj.js
-msgid "Saving…"
-msgstr "Speichert…"
-
-# agent-translated
-#: static/js/rcj.js
+#: static/js/rcj.js static/js/rich_text_editor.js
 msgctxt "button"
 msgid "Save"
 msgstr "Speichern"
@@ -336,7 +933,9 @@ msgstr "Speichern"
 # agent-translated
 #: static/js/rcj.js
 msgid "The saved page could not be displayed. Reload to see it."
-msgstr "Die gespeicherte Seite konnte nicht angezeigt werden. Lade sie neu, um sie zu sehen."
+msgstr ""
+"Die gespeicherte Seite konnte nicht angezeigt werden. Lade sie neu, um sie "
+"zu sehen."
 
 # agent-translated
 #: static/js/rcj.js
@@ -360,3 +959,70 @@ msgstr "Weiter"
 msgctxt "button"
 msgid "Cancel"
 msgstr "Abbrechen"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Tournament is archived; uploads are locked."
+msgstr "Das Turnier ist archiviert; Hochladen ist gesperrt."
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Upload failed"
+msgstr "Hochladen fehlgeschlagen"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Image upload failed."
+msgstr "Das Bild konnte nicht hochgeladen werden."
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Insert image"
+msgstr "Bild einfügen"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "bold"
+msgstr "fett"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "italic"
+msgstr "kursiv"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "list: ordered"
+msgstr "nummerierte Liste"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "list: bullet"
+msgstr "Liste mit Punkten"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "link"
+msgstr "Link"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Visit URL:"
+msgstr "Link öffnen:"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgid "Enter link:"
+msgstr "Link eingeben:"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Edit"
+msgstr "Bearbeiten"
+
+# agent-translated
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Remove"
+msgstr "Entfernen"

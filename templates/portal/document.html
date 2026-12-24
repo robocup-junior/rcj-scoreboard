@@ -1,6 +1,6 @@
 {% extends "portal/base.html" %}
 
-{% load static tz document_tags picklist_tags form_extras %}
+{% load i18n static tz document_tags picklist_tags form_extras %}
 
 {% block portal_title %}{{ config.name }} · {% endblock %}
 
@@ -31,20 +31,21 @@
       <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
     </div>
     <div class="panel-body">
-      {% with deadline=document.deadline|default:config.default_deadline %}
+      {% with deadline=document.deadline|default:config.default_deadline max=config.max_length penalty=config.late_penalty_percent %}
+      {% deadline_label deadline config tournament as deadline_text %}
       {% if not editable %}
         {% if deadline and past_deadline and config.late_policy != "accept_late" %}
-          <p class="muted">Submissions closed on {% deadline_label deadline config tournament %}. This form is read-only.</p>
+          <p class="muted">{% blocktranslate trimmed %}Submissions closed on {{ deadline_text }}. This form is read-only.{% endblocktranslate %}</p>
         {% else %}
-          <p class="muted">This form is currently read-only.</p>
+          <p class="muted">{% translate "This form is currently read-only." %}</p>
         {% endif %}
       {% endif %}
       {% if deadline %}
-        <p class="muted">Deadline: {% deadline_label deadline config tournament %}</p>
-        {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
+        <p class="muted">{% blocktranslate trimmed %}Deadline: {{ deadline_text }}{% endblocktranslate %}</p>
+        {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">{% if penalty %}{% blocktranslate trimmed %}The deadline has passed. Your hand-in is still accepted and marked late, with a {{ penalty }}% penalty.{% endblocktranslate %}{% else %}{% translate "The deadline has passed. Your hand-in is still accepted and marked late." %}{% endif %}</p>{% endif %}
       {% endif %}
-      {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last submit was after the deadline.</p>{% endif %}
-      {% if config.max_length %}<p class="muted">Your written answers may have at most {{ config.max_length }} characters together.</p>{% endif %}
+      {% if document.late %}<p class="late-note"><span class="pill mute">{% translate "Late" %}</span> {% translate "Your last submit was after the deadline." %}</p>{% endif %}
+      {% if max %}<p class="muted">{% blocktranslate trimmed %}Your written answers may have at most {{ max }} characters together.{% endblocktranslate %}</p>{% endif %}
       {% endwith %}
       {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div>{% endif %}
     </div>
@@ -52,8 +53,8 @@
 
   <div class="portal-form-grid">
     {% if blocks %}
-    <nav class="portal-outline" aria-label="Sections" data-outline>
-      <p class="portal-outline-title">Sections</p>
+    <nav class="portal-outline" aria-label="{% translate "Sections" %}" data-outline>
+      <p class="portal-outline-title">{% translate "Sections" %}</p>
       <ol>
         {% for block in blocks %}
           <li><a href="#block-{{ block.block_id|default:forloop.counter }}" data-outline-item="{{ block.block_id|default:forloop.counter }}" data-total="{{ block.total }}"{% if block.complete %} class="is-complete"{% endif %}>
@@ -65,7 +66,7 @@
       </ol>
     </nav>
     <div class="portal-sections-select" data-sections-select>
-      {% picklist "sections_jump" section_choices single=True popover="Sections" empty="jump to one" submit=False label="Sections" id="portal-sections" %}
+      {% picklist "sections_jump" section_choices single=True popover=_("Sections") empty=_("jump to one") submit=False label=_("Sections") id="portal-sections" %}
     </div>
     {% endif %}
 
@@ -88,16 +89,16 @@
                 data-answered="{% if question.answered %}1{% else %}0{% endif %}"
                 data-revision="{{ question.revision }}">
                 <label class="form-label"{% if editable and question.type == "input" or editable and question.type == "url" or editable and question.type == "file" %} for="q-{{ question.question_id }}"{% endif %}>
-                  {{ question.title }}{% if question.required %} <span class="text-danger" title="Required">*</span>{% endif %}
+                  {{ question.title }}{% if question.required %} <span class="text-danger" title="{% translate "Required" %}">*</span>{% endif %}
                 </label>
 
                 {% if not editable %}
                   {% if question.type == "file" %}
                     <ul class="portal-files">
-                      {% for file in question.upload.files %}{% include "portal/_upload_file.html" %}{% empty %}<li class="muted">No file uploaded.</li>{% endfor %}
+                      {% for file in question.upload.files %}{% include "portal/_upload_file.html" %}{% empty %}<li class="muted">{% translate "No file uploaded." %}</li>{% endfor %}
                     </ul>
                   {% elif question.type == "choice" %}
-                    <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
+                    <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">{% translate "No answer." %}</span>{% endfor %}</div>
                   {% elif question.type == "url" %}
                     <div>{% if question.answer %}<a href="{{ question.answer }}" rel="noopener noreferrer nofollow" target="_blank">{{ question.answer }}</a>{% else %}&mdash;{% endif %}</div>
                   {% elif question.type == "input" %}
@@ -113,14 +114,14 @@
                     data-toolbar="light"
                     data-question-id="{{ question.question_id }}"
                     data-image-upload-url="{{ upload_image_url }}"
-                    {% if question.hint %}data-placeholder="{{ question.hint }}"{% elif question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
+                    {% if question.hint %}data-placeholder="{{ question.hint }}"{% elif question.max_length %}data-placeholder="{% blocktranslate trimmed with max=question.max_length %}Max {{ max }} characters{% endblocktranslate %}"{% endif %}
                   >{{ question.answer }}</textarea>
-                  {% if question.word_range %}<p class="form-text portal-words" data-word-count data-min="{{ question.word_range.0 }}" data-max="{{ question.word_range.1 }}"><span data-words>0</span> words &middot; aim for {{ question.word_range.0 }}&ndash;{{ question.word_range.1 }}</p>{% endif %}
+                  {% if question.word_range %}<p class="form-text portal-words" data-word-count data-min="{{ question.word_range.0 }}" data-max="{{ question.word_range.1 }}">{% blocktranslate trimmed with least=question.word_range.0 most=question.word_range.1 %}<span data-words>0</span> words &middot; aim for {{ least }}&ndash;{{ most }}{% endblocktranslate %}</p>{% endif %}
 
                 {% elif question.type == "url" %}
                   <div class="portal-url">
                     <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="{{ question.hint.split|join:' '|default:'https://' }}" value="{{ question.answer }}" data-widget="url">
-                    <a class="btn btn-outline-secondary" data-open-link href="{{ question.answer|default:'#' }}" target="_blank" rel="noopener noreferrer nofollow"{% if not question.answer %} hidden{% endif %}>Open &#8599;</a>
+                    <a class="btn btn-outline-secondary" data-open-link href="{{ question.answer|default:'#' }}" target="_blank" rel="noopener noreferrer nofollow"{% if not question.answer %} hidden{% endif %}>{% translate "Open" context "button" %} &#8599;</a>
                   </div>
 
                 {% elif question.type == "scale" %}
@@ -129,11 +130,11 @@
                       <button type="button" class="portal-chip{% if n|stringformat:"s" == question.answer|stringformat:"s" %} is-on{% endif %}" data-value="{{ n }}" aria-pressed="{% if n|stringformat:"s" == question.answer|stringformat:"s" %}true{% else %}false{% endif %}">{{ n }}</button>
                     {% endfor %}
                   </div>
-                  <p class="form-text">{{ question.scale.least }} = lowest, {{ question.scale.most }} = highest.</p>
+                  <p class="form-text">{% blocktranslate trimmed with least=question.scale.least most=question.scale.most %}{{ least }} = lowest, {{ most }} = highest.{% endblocktranslate %}</p>
 
                 {% elif question.type == "choice" %}
                   {% if not question.options %}
-                    <div class="muted">No options to choose from.</div>
+                    <div class="muted">{% translate "No options to choose from." %}</div>
                   {% elif question.pick_single and question.options|length <= 5 %}
                     <div class="portal-chips" role="group" aria-label="{{ question.title }}" data-widget="buttons">
                       {% for opt in question.options %}
@@ -143,7 +144,7 @@
                   {% else %}
                     <div class="portal-picker" data-widget="picker" data-max="{{ question.max_choices|default:1 }}">
                       {% picklist question.question_id question.pick_choices selected=question.picked single=question.pick_single label=question.title id="q-"|add:question.question_id %}
-                      <p class="form-text" data-picker-hint>{% if question.pick_many %}Pick up to {{ question.max_choices }}.{% else %}Pick one.{% endif %}</p>
+                      <p class="form-text" data-picker-hint>{% if question.pick_many %}{% blocktranslate trimmed with max=question.max_choices %}Pick up to {{ max }}.{% endblocktranslate %}{% else %}{% translate "Pick one." %}{% endif %}</p>
                     </div>
                   {% endif %}
 
@@ -160,11 +161,11 @@
                     </ul>
                     <div class="portal-upload-picker" data-file-picker{% if up.files|length >= up.max_files %} hidden{% endif %}>
                       <input type="file" class="form-control" id="q-{{ question.question_id }}" accept="{{ up.extensions|join:',' }}" data-file-input>
-                      <button type="button" class="btn btn-primary" data-act="upload" disabled>Upload</button>
-                      <button type="button" class="btn btn-outline-secondary" data-act="cancel" hidden>Cancel</button>
+                      <button type="button" class="btn btn-primary" data-act="upload" disabled>{% translate "Upload" context "button" %}</button>
+                      <button type="button" class="btn btn-outline-secondary" data-act="cancel" hidden>{% translate "Cancel" context "button" %}</button>
                     </div>
                     <div class="progress portal-upload-progress" data-file-progress hidden><div class="progress-bar" role="progressbar" style="width:0%" aria-valuemin="0" aria-valuemax="100"></div></div>
-                    <p class="form-text">{% for ext in up.extensions %}{{ ext|cut:"."|upper }}{% if not forloop.last %}, {% endif %}{% endfor %}, up to {{ up.max_bytes|filesizeformat }}{% if up.max_files > 1 %} each, at most {{ up.max_files }} files{% endif %}.</p>
+                    <p class="form-text">{% if up.max_files > 1 %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|file_size count count=up.max_files %}{{ formats }}, up to {{ size }} each, at most {{ count }} file.{% plural %}{{ formats }}, up to {{ size }} each, at most {{ count }} files.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|file_size %}{{ formats }}, up to {{ size }}.{% endblocktranslate %}{% endif %}</p>
                   </div>
                   {% endwith %}
                 {% endif %}
@@ -180,27 +181,27 @@
   </div>
 
   <div class="panel portal-copybox" data-copy-box hidden>
-    <div class="panel-head"><div class="panel-title">Answers that were not saved</div></div>
+    <div class="panel-head"><div class="panel-title">{% translate "Answers that were not saved" %}</div></div>
     <div class="panel-body">
-      <p class="muted">The form closed before these answers were saved. Copy them before you leave this page.</p>
+      <p class="muted">{% translate "The form closed before these answers were saved. Copy them before you leave this page." %}</p>
       <div data-copy-slot></div>
     </div>
   </div>
 
   <div class="portal-bar">
-    <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}Changes are saved as you go.{% else %}Read-only.{% endif %}</span>
+    <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}{% translate "Changes are saved as you go." %}{% else %}{% translate "Read-only." %}{% endif %}</span>
     <span class="portal-submitted muted" data-submitted-note></span>
-    {% if config.max_length %}<span class="portal-words portal-total{% if written_total > config.max_length %} is-out{% endif %}" data-total-count data-max="{{ config.max_length }}"><span data-chars>{{ written_total }}</span> of {{ config.max_length }} characters</span>{% endif %}
-    <label class="form-check form-switch portal-share" title="Share this hand-in with the other teams of the tournament">
+    {% if config.max_length %}<span class="portal-words portal-total{% if written_total > config.max_length %} is-out{% endif %}" data-total-count data-max="{{ config.max_length }}">{% blocktranslate trimmed with max=config.max_length %}<span data-chars>{{ written_total }}</span> of {{ max }} characters{% endblocktranslate %}</span>{% endif %}
+    <label class="form-check form-switch portal-share" title="{% translate "Share this hand-in with the other teams of the tournament" %}">
       <input class="form-check-input" type="checkbox" role="switch" data-share{% if document.public %} checked{% endif %}{% if tournament.is_archived %} disabled{% endif %}>
-      <span class="form-check-label">Share with other teams</span>
+      <span class="form-check-label">{% translate "Share with other teams" %}</span>
     </label>
     <span class="portal-share-note text-danger" data-share-note role="alert" hidden></span>
     {% if editable %}
-      <div class="portal-delay" data-autosave-delay>{% picklist "autosave_delay" autosave_choices selected=autosave_seconds single=True popover="Autosave" submit=False label="Autosave delay" id="autosave-delay" %}
+      <div class="portal-delay" data-autosave-delay>{% picklist "autosave_delay" autosave_choices selected=autosave_seconds single=True popover=_("Autosave") submit=False label=_("Autosave delay") id="autosave-delay" %}
       </div>
     {% endif %}
-    <button type="button" class="btn btn-primary portal-submit" data-submit-button{% if not editable %} disabled{% endif %}>Submit&hellip;</button>
+    <button type="button" class="btn btn-primary portal-submit" data-submit-button{% if not editable %} disabled{% endif %}>{% translate "Submit&hellip;" %}</button>
   </div>
 </div>
 

@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.utils.translation import gettext
 
 from core.models import Stage, StageEntry, StageRound
+from core.notifications.wording import KINDS
 from core.visibility import Visibility
 from rescue.models import RescueRun
 from rescue.rules.service import time_limits
@@ -41,6 +42,11 @@ def published_runs(rows):
     2026-11-03), so its runs are still gated by the stage's draft status. Soccer no longer reads
     it. The team calendar, the team's Coming up and the public pages all read this."""
     return rows.exclude(stage__status=Stage.Status.DRAFT)
+
+
+def category_name(label: str) -> str:
+    """An event category as a reader sees it: a built-in name translated, an organizer's as typed."""
+    return gettext(label) if label in KINDS else label
 
 
 @dataclass(frozen=True)
@@ -79,9 +85,9 @@ def team_schedule(team, *, public=False):
                 when=match.scheduled_start,
                 title=gettext("Soccer vs %(opponent)s")
                 % {"opponent": match.side_label_for_teams(opponent_side)},
-                venue=match.field.name if match.field else "Field to be confirmed",
+                venue=match.field.name if match.field else gettext("Field to be confirmed"),
                 stage=match.stage.name,
-                round=f"Match {match.sequence}",
+                round=gettext("Match %(number)s") % {"number": match.sequence},
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )
@@ -152,10 +158,10 @@ def _event_rows(team, *, public):
             TeamAppointment(
                 when=event.starts_at,
                 title=event.name,
-                venue=event.place_label or "Location to be confirmed",
-                stage=event.get_kind_display(),
+                venue=event.place_label or gettext("Location to be confirmed"),
+                stage=category_name(event.get_kind_display()),
                 round="",
-                status="Cancelled" if cancelled else "",
+                status=gettext("Cancelled") if cancelled else "",
                 finished=cancelled or event.ends_at < now,
                 kind="event",
             )
@@ -190,7 +196,6 @@ def _planned_rounds(team, *, public):
             )
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
-        label = f"Round {round_.index}"
         title = gettext("Soccer round %(number)s: opponent and field to be decided") % {
             "number": round_.index
         }
@@ -199,9 +204,10 @@ def _planned_rounds(team, *, public):
                 TeamAppointment(
                     when=None,
                     title=title,
-                    venue="To be decided",
+                    venue=gettext("To be decided"),
                     stage=round_.stage.name,
-                    round=f"{label} (not yet scheduled)",
+                    round=gettext("Round %(number)s (not yet scheduled)")
+                    % {"number": round_.index},
                     finished=False,
                     placed=False,
                 )
@@ -214,11 +220,14 @@ def _planned_rounds(team, *, public):
             TeamAppointment(
                 when=first,
                 title=title,
-                venue="To be decided",
+                venue=gettext("To be decided"),
                 stage=round_.stage.name,
-                round=(
-                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M %Z}"
-                ),
+                round=gettext("Round %(number)s · between %(start)s and %(end)s")
+                % {
+                    "number": round_.index,
+                    "start": f"{first.astimezone(tz):%H:%M}",
+                    "end": f"{last.astimezone(tz):%H:%M %Z}",
+                },
                 finished=public and last < timezone.now(),
                 ends=last,
                 key=f"round-{round_.pk}",

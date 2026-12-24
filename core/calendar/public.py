@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.template.loader import render_to_string
+from django.utils.translation import gettext
 
 from core.calendar.feed import FeedContext, minutes
 from core.calendar.page import (
@@ -31,7 +32,7 @@ from core.team_events.categories import categories_of
 from core.team_events.display import events_for_team, public_events
 from core.team_events.feed import scope_of, segments
 from core.team_events.service import event_league_ids
-from core.teams.schedule import published_runs, team_matches
+from core.teams.schedule import category_name, published_runs, team_matches
 from rescue.models import RescueRun
 from rescue.rules.service import time_limits
 from soccer.calendar.feed import group_label
@@ -117,7 +118,7 @@ def _match_item(match, ctx) -> dict | None:
     return {
         "id": match.pk,
         "kind": "match",
-        "code": match.code or f"Match {match.sequence}",
+        "code": match.code or gettext("Match %(number)s") % {"number": match.sequence},
         "league": match.stage.league_id,
         "stage": match.stage_id,
         "group": group,
@@ -146,7 +147,7 @@ def _run_item(run, ctx, limits) -> dict:
         "stage": run.stage_id,
         "group": f"{run.stage.league.abbrev} {run.stage.name}",
         "groupKey": f"run-s{run.stage_id}",
-        "home": run.team.name if run.team_id else "No team",
+        "home": run.team.name if run.team_id else gettext("No team"),
         "away": "",
         "homeTeam": run.team_id,
         "awayTeam": None,
@@ -168,7 +169,7 @@ def _event_item(event, ctx, cats, known) -> dict:
         "id": event.pk,
         "name": event.name,
         "kind": event.kind,
-        "kindLabel": first.label if first else event.kind,
+        "kindLabel": category_name(first.label) if first else event.kind,
         "colour": first.colour if first else "",
         "venue": event.is_venue,
         "scope": scope_of(event),

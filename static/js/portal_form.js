@@ -14,6 +14,7 @@
 (function (root) {
   "use strict";
 
+  if (typeof module !== "undefined" && module.exports) require("./i18n.js");
   const Autosave = typeof module !== "undefined" && module.exports ? require("./autosave.js") : root.Autosave;
   const sameValue = Autosave.sameValue;
 
@@ -40,9 +41,9 @@
   }
 
   function preview(value) {
-    if (Array.isArray(value)) return value.length + " selected";
+    if (Array.isArray(value)) return interpolate(gettext("%(n)s selected"), { n: value.length }, true);
     const text = plainText(value);
-    if (!text) return "(empty)";
+    if (!text) return gettext("(empty)");
     return text.length > 140 ? text.slice(0, 140) + "…" : text;
   }
 
@@ -102,14 +103,15 @@
         const text = doc.createElement("span");
         text.setAttribute("data-conflict-text", "");
         const theirs = options.describe ? options.describe(qid, data.current) : preview(data.current);
-        text.textContent = "Changed by someone else. Your save at " + format(data.saved_at) +
-          " replaced their answer (" + theirs + "). ";
+        text.textContent = interpolate(
+          gettext("Changed by someone else. Your save at %(time)s replaced their answer (%(answer)s)."),
+          { time: format(data.saved_at), answer: theirs }, true) + " ";
         note.appendChild(text);
-        note.appendChild(button("Use theirs", function () {
+        note.appendChild(button(gettext("Use theirs"), function () {
           note.hidden = true;
           options.useTheirs(qid, data.current);
         }));
-        note.appendChild(button("Keep mine", function () { note.hidden = true; }));
+        note.appendChild(button(gettext("Keep mine"), function () { note.hidden = true; }));
       },
       error: function (qid, message) {
         const note = open(qid, "alert-danger");
@@ -223,12 +225,13 @@
     }
 
     function onState(state) {
-      if (state === "saving") setStatus("saving", "Saving…");
-      else if (state === "pending") setStatus("pending", "Unsaved changes…");
-      else if (state === "failed") setStatus("failed", "⚠ Not saved. Check your connection; trying again shortly.");
-      else if (state === "auth") setStatus("failed", "⚠ Not saved: sign in again. Trying again shortly.");
-      else if (state === "rejected") setStatus("failed", "⚠ Not saved: fix the answer marked below.");
-      else setStatus("saved", lastSaved ? "✓ Saved " + lastSaved : "Changes are saved as you go.");
+      if (state === "saving") setStatus("saving", gettext("Saving…"));
+      else if (state === "pending") setStatus("pending", gettext("Unsaved changes…"));
+      else if (state === "failed") setStatus("failed", "⚠ " + gettext("Not saved. Check your connection; trying again shortly."));
+      else if (state === "auth") setStatus("failed", "⚠ " + gettext("Not saved: sign in again. Trying again shortly."));
+      else if (state === "rejected") setStatus("failed", "⚠ " + gettext("Not saved: fix the answer marked below."));
+      else if (lastSaved) setStatus("saved", "✓ " + interpolate(gettext("Saved %(time)s"), { time: lastSaved }, true));
+      else setStatus("saved", gettext("Changes are saved as you go."));
     }
 
     // Options are shown by their label, not their key.
@@ -249,7 +252,7 @@
       noteFor: function (qid) { return byId[qid] && byId[qid].querySelector("[data-note]"); },
       describe: function (qid, value) {
         const card = byId[qid];
-        if (value === null || value === undefined || value === "") return "(empty)";
+        if (value === null || value === undefined || value === "") return gettext("(empty)");
         if (card.dataset.type === "input" || card.dataset.type === "url") return preview(value);
         return optionLabels(card, value);
       },
@@ -264,7 +267,7 @@
       form.querySelectorAll("button[data-value], [data-widget=upload] button, .pl-clear, select, input:not([data-share])").forEach(function (el) { el.disabled = true; });
       form.querySelectorAll("textarea").forEach(function (area) { if (area._quill) area._quill.enable(false); });
       if (submitButton) submitButton.disabled = true;
-      setStatus("failed", "⚠ " + message + " Your unsaved text stays on screen so you can copy it.");
+      setStatus("failed", "⚠ " + message + " " + gettext("Your unsaved text stays on screen so you can copy it."));
     }
 
     const saver = Autosave.createAutosave({
@@ -305,7 +308,7 @@
       return items;
     }
 
-    let closeMessage = "This document is closed.";
+    let closeMessage = gettext("This document is closed.");
     const closer = createCloser({
       collect: unsavedAnswers,
       stop: function () { saver.stop(); },
@@ -318,7 +321,7 @@
         area.rows = 8;
         area.readOnly = true;
         area.value = text;
-        area.setAttribute("aria-label", "Answers that were not saved");
+        area.setAttribute("aria-label", gettext("Answers that were not saved"));
         box.querySelector("[data-copy-slot]").replaceChildren(area);
         box.hidden = false;
         box.scrollIntoView({ block: "center" });
@@ -415,7 +418,9 @@
       const picked = picker.querySelectorAll("input[name]:checked").length;
       inputs.forEach(function (i) { i.disabled = !i.checked && picked >= max; });
       const hint = picker.querySelector("[data-picker-hint]");
-      if (hint && inputs.length) hint.textContent = "Picked " + picked + " of " + max + ".";
+      if (hint && inputs.length) {
+        hint.textContent = interpolate(gettext("Picked %(n)s of %(max)s."), { n: picked, max: max }, true);
+      }
     }
     form.querySelectorAll("[data-widget=picker]").forEach(limitPicks);
     form.addEventListener("picklist:change", function (e) {
@@ -452,9 +457,9 @@
         if (e.target.type !== "radio") return; // the delay is a pick list
         delay = parseInt(e.target.value, 10);
         Autosave.postJson(form.dataset.settingUrl, { seconds: delay }).then(function (res) {
-          if (res.status < 200 || res.status >= 300) setStatus("failed", "⚠ Could not keep the autosave delay.");
+          if (res.status < 200 || res.status >= 300) setStatus("failed", "⚠ " + gettext("Could not keep the autosave delay."));
         }, function () {
-          setStatus("failed", "⚠ Could not keep the autosave delay.");
+          setStatus("failed", "⚠ " + gettext("Could not keep the autosave delay."));
         });
       });
     }

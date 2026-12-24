@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone, translation
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext, gettext_lazy
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -218,6 +219,11 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
         return redirect(self.url("tournament:notification_welcome"))
 
 
+def _is_one_click(request) -> bool:
+    """A mail program's RFC 8058 one-click opt-out, not a person on the page."""
+    return request.POST.get("List-Unsubscribe") == "One-Click"
+
+
 class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
     """POST only: the caller switches their own schedule emails on or off.
 
@@ -227,7 +233,8 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
 
     http_method_names = ["post"]
 
-    required_role = "a team contact, referee or staff member of this tournament"
+    # Part of the English sentence of the 403 page.
+    required_role = "a team contact, referee or staff member of this tournament"  # not translated
 
     def has_required_role(self, user, tournament) -> bool:
         return (
@@ -241,7 +248,7 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
     def post(self, request, *args, **kwargs):
         posted = (request.POST.get("email") or "").strip().lower()
         if posted and posted != request.user.email.lower():
-            raise PermissionDenied("You can only change your own notifications.")
+            raise PermissionDenied(gettext("You can only change your own notifications."))
         if request.POST.get("action") == "off":
             existing = NotificationOptIn.objects.filter(
                 tournament=self.tournament, email__iexact=request.user.email, channel="email"
@@ -290,7 +297,7 @@ class NotifyManageView(View):
         body = request.POST
         archived = optin.tournament.is_archived
         with audit_context(additional_data={"via": "manage_link"}):
-            if body.get("List-Unsubscribe") == "One-Click" or body.get("action") == "optout":
+            if _is_one_click(request) or body.get("action") == "optout":
                 optins.opt_out(optin)
             else:
                 reminders, changes = bool(body.get("reminders")), bool(body.get("changes"))
@@ -317,8 +324,8 @@ class NotifyManageView(View):
                         optin.source = NotificationOptIn.Source.SELF
                         optin.recorded_by = None
                     optin.save()
-        if body.get("List-Unsubscribe") == "One-Click":
-            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        if _is_one_click(request):
+            return HttpResponse("Unsubscribed.", content_type="text/plain")  # not translated
         optin.refresh_from_db()
         return render(
             request,
@@ -470,7 +477,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 
 # --- public follow ----------------------------------------------------------------------------
 
-FOLLOW_NEUTRAL = (
+FOLLOW_NEUTRAL = gettext_lazy(
     "If this address can receive e-mail, we have sent it a confirmation link. "
     "Following starts once you open it."
 )
@@ -505,7 +512,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         try:
             validate_email(email)
         except ValidationError:
-            messages.error(request, "Enter a valid email address.")
+            messages.error(request, gettext("Enter a valid email address."))
             return redirect(back)
         by_ip = is_ratelimited(
             request, group="follow-ip", key=client_ip, rate="10/h", increment=True
@@ -533,7 +540,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         """
         email = (request.user.email or "").strip().lower()
         if not email:
-            messages.error(request, "Your account has no email address.")
+            messages.error(request, gettext("Your account has no email address."))
             return
         stop = request.POST.get("action") == "stop"
         with transaction.atomic():
@@ -547,7 +554,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                     follow.unsubscribed_at = timezone.now()
                     follow.record("unsubscribed by signed-in account")
                     follow.save()
-                messages.info(request, f"You no longer get notifications for {team.name}.")
+                text = gettext("You no longer get notifications for %(team)s.")
+                messages.info(request, text % {"team": team.name})
                 return
             if follow is not None and follow.active:
                 return
@@ -560,7 +568,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             follow.save()
             if not was_reachable:
                 optins.forget_pending_for_address(self.tournament.pk, email)
-        messages.success(request, f"You get notifications for {team.name}.")
+        text = gettext("You get notifications for %(team)s.")
+        messages.success(request, text % {"team": team.name})
 
     def _queue_confirmation(self, team, email):
         import secrets
@@ -666,8 +675,8 @@ class NotifyFollowManageView(View):
             follow.unsubscribed_at = timezone.now()
             follow.record("unsubscribed")
             follow.save()
-        if request.POST.get("List-Unsubscribe") == "One-Click":
-            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        if _is_one_click(request):
+            return HttpResponse("Unsubscribed.", content_type="text/plain")  # not translated
         return render(request, self.template_name, {"follow": follow, "done": True})
 
 

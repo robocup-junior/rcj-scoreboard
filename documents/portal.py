@@ -18,6 +18,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
 from core.activity.audit import audit_context
@@ -38,9 +40,9 @@ _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
 
 #: The portal's tabs, in order: (key, label, url name).
 PORTAL_TABS = (
-    ("overview", "Overview", "portal:home"),
-    ("documents", "Submissions", "portal:documents"),
-    ("files", "Handouts", "portal:files"),
+    ("overview", _("Overview"), "portal:home"),
+    ("documents", _("Submissions"), "portal:documents"),
+    ("files", _("Handouts"), "portal:files"),
 )
 #: How many upcoming events the Overview shows.
 OVERVIEW_EVENTS = 5
@@ -91,12 +93,13 @@ def files_for_visitor(team, user):
 #: Status key -> (label, pill class, action) of a Submissions row. A document that can no longer
 #: be edited reads "View" instead of its action.
 _STATUS_ROWS = {
-    "missing": ("Missing", "mute", "Start"),
-    "draft": ("In progress", "accent", "Continue"),
-    "changed": ("Changes not submitted", "accent", "Continue"),
-    "submitted": ("Handed in", "ok", "Open"),
-    "late": ("Handed in late", "mute", "Open"),
+    "missing": (_("Missing"), "mute", pgettext_lazy("button", "Start")),
+    "draft": (_("In progress"), "accent", pgettext_lazy("button", "Continue")),
+    "changed": (_("Changes not submitted"), "accent", pgettext_lazy("button", "Continue")),
+    "submitted": (_("Handed in"), "ok", pgettext_lazy("button", "Open")),
+    "late": (_("Handed in late"), "mute", pgettext_lazy("button", "Open")),
 }
+_VIEW_ACTION = pgettext_lazy("button", "View")
 
 
 #: Status keys of a document that is still to do, and of one with a hand-in on record.
@@ -154,7 +157,7 @@ def document_rows(team):
                 "status": status,
                 "label": label,
                 "pill": pill,
-                "action": action if editable else "View",
+                "action": action if editable else _VIEW_ACTION,
                 "required": config.requirement == Document.Requirement.REQUIRED,
                 "deadline": deadline,
                 "overdue": overdue,
@@ -192,19 +195,28 @@ def can_view_as_team_cached(request, team, tournament=None) -> bool:
     return cache[team.league_id]
 
 
-# What the View as team banner's back link is called, by the view it leads to.
+# The page the View as team banner's back link leads to, by the view behind it; a key of
+# ``_BACK_LINKS``.
 _BACK_LABELS = (
-    ("documents:teams", "Team access"),
-    ("documents:", "Documents"),
-    ("cabinet:", "Cabinet"),
-    ("tournament:team_", "Teams"),
+    ("documents:teams", "Team access"),  # not translated
+    ("documents:", "Documents"),  # not translated
+    ("cabinet:", "Cabinet"),  # not translated
+    ("tournament:team_", "Teams"),  # not translated
 )
-_BACK_FALLBACK = "the team list"
+_BACK_FALLBACK = "the team list"  # not translated
+#: The whole link text for each: a language may need another form of the name in the sentence.
+_BACK_LINKS = {
+    "Team access": _("Back to Team access"),  # not translated (the key)
+    "Documents": _("Back to Documents"),  # not translated (the key)
+    "Cabinet": _("Back to Cabinet"),  # not translated (the key)
+    "Teams": _("Back to Teams"),  # not translated (the key)
+    _BACK_FALLBACK: _("Back to the team list"),
+}
 
 
 def back_label(url) -> str:
     """ "Teams", "Cabinet", "Team access" or "Documents" for the staff page ``url`` is, else "the
-    team list"."""
+    team list": always the English name, the key of the link's text in ``_BACK_LINKS``."""
     try:
         name = resolve(urlsplit(url).path).view_name
     except Resolver404:
@@ -254,7 +266,7 @@ class TeamPortalMixin:
             self.view_as_team = {
                 "team": self.team,
                 "back_url": back_url,
-                "back_label": back_label(back_url),
+                "back_text": _BACK_LINKS[back_label(back_url)],
                 "closed_since": None,
             }
         with audit_context(additional_data=audit_data):
@@ -390,7 +402,8 @@ class AutosaveSettingView(TeamPortalMixin, View):
                 seconds = json.loads(request.body or b"{}").get("seconds")
         if isinstance(seconds, bool) or seconds not in AUTOSAVE_CHOICES:
             choices = ", ".join(str(n) for n in AUTOSAVE_CHOICES)
-            return JsonResponse({"error": f"Choose {choices} seconds."}, status=400)
+            error = gettext("Choose %(choices)s seconds.") % {"choices": choices}
+            return JsonResponse({"error": error}, status=400)
         UserPreference.objects.update_or_create(
             user=request.user,
             tournament=None,
@@ -416,8 +429,10 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         if action in ("rotate", "revoke") and not is_host(request.user, self.tournament):
             messages.error(
                 request,
-                "Only the organizers can replace or turn off a team's calendar link, because "
-                "other people may be subscribed to it. Ask them if it has leaked.",
+                gettext(
+                    "Only the organizers can replace or turn off a team's calendar link, because "
+                    "other people may be subscribed to it. Ask them if it has leaked."
+                ),
             )
             return redirect(portal_url(self.team))
         message = links.apply_action(
@@ -429,7 +444,7 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
             language=request.POST.get("language", ""),
         )
         if message is None:
-            messages.error(request, "Choose what to do with the calendar link.")
+            messages.error(request, gettext("Choose what to do with the calendar link."))
         else:
             messages.success(request, message)
         return redirect(portal_url(self.team))

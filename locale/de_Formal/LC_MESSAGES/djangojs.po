@@ -8,6 +8,184 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 # same-as-parent
+#: static/js/autosave.js static/js/portal_submit.js static/js/portal_upload.js
+msgid "The tournament is archived."
+msgstr ""
+
+# same-as-parent
+#: static/js/autosave.js static/js/portal_form.js
+msgid "This document is closed."
+msgstr ""
+
+# same-as-parent
+#: static/js/autosave.js
+msgid "Could not save this answer."
+msgstr ""
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "The calendar could not be loaded. Reload the page to try again."
+msgstr ""
+"Der Kalender konnte nicht geladen werden. Laden Sie die Seite neu, um es "
+"noch einmal zu versuchen."
+
+# same-as-parent
+#: static/js/calendar_app.js
+msgid "Nothing is published yet."
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(start)s to %(end)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(name)s (cancelled)"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "a team"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "Whole tournament"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(n)s team"
+msgid_plural "%(n)s teams"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "TEAM"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "GROUP %(n)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "ALL"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "No location"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js static/js/calendar_grid.js
+msgid "Cancelled"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Run"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Match"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "%(n)s scheduled item"
+msgid_plural "%(n)s scheduled items"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "No scheduled items match this selection."
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Days"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Fields and rooms"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Leagues"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Calendar"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Time"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Date"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Location"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "League"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgctxt "calendar"
+msgid "Item"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Calendar items"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Location to be confirmed"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "For everyone"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "For %(audience)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Result: %(result)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js static/js/rcj.js
+msgctxt "button"
+msgid "Close"
+msgstr ""
+
+# same-as-parent
 #: static/js/card_notice.js
 msgid "Go to them"
 msgstr ""
@@ -258,6 +436,433 @@ msgid "%(count)s selected"
 msgstr ""
 
 # same-as-parent
+#: static/js/portal_form.js
+msgid "%(n)s selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "(empty)"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid ""
+"Changed by someone else. Your save at %(time)s replaced their answer "
+"(%(answer)s)."
+msgstr ""
+"Von jemand anderem geändert. Beim Speichern um %(time)s haben Sie die "
+"Antwort der anderen Person ersetzt (%(answer)s)."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Use theirs"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Keep mine"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js static/js/rcj.js
+msgid "Saving…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Unsaved changes…"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved. Check your connection; trying again shortly."
+msgstr ""
+"Nicht gespeichert. Prüfen Sie Ihre Verbindung; gleich folgt ein neuer "
+"Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: sign in again. Trying again shortly."
+msgstr ""
+"Nicht gespeichert: Melden Sie sich neu an. Gleich folgt ein neuer Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: fix the answer marked below."
+msgstr "Nicht gespeichert: Korrigieren Sie die unten markierte Antwort."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Saved %(time)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Changes are saved as you go."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Your unsaved text stays on screen so you can copy it."
+msgstr ""
+"Ihr nicht gespeicherter Text bleibt stehen, damit Sie ihn kopieren können."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Answers that were not saved"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Picked %(n)s of %(max)s."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Could not keep the autosave delay."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Share this hand-in with the other teams of the tournament"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "%(n)s minute left."
+msgid_plural "%(n)s minutes left."
+msgstr[0] ""
+msgstr[1] ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"After the deadline you can still submit, marked late, with a %(penalty)s "
+"penalty."
+msgstr ""
+"Nach der Frist können Sie noch abgeben. Die Abgabe wird als verspätet "
+"markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "After the deadline you can still submit, marked late."
+msgstr ""
+"Nach der Frist können Sie noch abgeben. Die Abgabe wird als verspätet "
+"markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Only submitted answers count: press Submit before %(deadline)s."
+msgstr ""
+"Nur abgegebene Antworten zählen: Klicken Sie vor %(deadline)s auf „Abgeben“."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Your submitted version counts; changes after the deadline are not kept."
+msgstr ""
+"Ihre abgegebene Fassung zählt; Änderungen nach der Frist werden nicht "
+"übernommen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can change it and submit again at any time."
+msgstr "Sie können sie jederzeit ändern und noch einmal abgeben."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline passed on %(deadline)s."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can still change it until %(deadline)s."
+msgstr "Sie können sie noch bis %(deadline)s ändern."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
+"late, with a %(penalty)s penalty."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Ihre Abgabe wird noch angenommen "
+"und als verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
+"late."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Ihre Abgabe wird noch angenommen "
+"und als verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still "
+"accepted, marked late, with a %(penalty)s penalty."
+msgstr ""
+"Sie können sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
+"angenommen und als verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still "
+"accepted, marked late."
+msgstr ""
+"Sie können sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
+"angenommen und als verspätet markiert."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Required answers are missing"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "%(n)s required question has no answer yet. Answer it, then submit."
+msgid_plural ""
+"%(n)s required questions have no answer yet. Answer them, then submit."
+msgstr[0] ""
+"%(n)s Pflichtfrage hat noch keine Antwort. Beantworten Sie sie und geben Sie"
+" dann ab."
+msgstr[1] ""
+"%(n)s Pflichtfragen haben noch keine Antwort. Beantworten Sie sie und geben "
+"Sie dann ab."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Keep editing"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes to %(name)s?"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit %(name)s?"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Reviewers see this version once you submit."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Your session ended, so nothing was changed. Sign in again, then try again; "
+"your answers on this page are kept."
+msgstr ""
+"Ihre Sitzung ist abgelaufen, deshalb wurde nichts geändert. Melden Sie sich "
+"neu an und versuchen Sie es noch einmal; Ihre Antworten auf dieser Seite "
+"bleiben erhalten."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s · changes not submitted"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted ✓"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline has passed. This document is now read-only."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline has passed."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline has passed. You can still submit, marked late, with a "
+"%(penalty)s penalty."
+msgstr ""
+"Die Frist ist abgelaufen. Sie können noch abgeben; die Abgabe wird als "
+"verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed. You can still submit, marked late."
+msgstr ""
+"Die Frist ist abgelaufen. Sie können noch abgeben; die Abgabe wird als "
+"verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Not changed: sign in again."
+msgstr "Nicht geändert: Melden Sie sich neu an."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Could not change sharing."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Could not change sharing: no connection."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Not submitted"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"A file or image is still uploading. Wait until it finishes, then submit."
+msgstr ""
+"Eine Datei oder ein Bild wird noch hochgeladen. Warten Sie, bis das fertig "
+"ist, und geben Sie dann ab."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Some answers are not saved yet. Check your connection and the answers marked"
+" below, then try again."
+msgstr ""
+"Einige Antworten sind noch nicht gespeichert. Prüfen Sie Ihre Verbindung und"
+" die unten markierten Antworten und versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not check your answers. Try again."
+msgstr ""
+"Ihre Antworten konnten nicht geprüft werden. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not submit. Try again."
+msgstr "Die Abgabe hat nicht geklappt. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Something went wrong. Your answers are kept; try again."
+msgstr ""
+"Etwas ist schiefgegangen. Ihre Antworten bleiben erhalten; versuchen Sie es "
+"noch einmal."
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s bytes"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s KB"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s MB"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Open %(name)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Replace"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Remove"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Remove %(name)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "This file type is not accepted. Choose a %(types)s file."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "This file is too large (%(size)s). The limit is %(limit)s."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then upload the file again."
+msgstr ""
+"Ihre Sitzung ist abgelaufen. Melden Sie sich neu an und laden Sie die Datei "
+"noch einmal hoch."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Try again."
+msgstr "Das Hochladen hat nicht geklappt. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Check your connection and try again."
+msgstr ""
+"Das Hochladen hat nicht geklappt. Prüfen Sie Ihre Verbindung und versuchen "
+"Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then remove the file again."
+msgstr ""
+"Ihre Sitzung ist abgelaufen. Melden Sie sich neu an und entfernen Sie die "
+"Datei noch einmal."
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "The file could not be removed."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The file could not be removed. Check your connection and try again."
+msgstr ""
+"Die Datei konnte nicht entfernt werden. Prüfen Sie Ihre Verbindung und "
+"versuchen Sie es noch einmal."
+
+# same-as-parent
 #: static/js/ranked_picker.js
 msgid "choice %(rank)s"
 msgstr ""
@@ -312,12 +917,6 @@ msgstr ""
 
 # same-as-parent
 #: static/js/rcj.js
-msgctxt "button"
-msgid "Close"
-msgstr ""
-
-# same-as-parent
-#: static/js/rcj.js
 msgid "OK"
 msgstr ""
 
@@ -327,12 +926,7 @@ msgid "That kept asking for confirmation. Nothing was changed."
 msgstr ""
 
 # same-as-parent
-#: static/js/rcj.js
-msgid "Saving…"
-msgstr ""
-
-# same-as-parent
-#: static/js/rcj.js
+#: static/js/rcj.js static/js/rich_text_editor.js
 msgctxt "button"
 msgid "Save"
 msgstr ""
@@ -365,4 +959,71 @@ msgstr ""
 #: static/js/rcj.js
 msgctxt "button"
 msgid "Cancel"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Tournament is archived; uploads are locked."
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Upload failed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Image upload failed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Insert image"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "bold"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "italic"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "list: ordered"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "list: bullet"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "link"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Visit URL:"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Enter link:"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Edit"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Remove"
 msgstr ""

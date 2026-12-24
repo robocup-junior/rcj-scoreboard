@@ -7,6 +7,8 @@
 (function (root) {
   "use strict";
 
+  if (typeof module !== "undefined" && module.exports) require("./i18n.js");
+
   function sameValue(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
   }
@@ -89,12 +91,12 @@
         } else if (res.status === 409 || res.status === 423) {
           stopped = true;
           q.dirty = false;
-          if (on.refused) on.refused(res.status === 423 ? "The tournament is archived." : (res.data && res.data.error) || "This document is closed.");
+          if (on.refused) on.refused(res.status === 423 ? gettext("The tournament is archived.") : (res.data && res.data.error) || gettext("This document is closed."));
         } else if (res.status === 400) {
           // The server read the answer and said no: the person has to change it.
           q.failure = "rejected";
           q.rejected = sent;
-          if (on.error) on.error(qid, (res.data && res.data.error) || "Could not save this answer.");
+          if (on.error) on.error(qid, (res.data && res.data.error) || gettext("Could not save this answer."));
         } else {
           // 5xx, or 401/403 (the session or CSRF token is gone) or a proxy's page: not about
           // the answer, so keep it and try again.

@@ -150,8 +150,8 @@
       });
     }).then(function (res) {
       if (!res.ok) return res.json().then(function (data) {
-        if (data.reason === "archived") throw new Error("Tournament is archived; uploads are locked.");
-        throw new Error(data.error || "Upload failed");
+        if (data.reason === "archived") throw new Error(gettext("Tournament is archived; uploads are locked."));
+        throw new Error(data.error || gettext("Upload failed"));
       });
       return res.json();
     }).then(function (data) {
@@ -167,7 +167,7 @@
         box.className = "alert alert-danger py-1 px-2 mt-1 mb-1 small";
         host.insertBefore(box, quill.container.nextSibling);
       }
-      box.textContent = err.message || "Image upload failed.";
+      box.textContent = err.message || gettext("Image upload failed.");
     }).finally(function () {
       var left = (Number(host.dataset.imageUploads) || 1) - 1;
       host.dataset.imageUploads = String(left);
@@ -191,8 +191,8 @@
     });
     var imageButton = toolbar.container.querySelector("button.ql-image");
     if (imageButton) {
-      imageButton.setAttribute("aria-label", "Insert image");
-      imageButton.title = "Insert image";
+      imageButton.setAttribute("aria-label", gettext("Insert image"));
+      imageButton.title = gettext("Insert image");
     }
     quill.root.addEventListener("paste", function (e) {
       var items = (e.clipboardData || {}).items || [];
@@ -215,6 +215,42 @@
         }
       }
     });
+  }
+
+  // Quill names its buttons in English; the light toolbar's names follow the page's language.
+  function translateToolbar(toolbar) {
+    var names = {
+      "bold": gettext("bold"),
+      "italic": gettext("italic"),
+      "list: ordered": gettext("list: ordered"),
+      "list: bullet": gettext("list: bullet"),
+      "link": gettext("link"),
+    };
+    toolbar.container.querySelectorAll("button[aria-label]").forEach(function (button) {
+      var name = names[button.getAttribute("aria-label")];
+      if (name) button.setAttribute("aria-label", name);
+    });
+  }
+
+  // The words of Quill's link box are `content` in quill.snow.min.css: on a page in another
+  // language the same selectors, later in the page, replace them.
+  function translateLinkBox() {
+    var tooltip = ".ql-snow .ql-tooltip";
+    var css = [
+      [tooltip + "::before", "Visit URL:", gettext("Visit URL:")], // not translated
+      [tooltip + "[data-mode=link]::before", "Enter link:", gettext("Enter link:")], // not translated
+      [tooltip + " a.ql-action::after", "Edit", pgettext("button", "Edit")], // not translated
+      [tooltip + " a.ql-remove::before", "Remove", pgettext("button", "Remove")], // not translated
+      [tooltip + ".ql-editing a.ql-action::after", "Save", pgettext("button", "Save")], // not translated
+    ].filter(function (rule) {
+      return rule[1] !== rule[2];
+    }).map(function (rule) {
+      return rule[0] + "{content:" + JSON.stringify(rule[2]) + "}";
+    }).join("\n");
+    if (!css) return;
+    var style = document.createElement("style");
+    style.textContent = css;
+    document.head.appendChild(style);
   }
 
   function initOne(textarea) {
@@ -241,6 +277,8 @@
       modules: { toolbar: toolbarOptions },
     });
 
+    translateToolbar(quill.getModule("toolbar"));
+
     if (textarea.value) quill.clipboard.dangerouslyPasteHTML(textarea.value);
     // Other page scripts (the mail screen's template picker) set the text through this.
     textarea._quill = quill;
@@ -256,7 +294,7 @@
       group.className = "ql-formats";
       var attach = document.createElement("button");
       attach.type = "button";
-      attach.textContent = "Attach file";
+      attach.textContent = "Attach file"; // not translated
       attach.className = "ql-attach-file";
       attach.style.width = "auto";
       group.appendChild(attach);
@@ -278,7 +316,9 @@
   }
 
   function init() {
-    document.querySelectorAll("textarea[data-rich-text]").forEach(initOne);
+    var editors = document.querySelectorAll("textarea[data-rich-text]");
+    if (editors.length) translateLinkBox();
+    editors.forEach(initOne);
   }
 
   if (document.readyState === "loading") {

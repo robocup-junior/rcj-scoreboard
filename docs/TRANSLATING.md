@@ -51,6 +51,10 @@ texts (context `consent`) are shown in English until that line is gone.
 Mark its texts, then add its view, template, Python and script files to `core/i18n/pages.py`.
 Pages that are not listed there are shown in English as a whole, dates included.
 
+A view in `FOLLOW_BROWSER` opens in the browser's language until the visitor chooses one. Put views
+there that people mostly read. Pages whose form is an application, such as the sign-up, only offer
+the browser's language.
+
 ## When you add a language
 
 1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.

@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.utils import timezone
 from django.utils.html import strip_tags
+from django.utils.translation import gettext, ngettext
 
 from core.richtext import sanitize_answer_html
 from documents.blocks import choice_options
@@ -55,17 +56,20 @@ def _clean_answer(config, team, question, value):
         if isinstance(value, str):
             value = [value]
         if not isinstance(value, list) or not all(isinstance(k, str) for k in value):
-            raise AnswerRejected("Select a valid option.")
+            raise AnswerRejected(gettext("Select a valid option."))
         picked = list(dict.fromkeys(k for k in value if k))
         if not picked:
             return None
         valid = {o["key"] for o in choice_options(question, team)}
         limit = question.get("max_choices") or 1
         if any(k not in valid for k in picked):
-            raise AnswerRejected("Select a valid option.")
+            raise AnswerRejected(gettext("Select a valid option."))
         if len(picked) > limit:
             raise AnswerRejected(
-                "Pick one." if limit == 1 else f"Pick at most {limit} (you picked {len(picked)})."
+                gettext("Pick one.")
+                if limit == 1
+                else gettext("Pick at most %(limit)s (you picked %(picked)s).")
+                % {"limit": limit, "picked": len(picked)}
             )
         return picked
 
@@ -84,21 +88,28 @@ def _clean_answer(config, team, question, value):
 
     max_len = question.get("max_length")
     if max_len and visible_length > max_len:
-        raise AnswerRejected(f"Maximum length is {max_len} characters.")
+        raise AnswerRejected(
+            gettext("Maximum length is %(limit)s characters.") % {"limit": max_len}
+        )
     if qtype == "url":
         try:
             URLValidator(schemes=["http", "https"])(raw)
         except ValidationError:
-            raise AnswerRejected("Enter a full link starting with http:// or https://.") from None
+            raise AnswerRejected(
+                gettext("Enter a full link starting with http:// or https://.")
+            ) from None
     elif qtype == "scale":
         scale = question.get("scale") or {}
         least, most = scale.get("least"), scale.get("most")
         try:
             numeric = int(raw)
         except ValueError:
-            raise AnswerRejected("Answer must be a whole number.") from None
+            raise AnswerRejected(gettext("Answer must be a whole number.")) from None
         if least is not None and most is not None and not (least <= numeric <= most):
-            raise AnswerRejected(f"Answer must be between {least} and {most}.")
+            raise AnswerRejected(
+                gettext("Answer must be between %(least)s and %(most)s.")
+                % {"least": least, "most": most}
+            )
         return numeric
     return raw
 
@@ -127,8 +138,11 @@ def _check_total(config, before, after):
     total = written_length(config, after)
     if total > limit and total > written_length(config, before):
         raise AnswerRejected(
-            f"The whole document may have at most {limit} characters; "
-            f"with this answer it would have {total}."
+            gettext(
+                "The whole document may have at most %(limit)s characters; "
+                "with this answer it would have %(total)s."
+            )
+            % {"limit": limit, "total": total}
         )
 
 
@@ -151,9 +165,9 @@ def save_answer(submission, question_id, value, *, base_revision=None):
     config = submission.document
     question = _find_question(config, question_id)
     if question is None:
-        raise AnswerRejected("Unknown question.")
+        raise AnswerRejected(gettext("Unknown question."))
     if question["type"] == "file":
-        raise AnswerRejected("Upload a file for this question.")
+        raise AnswerRejected(gettext("Upload a file for this question."))
     stored = _clean_answer(config, submission.team, question, value)
 
     now = timezone.now()
@@ -180,7 +194,7 @@ def save_answer(submission, question_id, value, *, base_revision=None):
 def _file_question(config, question_id):
     question = _find_question(config, question_id)
     if question is None or question["type"] != "file":
-        raise AnswerRejected("Unknown question.")
+        raise AnswerRejected(gettext("Unknown question."))
     return question
 
 
@@ -198,14 +212,21 @@ def upload_answer_file(submission, question_id, upload):
     question = _file_question(submission.document, question_id)
     form = DocumentFileUploadForm(files={"file": upload}, question=question)
     if not form.is_valid():
-        raise AnswerRejected(" ".join(form.errors.get("file", ["Invalid file."])))
+        raise AnswerRejected(" ".join(form.errors.get("file", [gettext("Invalid file.")])))
     upload.seek(0)
     kept = SubmissionFile.objects.filter(submission=submission, question_id=question_id)
     max_files = question.get("max_files") or 1
     if max_files == 1:
         kept.delete()
     elif kept.count() >= max_files:
-        raise AnswerRejected(f"This question takes at most {max_files} files; remove one first.")
+        raise AnswerRejected(
+            ngettext(
+                "This question takes at most %(count)s file; remove one first.",
+                "This question takes at most %(count)s files; remove one first.",
+                max_files,
+            )
+            % {"count": max_files}
+        )
     stored = SubmissionFile.objects.create(
         submission=submission, question_id=question_id, file=upload, original_name=upload.name
     )
@@ -284,12 +305,15 @@ def submit(submission, user, *, share=None):
             submission.save(update_fields=fields)
         return SubmitResult([], submission.submitted_at, current.late, current)
     if not _answered_ids(submission):
-        raise AnswerRejected("Nothing to submit yet: answer at least one question.")
+        raise AnswerRejected(gettext("Nothing to submit yet: answer at least one question."))
     total = written_length(config, submission.answers)
     if config.max_length and total > config.max_length:
         raise AnswerRejected(
-            f"Shorten your written answers: the whole document may have at most "
-            f"{config.max_length} characters, it has {total}."
+            gettext(
+                "Shorten your written answers: the whole document may have at most "
+                "%(limit)s characters, it has %(total)s."
+            )
+            % {"limit": config.max_length, "total": total}
         )
     late = submission.is_late(config, at=now)
     if late:

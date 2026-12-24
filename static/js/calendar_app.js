@@ -60,12 +60,12 @@
     const text = bold ? h('b', {}, m.code) : m.code;
     if (!m.url) return text;
     const next = '?next=' + encodeURIComponent(location.pathname + location.search);
-    return h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text);
+    return h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text); // not translated
   }
   function trayItem(m) {
     // A match here selects like a card (its panel then offers Schedule automatically).
     const key = m.kind === 'match' ? mkey(m) : null;
-    const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
+    const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' }, // not translated
       ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', trayCode(m, false)] : [trayCode(m, true), ' ', m.home + ' - ' + m.away]));
     if (key) wireItem(el, key, null, false);
     el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
@@ -75,19 +75,19 @@
 
   /* ---- filters, toggles, list view ---- */
   function renderChips() {
-    $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all');
+    $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all'); // not translated
     const lc = $('[data-league-summary]');
     if (lc) {
       const shown = C.D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
-      lc.textContent = 'Leagues: ' + (shown.length === C.D.leagues.length ? 'all'
-        : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + C.D.leagues.length);
+      lc.textContent = 'Leagues: ' + (shown.length === C.D.leagues.length ? 'all' // not translated
+        : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + C.D.leagues.length); // not translated
     }
     const rc = $('[data-round-summary]');
-    if (rc) rc.textContent = 'Rounds: ' + (S.rounds.size ? S.rounds.size + ' picked' : 'all');
+    if (rc) rc.textContent = 'Rounds: ' + (S.rounds.size ? S.rounds.size + ' picked' : 'all'); // not translated
     const fc = $('[data-field-type-summary]');
     if (fc) {
       const names = C.D.fieldTypes.filter((t) => S.fieldTypes.has(t.code)).map((t) => t.name);
-      fc.textContent = 'Field types: ' + (!names.length ? 'all' : names.length <= 2 ? names.join(', ') : names.length + ' of ' + C.D.fieldTypes.length);
+      fc.textContent = 'Field types: ' + (!names.length ? 'all' : names.length <= 2 ? names.join(', ') : names.length + ' of ' + C.D.fieldTypes.length); // not translated
     }
     $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.rounds.size || S.pub.size || S.fieldTypes.size);
     $$('[data-pub-chip]').forEach((b) => b.setAttribute('aria-pressed', S.pub.has(b.dataset.pubChip) ? 'true' : 'false'));
@@ -136,10 +136,10 @@
     const es = realEvents().filter((e) => eventState(e) !== 'hide').length;
     if (VENUE) {
       const n = sliceTables().length;
-      $('[data-count]').textContent = n + ' location' + (n === 1 ? '' : 's') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
+      $('[data-count]').textContent = n + ' location' + (n === 1 ? '' : 's') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown'; // not translated
       return;
     }
-    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
+    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown'; // not translated
   }
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {
@@ -260,7 +260,7 @@
       el.style.width = ''; el.style.height = '';
       save({ w: null, h: null }); last = '|';
       if (S.view === 'calendar') renderGrid();
-      toast('Grid size reset to the default', 'ok');
+      toast('Grid size reset to the default', 'ok'); // not translated
     });
   }
   /* The placed matches and runs of the selection that may be taken off the calendar. */
@@ -462,7 +462,7 @@
     const open = (on) => { menu.hidden = !on; go.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { const f = $('[role="menuitem"]:not([disabled])', menu); if (f) f.focus(); } };
     const sync = () => {
       const n = picked().length;
-      go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
+      go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE')); // not translated
       $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
       pending.disabled = !pendingKeys().length;
       // The placeholder settings only matter while a selected match still has an open side.
@@ -491,7 +491,7 @@
     const warning = (action) => {
       const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (action === 'unpublish' && live.length) {
-        return `Unpublish ${names(live)}? Teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+        return `Unpublish ${names(live)}? Teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`; // not translated
       }
       return '';
     };
@@ -500,7 +500,7 @@
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
-      const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
+      const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them'; // not translated
       if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
@@ -511,26 +511,26 @@
       try {
         const q = await fetch(C.D.urls.publishPreview + '?items=' + sel.map((x) => x.key).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         const r = { status: q.status, json: await q.json().catch(() => ({})) };
-        if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; }
+        if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; } // not translated
         info = r.json;
-      } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
-      if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
+      } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; } // not translated
+      if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; } // not translated
       // PB-01: an item without a location is a warning, never a refusal.
       const noPlace = info.items.map((i) => i.no_location).filter(Boolean);
-      if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return;
+      if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return; // not translated
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
-      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
+      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items'); // not translated
       $('[data-pub-warning]').hidden = !urgent.length;
       // A match is named with its matchup as the public will see it once published (PB-018).
       const named = (i) => i.code + (i.public ? ' (' + i.public + ')' : '');
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
-        named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
+        named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.'))); // not translated
       $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, named(i) + ' ' + i.what + '.')));
       $('[data-pub-note]').textContent = urgent.length
-        ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
-        : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
-      if (info.notify) $('[data-pub-note]').textContent += ' This notifies about ' + info.notify.addresses + ' address' + (info.notify.addresses === 1 ? '' : 'es') + ' (' + info.notify.teams + ' team' + (info.notify.teams === 1 ? '' : 's') + (info.notify.staff ? ', ' + info.notify.staff + ' running ' + (info.notify.staff === 1 ? 'it' : 'them') : '') + ').';
+        ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.' // not translated
+        : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.'; // not translated
+      if (info.notify) $('[data-pub-note]').textContent += ' This notifies about ' + info.notify.addresses + ' address' + (info.notify.addresses === 1 ? '' : 'es') + ' (' + info.notify.teams + ' team' + (info.notify.teams === 1 ? '' : 's') + (info.notify.staff ? ', ' + info.notify.staff + ' running ' + (info.notify.staff === 1 ? 'it' : 'them') : '') + ').'; // not translated
       drawPublishSlice(urgent.length ? urgent : info.items.slice(0, 1), $('[data-pub-slice]'));
       const close = (notice) => { dlg.close(); if (notice) run('publish', sel, notice); };
       $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
@@ -550,16 +550,16 @@
       const hotIds = new Set(ms.map((m) => m.id));
       const span = Math.max(to - from, 60);
       for (const t of tables) {
-        const row = h('div', { class: 'cal2-pubrow' }, h('span', { class: 'cal2-pubname' }, (C.TBL[t] && C.TBL[t].name) || 'Field'));
-        const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this field from ' + hhmm(from) + ' to ' + hhmm(to) });
+        const row = h('div', { class: 'cal2-pubrow' }, h('span', { class: 'cal2-pubname' }, (C.TBL[t] && C.TBL[t].name) || 'Field')); // not translated
+        const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this field from ' + hhmm(from) + ' to ' + hhmm(to) }); // not translated
         for (const m of Object.values(C.MATCH)) {
           if (m.table !== t || m.day !== day || m.start + m.dur <= from || m.start >= to) continue;
-          track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start),
+          track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start), // not translated
             style: 'left:' + ((m.start - from) / span * 100) + '%;width:' + (m.dur / span * 100) + '%' }, m.code.split(':').pop()));
         }
         row.append(track); box.append(row);
       }
-      box.append(h('div', { class: 'cal2-small cal2-muted' }, hhmm(from) + ' to ' + hhmm(to) + ', the highlighted matches are the ones being published.'));
+      box.append(h('div', { class: 'cal2-small cal2-muted' }, hhmm(from) + ' to ' + hhmm(to) + ', the highlighted matches are the ones being published.')); // not translated
     }
     const run = async (action, selected, notice) => {
       const items = selected.map((s) => ({ kind: s.kind, id: s.id }));
@@ -567,11 +567,11 @@
       go.disabled = true;
       try {
         const r = await post(C.D.urls.publish, Object.assign({ verb: action, items, tokens: Object.fromEntries(selected.map((s) => [s.key, s.item.token])) }, notice ? { notice } : {}));
-        if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
-        else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
+        if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); } // not translated
+        else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); // not translated
       } catch (err) {
         // A dropped connection must not leave the button dead.
-        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+        toast('Could not reach the server. Nothing was changed; try again.', 'bad'); // not translated
       } finally {
         go.disabled = false; // sync() never enables it: it only sets the label and the menu
         sync();
@@ -613,7 +613,7 @@
       const day = m.day && (C.D.days.find((d) => d.date === m.day) || { full: m.day }).full;
       $('[data-mp-where]', box).textContent = m.day
         ? day + ', ' + hhmm(m.start) + '–' + hhmm(m.start + m.dur) + ' · ' + fieldName(m.table)
-        : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
+        : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.'; // not translated
       pickSet('[data-mp-importance]', m.importance);
       auto.hidden = !m.auto;
       // Its stored length; empty follows the league's slot (shown as the placeholder). A match
@@ -632,7 +632,7 @@
       if (!m || !m.day) return;
       const raw = length.value.trim(), minutes = Number(raw);
       if (raw && (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440 || minutes % 5)) {
-        toast('Give the length in 5-minute steps, for example 40 or 60.', 'bad');
+        toast('Give the length in 5-minute steps, for example 40 or 60.', 'bad'); // not translated
         length.value = m.ownLength ? m.dur : '';
         return;
       }
@@ -648,23 +648,23 @@
       try {
         const r = await post(C.D.urls.resolve, { match: asked.id, version: asked.version, confirm: confirm ? { kinds: confirm.kinds, strong: confirm.strong } : {} });
         const j = r.json;
-        if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; }
+        if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; } // not translated
         if (r.status === 409 && j.needs_confirm) {
           // The selection moved on while it asked: the question no longer fits what the panel shows.
           if (!shown || shown.id !== asked.id || shown.version !== asked.version) return;
           pending = { ...asked, kinds: j.kinds || [], strong: !!j.strong };
           notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
           anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
-          $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
+          $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation'; // not translated
           $('[data-mp-lines]', box).replaceChildren(...(j.warnings || []).map((t) => h('li', {}, t)));
           notice.hidden = false; anyway.focus();
           return;
         }
         if (r.status === 423 || j.reason === 'archived') { toast(ARCHIVED, 'bad'); await reload(); return; }
-        toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+        toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad'); // not translated
         if (j.stale) await reload();
       } catch (err) {
-        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+        toast('Could not reach the server. Nothing was changed; try again.', 'bad'); // not translated
       } finally { auto.disabled = false; }
     }
     auto.addEventListener('click', () => schedule());
@@ -703,8 +703,8 @@
     reload(new URLSearchParams()).then((ok) => {
       $('[data-export-open]').disabled = !ok;
       const note = $('[data-ro-note]');
-      note.textContent = ok === false ? 'The calendar could not be loaded. Reload the page to try again.'
-        : !C.D.matches.length && !C.D.events.length ? 'Nothing is published yet.' : '';
+      note.textContent = ok === false ? gettext('The calendar could not be loaded. Reload the page to try again.')
+        : !C.D.matches.length && !C.D.events.length ? gettext('Nothing is published yet.') : '';
       note.hidden = !note.textContent;
     });
   } else if (!(REVIEW && review(REVIEW.focus))) {
