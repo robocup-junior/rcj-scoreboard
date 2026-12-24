@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{# Rendered by Django on CSRF failure; usually a dropped Secure cookie, not a form bug. #}
+{# Rendered by core.views.errors.csrf_failure; usually a dropped Secure cookie, not a form bug. #}
 
-{% block title %}Security Check Failed · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Security check failed" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <span class="cur">Security check failed</span>
+  <span class="cur">{% translate "Security check failed" %}</span>
 {% endblock %}
 
 {% block content %}
@@ -13,26 +14,27 @@
   <div style="max-width:460px;margin:48px auto 0">
     <div class="main-head" style="padding-left:0;padding-right:0">
       <div>
-        <div class="eyebrow">something went wrong</div>
-        <h1>Security check failed</h1>
+        <div class="eyebrow">{% translate "something went wrong" %}</div>
+        <h1>{% translate "Security check failed" %}</h1>
         <div class="sub">
+          {% blocktranslate trimmed %}
           Your browser didn’t send the security cookie this page needs, so
-          the request was blocked. This usually isn’t your fault — it happens
+          the request was blocked. This usually isn’t your fault: it happens
           when the cookie couldn’t be stored.
+          {% endblocktranslate %}
         </div>
       </div>
     </div>
 
     <div class="panel" style="margin-left:0;margin-right:0">
       <div class="panel-body">
-        <p style="margin-top:0">Try, in order:</p>
+        <p style="margin-top:0">{% translate "Try, in order:" %}</p>
         <ul style="margin:0 0 16px 18px;padding:0">
-          <li>Make sure the address bar shows <strong>https://</strong>
-              (not http://), then reload.</li>
-          <li>Check that cookies are enabled for this site.</li>
-          <li>Go back, reload the previous page, and submit the form again.</li>
+          <li>{% blocktranslate trimmed %}Make sure the address bar shows <strong>https://</strong> (not http://), then reload.{% endblocktranslate %}</li>
+          <li>{% translate "Check that cookies are enabled for this site." %}</li>
+          <li>{% translate "Go back, reload the previous page, and submit the form again." %}</li>
         </ul>
-        <a class="btn btn-primary w-100" href="{{ request.path }}">Reload this page</a>
+        <a class="btn btn-primary w-100" href="{{ request.path }}">{% translate "Reload this page" %}</a>
       </div>
     </div>
   </div>

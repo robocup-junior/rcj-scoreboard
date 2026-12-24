@@ -16,6 +16,7 @@
 - **Languages** The sign-in mail comes in your language, and so does the line under an answer to an enquiry.
 - **Languages** German comes in two forms: "Deutsch (Du)" and "Deutsch (Sie)". Where an organizer wrote a text in only one of them, readers of the other get that one.
 - **Languages** The team portal, a team's schedule, the contact form and the pages behind schedule mails can be read in German. They open in your browser's language until you choose one. Exported files keep their English column names.
+- **Languages** Home, a tournament's public page and the "page not found" page open in German when your browser is set to German. For organizers the tournament page stays in English for now.
 
 ## 2026-12-14
 

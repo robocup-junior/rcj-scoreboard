@@ -1,10 +1,10 @@
-<!doctype html>
-<html lang="en">
+{% load i18n %}{% get_current_language as language %}<!doctype html>
+<html lang="{{ language }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.ico">
-<title>Page not found &middot; RCJ Scoreboard</title>
+<title>{% translate "Page not found" %} &middot; RCJ Scoreboard</title>
 {# Plain HTML on purpose: the same look as 500.html, and nothing that can fail while rendering. #}
 <style>
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -24,10 +24,10 @@
 </head>
 <body>
 <main>
-  <div class="eyebrow">404 &middot; not found</div>
-  <h1>Page not found</h1>
-  <p>There is no page at this address. The link may be old, or the tournament or item it pointed to may have been removed.</p>
-  <a class="btn" href="/">Back to the home page</a>
+  <div class="eyebrow">404 &middot; {% translate "not found" %}</div>
+  <h1>{% translate "Page not found" %}</h1>
+  <p>{% translate "There is no page at this address. The link may be old, or the tournament or item it pointed to may have been removed." %}</p>
+  <a class="btn" href="/">{% translate "Back to the home page" %}</a>
 </main>
 </body>
 </html>

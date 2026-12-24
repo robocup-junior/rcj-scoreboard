@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load i18n static %}
 {% comment %}
   The tournament dashboard. Two pages in one view (core.views.tournament.TournamentDashboardView):
   committee and hosts get the workspace (_dashboard_staff.html: one column, the tournament's facts
@@ -13,32 +13,33 @@
   <section class="pub-hero" aria-labelledby="hero-title" data-hero>
     <div class="pub-hero-meta">
       <span class="pill big {{ hero_status.0 }}">{{ hero_status.1 }}</span>
-      {% if tournament.is_archived %}<span class="pill big mute">Archived</span>{% endif %}
-      {% if not tournament.is_public %}<span class="pill big mute" title="Visible only to the people linked to it">&#128274; private</span>{% endif %}
+      {% if tournament.is_archived %}<span class="pill big mute">{% translate "Archived" %}</span>{% endif %}
+      {% if not tournament.is_public %}<span class="pill big mute" title="{% translate "Visible only to the people linked to it" %}">&#128274; {% translate "private" context "tournament" %}</span>{% endif %}
     </div>
     <h1 id="hero-title">{{ tournament.name }}</h1>
     <div class="pub-hero-facts">
       <span><span aria-hidden="true">&#128197;</span> {{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
       <span><span aria-hidden="true">&#127757;</span> {{ tournament.get_region_display }}</span>
-      {% if team_total %}<span><span aria-hidden="true">&#9673;</span> {{ team_total }} team{{ team_total|pluralize }}</span>{% endif %}
+      {% if team_total %}<span><span aria-hidden="true">&#9673;</span> {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %}</span>{% endif %}
     </div>
     {% if sport_chips %}
       <div class="pub-hero-chips">
-        {% for sport, count in sport_chips %}<span class="pub-chip"><span aria-hidden="true">{{ sport.icon }}</span> {{ sport.label }} · {{ count }} league{{ count|pluralize }}</span>{% endfor %}
+        {% for sport, count in sport_chips %}<span class="pub-chip"><span aria-hidden="true">{{ sport.icon }}</span> {{ sport.label }} · {% blocktranslate trimmed count count=count %}{{ count }} league{% plural %}{{ count }} leagues{% endblocktranslate %}</span>{% endfor %}
       </div>
     {% endif %}
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
   </section>
 {% else %}
+  {# The workspace is in English until the organizer pages are translated (TournamentDashboardView). #}
   <div class="main-head">
     <div>
-      <div class="eyebrow">tournament · {{ tournament.slug }}</div>
+      <div class="eyebrow">{% translate "tournament" context "above the page heading" %} · {{ tournament.slug }}</div>
       <h1>{{ tournament.name }}</h1>
       <div class="sub">
-        {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
-        {% if tournament.is_archived %}<span class="pill mute">archived</span>{% endif %}
+        {% if tournament.is_public %}<span class="pill ok">{% translate "public" context "tournament" %}</span>{% else %}<span class="pill mute">{% translate "private" context "tournament" %}</span>{% endif %}
+        {% if tournament.is_archived %}<span class="pill mute">{% translate "archived" %}</span>{% endif %}
         <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
-        · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ leagues|length }} league{{ leagues|length|pluralize }}
+        · {{ tournament.get_region_display }} · {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %} · {% blocktranslate trimmed count count=leagues|length %}{{ count }} league{% plural %}{{ count }} leagues{% endblocktranslate %}
       </div>
     </div>
   </div>

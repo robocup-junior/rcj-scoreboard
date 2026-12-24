@@ -78,6 +78,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "rcj_scoreboard.urls"
+CSRF_FAILURE_VIEW = "core.views.errors.csrf_failure"
 
 TEMPLATES = [
     {

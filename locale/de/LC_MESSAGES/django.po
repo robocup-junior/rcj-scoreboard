@@ -100,6 +100,31 @@ msgid "No team"
 msgstr "Kein Team"
 
 # agent-translated
+#: core/calendar/ready_displays.py
+msgid "Next matches"
+msgstr "Nächste Spiele"
+
+# agent-translated
+#: core/calendar/ready_displays.py
+msgid "Room doors"
+msgstr "Raumtüren"
+
+# agent-translated
+#: core/calendar/ready_displays.py
+msgid "All Soccer leagues"
+msgstr "Alle Soccer-Ligen"
+
+# agent-translated
+#: core/calendar/ready_displays.py
+msgid "Its interviews, now and next"
+msgstr "Die Interviews im Raum, jetzt und als Nächstes"
+
+# agent-translated
+#: core/calendar/ready_displays.py templates/tournament/_dashboard_public.html
+msgid "Displays"
+msgstr "Anzeigen"
+
+# agent-translated
 #: core/enquiries/forms.py
 msgid "Choose the league."
 msgstr "Wähl die Liga aus."
@@ -689,6 +714,7 @@ msgstr "Schiedsrichter*in"
 # agent-translated
 #: core/ical/views.py templates/_sidebar.html
 #: templates/people/volunteer_form.html
+#: templates/tournament/_dashboard_public.html
 msgid "My schedule"
 msgstr "Mein Zeitplan"
 
@@ -2042,6 +2068,38 @@ msgid "Too many sign-in requests. Please try again later."
 msgstr "Zu viele Anmeldeversuche. Bitte versuch es später noch einmal."
 
 # agent-translated
+#: core/views/errors.py
+msgid "To get access, ask a site admin."
+msgstr "Wenn Du Zugriff brauchst, frag einen Site-Admin."
+
+# agent-translated
+#: core/views/errors.py
+msgid "To get access, ask a site admin to make your account a region admin."
+msgstr ""
+"Wenn Du Zugriff brauchst, bitte einen Site-Admin, Dein Konto zum Region-"
+"Admin zu machen."
+
+# agent-translated
+#: core/views/errors.py
+msgid ""
+"To get access, ask an organizer of the tournament or your region admin to "
+"give your account the role it needs. Site admins can grant any role."
+msgstr ""
+"Wenn Du Zugriff brauchst, bitte das Organisationsteam des Turniers oder "
+"Deinen Region-Admin, Deinem Konto die nötige Rolle zu geben. Site-Admins "
+"können jede Rolle vergeben."
+
+# agent-translated
+#: core/views/errors.py
+msgid "Back to the tournament"
+msgstr "Zurück zum Turnier"
+
+# agent-translated
+#: core/views/errors.py templates/404.html
+msgid "Back to the home page"
+msgstr "Zurück zur Startseite"
+
+# agent-translated
 #: core/views/join.py
 msgid "Join code"
 msgstr "Beitrittscode"
@@ -2105,6 +2163,37 @@ msgstr ""
 "ändern."
 
 # agent-translated
+#: core/views/tournament.py templates/tournament/_dashboard_public.html
+msgid "Choose a team"
+msgstr "Team auswählen"
+
+# agent-translated
+#: core/views/tournament.py templates/_team_card.html
+#: templates/_tournament_card.html
+msgid "Live now"
+msgstr "Läuft gerade"
+
+# agent-translated
+#: core/views/tournament.py templates/_team_card.html
+#: templates/_tournament_card.html
+msgid "Upcoming · tomorrow"
+msgstr "Beginnt morgen"
+
+# agent-translated
+#: core/views/tournament.py templates/_team_card.html
+#: templates/_tournament_card.html
+msgid "Upcoming · in %(days)s day"
+msgid_plural "Upcoming · in %(days)s days"
+msgstr[0] "Beginnt in %(days)s Tag"
+msgstr[1] "Beginnt in %(days)s Tagen"
+
+# agent-translated
+#: core/views/tournament.py templates/_team_card.html
+#: templates/_tournament_card.html
+msgid "Finished"
+msgstr "Beendet"
+
+# agent-translated
 #: core/views/volunteer_data.py
 msgid ""
 "%(tournament)s is archived: you can withdraw a choice, but not make a new "
@@ -2141,6 +2230,30 @@ msgid ""
 msgstr ""
 "Anfrage abgeschickt. Das Organisationsteam prüft sie, und Du bekommst eine "
 "E-Mail, sobald es entschieden hat."
+
+# agent-translated
+#: core/web/landing.py
+msgctxt "role"
+msgid "Host"
+msgstr "Turnierleitung"
+
+# agent-translated
+#: core/web/landing.py
+msgctxt "role"
+msgid "Reviewer"
+msgstr "Dokumentenprüfung"
+
+# agent-translated
+#: core/web/landing.py
+msgctxt "role"
+msgid "Request pending"
+msgstr "Anfrage offen"
+
+# agent-translated
+#: core/web/landing.py
+msgctxt "role"
+msgid "Team contact"
+msgstr "Teamkontakt"
 
 # agent-translated
 #: core/web/widgets.py
@@ -2537,7 +2650,107 @@ msgid "Loser %(match)s"
 msgstr "Verlierer %(match)s"
 
 # agent-translated
-#: templates/_crumbs.html templates/_sidebar.html
+#: templates/403.html
+msgid "No access"
+msgstr "Kein Zugriff"
+
+# agent-translated
+#: templates/403.html
+msgid "no access"
+msgstr "kein Zugriff"
+
+# agent-translated
+#: templates/403.html
+msgid "You can’t open this page"
+msgstr "Du kannst diese Seite nicht öffnen"
+
+# agent-translated
+#: templates/403.html
+msgid "Your account doesn’t have the role this page needs."
+msgstr "Deinem Konto fehlt die Rolle, die diese Seite verlangt."
+
+# agent-translated
+#: templates/403.html
+msgid ""
+"You are signed in as <strong>%(email)s</strong>. If that is the wrong "
+"account, sign out and sign in with the right one."
+msgstr ""
+"Du bist als <strong>%(email)s</strong> angemeldet. Wenn das das falsche "
+"Konto ist, melde Dich ab und mit dem richtigen wieder an."
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "Security check failed"
+msgstr "Sicherheitsprüfung fehlgeschlagen"
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "something went wrong"
+msgstr "etwas ist schiefgelaufen"
+
+# agent-translated
+#: templates/403_csrf.html
+msgid ""
+"Your browser didn’t send the security cookie this page needs, so the request"
+" was blocked. This usually isn’t your fault: it happens when the cookie "
+"couldn’t be stored."
+msgstr ""
+"Dein Browser hat das Sicherheits-Cookie nicht mitgeschickt, das diese Seite "
+"braucht. Deshalb wurde die Anfrage blockiert. Meistens liegt das nicht an "
+"Dir, sondern daran, dass das Cookie nicht gespeichert werden konnte."
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "Try, in order:"
+msgstr "Probier der Reihe nach:"
+
+# agent-translated
+#: templates/403_csrf.html
+msgid ""
+"Make sure the address bar shows <strong>https://</strong> (not http://), "
+"then reload."
+msgstr ""
+"Prüf, ob in der Adresszeile <strong>https://</strong> steht (nicht http://),"
+" und lade die Seite neu."
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "Check that cookies are enabled for this site."
+msgstr "Prüf, ob Cookies für diese Website erlaubt sind."
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "Go back, reload the previous page, and submit the form again."
+msgstr ""
+"Geh zurück, lade die vorige Seite neu und schick das Formular noch einmal "
+"ab."
+
+# agent-translated
+#: templates/403_csrf.html
+msgid "Reload this page"
+msgstr "Seite neu laden"
+
+# agent-translated
+#: templates/404.html
+msgid "Page not found"
+msgstr "Seite nicht gefunden"
+
+# agent-translated
+#: templates/404.html
+msgid "not found"
+msgstr "nicht gefunden"
+
+# agent-translated
+#: templates/404.html
+msgid ""
+"There is no page at this address. The link may be old, or the tournament or "
+"item it pointed to may have been removed."
+msgstr ""
+"Unter dieser Adresse gibt es keine Seite. Vielleicht ist der Link veraltet, "
+"oder das Turnier oder der Eintrag wurde gelöscht."
+
+# agent-translated
+#: templates/_crumbs.html templates/_sidebar.html templates/home.html
 #: templates/join/enter_code.html templates/join/form.html
 #: templates/join/invalid.html templates/join/requested.html
 #: templates/join/slot_manager.html
@@ -2622,21 +2835,22 @@ msgstr "Übersicht"
 
 # agent-translated
 #: templates/_sidebar.html templates/base.html
+#: templates/tournament/_dashboard_public.html
 msgid "Enter results"
 msgstr "Ergebnisse eintragen"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/tournament/_dashboard_public.html
 msgid "My reviews"
 msgstr "Meine Bewertungen"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/tournament/_dashboard_public.html
 msgid "My inspections"
 msgstr "Meine Inspektionen"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/tournament/_dashboard_public.html
 msgid "My interviews"
 msgstr "Meine Interviews"
 
@@ -2658,12 +2872,12 @@ msgstr "Module"
 
 # agent-translated
 #: templates/_sidebar.html templates/calendar/_readonly.html
-#: templates/portal/overview.html
+#: templates/portal/overview.html templates/tournament/_dashboard_public.html
 msgid "Calendar"
 msgstr "Kalender"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/home.html
 msgid "Your tournaments"
 msgstr "Deine Turniere"
 
@@ -2680,6 +2894,52 @@ msgid ""
 msgstr ""
 "Unten steht Dein Entwurf. Vergleich ihn mit der neuesten Version und "
 "übernimm Deine Änderungen dort."
+
+# agent-translated
+#: templates/_team_card.html templates/_tournament_card.html
+#: templates/tournament/dashboard.html
+msgid "Archived"
+msgstr "Archiviert"
+
+# agent-translated
+#: templates/_team_card.html
+msgid "Next: %(title)s"
+msgstr "Als Nächstes: %(title)s"
+
+# agent-translated
+#: templates/_team_card.html
+msgid "Nothing scheduled yet"
+msgstr "Noch nichts geplant"
+
+# agent-translated
+#: templates/_tournament_card.html
+msgid "Private"
+msgstr "Nicht öffentlich"
+
+# agent-translated
+#: templates/_tournament_card.html templates/tournament/dashboard.html
+msgid "%(count)s league"
+msgid_plural "%(count)s leagues"
+msgstr[0] "%(count)s Liga"
+msgstr[1] "%(count)s Ligen"
+
+# agent-translated
+#: templates/_tournament_card.html templates/tournament/_dashboard_public.html
+#: templates/tournament/dashboard.html
+msgid "%(count)s team"
+msgid_plural "%(count)s teams"
+msgstr[0] "%(count)s Team"
+msgstr[1] "%(count)s Teams"
+
+# agent-translated
+#: templates/_tournament_group.html
+msgid "Show past tournaments"
+msgstr "Vergangene Turniere zeigen"
+
+# agent-translated
+#: templates/_tournament_group.html
+msgid "%(count)s more"
+msgstr "%(count)s weitere"
 
 # agent-translated
 #: templates/base.html
@@ -2742,16 +3002,149 @@ msgid "Close"
 msgstr "Schließen"
 
 # agent-translated
+#: templates/home.html
+msgid "home"
+msgstr "Start"
+
+# agent-translated
+#: templates/home.html
+msgid "Welcome back"
+msgstr "Willkommen zurück"
+
+# agent-translated
+#: templates/home.html
+msgid ""
+"Your tournaments, what is waiting for you, and every public RoboCupJunior "
+"tournament."
+msgstr ""
+"Deine Turniere, was auf Dich wartet und alle öffentlichen RoboCupJunior-"
+"Turniere."
+
+# agent-translated
+#: templates/home.html templates/accounts/_auth_page.html
+msgid "welcome"
+msgstr "willkommen"
+
+# agent-translated
+#: templates/home.html
+msgid "RoboCupJunior tournaments"
+msgstr "RoboCupJunior-Turniere"
+
+# agent-translated
+#: templates/home.html
+msgid ""
+"Follow schedules, results and standings live; pick a tournament to start."
+msgstr ""
+"Verfolge Zeitpläne, Ergebnisse und Tabellen live. Wähl dazu ein Turnier aus."
+
+# agent-translated
+#: templates/home.html
+msgid "New tournament"
+msgstr "Neues Turnier"
+
+# agent-translated
+#: templates/home.html
+msgid "Your tasks"
+msgstr "Deine Aufgaben"
+
+# agent-translated
+#: templates/home.html
+msgid "You have %(count)s review to do"
+msgid_plural "You have %(count)s reviews to do"
+msgstr[0] "Du hast %(count)s Bewertung zu erledigen"
+msgstr[1] "Du hast %(count)s Bewertungen zu erledigen"
+
+# agent-translated
+#: templates/home.html
+msgid "%(count)s changed"
+msgstr "%(count)s geändert"
+
+# agent-translated
+#: templates/home.html
+msgid "You have %(count)s team to interview"
+msgid_plural "You have %(count)s teams to interview"
+msgstr[0] "Du hast noch %(count)s Team zu interviewen"
+msgstr[1] "Du hast noch %(count)s Teams zu interviewen"
+
+# agent-translated
+#: templates/home.html
+msgid "Your next match: %(home)s vs %(away)s"
+msgstr "Dein nächstes Spiel: %(home)s gegen %(away)s"
+
+# agent-translated
+#: templates/home.html
+msgid "%(count)s upcoming match"
+msgid_plural "%(count)s upcoming matches"
+msgstr[0] "%(count)s anstehendes Spiel"
+msgstr[1] "%(count)s anstehende Spiele"
+
+# agent-translated
+#: templates/home.html templates/tournament/_dashboard_public.html
+msgid "Waiting for approval"
+msgstr "Wartet auf Freigabe"
+
+# agent-translated
+#: templates/home.html
+msgid ""
+"Your request to join <strong>%(tournament)s</strong> is waiting for an "
+"organizer; you get an email when it is decided."
+msgstr ""
+"Deine Anfrage für <strong>%(tournament)s</strong> liegt beim "
+"Organisationsteam. Du bekommst eine E-Mail, sobald darüber entschieden ist."
+
+# agent-translated
+#: templates/home.html
+msgid "%(count)s tournament request awaiting your review"
+msgid_plural "%(count)s tournament requests awaiting your review"
+msgstr[0] "%(count)s Turnieranfrage wartet auf Deine Prüfung"
+msgstr[1] "%(count)s Turnieranfragen warten auf Deine Prüfung"
+
+# agent-translated
+#: templates/home.html templates/portal/base.html
+msgid "Your teams"
+msgstr "Deine Teams"
+
+# agent-translated
+#: templates/home.html
+msgid "Show past teams"
+msgstr "Frühere Teams zeigen"
+
+# agent-translated
+#: templates/home.html
+msgid "Tournaments"
+msgstr "Turniere"
+
+# agent-translated
+#: templates/home.html
+msgid "No tournaments to show yet."
+msgstr "Noch keine Turniere."
+
+# agent-translated
+#: templates/home.html
+msgid "Create a tournament"
+msgstr "Turnier anlegen"
+
+# agent-translated
+#: templates/home.html
+msgid "Organizing a tournament?"
+msgstr "Du organisierst ein Turnier?"
+
+# agent-translated
+#: templates/home.html
+msgid "Request one"
+msgstr "Turnier anfragen"
+
+# agent-translated
+#: templates/home.html
+msgid "Your requests"
+msgstr "Deine Anfragen"
+
+# agent-translated
 #: templates/accounts/_account_row.html
 #: templates/people/_application_cards.html
 #: templates/people/volunteer_data.html templates/people/volunteer_form.html
 msgid "Your data"
 msgstr "Deine Daten"
-
-# agent-translated
-#: templates/accounts/_auth_page.html
-msgid "welcome"
-msgstr "willkommen"
 
 # agent-translated
 #: templates/accounts/login.html
@@ -2949,6 +3342,16 @@ msgstr "Kalendereintrag"
 #: templates/calendar/_readonly_list.html
 msgid "Nothing planned."
 msgstr "Nichts geplant."
+
+# agent-translated
+#: templates/changelog/_latest.html
+msgid "What changed"
+msgstr "Was sich geändert hat"
+
+# agent-translated
+#: templates/changelog/_latest.html
+msgid "All changes"
+msgstr "Alle Änderungen"
 
 # agent-translated
 #: templates/enquiries/ask.html
@@ -3895,6 +4298,29 @@ msgstr ""
 "folgt)</span>."
 
 # agent-translated
+#: templates/people/_volunteer_link.html
+msgid "Request to volunteer"
+msgstr "Als Volunteer bewerben"
+
+# agent-translated
+#: templates/people/_volunteer_link.html
+msgid "Volunteer link"
+msgstr "Link für Volunteers"
+
+# agent-translated
+#: templates/people/_volunteer_link.html
+#: templates/tournament/_dashboard_invite.html
+msgid "Copy"
+msgstr "Kopieren"
+
+# agent-translated
+#: templates/people/_volunteer_link.html
+msgid "Print the QR code or share the link with people who might help."
+msgstr ""
+"Druck den QR-Code aus oder gib den Link an Leute weiter, die vielleicht "
+"helfen möchten."
+
+# agent-translated
 #: templates/people/volunteer_accommodation.html
 msgid "%(tournament)s does not offer beds to volunteers."
 msgstr "%(tournament)s bietet Volunteers keine Betten an."
@@ -4395,6 +4821,7 @@ msgstr "Auf dem Laufenden bleiben"
 
 # agent-translated
 #: templates/portal/_stay_up_to_date.html
+#: templates/tournament/_dashboard_notify.html
 msgid "Email reminders"
 msgstr "Erinnerungen per E-Mail"
 
@@ -4439,11 +4866,6 @@ msgstr "Für Teams geschlossen seit %(deadline)s."
 #: templates/portal/base.html
 msgid "Team Portal"
 msgstr "Teamportal"
-
-# agent-translated
-#: templates/portal/base.html
-msgid "Your teams"
-msgstr "Deine Teams"
 
 # agent-translated
 #: templates/portal/base.html
@@ -4829,18 +5251,21 @@ msgstr ""
 
 # agent-translated
 #: templates/tournament/_base_tournament.html
+#: templates/tournament/dashboard.html
 msgctxt "above the page heading"
 msgid "tournament"
 msgstr "Turnier"
 
 # agent-translated
 #: templates/tournament/_base_tournament.html
+#: templates/tournament/dashboard.html
 msgctxt "tournament"
 msgid "public"
 msgstr "öffentlich"
 
 # agent-translated
 #: templates/tournament/_base_tournament.html
+#: templates/tournament/dashboard.html
 msgctxt "tournament"
 msgid "private"
 msgstr "privat"
@@ -4851,6 +5276,158 @@ msgid "<strong>Archived</strong> on %(date)s — this tournament is read-only."
 msgstr ""
 "<strong>Archiviert</strong> am %(date)s. Bei diesem Turnier lässt sich "
 "nichts mehr ändern."
+
+# agent-translated
+#: templates/tournament/_dashboard_invite.html
+msgid "Invite people"
+msgstr "Leute einladen"
+
+# agent-translated
+#: templates/tournament/_dashboard_invite.html
+msgid "Join link"
+msgstr "Beitrittslink"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Your tasks here"
+msgstr "Deine Aufgaben hier"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "next: %(home)s vs %(away)s"
+msgstr "als Nächstes: %(home)s gegen %(away)s"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "%(count)s upcoming"
+msgstr "%(count)s anstehend"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "no upcoming matches"
+msgstr "keine anstehenden Spiele"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "%(count)s to do"
+msgstr "%(count)s offen"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "nothing to do"
+msgstr "nichts zu tun"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "your team's schedule"
+msgstr "Zeitplan Deines Teams"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Your request to help here is waiting for an organizer."
+msgstr "Deine Anfrage, hier zu helfen, liegt beim Organisationsteam."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Messages"
+msgstr "Nachrichten"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Find your team"
+msgstr "Finde Dein Team"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Team name"
+msgstr "Teamname"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Type a team or league"
+msgstr "Team oder Liga eingeben"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Open the team's page"
+msgstr "Seite des Teams öffnen"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Leagues"
+msgstr "Ligen"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Standings"
+msgstr "Tabelle"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Results"
+msgstr "Ergebnisse"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "No leagues yet."
+msgstr "Noch keine Ligen."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "See what the TVs at the venue show: pick a display and press Show."
+msgstr ""
+"Sieh Dir an, was die Bildschirme vor Ort zeigen: Wähl eine Anzeige aus und "
+"drück auf „Zeigen“."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Display"
+msgstr "Anzeige"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "display"
+msgstr "Anzeige"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Pick a display first."
+msgstr "Wähl zuerst eine Anzeige aus."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Pick a display"
+msgstr "Anzeige auswählen"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgctxt "button"
+msgid "Show"
+msgstr "Zeigen"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "Help at this tournament"
+msgstr "Hilf bei diesem Turnier mit"
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "%(name)s needs referees and volunteers for %(leagues)s."
+msgstr "%(name)s sucht Schiedsrichter*innen und Volunteers für %(leagues)s."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid "%(name)s needs referees."
+msgstr "%(name)s sucht Schiedsrichter*innen."
+
+# agent-translated
+#: templates/tournament/_dashboard_public.html
+msgid ""
+"Scan the QR code or open the link, sign in and tell the organizers how you "
+"can help."
+msgstr ""
+"Scann den QR-Code oder öffne den Link, melde Dich an und sag dem "
+"Organisationsteam, wobei Du helfen kannst."
 
 # agent-translated
 #: templates/tournament/archived.html
@@ -4870,6 +5447,16 @@ msgstr ""
 msgctxt "button"
 msgid "Back"
 msgstr "Zurück"
+
+# agent-translated
+#: templates/tournament/dashboard.html
+msgid "Visible only to the people linked to it"
+msgstr "Nur für Leute sichtbar, die mit dem Turnier verbunden sind"
+
+# agent-translated
+#: templates/tournament/dashboard.html
+msgid "archived"
+msgstr "archiviert"
 
 # agent-translated
 #: templates/widgets/_picklist_node.html

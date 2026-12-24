@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% load tz %}
+{% load i18n tz %}
 
-{% block title %}Home · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Home" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <span class="cur">Home</span>
+  <span class="cur">{% translate "Home" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
     {% if request.user.is_authenticated %}
-      <div class="eyebrow">home</div>
-      <h1>Welcome back</h1>
-      <div class="sub">Your tournaments, what is waiting for you, and every public RoboCupJunior tournament.</div>
+      <div class="eyebrow">{% translate "home" %}</div>
+      <h1>{% translate "Welcome back" %}</h1>
+      <div class="sub">{% translate "Your tournaments, what is waiting for you, and every public RoboCupJunior tournament." %}</div>
     {% else %}
-      <div class="eyebrow">welcome</div>
-      <h1>RoboCupJunior tournaments</h1>
-      <div class="sub">Follow schedules, results and standings live; pick a tournament to start.</div>
+      <div class="eyebrow">{% translate "welcome" %}</div>
+      <h1>{% translate "RoboCupJunior tournaments" %}</h1>
+      <div class="sub">{% translate "Follow schedules, results and standings live; pick a tournament to start." %}</div>
     {% endif %}
   </div>
   {% if can_create_tournament %}
     <div class="main-head-actions">
-      <a class="btn btn-primary" href="{% url 'core:tournament_create' %}">+ New tournament</a>
+      <a class="btn btn-primary" href="{% url 'core:tournament_create' %}">+ {% translate "New tournament" %}</a>
     </div>
   {% endif %}
 </div>
@@ -31,19 +31,19 @@
   {% if request.user.is_authenticated %}
     {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review or backup_problems %}
       <section class="home-tasks" aria-labelledby="home-tasks">
-        <h2 class="home-section-title" id="home-tasks">Your tasks</h2>
+        <h2 class="home-section-title" id="home-tasks">{% translate "Your tasks" %}</h2>
         <ul class="home-task-list">
           {% for line in review_todo %}
             <li data-review-todo>
               <span class="home-task-icon" aria-hidden="true">✎</span>
-              <a href="{{ line.url }}">You have {{ line.count }} review{{ line.count|pluralize }} to do{% if line.changed %} &middot; {{ line.changed }} changed{% endif %}</a>
+              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} review to do{% plural %}You have {{ count }} reviews to do{% endblocktranslate %}{% if line.changed %} &middot; {% blocktranslate trimmed with count=line.changed %}{{ count }} changed{% endblocktranslate %}{% endif %}</a>
               <span class="muted">{{ line.tournament.name }}</span>
             </li>
           {% endfor %}
           {% for line in interview_todo %}
             <li data-interview-todo>
               <span class="home-task-icon" aria-hidden="true">✎</span>
-              <a href="{{ line.url }}">You have {{ line.count }} team{{ line.count|pluralize }} to interview</a>
+              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} team to interview{% plural %}You have {{ count }} teams to interview{% endblocktranslate %}</a>
               <span class="muted">{{ line.tournament.name }}</span>
             </li>
           {% endfor %}
@@ -51,30 +51,31 @@
             {% with a=next_match t=next_match.referee.tournament %}
               <li data-next-match>
                 <span class="home-task-icon" aria-hidden="true">⚑</span>
-                <a href="{% url 'soccer:match_edit' slug=t.slug number=a.match.number %}">Your next match: {{ a.match.home_label }} vs {{ a.match.away_label }}</a>
+                <a href="{% url 'soccer:match_edit' slug=t.slug number=a.match.number %}">{% blocktranslate trimmed with home=a.match.home_label away=a.match.away_label %}Your next match: {{ home }} vs {{ away }}{% endblocktranslate %}</a>
                 <span class="mono">{% timezone t.timezone %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% endtimezone %}{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}</span>
                 <span class="muted">{{ t.name }}</span>
                 {% if upcoming_count > 1 %}
-                  <span class="home-task-more muted">{{ upcoming_count }} upcoming matches</span>
+                  <span class="home-task-more muted">{% blocktranslate trimmed count count=upcoming_count %}{{ count }} upcoming match{% plural %}{{ count }} upcoming matches{% endblocktranslate %}</span>
                 {% endif %}
               </li>
             {% endwith %}
           {% endif %}
           {% for pending in pending_requests %}
             <li data-pending-request>
-              <span class="pill warn">Waiting for approval</span>
-              <span>Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for an organizer; you get an email when it is decided.</span>
+              <span class="pill warn">{% translate "Waiting for approval" %}</span>
+              <span>{% blocktranslate trimmed with tournament=pending.tournament.name %}Your request to join <strong>{{ tournament }}</strong> is waiting for an organizer; you get an email when it is decided.{% endblocktranslate %}</span>
             </li>
           {% endfor %}
           {% if requests_to_review %}
             <li>
               <span class="home-task-icon" aria-hidden="true">✉</span>
-              <a href="{% url 'core:organizer_request_list' %}">{{ requests_to_review }} tournament request{{ requests_to_review|pluralize }} awaiting your review</a>
+              <a href="{% url 'core:organizer_request_list' %}">{% blocktranslate trimmed count count=requests_to_review %}{{ count }} tournament request awaiting your review{% plural %}{{ count }} tournament requests awaiting your review{% endblocktranslate %}</a>
             </li>
           {% endif %}
           {% if backup_problems %}
             <li data-backup-problems>
-              <span class="pill danger">Backups</span>
+              {# Site admins only; the backup page itself is in English. #}
+              <span class="pill danger" translate="no">Backups</span>
               <a href="{% url 'core:backup_status' %}">{{ backup_problems|first }}</a>
             </li>
           {% endif %}
@@ -88,24 +89,27 @@
   {% endif %}
 
   {% if team_cards.count %}
-    {% include "_tournament_group.html" with group=team_cards title="Your teams" gid="teams" card_template="_team_card.html" past_label="Show past teams" %}
+    {% translate "Your teams" as teams_title %}{% translate "Show past teams" as past_teams %}
+    {% include "_tournament_group.html" with group=team_cards title=teams_title gid="teams" card_template="_team_card.html" past_label=past_teams %}
   {% endif %}
   {% if cards.yours.count %}
-    {% include "_tournament_group.html" with group=cards.yours title="Your tournaments" gid="yours" %}
+    {% translate "Your tournaments" as yours_title %}
+    {% include "_tournament_group.html" with group=cards.yours title=yours_title gid="yours" %}
   {% endif %}
   {% if cards.others.count %}
-    {% include "_tournament_group.html" with group=cards.others title="Tournaments" gid="others" %}
+    {% translate "Tournaments" as others_title %}
+    {% include "_tournament_group.html" with group=cards.others title=others_title gid="others" %}
   {% elif not cards.yours.count %}
     <div class="panel"><div class="panel-empty">
-      No tournaments to show yet.
-      {% if can_create_tournament %}<a href="{% url 'core:tournament_create' %}">Create one</a>.{% endif %}
+      {% translate "No tournaments to show yet." %}
+      {% if can_create_tournament %}<a href="{% url 'core:tournament_create' %}">{% translate "Create a tournament" %}</a>{% endif %}
     </div></div>
   {% endif %}
 
   {% if not can_create_tournament %}
     <p class="home-footnote">
-      Organizing a tournament?
-      <a href="{% url 'core:organizer_request_create' %}">Request one</a>{% if has_organizer_requests %} · <a href="{% url 'core:organizer_request_list' %}">Your requests</a>{% endif %}
+      {% translate "Organizing a tournament?" %}
+      <a href="{% url 'core:organizer_request_create' %}">{% translate "Request one" %}</a>{% if has_organizer_requests %} · <a href="{% url 'core:organizer_request_list' %}">{% translate "Your requests" %}</a>{% endif %}
     </p>
   {% endif %}
 </div>

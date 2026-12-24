@@ -8,6 +8,7 @@ To translate more pages: mark their texts, add them here, run
 # scripts send.
 FOLLOW_BROWSER = frozenset(
     {
+        "core:home",
         "core:notify_confirm",
         "core:notify_follow",
         "core:notify_manage",
@@ -26,6 +27,7 @@ FOLLOW_BROWSER = frozenset(
         "portal:share",
         "portal:submit",
         "tournament:contact",
+        "tournament:dashboard",
         "tournament:team_follow",
         "tournament:team_schedule",
         "tournament:volunteer_ask",
@@ -51,10 +53,16 @@ VIEWS = FOLLOW_BROWSER | frozenset(
 # The coverage test looks for unmarked texts in these templates and in everything they extend
 # or include.
 TEMPLATES = (
+    "403.html",
+    "403_csrf.html",
+    "404.html",
+    "_team_card.html",
+    "_tournament_card.html",
     "accounts/login.html",
     "accounts/login_invalid.html",
     "accounts/login_sent.html",
     "accounts/_account_row.html",
+    "home.html",
     "join/enter_code.html",
     "join/form.html",
     "join/invalid.html",
@@ -91,8 +99,16 @@ TEMPLATES = (
     "widgets/picklist.html",
     "widgets/ranked_picker.html",
 )
-# Reached from TEMPLATES, but not marked throughout yet: the sidebar's organizer part.
-TEMPLATES_LATER = frozenset({"_sidebar.html"})
+# Reached from TEMPLATES, but not marked throughout yet: the sidebar's organizer part, and the parts
+# of the dashboard for people with a staff role, who get that page in English.
+TEMPLATES_LATER = frozenset(
+    {
+        "_sidebar.html",
+        "tournament/_dashboard_approvals.html",
+        "tournament/_dashboard_staff.html",
+        "tournament/_dashboard_todo.html",
+    }
+)
 
 # Python files, or parts of them ("path.py::Name"), whose texts reach these pages. A line that
 # ends in "# not translated" is skipped.
@@ -102,6 +118,7 @@ PYTHON = (
     "core/calendar/hours.py",
     "core/calendar/page.py::day_list,list_days",
     "core/calendar/public.py",
+    "core/calendar/ready_displays.py",
     "core/enquiries/forms.py::_league_needs_sport,ContactForm,AskForm",
     "core/enquiries/models.py::Enquiry.Status",
     "core/enquiries/public_views.py",
@@ -143,7 +160,10 @@ PYTHON = (
     "core/views/accommodation.py::STATE_PILLS,VolunteerAccommodationView,AccommodationFileView",
     "core/views/application_retract.py::VolunteerRetractView",
     "core/views/auth.py",
+    "core/views/errors.py",
     "core/views/join.py::JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",
+    "core/views/tournament.py::TournamentDashboardView.get_context_data,"
+    "TournamentDashboardView._public_context,TournamentDashboardView._my_tasks",
     "core/views/volunteer_checklist.py",
     "core/views/volunteer_data.py",
     "core/views/volunteer_form.py",
