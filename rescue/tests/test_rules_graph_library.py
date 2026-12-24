@@ -128,6 +128,45 @@ def test_a_long_name_is_cut_before_the_copy_suffix_so_it_fits_and_differs():
         assert taken[-1] not in taken[:-1] and len(taken[-1]) <= limit
 
 
+def test_the_library_year_is_set_on_create_and_changed_without_touching_anything_else(
+    admin_client,
+):
+    url = reverse("rescue_rules:library")
+    new = {"action": "create", "name": "Regional", "league_type": "line"}
+    admin_client.post(url, {**new, "year": "1999"})
+    assert not library.library_rows().exists()
+    admin_client.post(url, {**new, "year": "2031"})
+    row = library.library_rows().get()
+    assert row.year == 2031
+    copy = library.copy_one(row, _run_stage().league.tournament)
+    before = (row.name, row.definition, row.layout, row.current_version().content_hash)
+
+    edit = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+    post = {"action": "year", "year": "2032", "base_year": "2031"}
+    assert admin_client.post(edit, post).status_code == 302
+    stale = admin_client.post(edit, {**post, "year": "2033"})
+    assert stale.status_code == 409 and stale.context["year_form"]["value"] == "2033"
+    assert "Nothing was saved" in stale.context["year_form"]["error"]
+    assert b"data-stale-reload" in stale.content
+    assert admin_client.post(edit, {**post, "year": "x"}).status_code == 400
+
+    row.refresh_from_db()
+    copy.refresh_from_db()
+    assert row.year == 2032 and copy.year == 2031
+    assert (row.name, row.definition, row.layout, row.current_version().content_hash) == before
+    assert row.versions.count() == 1
+
+
+def test_a_bundled_rule_set_refuses_a_posted_year(admin_client):
+    library.load_bundled(only=LINE)
+    row = library.library_rows().get()
+    edit = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+    post = {"action": "year", "year": "2040", "base_year": str(row.year)}
+    assert admin_client.post(edit, post).status_code == 403
+    assert library.library_rows().get().year == row.year
+    assert "year_form" not in admin_client.get(edit).context
+
+
 def test_new_on_the_site_library_refuses_a_bundled_name_but_takes_another(admin_client):
     url = reverse("rescue_rules:library")
     for name in library.bundled_names():
