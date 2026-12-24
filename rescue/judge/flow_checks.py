@@ -332,6 +332,7 @@ def _placed_switch_checks(d: _Doc) -> list[dict]:
 
 def _group_checks(d: _Doc) -> list[dict]:
     found = []
+    #: The blocks whose answer a flow reads.
     answers = {
         n["block"]
         for flow in d.doc["flows"].values()
@@ -371,10 +372,15 @@ def _group_checks(d: _Doc) -> list[dict]:
         }
     for b in d.doc["blocks"]:
         if b.get("start_hidden") and b["id"] not in revealed:
+            label = b["label"] or b["id"]
+            role = "scores" if b.get("link") else "is read by a flow" if b["id"] in answers else None
             found.append(
                 {
-                    "level": LEVEL_NOTE,
-                    "text": f"{b['label'] or b['id']} is hidden at the start and no flow shows it.",
+                    "level": LEVEL_MUST if role else LEVEL_NOTE,
+                    "text": f"{label} {role} but is hidden at the start and no flow shows it, "
+                    "so the judge can never enter it."
+                    if role
+                    else f"{label} is hidden at the start and no flow shows it.",
                     "sel": f"blk:{b['id']}#hidden",
                 }
             )

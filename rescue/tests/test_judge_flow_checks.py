@@ -244,6 +244,19 @@ def test_a_hidden_block_no_flow_shows_is_a_note():
     ]
 
 
+def test_a_hidden_block_that_scores_and_no_flow_shows_is_a_must_fix():
+    doc, targets = line()
+    next(b for b in doc["blocks"] if b["id"] == "in_exit")["start_hidden"] = True
+    assert [c for c in checks_of(doc, targets) if c["sel"] == "blk:in_exit#hidden"] == [
+        {
+            "level": "must",
+            "text": "Exit bonus reached scores but is hidden at the start and no flow shows it, "
+            "so the judge can never enter it.",
+            "sel": "blk:in_exit#hidden",
+        }
+    ]
+
+
 # --- where a click on a Check goes -----------------------------------------------------------------
 
 
