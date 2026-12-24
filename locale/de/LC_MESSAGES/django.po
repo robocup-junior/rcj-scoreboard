@@ -189,4 +189,3 @@ msgid ""
 msgstr ""
 "Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
 "die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
-

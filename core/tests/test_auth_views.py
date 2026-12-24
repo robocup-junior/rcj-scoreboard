@@ -200,7 +200,9 @@ def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
 @pytest.mark.sweep
 def test_login_form_carries_a_safe_next(client):
     assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
-    assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    page = client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    assert page.count(b'name="next"') == 1  # the language menu's: back to this page
+    assert b'value="https://evil.test/"' not in page
 
 
 def test_verify_returns_to_next_once(client):

@@ -21,4 +21,3 @@ msgstr "Navigationsmenü schließen"
 #: static/js/nav.js
 msgid "Open navigation menu"
 msgstr "Navigationsmenü öffnen"
-
