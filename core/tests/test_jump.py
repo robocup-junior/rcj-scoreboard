@@ -159,6 +159,17 @@ def test_check_in_is_offered_only_to_who_may_check_in_today(client_for, tourname
         tournament.start_date = tournament.end_date = today + datetime.timedelta(days=1)
         tournament.save()
         assert checkins() == []
+    else:
+        # The desk itself refuses them, not only the overlay.
+        url = reverse("tournament:onsite", kwargs={"slug": tournament.slug})
+        fields = {
+            "action": "checkin",
+            "person": person.pk,
+            "point": tournament.checkin_points.first().pk,
+            "day": today.isoformat(),
+        }
+        assert client.post(url, fields).status_code == 403
+        assert not person.checkins.exists()
 
 
 def test_recent_places_are_the_accounts_and_follow_todays_access(client, user, tournament, league):

@@ -6,6 +6,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_variables
 from django.views.generic import View
 
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin
@@ -51,6 +53,8 @@ class JumpSearchView(LoginRequiredVisibleMixin, View):
 
     allow_when_archived = True
 
+    # Keeps the name out of an error report's local variables, here and in every call below.
+    @method_decorator(sensitive_variables())
     def post(self, request, **kwargs):
         q = _body(request).get("q")
         q = q.strip() if isinstance(q, str) else ""
