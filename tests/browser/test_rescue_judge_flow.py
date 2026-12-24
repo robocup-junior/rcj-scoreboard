@@ -211,7 +211,12 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
 
 def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
     page = designer
-    panel = flow_tab(page)
+    # the editor checks a flow it has just loaded and repaints its nodes: measure after that
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
+    ) as checked:
+        panel = flow_tab(page)
+    checked.value.finished()
     loop = api(page, "a.doc().flows.run.nodes.find(n => n.type === 'loop').id")
     el = panel.locator(f"#rg-node-{loop}")
     start = api(page, f"a.doc().flows.run.nodes.find(n => n.id === '{loop}').x")

@@ -263,6 +263,17 @@ def test_a_reset_run_drops_a_tablets_acknowledged_entries(page, judged):
     assert saved(judged.refresh())["events"] == []
 
 
+def test_a_save_confirmed_as_the_page_was_drawn_is_not_taken_for_a_reset(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    now = page.evaluate("Date.now()")  # the reload read the run before the save was stored
+    events = [{"seq": 1, "label": "Just saved", "at": now}]
+    keep_copy(page, judged, events=events, acked=1, ackedAt=now)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    settled(page)
+    assert [e["label"] for e in saved(judged.refresh())["events"]] == ["Just saved"]
+
+
 def test_a_locked_run_says_a_tablets_unsent_entries_were_not_kept(page, judged):
     judged.started()
     judged.sign_both()

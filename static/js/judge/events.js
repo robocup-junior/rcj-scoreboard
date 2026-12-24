@@ -28,6 +28,7 @@
 
   const LOG_KEYS = ["start", "clock", "inputs", "controls", "events"];
   const WAIT = 900;
+  const STALE_PAGE = 10000; // how long after a page was drawn a save may still be one it did not see
   const STOPPED = {
     locked: "This run is locked. Nothing more can be saved.",
     captain_signed: "The captain has signed, so the latest entries were not saved. Reload to carry on from the saved copy.",
@@ -69,11 +70,13 @@
     let start = normalise(run.draft);
     const served = lastSeq(start.events);
     let acked = served;
+    let ackedAt = 0; // the server's time of that confirmation
     let lost = false; // this tablet's unsent entries gave way to another's
     try {
       const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
-      // acknowledged events the server no longer has: staff reset the run
-      if (kept && kept.acked > served) {
+      // Acknowledged events the server no longer has: staff reset the run. Not so for a started run's
+      // save confirmed about when this page was drawn: a reload can read the run just before it is stored.
+      if (kept && kept.acked > served && (run.status === "pending" || !(kept.ackedAt > run.now_ms - STALE_PAGE))) {
         lost = (kept.events || []).some((e) => e.seq > kept.acked);
         root.sessionStorage.removeItem(key);
       } else if (kept && kept.v === 2) {
@@ -93,7 +96,7 @@
     const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
     function remember() {
       if (dropped) return; // a refused copy must not come back after a reload
-      try { root.sessionStorage.setItem(key, JSON.stringify({ ...log(), acked })); } catch (e) { /* storage full or off */ }
+      try { root.sessionStorage.setItem(key, JSON.stringify({ ...log(), acked, ackedAt })); } catch (e) { /* storage full or off */ }
     }
     function drop() {
       dropped = true;
@@ -125,6 +128,7 @@
           const body = await response.json();
           failures = 0;
           acked = sent;
+          ackedAt = Date.parse(body.saved_at);
           remember();
           if (!dirty) setSync({ state: "saved", at: timeText(body.saved_at) });
         } else if (response.status >= 400 && response.status < 500) {
