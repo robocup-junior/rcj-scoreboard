@@ -40,15 +40,19 @@
       <div class="panel-head">
         <div class="panel-title" id="request-status-title">
           {% translate "Your request" %}
-          <span class="pill warn">{% translate "pending" context "volunteer application" %}</span>
+          <span class="pill warn">{% if volunteer_request.status == "waitlist" %}{% translate "On the waiting list" context "volunteer application" %}{% else %}{% translate "pending" context "volunteer application" %}{% endif %}</span>
         </div>
       </div>
       <div class="panel-body">
           <p class="mb-2">
+            {% if volunteer_request.status == "waitlist" %}
+            {% translate "More people applied than there are places, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+            {% else %}
             {% blocktranslate trimmed with date=volunteer_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
             Sent {{ date }}. The organizers have not decided yet. You will get an email at
             <strong>{{ email }}</strong> once they do.
             {% endblocktranslate %}
+            {% endif %}
           </p>
           <dl class="kv mb-0">
             <dt>{% translate "Name" context "volunteer application" %}</dt>
@@ -85,10 +89,14 @@
     {% if waiting_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-info" role="status" data-waiting>
+        {% if waiting_request.status == "waitlist" %}
+        {% translate "More people applied than there are places, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+        {% else %}
         {% blocktranslate trimmed with date=waiting_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
         Sent {{ date }}. The organizers have not decided yet. You will get an email at
         <strong>{{ email }}</strong> once they do.
         {% endblocktranslate %}
+        {% endif %}
         {% translate "Until then you can change anything below and send it again: the organizers see what changed." %}
       </div>
       {% endtimezone %}

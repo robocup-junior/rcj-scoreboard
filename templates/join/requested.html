@@ -16,14 +16,16 @@
 </div>
 <div class="page" style="max-width:720px">
   <p>
-    {% if link.label %}
+    {% if waitlisted %}
+      {% translate "You are on the waiting list. We write to you if a place opens." %}
+    {% elif link.label %}
       {% blocktranslate trimmed with link=link|shown:"label" %}
-      Your request through the link <strong>{{ link }}</strong> is on the wait list.
+      Your request through the link <strong>{{ link }}</strong> is waiting for a decision.
       You get an email as soon as it is decided.
       {% endblocktranslate %}
     {% else %}
       {% blocktranslate trimmed %}
-      Your request is on the wait list. You get an email as soon as it is decided.
+      Your request is waiting for a decision. You get an email as soon as it is decided.
       {% endblocktranslate %}
     {% endif %}
   </p>

@@ -22,6 +22,7 @@
         {% if object.status == "approved" %}<span class="pill ok">Approved</span>
         {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
         {% elif object.status == "held" %}<span class="pill accent">Held</span>
+        {% elif object.status == "waitlist" %}<span class="pill warn">Waiting list</span>
         {% else %}<span class="pill mute">Declined</span>{% endif %}
         {% if is_referee %}<span class="pill mute">{% if is_referee.active %}Referee{% else %}Referee, not active{% endif %}</span>{% endif %}
         {% if updated %}<span class="pill warn">Updated</span>{% endif %}
@@ -31,7 +32,7 @@
       {% if object.email %}{{ object.email }}{% endif %}
       {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
       {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
-      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
+      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% elif object.status == "waitlist" %}put on the waiting list{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
@@ -50,6 +51,8 @@
     {% endif %}
     {% if object.status == "applied" or object.status == "held" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
+    {% elif object.status == "waitlist" %}
+      <div class="alert alert-info py-2" role="status">On the waiting list: approve them on <a href="{% url 'tournament:applications_waitlist' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a> when a place opens.</div>
     {% endif %}
     {% if delete_application_url and not object.retraction_requested_at %}
       <p class="mb-2"><a class="btn btn-outline-danger btn-sm" href="{{ delete_application_url }}">Delete application</a></p>

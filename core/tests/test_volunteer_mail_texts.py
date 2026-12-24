@@ -37,6 +37,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
     Purpose.REJECTED,
+    Purpose.WAITLISTED,
     Purpose.ROLE_ASSIGNED,
     Purpose.APPROVAL_WAITING,
     Purpose.PENDING_APPROVALS,

@@ -46,7 +46,7 @@ def hold_facts(person, step, now) -> dict:
 
 def mark_steps(user, tournament, staff, person, *, viewer, step, now, groups=None) -> None:
     """Set on ``person`` the steps open to ``user`` and the hold: ``can_approve``, ``can_veto``,
-    ``can_lift`` and ``hold`` (``templates/people/_approval_actions.html`` draws the steps).
+    ``can_lift``, ``can_waitlist``, ``can_unlist`` and ``hold`` (``templates/people/_approval_actions.html`` draws the steps).
     ``viewer`` is the caller's ``core.people.approvers.viewer_rights``: an approver takes a step
     when :func:`core.people.approval.plan` lets them, and a viewer of no side is a fellow
     volunteer (``core.people.applications.decider_kind`` ``PEER``), who only approves a waiting
@@ -65,13 +65,17 @@ def mark_steps(user, tournament, staff, person, *, viewer, step, now, groups=Non
             groups=groups,
             holder=step.actor_id if step else None,
         )
+        listed = status == Person.Status.WAITLISTED
         waiting = held or status == Person.Status.APPLIED
-        person.can_approve = waiting and can(A.APPROVE)
-        person.can_veto = waiting and can(A.VETO)
+        person.can_approve = (waiting or listed) and can(A.APPROVE)
+        person.can_veto = (waiting or listed) and can(A.VETO)
+        person.can_waitlist = waiting and can(A.WAITLIST)
+        person.can_unlist = listed and can(A.UNLIST)
         person.can_lift = status == Person.Status.DECLINED and can(A.LIFT_VETO)
     else:
         person.can_approve = status == Person.Status.APPLIED
         person.can_veto = person.can_lift = False
+        person.can_waitlist = person.can_unlist = False
     person.hold = hold_facts(person, step, now) if held else None
 
 

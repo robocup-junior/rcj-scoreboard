@@ -63,6 +63,9 @@ CHANGED = Q(status=Person.Status.APPROVED, wishes_changed_at__isnull=False) & (
 )
 #: The statuses a decider still acts on: waiting, or held for the other side to confirm.
 WAITING = (Person.Status.APPLIED, Person.Status.HELD)
+#: Not accepted and not declined, for the applicant: the waiting list too, where nothing waits
+#: for a decider.
+UNDECIDED = (*WAITING, Person.Status.WAITLISTED)
 #: Every application a decider still has to act on (the sidebar badge).
 AWAITING = Q(status__in=WAITING) | CHANGED
 
@@ -234,7 +237,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.referee_updated = person.pk in referee_updated
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
-        person.awaits_decision = person.status in WAITING
+        person.awaits_decision = person.status in UNDECIDED
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -651,8 +654,8 @@ def record_application(
         if waits and join_link is None:
             join_link = person.join_link
         person.first_name, person.last_name = first_name, last_name
-        if person.status != Person.Status.HELD:
-            # A held one keeps its hold and approval.
+        if person.status not in (Person.Status.HELD, Person.Status.WAITLISTED):
+            # A held one keeps its hold and approval, one on the waiting list its place.
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
             if not waits:
@@ -735,23 +738,23 @@ def _application_state(person) -> dict:
 #: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
 SENTENCES = {
     "v2v_on": (
-        "Volunteers with an account can accept people from the wait list who apply for their own "
+        "Volunteers with an account can accept waiting people who apply for their own "
         "sport, into the roles of that sport they hold themselves (a referee: soccer). "
         "Organizers and committees always can."
     ),
-    "v2v_off": "Only organizers and committee members accept people from the wait list.",
-    "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
+    "v2v_off": "Only organizers and committee members accept waiting people.",
+    "form_on": "Anyone can apply on the tournament page; they wait for a decision.",
     "form_private": (
         "The application form is hidden because the tournament is private: nobody can apply "
         "until it is made public."
     ),
-    "form_off": "The application form is off: nobody can put themselves on the wait list.",
+    "form_off": "The application form is off: nobody can apply on the tournament page.",
     "link_at_once": (
         "Whoever opens {link} (link or QR code) is added at once as {roles}. Nobody approves."
     ),
-    "link_waits": "Whoever opens {link} lands on the wait list with {roles} pre-ticked.",
+    "link_waits": "Whoever opens {link} waits for a decision, with {roles} pre-ticked.",
     "link_waits_no_roles": (
-        "Whoever opens {link} lands on the wait list. It has no roles, so it never adds people "
+        "Whoever opens {link} waits for a decision. It has no roles, so it never adds people "
         "at once and gives them nothing to do."
     ),
     "links_none": "No join link is on.",
@@ -778,7 +781,7 @@ SENTENCES = {
         "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
     ),
     "warning_limited_links": (
-        "Volunteer-to-volunteer approval is on, but nobody can join the wait list. "
+        "Volunteer-to-volunteer approval is on, but nobody can apply. "
         "Volunteers can share these links ({links}) only if they belong to every sport "
         "listed on the link. Switch on the application form or show a join link with one "
         "sport or no sport. If you distribute the links yourself, mark this as done."

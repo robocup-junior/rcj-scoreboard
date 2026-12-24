@@ -684,6 +684,26 @@ msgstr ""
 
 # agent-translated
 #: core/mail/texts.py
+msgid "You are on the waiting list - ${tournament_name}"
+msgstr "Du stehst auf der Warteliste - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
+"<strong>${tournament_name}</strong>. More people applied than there are places, so your "
+"application is on the waiting list.</p><p>You do not have to do anything. We keep your "
+"application and write to you if a place opens. Please do not book travel yet.</p><p>Your "
+"volunteer page, where you see and change what you sent: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>danke für Deine Bewerbung als Volunteer bei "
+"<strong>${tournament_name}</strong>. Es haben sich mehr Leute beworben, als es Plätze gibt. "
+"Deine Bewerbung steht deshalb auf der Warteliste.</p><p>Du musst nichts tun. Wir behalten Deine "
+"Bewerbung und schreiben Dir, wenn ein Platz frei wird. Bitte buche noch keine Reise.</p><p>Deine"
+" Volunteer-Seite, auf der Du Deine Angaben siehst und änderst: ${my_page_url}</p>"
+
+# agent-translated
+#: core/mail/texts.py
 msgid "Applications waiting for your decision - ${tournament_name}"
 msgstr "Bewerbungen warten auf Deine Entscheidung - ${tournament_name}"
 
@@ -1276,6 +1296,16 @@ msgstr "Am %(day)s angenommen."
 #: core/people/checklist.py
 msgid "Your application was not accepted."
 msgstr "Deine Bewerbung wurde nicht angenommen."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You have been on the waiting list since %(day)s."
+msgstr "Du stehst seit %(day)s auf der Warteliste."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "We write to you if a place opens."
+msgstr "Wir schreiben Dir, wenn ein Platz frei wird."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1921,6 +1951,12 @@ msgid "Nothing to do"
 msgstr "Nichts zu tun"
 
 # agent-translated
+#: core/web/current_things.py templates/people/volunteer_form.html
+msgctxt "volunteer application"
+msgid "On the waiting list"
+msgstr "Auf der Warteliste"
+
+# agent-translated
 #: core/web/current_things.py
 msgctxt "volunteer application"
 msgid "Waiting for a decision"
@@ -2476,18 +2512,24 @@ msgstr "Beitrittsanfrage"
 
 # agent-translated
 #: templates/join/requested.html
-msgid ""
-"Your request through the link <strong>%(link)s</strong> is on the wait list. You get an email as"
-" soon as it is decided."
-msgstr ""
-"Deine Anfrage über den Link <strong>%(link)s</strong> steht auf der Warteliste. Du bekommst eine"
-" E-Mail, sobald darüber entschieden ist."
+msgid "You are on the waiting list. We write to you if a place opens."
+msgstr "Du stehst auf der Warteliste. Wir schreiben Dir, wenn ein Platz frei wird."
 
 # agent-translated
 #: templates/join/requested.html
-msgid "Your request is on the wait list. You get an email as soon as it is decided."
+msgid ""
+"Your request through the link <strong>%(link)s</strong> is waiting for a decision. You get an "
+"email as soon as it is decided."
 msgstr ""
-"Deine Anfrage steht auf der Warteliste. Du bekommst eine E-Mail, sobald darüber entschieden ist."
+"Deine Anfrage über den Link <strong>%(link)s</strong> wartet auf eine Entscheidung. Du bekommst "
+"eine E-Mail, sobald darüber entschieden ist."
+
+# agent-translated
+#: templates/join/requested.html
+msgid "Your request is waiting for a decision. You get an email as soon as it is decided."
+msgstr ""
+"Deine Anfrage wartet auf eine Entscheidung. Du bekommst eine E-Mail, sobald darüber entschieden "
+"ist."
 
 # agent-translated
 #: templates/join/requested.html
@@ -3152,6 +3194,15 @@ msgstr "Deine Anfrage"
 msgctxt "volunteer application"
 msgid "pending"
 msgstr "offen"
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid ""
+"More people applied than there are places, so you are on the waiting list. We keep your "
+"application and write to you if a place opens. You do not have to do anything."
+msgstr ""
+"Es haben sich mehr Leute beworben, als es Plätze gibt. Du stehst deshalb auf der Warteliste. Wir"
+" behalten Deine Bewerbung und schreiben Dir, wenn ein Platz frei wird. Du musst nichts tun."
 
 # agent-translated
 #: templates/people/volunteer_form.html

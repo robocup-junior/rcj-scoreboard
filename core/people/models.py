@@ -252,6 +252,7 @@ class Person(models.Model):
     class Status(models.TextChoices):
         APPLIED = "applied", "Waiting"
         HELD = "held", "Held"
+        WAITLISTED = "waitlist", "Waiting list"
         APPROVED = "approved", "Accepted"
         DECLINED = "declined", "Declined"
 

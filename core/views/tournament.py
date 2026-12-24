@@ -38,7 +38,7 @@ from core.models import (
 )
 from core.people import todo as volunteer_todo
 from core.people.applications import (
-    WAITING,
+    UNDECIDED,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
@@ -166,7 +166,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status__in=WAITING)
+            user.person_records.filter(status__in=UNDECIDED)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -370,8 +370,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status__in=WAITING
-        ).exists()
+            tournament=tournament, status__in=UNDECIDED
+        ).first()
         return tasks
 
     def _todo_panel(self):
