@@ -80,7 +80,14 @@ const make = (tag, className, text) => {
 const STORE = "rcj-translations";
 let kept = {};
 try { kept = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* no storage: this visit only */ }
-const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* as above */ } };
+const keep = () => {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(kept));
+  } catch {
+    $(".hint").textContent = "This browser cannot keep your work. Download the file before you close this page.";
+    $(".hint").classList.add("warn");
+  }
+};
 for (const text of DATA.texts) {
   text.key = JSON.stringify([text.domain, text.context, ...text.english]);
   for (const [code, translation] of Object.entries(text.translations)) {
@@ -166,12 +173,12 @@ function field(text, code) {
     button.hidden = translation.done || (now === "reviewed" && !edited);
     button.disabled = !filled || !!needed;
     button.textContent = edited ? "Use my text" : "Looks right";
-    count();
   };
   const save = () => {
     kept[code + text.key] = {from: JSON.stringify(translation.original), state: translation.state, forms: translation.forms, done: translation.done};
     keep();
     update();
+    count();
   };
   translation.forms.forEach((form, n) => {
     const area = make("textarea");
