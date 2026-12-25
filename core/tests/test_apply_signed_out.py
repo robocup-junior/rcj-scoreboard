@@ -90,6 +90,7 @@ def test_another_browser_signs_in_first_and_sends_after_the_button(
     other.post(reverse("accounts:login"), {"email": ADA, "next": sign_in.context["next_url"]})
     page = other.get(_mailed_link(), follow=True)
     assert b"Send my application" in page.content and not Person.objects.exists()
+    assert b"signs you in" not in page.content
     other.post(CONFIRM, token)
     assert Person.objects.get().user == get_user(other)
 
@@ -132,12 +133,13 @@ def test_the_answer_is_the_same_whether_or_not_the_address_has_an_account(
         visitor = Client()
         response = visitor.post(volunteer_url(public_tournament), {**answers, "email": email})
         page = visitor.get(response["Location"])
-        pages[email] = (response.status_code, response["Location"], page.content)
+        head = (response.status_code, response["Location"], sorted(response.cookies))
+        pages[email] = (head, page.content)
     first, *rest = pages.values()
-    assert first[:2] == (302, SENT)
+    assert first[0][:2] == (302, SENT)
     for other in rest:
-        assert _without_nonces(other[2]) == _without_nonces(first[2])
-        assert other[:2] == first[:2]
+        assert _without_nonces(other[1]) == _without_nonces(first[1])
+        assert other[0] == first[0]
     # The switched-off account gets nothing, and nothing is kept for it.
     assert [m.to for m in mail.outbox] == [["known@example.com"], ["new@example.com"]]
     assert UnconfirmedApplication.objects.count() == 2
@@ -265,6 +267,16 @@ def test_a_tournament_closed_meanwhile_takes_no_application(client, public_tourn
     assert response.status_code == 404
     assert b"not taking volunteer requests" in response.content
     assert not Person.objects.exists()
+
+    public_tournament.accept_volunteer_requests = True
+    public_tournament.save()
+    client.get(link)
+    assert Person.objects.get().first_name == "Ada"
+
+
+def test_a_field_the_database_cannot_store_is_left_out(client, public_tournament, answers):
+    client.get(_apply(client, volunteer_url(public_tournament), {**answers, "zzz": "a\0b"}))
+    assert Person.objects.get().first_name == "Ada"
 
 
 def test_sending_again_and_again_to_one_address_is_stopped(client, public_tournament, answers):
