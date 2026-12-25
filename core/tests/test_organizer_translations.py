@@ -172,8 +172,12 @@ def test_levels_keep_their_translations_through_renames_and_removals(host_client
     assert german["level:One"] == {"text": "Zwei", "source": "Two"}
     assert not content.is_current(licence, "de", "level:One")
 
+    old_page = _posted(host_client.get(url).context["form"], tr_de_level0="Eins neu")
     german = save([("Two", "Two", 1), ("-One", "One", 2)])
     assert set(german) == {"name", "level:Two"}
+    # The numbered fields of a page opened before the levels changed are refused.
+    stale = host_client.post(url, {**old_page, **level_rows(("Two", "Two", 1))})
+    assert stale.context["form"].stale
 
 
 def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client, written):
