@@ -56,6 +56,11 @@
       volunteer{{ proof_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
       does not bring it back.</strong>
     {% endif %}
+    {% if letter_count %}
+      <strong id="archive-letter-count">Archiving deletes the visa letter of {{ letter_count }}
+      volunteer{{ letter_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
+      does not bring it back.</strong>
+    {% endif %}
     {% if kept.follows %}
       <strong id="archive-follow-count">Archiving deletes the e-mail addresses of
       {{ kept.follows }} visitor{{ kept.follows|pluralize }}

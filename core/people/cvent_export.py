@@ -1,8 +1,9 @@
 """The Cvent file (Shape 7): the accepted volunteers of an international tournament who need a
 RoboCup registration and are not registered yet, in the 15 columns of the volunteer manager's
-"Export CVENT CSV" (UTF-8 with a byte-order mark, CRLF, every cell quoted), so the slot manager
-takes it as before. Downloading it changes nothing: the page's confirm button marks the people
-sent (``core.people.registration.confirm_sent``)."""
+"Export CVENT CSV" (UTF-8 with a byte-order mark, CRLF, every cell quoted) and, last, whether they
+asked for a visa letter that Cvent sends. Someone registered is listed again when they asked for
+the letter after the last file. Downloading it changes nothing: the page's confirm button marks the
+people sent (``core.people.registration.confirm_sent``)."""
 
 import csv
 import io
@@ -13,7 +14,7 @@ from django.utils import timezone
 
 from core.csv_safe import csv_safe
 from core.mail.volunteer_texts import address
-from core.people.registration import case_rows, leagues_and_sports
+from core.people.registration import asks_cvent_for_letter, case_rows, leagues_and_sports
 from core.people.registration_models import RegistrationCase
 from core.roles import Sport
 
@@ -33,6 +34,7 @@ HEADERS = (
     "File",
     "Last Modified",
     "CVENT_Status",
+    "Visa Invitation Letter",
 )
 REGISTRATION_TYPE = "RoboCup Organization"
 ORGANIZATION_TYPE = "Junior Volunteer"
@@ -42,6 +44,7 @@ NO_LEAGUE = "RoboCupJunior"
 CVENT_STATUS = {
     RegistrationCase.State.REQUESTED: "Pending",
     RegistrationCase.State.SENT: "Processing",
+    RegistrationCase.State.REGISTERED: "Registered",
 }
 #: Where Cvent's country name differs from the one the site shows (the volunteer manager's
 #: ``rename_countries_to_cvent.sql``).
@@ -111,9 +114,9 @@ def file_name(now) -> str:
     return f"{now:%Y%m%d_%H%M%S}_{now:%Y}_volunteer_registration.csv"
 
 
-def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
-    """The file name, the bytes of ``tournament``'s Cvent file, dated in its time zone, and the
-    ids of the people it lists."""
+def cvent_file(tournament) -> tuple[str, bytes, list[int], list[int]]:
+    """The file name, the bytes of ``tournament``'s Cvent file, dated in its time zone, the ids of
+    the people it lists, and of those it says asked for a visa letter."""
     zone = ZoneInfo(tournament.timezone)
     now = timezone.localtime(timezone=zone)
     name = file_name(now)
@@ -121,6 +124,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
     writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     writer.writerow(HEADERS)
     rows = case_rows(tournament, open_only=True)
+    letters = [row.person.pk for row in rows if asks_cvent_for_letter(row.person)]
     for row in rows:
         person, case = row.person, row.case
         applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
@@ -143,7 +147,8 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
                 name,
                 f"{modified:%Y-%m-%d %H:%M:%S}",
                 CVENT_STATUS[row.state],
+                "Yes" if person.pk in letters else "No",
             ]
         )
     content = ("\ufeff" + out.getvalue()).encode("utf-8")
-    return name, content, [row.person.pk for row in rows]
+    return name, content, [row.person.pk for row in rows], letters

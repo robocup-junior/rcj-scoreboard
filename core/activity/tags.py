@@ -229,6 +229,7 @@ TAGS: dict[str, Tags] = {
     "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),
     "core.AccommodationRequest": Tags(SETUP, referees=("person__referee__pk",)),
     "core.ProofFile": Tags(SETUP, referees=("request__person__referee__pk",)),
+    "core.VisaLetter": Tags(SETUP, referees=("person__referee__pk",)),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
     "core.PersonQualification": _none(SETUP, "people are tournament-wide"),

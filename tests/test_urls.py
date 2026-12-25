@@ -387,6 +387,7 @@ EXPECTED_GATES = {
         "tournament:onsite_catering",
         "tournament:onsite_points",
         "tournament:accommodation_blocks",
+        "tournament:visa_letters",
         "tournament:person_edit",
         "tournament:people_import",
         "tournament:people_import_confirm",
@@ -551,6 +552,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_ask",
         "tournament:volunteer_accommodation",
         "tournament:accommodation_file",
+        "tournament:visa_letter_file",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",

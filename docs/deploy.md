@@ -659,6 +659,17 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the visa letters release (#851, migration core 0030_visa_letters)
+
+- The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
+  tournaments start with Cvent as the sender, so volunteers who asked only for a visa letter are now
+  on the Cvent registration page and in that file.
+- **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
+  stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
+  If you go back to the old app but keep the schema, it can delete a volunteer, and with them the
+  row of their letter, but not the file: then delete the files in that folder that no row of
+  `core_visaletter` names.
+
 ## Notes for the waiting lists release (#845, #846; migration core 0026_waiting_lists)
 
 - **Going back:** the old code does not know the status and the bed request state `waitlist`: those
