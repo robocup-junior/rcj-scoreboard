@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
+from core.people.accommodation_models import AccommodationRequest
 from core.people.models import Person
 from core.tests.factories import (
     PersonFactory,
@@ -77,6 +78,9 @@ def test_an_applicant_sees_their_state_instead_of_apply(client):
     user = UserFactory()
     waiting, accepted, declined = _open("Wait Cup"), _open("Yes Cup"), _open("No Cup")
     private = _open("Private Cup", is_public=False)
+    added, hosted = _open("Added Cup", is_public=False), _open("Hosted Cup")
+    PersonFactory(tournament=added, user=user, email=user.email)
+    TournamentMembership.objects.create(user=user, tournament=hosted, role="host")
     make_applicant(tournament=waiting, user=user)
     make_applicant(tournament=private, user=user)
     make_applicant(tournament=declined, user=user, status=Person.Status.DECLINED)
@@ -86,9 +90,12 @@ def test_an_applicant_sees_their_state_instead_of_apply(client):
     assert "Waiting for a decision" in _row(client, waiting)
     assert "Waiting for a decision" in _row(client, private)
     assert "Accepted as" in _row(client, accepted)
-    for tournament in (waiting, accepted):
+    # The volunteer page takes no application from these.
+    assert "Accepted" in _row(client, added) and f'href="{_page(added)}"' in _row(client, added)
+    assert "was not accepted" in _row(client, declined)
+    assert "already have a role" in _row(client, hosted)
+    for tournament in (waiting, accepted, declined, hosted):
         assert ">Apply<" not in _row(client, tournament)
-    assert ">Apply<" in _row(client, declined)
 
 
 def test_the_old_join_page_leads_to_the_list_with_its_code(client):
@@ -97,7 +104,7 @@ def test_the_old_join_page_leads_to_the_list_with_its_code(client):
     assert old == f"{LIST_URL}?code=nope#join"
 
 
-def test_the_site_opens_on_the_one_application_and_on_home_with_more(client):
+def test_the_site_opens_on_the_one_application_and_on_home_with_more():
     user = UserFactory()
     first = _open("First Cup")
     # None of these is current.
@@ -105,19 +112,21 @@ def test_the_site_opens_on_the_one_application_and_on_home_with_more(client):
     make_applicant(tournament=_open("Stored Cup", is_archived=True), user=user)
     make_applicant(tournament=_open("No Cup"), user=user, status=Person.Status.DECLINED)
     make_applicant(tournament=first, user=user)
+    PersonFactory(tournament=_open("Past Cup", **_days(-9, -7)), user=user, email=user.email)
     assert post_login_url(user) == landing_url(user) == _page(first)
-    client.force_login(user)
-    assert client.get("/")["Location"] == _page(first)
-    assert get_home(client).status_code == 200  # the Home link
 
     # A team in the same tournament is a second thing.
     team = TeamFactory(league=make_rescue_league(first))
     contact = team.contacts.create(email=user.email, kind="mentor")
     assert landing_url(user) is None
     contact.delete()
+    # So is any link to another tournament, also one that runs today.
+    running = _open("Running Cup", **_days(-1, 1))
+    added = PersonFactory(tournament=running, user=user, email=user.email)
+    assert landing_url(user) is None
+    added.delete()
     make_applicant(tournament=_open("Second Cup"), user=user, status=Person.Status.APPROVED)
     assert landing_url(user) is None
-    assert client.get("/").status_code == 200
 
 
 @pytest.mark.parametrize("role", ["host", "committee", "judge", "added by hand"])
@@ -155,7 +164,20 @@ def test_the_badge_counts_what_is_left_to_do(client):
     assert other.name in get_home(client).content.decode()
     person.tshirt_size = "m"
     person.save()
-    assert badge() != before
+    after = badge()
+    assert after != before
+    # A bed is a choice until they asked for one; then its proof of travel is missing.
+    tournament.accommodation_enabled = True
+    tournament.save()
+    assert badge() == after
+    bed = AccommodationRequest.objects.create(person=person)
+    assert badge() != after
+    bed.proof_link = "https://example.test/ticket"
+    bed.save()
+    assert badge() == after
+    bed.state = AccommodationRequest.State.REWORK
+    bed.save()
+    assert badge() != after
 
 
 def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client):

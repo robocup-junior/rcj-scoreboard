@@ -42,6 +42,7 @@ from core.people.applications import (
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
 from core.people.models import Person
@@ -88,7 +89,7 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
-from core.web.current_things import application_state, current_applications
+from core.web.current_things import application_state, current_applications, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
     landing_url,
@@ -242,12 +243,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["my_application"] = next(
                     (
                         {
-                            "url": thing.url,
-                            "state": application_state(thing.person),
-                            "waiting": thing.person.status != Person.Status.APPROVED,
+                            "url": volunteer_page_url(self.tournament),
+                            "state": application_state(person),
+                            "waiting": person.status != Person.Status.APPROVED,
                         }
-                        for thing in current_applications(user)
-                        if thing.tournament == self.tournament
+                        for person in current_applications(user)
+                        if person.tournament_id == self.tournament.pk
                     ),
                     None,
                 )
@@ -287,8 +288,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # Committees and other volunteers who may decide requests see them here, with the
             # steps open to them and the comments: an approval group member has no other page.
             requests = decidable_requests(self.request.user, self.tournament, self.staff)
-            mark_rows(self, requests, "waiting")
-            ctx["decidable_requests"] = requests
+            listed = listed_requests(self.request.user, self.tournament, self.staff)
+            mark_rows(self, requests + listed, "waiting")
+            ctx["decidable_requests"], ctx["listed_requests"] = requests, listed
             ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)

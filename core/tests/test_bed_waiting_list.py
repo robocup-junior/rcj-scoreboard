@@ -1,5 +1,5 @@
-"""The waiting list for a bed (``core.people.accommodation.waitlist``): who puts a request there,
-the e-mail, the order, what it holds, how it leaves the list and what the volunteer sees."""
+"""The waiting list for a bed (``core.people.accommodation_waiting_list.waitlist``): who puts a
+request there, the e-mail, the order, what it holds, how it leaves the list and what the volunteer sees."""
 
 import datetime
 
@@ -69,9 +69,9 @@ def _overview(tour):
     return reverse("tournament:accommodation", kwargs={"slug": tour.slug})
 
 
-def _post(client, bed, action):
+def _post(client, bed, action, **data):
     url = _overview(bed.person.tournament)
-    return client.post(url, {"request": bed.pk, "action": action, "next": url})
+    return client.post(url, {"request": bed.pk, "action": action, "next": url, **data})
 
 
 def test_a_request_goes_on_the_list_with_one_mail_and_leaves_the_application_alone(
@@ -91,6 +91,22 @@ def test_a_request_goes_on_the_list_with_one_mail_and_leaves_the_application_alo
         ([bed.person.user.email], True)
     ]
     assert any("cannot go on the waiting list" in str(m) for m in get_messages(again.wsgi_request))
+
+
+def test_an_old_page_does_not_undo_a_yes_given_meanwhile(international, host_client):
+    bed = _bed(international)
+    [row] = host_client.get(_overview(international)).context["rows"]
+    confirm(bed, side=Side.INTERNATIONAL, by=UserFactory())
+
+    response = _post(host_client, bed, "waitlist", token=row["token"])
+
+    bed.refresh_from_db()
+    assert (response.status_code, bed.state) == (409, State.CONFIRMED_INTERNATIONAL)
+    assert mail.outbox == []
+    [row] = response.context["rows"]
+    _post(host_client, bed, "waitlist", token=row["token"])
+    bed.refresh_from_db()
+    assert bed.state == State.WAITLISTED
 
 
 def test_the_longest_wait_comes_first_and_holds_no_bed(tour, host_client):

@@ -371,9 +371,9 @@ class VolunteerForm(
         """The nights and the note asked for (empty: no bed), as
         :func:`core.people.accommodation.record_bed_request` takes it; None when the form did
         not ask."""
-        data = self.cleaned_data
         if not self.asks_bed:
             return None
+        data = self.cleaned_data
         if not data["wants_bed"]:
             return {}
         return {"nights": data["nights"], "note": data["bed_note"]}

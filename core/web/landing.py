@@ -128,15 +128,20 @@ def _dashboard_url(tournament) -> str:
 
 def landing_url(user) -> str | None:
     """Where sign-in and ``/`` take ``user``, else None (Home). Someone with a volunteer
-    application and no organizer role: its volunteer page when it is all they have going on
-    (``core.web.current_things``), Home when there is more. Everyone else: the dashboard of
-    ``landing_tournament(user)``."""
-    from core.web.current_things import current_things
+    application and no organizer role: its volunteer page, but Home when they are a team contact
+    there or linked in any way (``linked_tournaments``) to another tournament that is not over.
+    Everyone else: the dashboard of ``landing_tournament(user)``."""
+    from core.scopes import linked_tournaments
+    from core.web.current_things import current_applications, is_over, volunteer_page_url
 
-    if user.is_authenticated and not user_is_committee_anywhere(user):
-        things = current_things(user)
-        if any(thing.kind == "application" for thing in things):
-            return things[0].url if len(things) == 1 else None
+    if not user_is_committee_anywhere(user) and (applications := current_applications(user)):
+        tournament = applications[0].tournament
+        others = linked_tournaments(user).filter(is_archived=False).exclude(pk=tournament.pk)
+        if linked_teams(user).filter(league__tournament=tournament).exists() or not all(
+            is_over(other) for other in others
+        ):
+            return None
+        return volunteer_page_url(tournament)
     tournament = landing_tournament(user)
     return _dashboard_url(tournament) if tournament else None
 
@@ -267,7 +272,7 @@ def tournament_cards(user) -> dict:
     from core.scopes import own_tournament_roles, tournaments_visible_to
     from core.web.current_things import current_applications, todo_badge
 
-    badges = {t.tournament.pk: todo_badge(t, user) for t in current_applications(user)}
+    badges = {p.tournament_id: todo_badge(p) for p in current_applications(user)}
     roles = own_tournament_roles(user)
     tournaments = list(
         tournaments_visible_to(user).annotate(team_count=Count("leagues__teams", distinct=True))
