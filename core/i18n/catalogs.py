@@ -17,6 +17,7 @@ from pathlib import Path
 import django
 import polib
 from django.conf import settings
+from django.utils.translation import to_locale
 from django.utils.translation.template import templatize
 
 ENGLISH = "en"
@@ -150,7 +151,7 @@ def languages():
 
 def folder(language, root=None) -> Path:
     base = Path(root or settings.LOCALE_PATHS[0])
-    return base / language.replace("-", "_") / "LC_MESSAGES"
+    return base / to_locale(language) / "LC_MESSAGES"
 
 
 def load(path: Path) -> polib.POFile:
