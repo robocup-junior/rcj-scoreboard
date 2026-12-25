@@ -23,7 +23,7 @@
     <div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden" aria-hidden="true">
       {% include "tournament/_form_field.html" with field=form.website %}
     </div>
-    <p class="form-text">{% translate "A league question goes to the organizers of that league. Every other message goes to the people who manage volunteers. They see your name, your e-mail address and your message." %}</p>
+    <p class="form-text">{% translate "A league question goes to the organizers of that league. Every other message goes to the people who manage volunteers. They see your name, your e-mail address and your message." context "consent" %}</p>
     <button type="submit" class="btn btn-primary">{% translate "Send" context "button" %}</button>
   </form>
   {% endif %}

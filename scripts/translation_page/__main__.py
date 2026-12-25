@@ -96,11 +96,15 @@ def picture_index(pages):
     (folder / "index.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), "utf-8")
 
 
-def numbers_per_form(rule):
+def numbers_per_form(catalog):
     """Which counts use each plural form of a language, as examples: ``["1", "0, 2, 3, …"]``."""
-    count = int(re.search(r"nplurals\s*=\s*(\d+)", rule)[1])
-    form = gettext.c2py(re.search(r"plural\s*=\s*([^;]+)", rule)[1])
-    counts = [[n for n in range(200) if form(n) == which] for which in range(count)]
+    from core.i18n import catalogs
+
+    form = gettext.c2py(re.search(r"\bplural\s*=\s*([^;]+)", catalog.metadata["Plural-Forms"])[1])
+    counts = [
+        [n for n in range(200) if form(n) == which]
+        for which in range(catalogs.plural_count(catalog))
+    ]
     return [", ".join(map(str, uses[:4])) + (", …" if len(uses) > 4 else "") for uses in counts]
 
 
@@ -122,7 +126,7 @@ def rows():
             "parent": names.get(catalogs.VARIANTS[language].parent)
             if language in catalogs.VARIANTS
             else None,
-            "forms": numbers_per_form(files[language, "django"].metadata["Plural-Forms"]),
+            "forms": numbers_per_form(files[language, "django"]),
         }
         for language in catalogs.languages()
     }
@@ -149,7 +153,7 @@ def rows():
                 {
                     "domain": domain,
                     "context": source.msgctxt,
-                    "english": [source.msgid] + ([source.msgid_plural] * bool(source.msgid_plural)),
+                    "english": catalogs.english_of(source),
                     "note": source.comment,
                     "at": [where for where, _ in source.occurrences],
                     "places": places.get((domain, *key), []),
@@ -177,7 +181,7 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
-    if entry is None or catalogs.review_state(entry) == "missing":
+    if entry is None:
         return {"forms": [], "state": "missing"}
     found = {"forms": catalogs.forms_of(entry), "state": catalogs.review_state(entry)}
     return found | ({"before": entry.previous_msgid or ""} if entry.fuzzy else {})
