@@ -171,6 +171,9 @@ class VolunteerForm(
     boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
 
     token = forms.CharField(required=False, widget=forms.HiddenInput)
+    #: Set by ``core.views.apply_confirm``: the answers were typed without seeing the profile, also
+    #: when the form is shown again or kept as a draft (``core.people.profile.keep_answers``).
+    filled_in_signed_out = forms.BooleanField(required=False, widget=forms.HiddenInput)
     email = forms.EmailField(
         label=_("Your e-mail address"),
         max_length=254,

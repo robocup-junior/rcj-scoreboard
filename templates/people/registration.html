@@ -19,7 +19,7 @@
     {% csrf_token %}
     <input type="hidden" name="download_id" value="{{ file.download_id }}">
     <p class="small mb-2">{{ file.name }}: {{ file.file_count }} volunteer{{ file.file_count|pluralize }}, {{ file.file_requested }} still requested.</p>
-    {% if file.file_changed %}<p class="small text-warning-emphasis mb-2">Someone joined the list since then. Recording this file sends only the people in it.</p>{% endif %}
+    {% if file.file_changed %}<p class="small text-warning-emphasis mb-2">The list has changed since then. Recording this file counts only the people and the letters in it.</p>{% endif %}
     <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="sent">Record this file as sent</button>
   </form>
   {% endfor %}

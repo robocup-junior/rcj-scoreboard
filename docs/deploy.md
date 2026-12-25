@@ -667,7 +667,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 - **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
   stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
   If you go back to the old app but keep the schema, it can delete a volunteer, and with them the
-  row of their letter, but not the file: delete the folder then as well.
+  row of their letter, but not the file: then delete the files in that folder that no row of
+  `core_visaletter` names.
 
 ## Notes for the volunteer form settings release (#853, migration core 0031_volunteer_form_settings)
 

@@ -100,6 +100,7 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
         download_id = self.reserve_download()
         rows = case_rows(tournament)
         listed = {row.person.pk for row in rows if row.in_file}
+        letters = {row.person.pk for row in rows if row.letter_waits}
         requested = {
             row.person.pk for row in rows if row.state == State.REQUESTED or row.letter_waits
         }
@@ -108,13 +109,14 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             if not downloaded:
                 continue
             in_file = set(downloaded["ids"])
+            unnamed = letters - set(downloaded.get("letters", []))
             downloads.append(
                 {
                     "download_id": key,
                     "name": downloaded["name"],
                     "file_count": len(in_file),
                     "file_requested": len(in_file & requested),
-                    "file_changed": not listed <= in_file,
+                    "file_changed": bool(unnamed) or not listed <= in_file,
                 }
             )
         return super().get_context_data(

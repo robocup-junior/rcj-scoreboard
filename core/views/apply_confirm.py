@@ -205,7 +205,7 @@ def _send_application(request, kept):
         posted.setlist(name, values)
     # The signed-out page could not say that the organizers already have a record of them.
     posted["token"] = VolunteerForm.application_token(tournament, person)
-    request.filled_in_signed_out = True  # for the profile (``keep_answers``)
+    posted["filled_in_signed_out"] = "on"
     match = resolve(page)
     request.method, request.POST = "POST", posted
     request.path = request.path_info = page
