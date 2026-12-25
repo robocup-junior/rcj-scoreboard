@@ -37,7 +37,7 @@
           </div>
         {% endif %}
       </form>
-      <p class="team-follow-note">{% if user.is_authenticated %}{% blocktranslate trimmed with email=user.email %}Sent to {{ email }}.{% endblocktranslate %} {% else %}{% translate "We send one confirmation link first." %} {% endif %}{% translate "Every message has a stop link. We record when these emails are sent and opened." %}</p>
+      <p class="team-follow-note">{% if user.is_authenticated %}{% blocktranslate trimmed with email=user.email %}Sent to {{ email }}.{% endblocktranslate %} {% else %}{% translate "We send one confirmation link first." %} {% endif %}{% translate "Every message has a stop link." %} {% translate "We record when these emails are sent and opened." context "consent" %}</p>
     </aside>
     {% endif %}
   </div>

@@ -11,7 +11,7 @@
         <li>
           <a href="{% url 'portal:cabinet_file' slug=tournament.slug team_pk=team.pk file_pk=file.pk %}">{{ file.original_name }}</a>
           {% if file.is_new %}<span class="pill accent">{% translate "New" %}</span>{% endif %}
-          <span class="team-file-meta">{{ file.created_at|date:"j M Y" }} · {{ file.size|file_size }}</span>
+          <span class="team-file-meta">{{ file.created_at|date:"j M Y" }} · {{ file.size|filesizeformat }}</span>
         </li>
       {% endfor %}
     </ul>

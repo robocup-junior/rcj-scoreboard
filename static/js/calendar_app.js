@@ -554,7 +554,7 @@
         const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this field from ' + hhmm(from) + ' to ' + hhmm(to) }); // not translated
         for (const m of Object.values(C.MATCH)) {
           if (m.table !== t || m.day !== day || m.start + m.dur <= from || m.start >= to) continue;
-          track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start), // not translated
+          track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start),
             style: 'left:' + ((m.start - from) / span * 100) + '%;width:' + (m.dur / span * 100) + '%' }, m.code.split(':').pop()));
         }
         row.append(track); box.append(row);

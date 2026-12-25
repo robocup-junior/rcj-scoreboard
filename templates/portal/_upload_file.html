@@ -3,7 +3,7 @@
   {% elif file.kind == "video" %}<video class="portal-file-preview" controls preload="metadata" src="{{ file.view_url }}"></video>{% endif %}
   <div class="portal-file-meta">
     <a href="{{ file.url }}">{{ file.name }}</a>
-    {% if file.size %}<span class="muted">{{ file.size|file_size }}</span>{% endif %}
+    {% if file.size %}<span class="muted">{{ file.size|filesizeformat }}</span>{% endif %}
     {% if editable %}
       {% if max_files == 1 %}<button type="button" class="btn btn-outline-secondary btn-sm" data-act="replace">{% translate "Replace" context "button" %}</button>{% endif %}
       <button type="button" class="btn btn-outline-danger btn-sm" data-act="remove" aria-label="{% blocktranslate trimmed with name=file.name %}Remove {{ name }}{% endblocktranslate %}">{% translate "Remove" context "button" %}</button>

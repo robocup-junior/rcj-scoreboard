@@ -9,7 +9,6 @@ from django.utils import timezone
 from django.utils.translation import gettext
 
 from core.models import Stage, StageEntry, StageRound
-from core.notifications.wording import KINDS
 from core.visibility import Visibility
 from rescue.models import RescueRun
 from rescue.rules.service import time_limits
@@ -42,11 +41,6 @@ def published_runs(rows):
     2026-11-03), so its runs are still gated by the stage's draft status. Soccer no longer reads
     it. The team calendar, the team's Coming up and the public pages all read this."""
     return rows.exclude(stage__status=Stage.Status.DRAFT)
-
-
-def category_name(label: str) -> str:
-    """An event category as a reader sees it: a built-in name translated, an organizer's as typed."""
-    return gettext(label) if label in KINDS else label
 
 
 @dataclass(frozen=True)
@@ -150,7 +144,7 @@ def _event_rows(team, *, public):
 
     now = timezone.now()
     rows = []
-    from core.team_events.categories import attach_labels
+    from core.team_events.categories import attach_labels, shown_label
 
     for event in attach_labels(team.league.tournament, events_for_team(team, public=public)):
         cancelled = event.is_cancelled
@@ -159,7 +153,7 @@ def _event_rows(team, *, public):
                 when=event.starts_at,
                 title=event.name,
                 venue=event.place_label or gettext("Location to be confirmed"),
-                stage=category_name(event.get_kind_display()),
+                stage=str(shown_label(event)),
                 round="",
                 status=gettext("Cancelled") if cancelled else "",
                 finished=cancelled or event.ends_at < now,

@@ -19,7 +19,7 @@
   }
 
   function formatBytes(n) {
-    if (n < 1024) return interpolate(gettext("%(n)s bytes"), { n: n }, true);
+    if (n < 1024) return interpolate(ngettext("%(n)s byte", "%(n)s bytes", n), { n: n }, true);
     if (n < 1024 * 1024) return interpolate(gettext("%(n)s KB"), { n: oneDecimal(n / 1024) }, true);
     return interpolate(gettext("%(n)s MB"), { n: oneDecimal(n / (1024 * 1024)) }, true);
   }
@@ -173,7 +173,7 @@
       var xhr = new XMLHttpRequest();
       xhr.open("POST", widget.dataset.uploadUrl);
       xhr.setRequestHeader("X-CSRFToken", window.rcj.csrf());
-      xhr.setRequestHeader("Accept", "application/json"); // not translated
+      xhr.setRequestHeader("Accept", "application/json");
       xhr.upload.addEventListener("progress", function (e) {
         if (!e.lengthComputable) return;
         var pct = Math.round((e.loaded / e.total) * 100);
