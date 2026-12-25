@@ -384,7 +384,7 @@ def _review(entry, text):
     entry.flags = [flag for flag in entry.flags if flag != "fuzzy"]
     entry.previous_msgid = entry.previous_msgid_plural = None
     lines = entry.tcomment.splitlines()
-    entry.tcomment = "\n".join(line for line in lines if line != AGENT_MARK)
+    entry.tcomment = "\n".join(line for line in lines if AGENT_MARK not in line)
     return ""
 
 
