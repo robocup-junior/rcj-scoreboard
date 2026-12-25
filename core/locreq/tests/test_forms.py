@@ -106,6 +106,20 @@ def test_a_part_follows_its_line(venue):
     assert venue.reload().total(part) == 26  # 2 for each of 13 tables
 
 
+def test_a_part_moves_with_its_line(venue):
+    socket = venue.line("Example Cup", "Socket")
+    data = {**LINE, "item": socket.item_id, "reach": "areas", "place": ""}
+    form = ReqLineForm(data, instance=socket, node=socket.node)
+
+    assert form.is_valid(), form.errors
+    form.save()
+
+    venue.reload()
+    lead = venue.line("Example Cup", "Extension lead", part=True)
+    assert (lead.reach, lead.place) == ("areas", "area")
+    assert venue.tree.total(lead) == 2  # one at Arena and one at Field, as its socket
+
+
 # --- levels, leagues and competition areas -------------------------------------------------
 
 

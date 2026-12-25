@@ -186,7 +186,13 @@ class ReqLineForm(ModelForm):
             siblings = ReqLine.objects.filter(node=line.node, parent=line.parent)
             last = siblings.order_by("-position").values_list("position", flat=True).first()
             line.position = (last or 0) + 1
-        return super().save(commit)
+        line = super().save(commit)
+        if not adding and not line.parent_id:
+            # A part goes where its line goes.
+            for part in line.parts.exclude(reach=line.reach, place=line.place):
+                part.reach, part.place = line.reach, line.place
+                part.save(update_fields=["reach", "place", "updated_at"])
+        return line
 
 
 class ReqNodeForm(_OwnedForm):
