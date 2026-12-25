@@ -72,13 +72,14 @@ def test_a_difference_replaces_the_number_where_it_is_set(
     assert venue.tree.total(line) == total
 
 
-def test_a_line_nothing_needs_adds_no_spare(venue):
+@pytest.mark.parametrize("taken_out", [[0, 1], [1, 2]])  # the area and one; each of the two
+def test_a_line_nothing_needs_adds_no_spare(venue, taken_out):
     chair = venue.line(ROOT, "Chair")
     chair.spare = 2
     chair.save()
-    venue.differ("Field", chair, None)
 
-    venue.differ("Field", chair, None, field_no=1)
+    for field_no in taken_out:
+        venue.differ("Field", chair, None, field_no=field_no)
 
     assert venue.tree.total_at(chair, venue.node("Field")) == 0
 
@@ -221,7 +222,7 @@ def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
     arena = line["areas"][0]
     assert (arena["name"], arena["count"], arena["divisions"]) == ("Arena", 4, ["Entry"])
     assert [a["name"] for a in arena["areas"]] == ["Finals"]
-    assert copies["Soccer"].data["areas"][0]["size"] == "2.43 x 1.82 m"
+    assert copies["Soccer"].data["areas"][0]["size"] == "2.43 m x 1.82 m"
 
 
 def test_the_copy_holds_what_came_from_above(venue):

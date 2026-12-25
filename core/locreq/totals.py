@@ -230,10 +230,7 @@ class Tree:
                 (variant, self.variant_quantity(line, variant))
                 for variant in self.variants(receiver)
             ]
-        if not any(
-            q is not None or any(not s.not_needed for s in self.singles(line, place))
-            for place, q in places
-        ):
+        if not any(self._needs(line, q, place) for place, q in places):
             return ZERO
         counted = sum(self.counted(line, q, place, receiver) for place, q in places)
         return Decimal(counted) + line.spare
@@ -251,6 +248,14 @@ class Tree:
 
     def total(self, line: ReqLine) -> Decimal:
         return sum((self.total_at(line, node) for node in self.receivers(line)), ZERO)
+
+    def _needs(self, line: ReqLine, quantity: Decimal | None, place: ReqNode) -> bool:
+        """Whether ``place`` needs the line at all: a single area with a number, or the place's
+        own number while not every one of its areas is taken out one by one."""
+        singles = self.singles(line, place)
+        if any(not s.not_needed for s in singles):
+            return True
+        return quantity is not None and (not singles or len(singles) < place.count)
 
     def parts(self, line: ReqLine) -> list[ReqLine]:
         return [part for part in self.lines if part.parent_id == line.pk]

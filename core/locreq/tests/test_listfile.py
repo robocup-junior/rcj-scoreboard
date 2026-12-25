@@ -1,11 +1,14 @@
-"""Loading a list file: what arrives, and what a broken file is told."""
+"""Loading a list file: what arrives, and what a broken file is told. Every test here starts
+with a tournament that has no list."""
 
 import json
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 
 from core.locreq import listfile
-from core.locreq.models import ReqItem, ReqTeamEstimate
+from core.locreq.models import ReqItem, ReqNode, ReqTeamEstimate
 from core.locreq.tests.conftest import example_data
 
 pytestmark = pytest.mark.django_db
@@ -137,3 +140,37 @@ def test_a_broken_file_says_where_and_loads_nothing(tournament, case):
     assert message.endswith(why)
     assert not listfile.has_list(tournament)
     assert not ReqItem.objects.filter(tournament=tournament).exists()
+
+
+# --- the set-up page of a tournament without a list ------------------------------------------
+
+
+def _setup(client, tournament, **data):
+    return client.post(reverse("tournament:locreq_setup", kwargs={"slug": tournament.slug}), data)
+
+
+@pytest.mark.parametrize(
+    "data, message",
+    [
+        ({"action": "load"}, "Choose a list file."),
+        ({"action": "load", "list_file": b"{}"}, "The file has no &quot;root&quot; level."),
+        ({"action": "editor_add", "email": "new@example.test"}, "Pick the level or league"),
+        ({"action": "merge"}, "Unknown action."),
+    ],
+)
+def test_a_set_up_post_that_is_refused(tournament, host_client, data, message):
+    if "list_file" in data:
+        data = {**data, "list_file": SimpleUploadedFile("list.json", data["list_file"])}
+
+    response = _setup(host_client, tournament, **data)
+
+    assert response.status_code == 400
+    assert message in response.content.decode()
+    assert not listfile.has_list(tournament)
+
+
+def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
+    _setup(host_client, tournament, action="start")
+
+    top = ReqNode.objects.get(tournament=tournament)
+    assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)

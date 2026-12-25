@@ -62,12 +62,29 @@ class Venue:
         return self.tree.total(self.line(node, item, part))
 
 
-@pytest.fixture
-def venue(tournament):
+def _load(tournament) -> None:
     tournament.start_date = datetime.date(2027, 6, 17)
     tournament.end_date = datetime.date(2027, 6, 21)
     tournament.save(update_fields=["start_date", "end_date"])
     listfile.load_file(tournament, example_data(), None)
+
+
+@pytest.fixture(scope="module")
+def _loaded(_shared_rows, django_db_blocker) -> bool:
+    """The example list, loaded once into the tournament the module shares (``tests/world.py``).
+    Every test of a module that asks for ``venue`` then starts with the list, so a test that
+    needs a tournament without one lives in a module that never asks."""
+    if _shared_rows is None:
+        return False
+    with django_db_blocker.unblock():
+        _load(_shared_rows["tournament"])
+    return True
+
+
+@pytest.fixture
+def venue(_loaded, tournament):
+    if not _loaded:
+        _load(tournament)
     return Venue(tournament)
 
 

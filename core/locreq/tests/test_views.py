@@ -271,39 +271,12 @@ def test_a_tournament_with_a_list_can_be_deleted(venue):
     assert not ReqItem.objects.exists()
 
 
-@pytest.mark.parametrize(
-    "data, message",
-    [
-        ({"action": "load"}, "Choose a list file."),
-        ({"action": "load", "list_file": b"{}"}, "The file has no &quot;root&quot; level."),
-        ({"action": "editor_add", "email": "new@example.test"}, "Pick the level or league"),
-        ({"action": "merge"}, "Unknown action."),
-    ],
-)
-def test_a_set_up_post_that_is_refused(tournament, host_client, data, message):
-    if "list_file" in data:
-        data = {**data, "list_file": _upload(data["list_file"])}
-
-    response = _setup(host_client, tournament, **data)
-
-    assert response.status_code == 400
-    assert message in response.content.decode()
-    assert not listfile.has_list(tournament)
-
-
 @pytest.mark.parametrize("action", ["start", "load"])
 def test_a_tournament_has_one_list(venue, organizer, action):
     response = _setup(organizer, venue.tournament, action=action, list_file=_upload())
 
     assert response.status_code == 400
     assert ReqNode.objects.filter(tournament=venue.tournament).count() == 7
-
-
-def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
-    _setup(host_client, tournament, action="start")
-
-    top = ReqNode.objects.get(tournament=tournament)
-    assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
 
 
 def test_an_editor_is_named_by_e_mail_once(venue, organizer, host):

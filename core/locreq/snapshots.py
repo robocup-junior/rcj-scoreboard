@@ -56,7 +56,11 @@ def _area(tree: Tree, area: ReqNode) -> dict:
         "name": area.name,
         "count": area.count,
         "count_min": area.count_min,
-        "size": f"{plain(area.length_m)} x {plain(area.width_m)} m" if area.length_m else "",
+        "size": (
+            f"{plain(area.length_m)} m x {plain(area.width_m)} m"
+            if area.length_m and area.width_m
+            else ""
+        ),
         "divisions": [e.label for e in tree.tagged.get(area.pk, [])],
         "lines": _lines(tree, area, ReqLine.Place.AREA),
         # An area built differently only adds to the area above: that total is in the lines there.

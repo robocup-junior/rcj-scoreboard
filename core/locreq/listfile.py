@@ -288,6 +288,8 @@ def load_file(tournament, data: dict, user) -> dict[str, int]:
     except (AttributeError, TypeError, KeyError) as exc:
         raise ListFileError("The file is not built like a list file.") from exc
     label = str(data.get("label") or "Last year")[:80]
+    if "\x00" in label:
+        raise ListFileError("The label holds a character a list cannot store.")
     tree = load(tournament)
     for line_pk, node_pk, field_no in tree.differences:
         line, node = tree.lines_by_pk[line_pk], tree.nodes[node_pk]
