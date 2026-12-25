@@ -82,13 +82,13 @@ def save_profile(user, answers) -> None:
     user.save(update_fields=names)
 
 
-def keep_answers(user, answers, *, signed_out: bool = False) -> None:
+def keep_answers(user, answers) -> None:
     """After a new application: its answers become the profile's, if there is a profile or the
-    volunteer asked to keep their data. One filled in ``signed_out`` did not show the profile: it
+    volunteer asked to keep their data. One filled in signed out did not show the profile: it
     changes the profile only when they asked, and a question left blank keeps its answer there."""
     lock_account(user)
     keep = answers.get("retain_data")
-    if signed_out:
+    if answers.get("filled_in_signed_out"):
         answers = {name: value for name, value in answers.items() if value not in (None, "", [])}
     else:
         keep = keep or VolunteerProfile.objects.filter(user=user).exists()

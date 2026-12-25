@@ -11,7 +11,7 @@
 {% translate "Not sent" as summary_title %}
 {% translate "Fix the problems below and send again." as summary_intro %}
 {% include "_error_summary.html" with title=summary_title intro=summary_intro %}
-{{ form.token }}
+{{ form.token }}{{ form.filled_in_signed_out }}
 {% if form.stale %}<fieldset disabled>{% endif %}
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
@@ -41,7 +41,7 @@
 {% endif %}
 
 {% card title=_("About you") id="about-you" subtitle=said.about collapsible=folds collapsed=open_sections|folded:"about-you" %}
-  {% if from_profile %}<p class="form-text mt-0" data-profile-note>{% translate "Filled in from your profile. Check your age. What you change here also changes your profile." %}</p>{% endif %}
+  {% if from_profile and not form.filled_in_signed_out.value %}<p class="form-text mt-0" data-profile-note>{% translate "Filled in from your profile. Check your age. What you change here also changes your profile." %}</p>{% endif %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
   {% include "tournament/_form_field.html" with field=form.last_name %}
   {% include "tournament/_form_field.html" with field=form.gender %}

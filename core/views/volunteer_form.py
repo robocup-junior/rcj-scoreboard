@@ -390,8 +390,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 )
                 record_answers(person, **form.consent_answers())
                 if earlier is None:
-                    signed_out = getattr(self.request, "filled_in_signed_out", False)
-                    keep_answers(user, form.cleaned_data, signed_out=signed_out)
+                    keep_answers(user, form.cleaned_data)
                 record_bed_request(person, form.bed_request())
                 delete_draft(tournament, user)
                 if changing:
