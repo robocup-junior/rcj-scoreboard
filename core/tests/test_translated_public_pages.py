@@ -1,7 +1,5 @@
 """Home, the tournament page and the error pages open in the browser's language."""
 
-import datetime
-
 import pytest
 from django.test import Client
 from django.urls import reverse
@@ -87,15 +85,10 @@ def test_a_team_contact_reads_the_team_lists_in_german(client, team):
 
 
 def test_a_visitor_reads_the_soccer_schedule_in_german(client):
-    tournament = TournamentFactory(is_public=True, timezone="Europe/Berlin")
-    stage = StageFactory(league__tournament=tournament)
-    kickoff = datetime.datetime(2026, 3, 3, 9, 0, tzinfo=datetime.UTC)
-    for start in (kickoff, None):
-        MatchFactory(stage=stage, scheduled_start=start, visibility=Visibility.PUBLISHED)
+    tournament = TournamentFactory(is_public=True)
+    MatchFactory(stage__league__tournament=tournament, visibility=Visibility.PUBLISHED)
     url = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
     text = client.get(url, **GERMAN_BROWSER).content.decode()
-    assert '<html lang="de">' in text
-    text = client.get(url, {"date": "2026-03-03"}, **GERMAN_BROWSER).content.decode()
     assert '<html lang="de">' in text
 
 

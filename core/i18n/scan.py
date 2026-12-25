@@ -20,7 +20,8 @@ _GONE = re.compile(
     re.DOTALL,
 )
 _TEMPLATE_TAG = re.compile(r"\{%\s*(\w+)(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
-_LINKED = re.compile(r"\{%\s*(?:extends|include)\s+[\"']([^\"']+)[\"']")
+_LINK = re.compile(r"\{%\s*(?:extends|include)\s.*?%\}", re.DOTALL)
+_FILE = re.compile(r"[\"']([^\"'\s]+\.(?:html|txt))[\"']")  # also in controls="…"
 _TAG_STRING = re.compile(r"(_\()?(?:\"([^\"]*)\"|'([^']*)')")
 # Tags whose strings are names of things, not text.
 _QUIET_TAGS = {"trans", "translate", "url", "static", "load", "if", "elif", "ifchanged", "extends"}
@@ -107,7 +108,8 @@ def reached_templates(names=pages.TEMPLATES, later=pages.TEMPLATES_LATER):
         if name.startswith("django/") and not path.exists():
             continue  # Django's own template
         found[name] = path.read_text(encoding="utf-8")
-        waiting.extend(_LINKED.findall(found[name]))
+        for link in _LINK.findall(found[name]):
+            waiting.extend(_FILE.findall(link))
     return found
 
 
