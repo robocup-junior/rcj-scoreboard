@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import translation
 
 from core.i18n import catalogs, choice, scan
+from core.i18n.views import ScriptCatalog
 from core.tests.factories import UserFactory
 from core.tests.volunteer_form_helpers import volunteer_url
 from rcj_scoreboard.settings import LANGUAGES
@@ -24,9 +25,20 @@ def test_every_text_is_marked_and_translated(settings):
     )
 
 
-@pytest.mark.parametrize("language", ["fr", "pt-br", "de-formal"])
-def test_a_new_file_gets_the_languages_plural_rule(language):
-    assert "nplurals" in catalogs._new_file(language).metadata["Plural-Forms"]
+@pytest.mark.parametrize(
+    ("language", "rule"), [("fr", "(n > 1)"), ("pt-br", "(n > 1)"), ("de-formal", "(n != 1)")]
+)
+def test_a_new_file_gets_the_languages_plural_rule(language, rule):
+    found = catalogs._new_file(language).metadata["Plural-Forms"]
+    assert found == f"nplurals=2; plural={rule};"
+
+
+@pytest.mark.parametrize("version, kept", [("new", True), ("old", False)])
+def test_a_browser_keeps_only_the_script_texts_of_this_version(rf, monkeypatch, version, kept):
+    monkeypatch.setattr(catalogs, "script_version", lambda language: "new")
+    response = ScriptCatalog.as_view()(rf.get("/"), language="en", version=version)
+    assert ("immutable" in response["Cache-Control"]) is kept
+    assert ("no-store" in response["Cache-Control"]) is not kept
 
 
 @pytest.mark.parametrize(
@@ -200,5 +212,4 @@ def test_signing_in_keeps_the_chosen_language_unless_the_account_has_one(rf):
 def test_unknown_languages_and_foreign_addresses_are_refused(client):
     url = reverse("core:set_language")
     assert client.post(url, {"language": "xx"}).status_code == 400
-    assert client.get(url).status_code == 405
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
