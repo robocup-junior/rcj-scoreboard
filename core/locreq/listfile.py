@@ -202,6 +202,8 @@ class _Loader:
         )
 
     def _teams(self, node: ReqNode, rows, where: str) -> None:
+        if rows and node.kind != ReqNode.Kind.LEAGUE:
+            raise ListFileError(f"{where}: only a league has teams.")
         for position, row in enumerate(rows):
             values = {key: row[key] for key in _TEAM_KEYS if row.get(key) is not None}
             # At least <= expected <= at most; a file may give only expected.

@@ -6,6 +6,33 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
+
+def install_delete_actions(apps, editor):
+    # The previous release deletes tournaments and accounts with its own collector, which does
+    # not know these tables: the database cascades and clears for it (as in 0010_onsite).
+    set_delete_actions(
+        apps,
+        editor,
+        {
+            "ReqChangeset": ("tournament", "author"),
+            "ReqHall": ("tournament",),
+            "ReqItemType": ("tournament",),
+            "ReqItem": ("tournament",),
+            "ReqNode": ("tournament",),
+            "ReqLine": ("created_by",),
+            "ReqEditor": ("user", "added_by"),
+            "ReqDifference": ("updated_by",),
+            "ReqChangesetAnswer": ("answered_by",),
+            "ReqNote": ("author", "seen_by"),
+            "ReqOrderStatus": ("acquired_by", "set_up_by"),
+            "ReqShareGroup": ("created_by",),
+            "ReqShareMember": ("signed_by",),
+            "ReqSnapshot": ("taken_by",),
+        },
+    )
+
 
 class Migration(migrations.Migration):
 
@@ -366,4 +393,5 @@ class Migration(migrations.Migration):
             model_name='reqnode',
             constraint=models.UniqueConstraint(fields=('parent', 'name'), name='reqnode_unique_name'),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
     ]

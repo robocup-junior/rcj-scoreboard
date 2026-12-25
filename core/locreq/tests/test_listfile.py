@@ -73,6 +73,11 @@ BROKEN = {
         "Line",
         "a text holds a character a list cannot store.",
     ),
+    "teams on a competition area": (
+        lambda data: _arena(data).update(teams=[{"label": "Entry", "teams_expected": 4}]),
+        "Line",
+        "only a league has teams.",
+    ),
     "more teams at least than expected": (
         lambda data: _line_league(data)["teams"][0].update(teams_min=99),
         "Line",
