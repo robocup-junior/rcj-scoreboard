@@ -228,30 +228,21 @@ the database, so code that does not know them can still add tournaments and role
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
-## Notes for the volunteer form release (#841, migration core 0028_application_travel)
+## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0028_volunteer_form)
 
-Adds four columns to `core_person` (`availability_note`, `travelling_with_team`, `team_name`,
-`visa_letter`), each with a default in the database, so older code can still add people. A database
-trigger clears them when a tournament is archived, for volunteers without "Retain my data", unless
-the site keeps data at the archive. After a rollback leave the schema in place: the previous image
-ignores the columns.
-
-## Notes for the bed request release (#842, migration core 0029_travel_times_on_person)
-
-Moves `arrival_at` and `departure_at` from `core_accommodationrequest` to `core_person`, copies the
-stored times, and adds `staying_with_team`, `arrival_unknown` and `departure_unknown`. The archive
-trigger of 0028 clears the new columns too. The previous image reads the two dropped columns, so its
-accommodation pages fail on this schema: before a rollback run `python manage.py migrate core 0028`
-with this image. That copies the times back for volunteers with a bed request; the times of the
-others, and the three new answers, are lost.
-
-## Notes for the volunteer page release (#843, migration core 0030_volunteer_application_changes)
-
-Adds `application_changed_at` and `application_changed_parts` to `core_person`. After a rollback
-leave the schema in place: the previous image ignores the columns.
-The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/` redirect
-to the matching section of `/volunteer/`; the accommodation address still takes the uploads, so the
-upload limit above stays.
+- **Deploy:** adds the answers of the new form to `core_person`, and moves `arrival_at` and
+  `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
+  clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
+  without "Retain my data", unless the site keeps data at the archive.
+- **Rollback:** the previous image reads the two dropped columns, so its accommodation pages fail on
+  this schema. Before a rollback run `python manage.py migrate core 0027` with this image. That
+  copies the times back for volunteers with a bed request; the times of the others, and all new
+  answers, are lost.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
+- The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
+  redirect to the matching section of `/volunteer/`; the accommodation address still takes the
+  uploads, so the upload limit above stays.
 
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
@@ -667,13 +658,6 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
-
-## Notes for the other limitations release (#852, migration core 0038)
-
-- Adds `other_limitations` to `core_person`; the archive trigger clears it too. After a rollback
-  leave the schema in place: the previous image ignores the column.
-- The built-in privacy notice names the other limitations now. A site that kept the earlier text
-  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
 
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
