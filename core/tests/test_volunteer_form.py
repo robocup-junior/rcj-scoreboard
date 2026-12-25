@@ -68,12 +68,11 @@ def _stored_days(person):
     return sorted(day.isoformat() for day in day_picks(person))
 
 
-def facet_anonymous_visitor_is_sent_to_sign_in_and_back(client, public_tournament):
+def facet_anonymous_visitor_can_sign_in_from_the_form_and_come_back(client, public_tournament):
     client.logout()
     url = volunteer_url(public_tournament)
-    response = client.get(url)
     login = reverse("accounts:login")
-    assert response["Location"] == f"{login}?next={quote(url)}"
+    assert f'href="{login}?next={quote(url)}"' in client.get(url).content.decode()
     user = UserFactory()
     client.post(login, {"email": user.email, "next": url})
     assert client.session[SESSION_NEXT_KEY] == url
@@ -796,7 +795,7 @@ def test_the_volunteer_form_applies_shows_the_status_and_follows_the_decisions(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_anonymous_visitor_is_sent_to_sign_in_and_back,
+        facet_anonymous_visitor_can_sign_in_from_the_form_and_come_back,
         facet_a_closed_tournament_refuses_a_post_and_says_so_before_signing_in,
         facet_after_the_closing_day_a_banner_says_the_application_is_late,
         facet_prefills_names_and_offers_the_roles_and_days,

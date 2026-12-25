@@ -46,6 +46,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   2026-11-04: no cap on versions or kept files. Each save of a document is kept with its files,
   so a poster re-uploaded ten times takes ten times its size in storage (a file question may allow
   500 MB per file), until the tournament's data is deleted. Plan the volume for it.
+- **An application sent without signing in waits for its address (#849).** The answers and the
+  e-mail address are kept until somebody opens the mailed link, for 3 days at most. Organizers
+  cannot see them. Opening the link creates the account if there is none and sends
+  the application. It signs in only where a sign-in link would: in the browser that sent the form,
+  within an hour, and only until the person signs in another way. Otherwise the person signs in
+  first. The regular notifications command deletes what was not confirmed. No page says
+  whether an address has an account. The log masks the address and leaves the answers out.
 - **Open sign-up stays.** Anyone can request a sign-in link and gets an account; permissions
   are granted separately.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
@@ -280,8 +287,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     and the food vouchers collected, and the two answers. A database trigger also clears the
     dietary answers when a tournament changes to archived, even when something other than the
     app writes the change. Match records do not change. Archiving also deletes every
-    application draft of the tournament that nobody sent,
-    with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
+    application draft of the tournament that nobody sent, and every application whose address was
+    not confirmed, with "Retain my data" ticked or not: they were never sent, so the tick was
+    never given.
     It also deletes the enquiries linked to a volunteer without "Retain my data", with their
     messages, and the e-mails sent to that volunteer: the replies to those enquiries and the
     mail the volunteer mail log lists to them, also to an address they have since changed

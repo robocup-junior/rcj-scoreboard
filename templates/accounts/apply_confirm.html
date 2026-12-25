@@ -1,0 +1,38 @@
+{% extends "accounts/_auth_page.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Send your application" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Send your application" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Send your application" %}{% endblock %}
+{% block auth_sub %}{% blocktranslate trimmed with tournament=kept.tournament.name %}You filled in an application to volunteer at {{ tournament }}.{% endblocktranslate %}{% endblock %}
+
+{% block auth_body %}
+{% if sign_in_url %}
+<p style="color:var(--ink-2)">
+  {% blocktranslate trimmed with email=kept.email %}
+    To send it to the organizers, first sign in as <strong>{{ email }}</strong>. If this was not
+    you, close this page and nothing is sent.
+  {% endblocktranslate %}
+</p>
+<a class="btn btn-primary w-100" href="{{ sign_in_url }}">{% translate "Sign in" %}</a>
+{% else %}
+<p style="color:var(--ink-2)">
+  {% if signed_in %}
+  {% blocktranslate trimmed with email=kept.email %}
+    This sends it to the organizers as <strong>{{ email }}</strong>. If this was not you, close
+    this page and nothing is sent.
+  {% endblocktranslate %}
+  {% else %}
+  {% blocktranslate trimmed with email=kept.email %}
+    This sends it to the organizers and signs you in as <strong>{{ email }}</strong>. If this was
+    not you, close this page and nothing is sent.
+  {% endblocktranslate %}
+  {% endif %}
+</p>
+<form method="post" action="{% url 'core:apply_confirm' %}">
+  {% csrf_token %}
+  <input type="hidden" name="token" value="{{ token }}">
+  <button type="submit" class="btn btn-primary w-100">{% translate "Send my application" %}</button>
+</form>
+{% endif %}
+{% endblock %}

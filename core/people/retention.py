@@ -18,7 +18,8 @@ refereed which match, who did which job, who was there) stay as they were.
 The proof of travel of every request for a bed is deleted, whatever "Retain my data" says.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
-application, so its "Retain my data" was never given.
+application, so its "Retain my data" was never given. The same goes for the applications whose
+address nobody confirmed (``core.people.unconfirmed``); they count as drafts.
 
 Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
 or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
@@ -39,7 +40,11 @@ from django.db.models import Q
 
 from core.activity.audit import audit_context
 from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
-from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApplicationDraft,
+    UnconfirmedApplication,
+)
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
 
@@ -107,10 +112,13 @@ def people_to_blank(tournament):
     )
 
 
-def drafts_to_delete(tournament):
-    """The application drafts an archive of ``tournament`` would delete: all of them, as
-    sending an application deletes its draft."""
-    return ApplicationDraft.objects.filter(tournament=tournament)
+def drafts_to_delete(tournament) -> tuple:
+    """What an archive of ``tournament`` would delete of the applications nobody sent, a queryset
+    for each kind: all drafts and all unconfirmed applications, as sending one deletes it."""
+    return (
+        ApplicationDraft.objects.filter(tournament=tournament),
+        UnconfirmedApplication.objects.filter(tournament=tournament),
+    )
 
 
 class Blanked(NamedTuple):
@@ -124,8 +132,8 @@ class Blanked(NamedTuple):
 
 def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data", and delete the drafts nobody sent and every proof of travel. The caller holds the
-    tournament row lock in its transaction."""
+    data", and delete the drafts nobody sent, the unconfirmed applications and every proof of
+    travel. The caller holds the tournament row lock in its transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
         for person in people:
@@ -139,6 +147,6 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         for decision in _decisions_with_warnings().filter(person__in=people):
             decision.warnings = []
             decision.save(update_fields=["warnings"])
-        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+        drafts = sum(rows.delete()[0] for rows in drafts_to_delete(tournament))
         proofs = delete_proofs(tournament)
     return Blanked(people=len(people), drafts=drafts, proofs=proofs)

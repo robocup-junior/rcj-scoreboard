@@ -681,6 +681,8 @@ EXPECTED_GATES = {
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
+        "core:apply_confirm",  # the token in the mailed link is the credential
+        "core:apply_sent",
         "core:contact",
         "core:volunteer_list",
         "core:join",

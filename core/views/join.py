@@ -9,7 +9,6 @@ from functools import cached_property, lru_cache
 import segno
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -55,6 +54,7 @@ from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap, Sport
+from core.views.apply_confirm import hold_for_confirmation
 from core.web.nav import safe_next_url
 from soccer.models import Referee
 
@@ -137,7 +137,8 @@ class JoinView(FormView):
     The request is decided like any volunteer request: hosts, committees and (if the tournament
     allows it) other volunteers and referees, each limited to the roles they may give. A link
     marked auto-approve skips that: the caller gets the preset roles now (and becomes a referee
-    if the link enlists referees).
+    if the link enlists referees). A signed-out caller fills the same form in, and it is sent
+    once they confirm their e-mail (``core.views.apply_confirm``).
     """
 
     template_name = "join/form.html"
@@ -146,9 +147,6 @@ class JoinView(FormView):
     availability_kept: list = []
 
     def dispatch(self, request, *args, **kwargs):
-        # Before any lookup, so a signed-out caller learns nothing about the code.
-        if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
         code = normalize_join_code(kwargs["code"])
         if code is not None and code != kwargs["code"]:
             return redirect("core:join_code", code=code)
@@ -218,6 +216,8 @@ class JoinView(FormView):
 
     @cached_property
     def existing_referee(self) -> Referee | None:
+        if not self.request.user.is_authenticated:
+            return None
         return self.tournament.referees.filter(
             person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
@@ -225,6 +225,8 @@ class JoinView(FormView):
     @cached_property
     def pending_request(self) -> Person | None:
         """The caller's waiting application here, if any."""
+        if not self.request.user.is_authenticated:
+            return None
         return (
             self.tournament.people.filter(user=self.request.user, status__in=UNDECIDED)
             .select_related("join_link")
@@ -235,6 +237,8 @@ class JoinView(FormView):
     def own_person(self) -> Person | None:
         """The caller's record here, if any (one an organizer added by hand counts, found by
         e-mail): the form starts from their stored answers."""
+        if not self.request.user.is_authenticated:
+            return None
         return applicant_person(self.tournament, self.request.user)
 
     @cached_property
@@ -249,6 +253,8 @@ class JoinView(FormView):
         # The custom qualification values of the person this application updates, so an
         # untouched yes/no box posts back as it is stored instead of clearing it.
         user, person = self.request.user, self.own_person
+        if not user.is_authenticated:
+            return {"token": VolunteerForm.application_token(self.tournament, None)}
         initial = {
             "first_name": user.first_name,
             "last_name": user.last_name,
@@ -272,7 +278,13 @@ class JoinView(FormView):
     def get_form_kwargs(self):
         # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
-        return {**kwargs, "join_link": self.link, "person": self.own_person}
+        signed_out = not self.request.user.is_authenticated
+        return {
+            **kwargs,
+            "join_link": self.link,
+            "person": self.own_person,
+            "signed_out": signed_out,
+        }
 
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
@@ -288,6 +300,9 @@ class JoinView(FormView):
 
     def form_valid(self, form):
         user, link, tournament = self.request.user, self.link, self.tournament
+        if not user.is_authenticated:
+            held = hold_for_confirmation(self.request, form, tournament, join_link=link)
+            return held or self.form_invalid(form)
         data = form.cleaned_data
         can = list(data.get("leagues", []))
         wanted = list(data.get("wanted_leagues", []))

@@ -156,10 +156,16 @@
       {% translate "j M" context "date format" as day_format %}
       <p>
         {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        {% if user.is_authenticated %}
         {% blocktranslate trimmed with tournament=tournament.name email=request.user.email %}
         Ask the organizers of {{ tournament }} to add you as a volunteer. You are signed in as
         <strong>{{ email }}</strong>; you will get an email there once they decide.
         {% endblocktranslate %}
+        {% else %}
+        {% blocktranslate trimmed with tournament=tournament.name %}
+        Tell the organizers of {{ tournament }} how you can help.
+        {% endblocktranslate %}
+        {% endif %}
       </p>
       {% endif %}
       {% if past_closing and not folds %}

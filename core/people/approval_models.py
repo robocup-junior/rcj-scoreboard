@@ -127,6 +127,26 @@ class ApplicationDraft(models.Model):
         return f"Draft of user {self.user_id} in tournament {self.tournament_id}"
 
 
+class UnconfirmedApplication(models.Model):
+    """An application sent without signing in, until the mailed link confirms the address
+    (``core.people.unconfirmed``). ``data`` is the form as posted. ``token_hash``: the hash of
+    the link's token; the token itself is only in the mail."""
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="unconfirmed_applications"
+    )
+    join_link = models.ForeignKey(
+        "core.JoinLink", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    email = models.EmailField()
+    token_hash = models.CharField(max_length=64, unique=True)
+    data = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self) -> str:
+        return f"Unconfirmed application {self.pk} in tournament {self.tournament_id}"
+
+
 class ApprovalGroup(models.Model):
     """A named group of volunteers, by ``kind``: approvers of the applications of one side, or
     junior execs, who approve for the international side and edit every role's description

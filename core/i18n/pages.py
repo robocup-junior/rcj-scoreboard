@@ -10,6 +10,8 @@ VIEWS = frozenset(
         "accounts:login",
         "accounts:login_sent",
         "accounts:verify",
+        "core:apply_confirm",
+        "core:apply_sent",
         "core:volunteer_list",
         "core:contact",
         "core:join_code",
@@ -25,6 +27,9 @@ VIEWS = frozenset(
 # The coverage test looks for unmarked texts in these templates and in everything they extend
 # or include.
 TEMPLATES = (
+    "accounts/apply_confirm.html",
+    "accounts/apply_invalid.html",
+    "accounts/apply_sent.html",
     "accounts/login.html",
     "accounts/login_invalid.html",
     "accounts/login_sent.html",
@@ -89,6 +94,7 @@ PYTHON = (
     "core/people/retract.py::LOCKED_LINE,retraction_refusal",
     "core/views/accommodation.py::STATE_PILLS,AccommodationFileView",
     "core/views/application_retract.py::VolunteerRetractView",
+    "core/views/apply_confirm.py",
     "core/views/auth.py",
     "core/views/join.py::JoinCodeForm,JoinView,warn_kept_days",
     "core/views/profile.py",
