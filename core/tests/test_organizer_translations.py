@@ -184,10 +184,7 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     assert written.accommodation_blocks.count() == 1  # the empty row is still no block
 
 
-@pytest.mark.parametrize("language", ["de", "de-formal"])
-def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(
-    client, written, role, language
-):
+def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(client, written, role):
     role.translations = _de(name=("Läufer", "Runner"), description=("Läuft.", "old text"))
     role.save()
     licence = Qualification.objects.create(
@@ -197,7 +194,7 @@ def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(
         levels=["One", "Two"],
         translations=_de(**{"name": ("Lizenz", "Licence"), "level:Two": ("Zwei", "Two")}),
     )
-    client.force_login(UserFactory(first_name="Grace", last_name="Hopper", language=language))
+    client.force_login(UserFactory(first_name="Grace", last_name="Hopper", language="de"))
 
     page = client.get(volunteer_url(written)).content.decode()
 

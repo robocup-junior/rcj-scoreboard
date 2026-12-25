@@ -163,7 +163,7 @@ TIME_ZONE = "UTC"
 # A second form of a language, such as a formal one, also goes into VARIANTS in
 # core/i18n/catalogs.py. Which pages are translated is listed in core/i18n/pages.py.
 LANGUAGE_CODE = "en"
-LANGUAGES = [("en", "English"), ("de", "Deutsch (Du)"), ("de-formal", "Deutsch (Sie)")]
+LANGUAGES = [("en", "English")]
 LOCALE_PATHS = [BASE_DIR / "locale"]
 FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 

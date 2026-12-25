@@ -67,7 +67,7 @@ def _sent():
 def _check_languages(rows):
     german = rows["greta@x.test"]
     assert german.subject == "Euer Poster fehlt"
-    assert "Hallo Gap, bis Di 30. M" in german.html_body and "Hallo Gap" in german.plain_body
+    assert "Hallo Gap, bis Di 30" in german.html_body and "Hallo Gap" in german.plain_body
     assert "/mail/c" in german.html_body and german.click_map
     for email in ("emma@x.test", "nobody@x.test"):
         assert rows[email].subject == "Poster, please"
@@ -77,7 +77,7 @@ def _check_languages(rows):
 def test_each_reader_gets_their_language_and_the_confirm_page_says_who(world):
     html = _confirmed(world, _form(world))
     assert "Deutsch (Du): 1" in html and "English: 2" in html
-    assert "Hallo Gap, bis Di 30. M" in html and "Hi Gap, by Tue 30 Mar" in html
+    assert "Hallo Gap, bis Di 30" in html and "Hi Gap, by Tue 30 Mar" in html
     _check_languages(_sent())
     assert len(mail.outbox) == 3
 

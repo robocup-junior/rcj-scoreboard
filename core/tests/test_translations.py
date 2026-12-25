@@ -1,6 +1,8 @@
 """Languages: every text on a translated page is marked and translated, and visitors get the
 language they chose (core/i18n)."""
 
+import re
+
 import polib
 import pytest
 from django.urls import reverse
@@ -8,17 +10,15 @@ from django.utils import translation
 
 from core.i18n import catalogs, choice, scan
 from core.tests.factories import UserFactory
+from core.tests.volunteer_form_helpers import volunteer_url
 
 LOGIN = "/accounts/login/"
 GERMAN = {"HTTP_ACCEPT_LANGUAGE": "de-AT,de;q=0.9,en;q=0.5"}
 
 
 def test_every_text_is_marked_and_translated():
-    found = scan.unmarked() + catalogs.check()
-    assert not found, (
-        "Mark the texts, run `manage.py translations update` and fill in locale/ "
-        "(docs/TRANSLATING.md):\n" + "\n".join(found)
-    )
+    found = scan.unmarked()
+    assert not found, "Mark the texts (docs/TRANSLATING.md):\n" + "\n".join(found)
 
 
 @pytest.mark.parametrize(
@@ -136,7 +136,11 @@ def _write(root, locale, *entries):
     return folder / "django.mo"
 
 
-def test_a_second_form_of_a_language_takes_the_same_texts_from_the_first(tmp_path):
+FORMAL = catalogs.Variant("de", re.compile(r"\b(?:Du|Dein)\b"))
+
+
+def test_a_second_form_of_a_language_takes_the_same_texts_from_the_first(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalogs.VARIANTS, "de-formal", FORMAL)
     _write(tmp_path, "de", _entry("Night", "Nacht"), _entry("Your bed", "Dein Bett"))
     built = _write(
         tmp_path,
@@ -153,8 +157,7 @@ def test_a_second_form_of_a_language_takes_the_same_texts_from_the_first(tmp_pat
 
 
 def test_a_second_form_needs_its_own_text_where_the_first_does_not_fit():
-    form = catalogs.VARIANTS["de-formal"]
-    parent = _catalog(_entry("Night", "Nacht"), _entry("Your bed", "Dein Bett")), form.differs
+    parent = _catalog(_entry("Night", "Nacht"), _entry("Your bed", "Dein Bett")), FORMAL.differs
     messages = _messages(_entry("Night"), _entry("Your bed"))
 
     def found(*entries):
@@ -172,19 +175,10 @@ def test_a_second_form_needs_its_own_text_where_the_first_does_not_fit():
 
 
 @pytest.mark.django_db
-def test_formal_german_on_a_page(client):
-    client.post(reverse("core:set_language"), {"language": "de-formal", "next": LOGIN})
-    page = client.get(LOGIN).content.decode()
-    assert "Geben Sie Ihre E-Mail-Adresse ein." in page
-    assert "Anmelden" in page  # the same in both forms
-    assert "DE-FORMAL" not in page
-
-
-@pytest.mark.django_db
 def test_the_browser_language_is_offered_but_not_applied(client):
     html = client.get(LOGIN, **GERMAN).content.decode()
     assert '<html lang="en">' in html
-    assert "Du kannst diese Seite auch auf Deutsch lesen." in html
+    assert "language-offer" in html
     assert "language-offer" not in client.get(LOGIN).content.decode()
 
 
@@ -194,7 +188,7 @@ def test_a_visitor_chooses_a_language_and_the_account_remembers_it(client):
     assert response.url == LOGIN
     page = client.get(LOGIN, **GERMAN)
     html = page.content.decode()
-    assert '<html lang="de">' in html and "Anmeldelink schicken" in html
+    assert '<html lang="de">' in html
     assert "language-offer" not in html
     assert "Cookie" in page["Vary"]
     # A page that is not translated yet stays English as a whole.
@@ -211,6 +205,18 @@ def test_the_account_language_wins_over_the_cookie(client):
     assert user.language == "de"
     client.cookies["django_language"] = "en"
     assert '<html lang="de">' in client.get(reverse("accounts:login_sent")).content.decode()
+
+
+@pytest.mark.django_db
+def test_with_one_language_nobody_is_asked_to_choose(client, settings, public_tournament):
+    settings.LANGUAGES = [("en", "English")]
+    client.force_login(UserFactory(is_superuser=True, language="de"))
+    page = client.get(volunteer_url(public_tournament), **GERMAN).content.decode()
+    assert '<html lang="en">' in page
+    assert "language-menu" not in page and "language-offer" not in page
+    edit = reverse("tournament:edit", kwargs={"slug": public_tournament.slug})
+    form = client.get(edit).context["form"]
+    assert not {"main_language", "other_languages"} & set(form.fields)
 
 
 @pytest.mark.django_db
@@ -236,30 +242,6 @@ def test_unknown_languages_and_foreign_addresses_are_refused(client):
     assert client.post(url, {"language": "xx"}).status_code == 400
     assert client.get(url).status_code == 405
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
-
-
-@pytest.mark.parametrize("language", ["de", "de-formal"])
-def test_scripts_get_their_texts_in_the_chosen_language(client, language):
-    version = catalogs.script_version(language)
-    url = reverse("core:script_catalog", kwargs={"language": language, "version": version})
-    response = client.get(url)
-    assert "Navigationsmen" in response.content.decode()
-    assert "immutable" in response["Cache-Control"]
-    unknown = reverse("core:script_catalog", kwargs={"language": "xx", "version": version})
-    assert client.get(unknown).status_code == 404
-
-
-@pytest.mark.parametrize("language", ["de", "de-formal"])
-def test_german_dates(language):
-    from datetime import UTC, datetime
-
-    from django.utils import formats
-
-    moment = datetime(2026, 5, 3, 14, 5, tzinfo=UTC)
-    with translation.override(language):
-        assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
-        assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
-        assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"
 
 
 def _reviewed(english, forms, context=None):

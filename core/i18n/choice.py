@@ -12,6 +12,11 @@ from core.i18n import catalogs, pages
 ENGLISH = "en"
 
 
+def options() -> list:
+    """``[(code, name)]`` to choose from; empty while there is only one language."""
+    return settings.LANGUAGES if len(settings.LANGUAGES) > 1 else []
+
+
 def supported(code) -> str:
     return code if code in dict(settings.LANGUAGES) else ""
 
@@ -91,7 +96,7 @@ def languages(request):
         return {}
     current = translation.get_language()
     return {
-        "language_menu": settings.LANGUAGES,
+        "language_menu": options(),
         "language_current": current,
         "language_offer": offered(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
