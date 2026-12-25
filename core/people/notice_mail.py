@@ -10,7 +10,7 @@ import logging
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
-from core.people.consent import confirmed_current, current_notice, notice_token
+from core.people.consent import confirmed_current, current_notice, language_for, notice_token
 from core.people.models import Person
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ DATA_PAGE = "tournament:volunteer_data"
 
 
 def _key(person, notice) -> str:
-    return f"notice-changed:{person.pk}:{notice_token(notice, person.privacy_notice_language)}"
+    return f"notice-changed:{person.pk}:{notice_token(notice, language_for(person, notice))}"
 
 
 def notice_mail_recipients(tournament) -> list:

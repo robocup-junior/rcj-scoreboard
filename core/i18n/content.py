@@ -48,13 +48,19 @@ def is_current(obj, language: str, field: str) -> bool:
     return bool(found) and same_text(found["source"], main_text(obj, field))
 
 
+def for_reader(obj, field: str, tournament=None) -> dict:
+    """The :func:`entry` in the reader's language, out of date or not; empty where the tournament
+    does not write in it. Pass the ``tournament`` where ``obj`` came without it, which would cost
+    a query for each object."""
+    language = get_language()
+    offered = language in other_languages(tournament or obj.tournament)
+    return entry(obj, language, field) if offered else {}
+
+
 def translated(obj, field: str, tournament=None) -> str:
-    """The up-to-date translation for the reader, or "" when they get the main text. Pass the
-    ``tournament`` where ``obj`` came without it, which would cost a query for each object."""
-    language, tournament = get_language(), tournament or obj.tournament
-    if language not in other_languages(tournament) or not is_current(obj, language, field):
-        return ""
-    return entry(obj, language, field)["text"]
+    """The up-to-date translation for the reader, or "" when they get the main text."""
+    found = for_reader(obj, field, tournament)
+    return found["text"] if found and is_current(obj, get_language(), field) else ""
 
 
 def shown(obj, field: str, tournament=None) -> str:

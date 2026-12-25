@@ -32,6 +32,8 @@ class TranslationsMixin:
     #: The model fields that can be translated; one the form does not have is left out.
     translated_fields = ("name", "description")
     token_extra_fields = ("translations",)
+    #: The languages of the fields; none until :meth:`add_translations`.
+    _languages = ()
 
     def add_translations(self, tournament, obj=None) -> None:
         """``obj``: what the texts belong to; default: the model form's instance."""
@@ -133,7 +135,7 @@ class TranslationsMixin:
         missing or out of date. A new object has no missing translations yet."""
         names = dict(settings.LANGUAGES)
         out = []
-        for language in getattr(self, "_languages", ()):
+        for language in self._languages:
             rows = [self._row(language, text) for text in self._texts]
             out.append(
                 {
