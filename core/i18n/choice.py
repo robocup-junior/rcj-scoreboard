@@ -110,7 +110,6 @@ def languages(request):
     current = translation.get_language()
     return {
         "language_menu": options(),
-        "language_current": current,
         "language_offer": offered(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
     }

@@ -4,7 +4,7 @@ from django import forms
 from django.utils.translation import gettext as _
 
 from core.people.models import Person
-from core.people.spoken import join_languages, language_choices, split_languages
+from core.people.spoken import as_codes, join_languages, language_choices, split_languages
 
 
 class SpokenLanguagesField(forms.MultipleChoiceField):
@@ -21,13 +21,13 @@ class SpokenLanguagesField(forms.MultipleChoiceField):
         self.choices = [*listed, *((entry, entry) for entry in extra)]
 
     def prepare_value(self, value) -> list[str]:
-        return split_languages(value) if isinstance(value, str) else list(value or [])
+        return split_languages(value) if isinstance(value, str) else as_codes(value or [])
 
     def has_changed(self, initial, data) -> bool:
         return super().has_changed(self.prepare_value(initial), self.prepare_value(data))
 
     def clean(self, value) -> str:
-        stored = join_languages(super().clean(value))
+        stored = join_languages(super().clean(self.prepare_value(value)))
         limit = Person._meta.get_field("languages").max_length
         if len(stored) > limit:
             raise forms.ValidationError(

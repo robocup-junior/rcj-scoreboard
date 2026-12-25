@@ -195,35 +195,24 @@ def can_view_as_team_cached(request, team, tournament=None) -> bool:
     return cache[team.league_id]
 
 
-# The page the View as team banner's back link leads to, by the view behind it; a key of
-# ``_BACK_LINKS``.
-_BACK_LABELS = (
-    ("documents:teams", "Team access"),  # not translated
-    ("documents:", "Documents"),  # not translated
-    ("cabinet:", "Cabinet"),  # not translated
-    ("tournament:team_", "Teams"),  # not translated
+# What the View as team banner's back link says, by the view it leads to. Whole texts: a language
+# may need another form of the name in the sentence.
+_BACK_LINKS = (
+    ("documents:teams", _("Back to Team access")),
+    ("documents:", _("Back to Documents")),
+    ("cabinet:", _("Back to Cabinet")),
+    ("tournament:team_", _("Back to Teams")),
 )
-_BACK_FALLBACK = "the team list"  # not translated
-#: The whole link text for each: a language may need another form of the name in the sentence.
-_BACK_LINKS = {
-    "Team access": _("Back to Team access"),  # not translated (the key)
-    "Documents": _("Back to Documents"),  # not translated (the key)
-    "Cabinet": _("Back to Cabinet"),  # not translated (the key)
-    "Teams": _("Back to Teams"),  # not translated (the key)
-    _BACK_FALLBACK: _("Back to the team list"),
-}
 
 
-def back_label(url) -> str:
-    """ "Teams", "Cabinet", "Team access" or "Documents" for the staff page ``url`` is, else "the
-    team list": always the English name, the key of the link's text in ``_BACK_LINKS``."""
-    try:
+def back_text(url):
+    """The text of the link back to the staff page ``url``."""
+    with contextlib.suppress(Resolver404):
         name = resolve(urlsplit(url).path).view_name
-    except Resolver404:
-        return _BACK_FALLBACK
-    return next(
-        (label for prefix, label in _BACK_LABELS if name.startswith(prefix)), _BACK_FALLBACK
-    )
+        for prefix, text in _BACK_LINKS:
+            if name.startswith(prefix):
+                return text
+    return _("Back to the team list")
 
 
 class TeamPortalMixin:
@@ -266,7 +255,7 @@ class TeamPortalMixin:
             self.view_as_team = {
                 "team": self.team,
                 "back_url": back_url,
-                "back_text": _BACK_LINKS[back_label(back_url)],
+                "back_text": back_text(back_url),
                 "closed_since": None,
             }
         with audit_context(additional_data=audit_data):
@@ -306,6 +295,7 @@ class TeamPortalMixin:
         return {
             "tournament": self.tournament,
             "team": self.team,
+            "nav_hide_sidebar": True,  # the team's own page
             "view_as_team": self.view_as_team,
             "tabs": tab_items(
                 self.request,
@@ -414,9 +404,9 @@ class AutosaveSettingView(TeamPortalMixin, View):
 
 
 class TeamPortalCalendarView(TeamPortalMixin, View):
-    """POST ``action`` = create / language / rotate / revoke the team's own calendar link, from its portal
-    Overview: a team's feed is public-facing, so only a host replaces or turns it off. Under the
-    tournament lock, so an archived tournament refuses it."""
+    """POST ``action`` = create / language / rotate / revoke the team's own calendar link, from
+    its portal Overview: a team's feed is public-facing, so only a host changes, replaces or
+    turns it off. Under the tournament lock, so an archived tournament refuses it."""
 
     http_method_names = ["post"]
 
@@ -426,11 +416,12 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         from core.ical.views import is_host
 
         action = request.POST.get("action")
-        if action in ("rotate", "revoke") and not is_host(request.user, self.tournament):
+        shared = action in ("language", "rotate", "revoke")
+        if shared and not is_host(request.user, self.tournament):
             messages.error(
                 request,
                 gettext(
-                    "Only the organizers can replace or turn off a team's calendar link, because "
+                    "Only the organizers can change or turn off a team's calendar link, because "
                     "other people may be subscribed to it. Ask them if it has leaked."
                 ),
             )

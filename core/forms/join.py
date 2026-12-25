@@ -339,7 +339,7 @@ class VolunteerForm(
         if not names or any(name in self._errors for name in names):
             return
         if sum(cleaned.get(name) or 0 for name in names) < MIN_TOTAL:
-            self.add_error(None, _(TOO_FEW))
+            self.add_error(None, _(TOO_FEW) % {"minimum": MIN_TOTAL})
 
     def review_counts(self) -> dict:
         """``{document: count or None}`` of the documents of the wished leagues."""

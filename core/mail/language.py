@@ -65,6 +65,15 @@ def standard_text(template: MailTemplate, field: str, language: str) -> str:
     return ""
 
 
+def main_texts(template: MailTemplate, main: str) -> list[str]:
+    """The subject and HTML in the main language: the app's own while nobody changed either,
+    else both as saved, so a text from before the main language changed stays in one language."""
+    standard_texts = [standard_text(template, field, main) for field in FIELDS]
+    if all(standard_texts):
+        return standard_texts
+    return [getattr(template, field) for field in FIELDS]
+
+
 def text_for(template: MailTemplate, tournament, language: str) -> tuple[str, str, str]:
     """``(language, subject, html)`` of the mail to a reader of ``language``: all in their
     language, else all in the main one, so no mail mixes two."""
@@ -73,9 +82,7 @@ def text_for(template: MailTemplate, tournament, language: str) -> tuple[str, st
         texts = [_text(template, field, code) for field in FIELDS]
         if all(texts):
             return code, *texts
-    return main, *(
-        standard_text(template, field, main) or getattr(template, field) for field in FIELDS
-    )
+    return main, *main_texts(template, main)
 
 
 def _text(template, field, language) -> str:

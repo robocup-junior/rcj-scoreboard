@@ -9,7 +9,7 @@
     <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="off">{% translate "Switch off" %}</button>
   {% else %}
     <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="on">{% translate "Email me reminders and change notices" %}</button>
-    <span class="form-text">{% translate "Reminders come shortly before each match. We record when emails are sent and opened." %}</span>
+    <span class="form-text">{% translate "Reminders come shortly before each match." %} {% translate "We record when these emails are sent and opened." context "consent" %}</span>
   {% endif %}
 </form>
 {% endif %}
