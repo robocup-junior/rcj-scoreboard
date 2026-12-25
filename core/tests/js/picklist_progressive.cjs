@@ -25,10 +25,7 @@ document.createElement = () => { const el = new Element(); made.push(el); return
 document.createTextNode = text => ({textContent: text});
 global.document = document; global.window = {addEventListener() {}};
 global.CustomEvent = class { constructor(type, detail) { this.type = type; Object.assign(this, detail); } };
-global.pgettext = (context, text) => text;
-global.gettext = text => text;
-global.ngettext = (one, many, count) => (count === 1 ? one : many);
-global.interpolate = (format, values) => format.replace(/%\((\w+)\)s/g, (_, name) => values[name]);
+require('../../../static/js/i18n.js');
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/picklist.js'), 'utf8'));
 
 // A list of five teams in two leagues: it gets a search box.

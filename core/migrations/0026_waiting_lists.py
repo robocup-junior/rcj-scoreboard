@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0028_volunteer_form'),
+        ('core', '0025_volunteer_form'),
     ]
 
     operations = [

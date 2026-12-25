@@ -438,7 +438,7 @@ class Person(models.Model):
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
-    # The database trigger core_archive_application (migration 0038) clears these nine and
+    # The database trigger core_archive_application (migration 0025) clears these nine and
     # other_limitations when a tournament is archived, like the dietary answers.
     availability_note = models.TextField(
         blank=True,
