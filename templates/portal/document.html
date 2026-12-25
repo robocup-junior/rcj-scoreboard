@@ -1,6 +1,6 @@
 {% extends "portal/base.html" %}
 
-{% load i18n static tz document_tags picklist_tags form_extras %}
+{% load i18n static tz ui document_tags picklist_tags form_extras %}
 
 {% block portal_title %}{{ config.name }} · {% endblock %}
 
@@ -165,7 +165,7 @@
                       <button type="button" class="btn btn-outline-secondary" data-act="cancel" hidden>{% translate "Cancel" context "button" %}</button>
                     </div>
                     <div class="progress portal-upload-progress" data-file-progress hidden><div class="progress-bar" role="progressbar" style="width:0%" aria-valuemin="0" aria-valuemax="100"></div></div>
-                    <p class="form-text">{% if up.max_files > 1 %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|filesizeformat count count=up.max_files %}{{ formats }}, up to {{ size }} each, at most {{ count }} file.{% plural %}{{ formats }}, up to {{ size }} each, at most {{ count }} files.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|filesizeformat %}{{ formats }}, up to {{ size }}.{% endblocktranslate %}{% endif %}</p>
+                    <p class="form-text">{% if up.max_files > 1 %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|file_size count count=up.max_files %}{{ formats }}, up to {{ size }} each, at most {{ count }} file.{% plural %}{{ formats }}, up to {{ size }} each, at most {{ count }} files.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with formats=up.formats size=up.max_bytes|file_size %}{{ formats }}, up to {{ size }}.{% endblocktranslate %}{% endif %}</p>
                   </div>
                   {% endwith %}
                 {% endif %}

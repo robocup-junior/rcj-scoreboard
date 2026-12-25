@@ -8,7 +8,7 @@ from django.utils import translation
 from core.forms.spoken import SpokenLanguagesField
 from core.models import MailTemplate, OutboundEmail
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
-from core.people.names import _BUILT_IN
+from core.people.names import _BUILT_IN, shown_role_name
 from core.people.service import REFEREE_ROLE, referee_role
 from core.people.spoken import join_languages, language_choices, language_names
 from core.roles import ROLES
@@ -44,6 +44,9 @@ def test_languages_stored_by_their_english_names_are_read_as_codes():
 def test_every_built_in_role_name_can_be_translated():
     roles = {role.display_label for role in ROLES.values()}
     assert set(_BUILT_IN) == {REFEREE_ROLE, REFEREE_WISH, VOLUNTEER_WISH, *roles}
+    with translation.override("de"):
+        assert shown_role_name("Rescue: Document reviewer") != "Rescue: Document reviewer"
+        assert shown_role_name("Rescue ref") == "Rescue ref"
 
 
 @pytest.mark.django_db
