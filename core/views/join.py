@@ -408,15 +408,11 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
-        self._keep_answers(form)
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
         record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
-
-    def _keep_answers(self, form) -> None:
-        if self.own_person is None:
-            signed_out = getattr(self.request, "filled_in_signed_out", False)
-            keep_answers(self.request.user, form.cleaned_data, signed_out=signed_out)
 
     def _offers(self, can, wanted) -> bool:
         """At once through a link without the referee role, they picked leagues to referee: an
@@ -447,7 +443,8 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
-        self._keep_answers(form)
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
         record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
