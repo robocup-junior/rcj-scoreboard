@@ -9,11 +9,12 @@ from django.urls import reverse
 from django.utils.translation import trans_real
 
 from core.forms.join import VolunteerForm
-from core.models import FormText
+from core.models import FormText, JoinLink
 from core.people.join_links import ensure_default_join_links
-from core.tests.factories import LeagueFactory, RoleFactory, UserFactory
+from core.tests.factories import LeagueFactory, RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import clear_cache, volunteer, volunteer_url  # noqa: F401
-from tests.helpers import make_caller, shown_form_settings
+from documents.tests.factories import DocumentFactory, ReviewBlockFactory
+from tests.helpers import make_caller, roles, shown_form_settings
 
 pytestmark = pytest.mark.django_db
 
@@ -168,6 +169,31 @@ def test_the_referee_texts_can_be_changed_while_only_a_link_asks_them(organizer,
     assert VolunteerForm(tournament=tour, join_link=link).fields["organizations"].label == (
         "Your club"
     )
+
+
+def test_the_review_card_is_listed_while_only_a_link_shows_it(organizer, tour):
+    league = LeagueFactory(tournament=tour, league_type="rescue", abbrev="RL")
+    ReviewBlockFactory(document=DocumentFactory(league=league))
+    reviewer = roles(tour, "rescue.reviewer")
+    tour.roles.update(on_volunteer_form=False)
+    assert "card.review_counts" not in {row.key for row in _rows(organizer, tour)}
+    link = JoinLink.create_for(tour, label="Reviewers", auto_approve=True, roles=reviewer)
+    assert "card.review_counts" in {row.key for row in _rows(organizer, tour)}
+    _save_text(organizer, tour, "card.review_counts", text="Papers for you")
+    assert VolunteerForm(tournament=tour, join_link=link).titles["review_counts"] == (
+        "Papers for you"
+    )
+
+
+def test_a_join_link_introduces_the_tournament_only_to_someone_new(tour, client, volunteer):  # noqa: F811
+    FormText.objects.create(tournament=tour, key="introduction", text="Welcome all")
+    link = JoinLink.create_for(
+        tour, label="Helpers", auto_approve=True, roles=roles(tour, "soccer.inspector")
+    )
+    url = reverse("core:join_code", args=[link.code])
+    assert "Welcome all" in client.get(url).content.decode()
+    make_applicant(tournament=tour, user=volunteer)
+    assert "Welcome all" not in client.get(url).content.decode()
 
 
 def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organizer, tour):

@@ -13,7 +13,7 @@ from django.utils.functional import cached_property
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import TemplateView, View
 
-from core.forms.form_texts import INTRODUCTION, FormTextForm, Row
+from core.forms.form_texts import INTRODUCTION, Card, FormTextForm, Row
 from core.forms.join import VolunteerForm
 from core.forms.notice import NoticeForm
 from core.forms.volunteer_form_settings import VolunteerFormSettingsForm
@@ -43,22 +43,41 @@ def _new_form(tournament) -> VolunteerForm:
 
 
 def _text_cards(tournament) -> list:
-    """The form's texts by card. When the form offers no referee role but a join link still signs
-    referees up, its Refereeing card comes last."""
+    """The form's texts by card. A card that only a join link still shows comes last: Refereeing,
+    and the documents someone can review."""
     form = _new_form(tournament)
-    if form.has_card:
-        return form.text_cards
-    links = tournament.join_links.filter(active=True).prefetch_related("roles")
+    links = list(tournament.join_links.filter(active=True).prefetch_related("roles"))
+    cards = list(form.text_cards)
+    if not form.has_card:
+        cards += _linked_referee_card(tournament, links)
+    if not form.review_documents:
+        cards += _linked_review_card(tournament, links)
+    return cards
+
+
+def _card(form, name) -> Card:
+    return next(card for card in form.text_cards if card.rows[0].key == f"card.{name}")
+
+
+def _linked_review_card(tournament, links) -> list[Card]:
+    for link in links:
+        linked = VolunteerForm(tournament=tournament, join_link=link)
+        if linked.review_documents:
+            return [_card(linked, "review_counts")]
+    return []
+
+
+def _linked_referee_card(tournament, links) -> list[Card]:
     enlisting = [link for link in links if link.enlists_referee]
     if not enlisting:
-        return form.text_cards
+        return []
     # Best one that uses the normal help text: one that approves without the role has its own.
     link = min(enlisting, key=lambda link: link.approves_at_once and not link.gives_referee)
     linked = VolunteerForm(tournament=tournament, join_link=link)
-    card = next(c for c in linked.text_cards if c.rows[0].key == "card.referee_card")
+    card = _card(linked, "referee_card")
     if linked.offer_only:  # the help text says what this link does, and has no own wording
         card = replace(card, rows=[row for row in card.rows if row.key != "leagues.help"])
-    return [*form.text_cards, card]
+    return [card]
 
 
 class ApplicationFormView(CapabilityRequiredMixin, TemplateView):

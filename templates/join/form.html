@@ -21,7 +21,7 @@
 
 {% if link.approves_at_once %}{% if link.gives_referee %}{% translate "Join as referee" as submit_label %}{% else %}{% translate "Join" context "button" as submit_label %}{% endif %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
 <div class="page" style="max-width:720px">
-  {% include "people/_introduction.html" %}
+  {% if not person %}{% include "people/_introduction.html" %}{% endif %}
   <p>
     {% if not user.is_authenticated %}
       {% if link.label %}
