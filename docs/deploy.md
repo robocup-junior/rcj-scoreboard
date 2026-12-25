@@ -670,8 +670,10 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 ## Notes for the volunteer form settings release (#853, migration core 0031_volunteer_form_settings)
 
 - Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
-  every role. After a rollback leave the schema in place: the previous image ignores both, offers
-  every role again and shows the built-in texts.
+  every role.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
+  core migration that drops both; `makemigrations core` on the restored models writes it. The old code
+  offers every role again and shows the built-in texts, and the organizers' own texts are lost.
 
 ## Notes for the waiting lists release (#845, #846; migration core 0026_waiting_lists)
 
