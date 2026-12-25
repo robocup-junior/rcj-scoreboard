@@ -590,7 +590,7 @@
     if (warnings.length) {
       var head = el("p", "rcj-dialog-head",
         warnings.length + (warnings.length === 1 ? " warning" : " warnings") // not translated
-          + " (red: cannot both happen; amber: check it)");
+          + " (red: cannot both happen; amber: check it)"); // not translated
       box.insertBefore(head, box.firstChild);
       var wl = $("warnings");
       var seen = {};

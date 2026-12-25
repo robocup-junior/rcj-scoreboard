@@ -232,22 +232,19 @@
     });
   }
 
-  // The words of Quill's link box are `content` in quill.snow.min.css: on a page in another
-  // language the same selectors, later in the page, replace them.
+  // The words of Quill's link box are `content` in quill.snow.min.css: the same selectors, later
+  // in the page, replace them with the page's language.
   function translateLinkBox() {
     var tooltip = ".ql-snow .ql-tooltip";
     var css = [
-      [tooltip + "::before", "Visit URL:", gettext("Visit URL:")], // not translated
-      [tooltip + "[data-mode=link]::before", "Enter link:", gettext("Enter link:")], // not translated
-      [tooltip + " a.ql-action::after", "Edit", pgettext("button", "Edit")], // not translated
-      [tooltip + " a.ql-remove::before", "Remove", pgettext("button", "Remove")], // not translated
-      [tooltip + ".ql-editing a.ql-action::after", "Save", pgettext("button", "Save")], // not translated
-    ].filter(function (rule) {
-      return rule[1] !== rule[2];
-    }).map(function (rule) {
-      return rule[0] + "{content:" + JSON.stringify(rule[2]) + "}";
+      [tooltip + "::before", gettext("Visit URL:")],
+      [tooltip + "[data-mode=link]::before", gettext("Enter link:")],
+      [tooltip + " a.ql-action::after", pgettext("button", "Edit")],
+      [tooltip + " a.ql-remove::before", pgettext("button", "Remove")],
+      [tooltip + ".ql-editing a.ql-action::after", pgettext("button", "Save")],
+    ].map(function (rule) {
+      return rule[0] + "{content:" + JSON.stringify(rule[1]) + "}";
     }).join("\n");
-    if (!css) return;
     var style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);
