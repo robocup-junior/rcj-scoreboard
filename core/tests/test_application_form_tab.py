@@ -154,6 +154,20 @@ def test_an_own_help_text_leaves_what_a_link_says_about_offering_to_referee(tour
     assert "you join as a volunteer now either way" in form.fields["leagues"].help_text
 
 
+def test_the_referee_texts_can_be_changed_while_only_a_link_asks_them(organizer, tour):
+    LeagueFactory(tournament=tour, league_type="soccer", abbrev="SO")
+    tour.roles.update(on_volunteer_form=False)
+    assert "organizations.label" not in {row.key for row in _rows(organizer, tour)}
+    links = ensure_default_join_links(tour, UserFactory())
+    keys = {row.key for row in _rows(organizer, tour)}
+    assert "organizations.label" in keys and "leagues.help" not in keys
+    _save_text(organizer, tour, "organizations.label", text="Your club")
+    link = next(link for link in links if link.enlists_referee)
+    assert VolunteerForm(tournament=tour, join_link=link).fields["organizations"].label == (
+        "Your club"
+    )
+
+
 def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organizer, tour):
     _save_text(organizer, tour, "introduction", text="First")
     url = _url("applications_form_text", tour, key="introduction")

@@ -1,6 +1,8 @@
 """The tab Form of Volunteer applications (glossary "Volunteer form"): the form as a volunteer
 sees it, its settings and the texts organizers may put in their own words."""
 
+from dataclasses import replace
+
 from django.conf import settings
 from django.contrib import messages
 from django.http import Http404
@@ -40,6 +42,24 @@ def _new_form(tournament) -> VolunteerForm:
     return VolunteerForm(tournament=tournament, signed_out=True)
 
 
+def _text_cards(tournament) -> list:
+    """The form's texts by card. When the form offers no referee role but a join link still signs
+    referees up, its Refereeing card comes last."""
+    form = _new_form(tournament)
+    if form.has_card:
+        return form.text_cards
+    links = tournament.join_links.filter(active=True).prefetch_related("roles")
+    enlisting = [link for link in links if link.enlists_referee]
+    if not enlisting:
+        return form.text_cards
+    link = min(enlisting, key=lambda link: link.approves_at_once)
+    linked = VolunteerForm(tournament=tournament, join_link=link)
+    card = next(c for c in linked.text_cards if c.rows[0].key == "card.referee_card")
+    if linked.offer_only:  # the help text says what this link does, and has no own wording
+        card = replace(card, rows=[row for row in card.rows if row.key != "leagues.help"])
+    return [*form.text_cards, card]
+
+
 class ApplicationFormView(CapabilityRequiredMixin, TemplateView):
     template_name = "people/applications_form.html"
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -51,7 +71,7 @@ class ApplicationFormView(CapabilityRequiredMixin, TemplateView):
             form = _new_form(tournament)
             text_cards = [
                 {"title": str(card.title), "rows": [row.fixed() for row in card.rows]}
-                for card in form.text_cards
+                for card in _text_cards(tournament)
             ]
         return super().get_context_data(
             tabs=application_tabs(self, "form"),
@@ -128,7 +148,7 @@ class FormTextView(_SettingsWrite):
         if key == INTRODUCTION:
             return Row(key, INTRODUCTION, "", "", False)
         with translation.override(language):
-            for card in _new_form(self.tournament).text_cards:
+            for card in _text_cards(self.tournament):
                 for row in card.rows:
                     if row.key == key:
                         return row.fixed()
