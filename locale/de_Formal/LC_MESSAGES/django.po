@@ -1001,11 +1001,6 @@ msgid "Schedule emails for %(tournament)s"
 msgstr ""
 
 # agent-translated
-#: core/notifications/outbox.py
-msgid "your address is opted in to schedule emails"
-msgstr "Ihre Adresse für E-Mails zum Zeitplan eingetragen ist"
-
-# agent-translated
 #: core/notifications/planner.py
 msgid "Open your schedule"
 msgstr "Ihren Zeitplan öffnen"
@@ -2392,7 +2387,7 @@ msgid "In progress"
 msgstr ""
 
 # same-as-parent
-#: documents/portal.py templates/join/enter_code.html
+#: documents/portal.py templates/_dialog.html templates/join/enter_code.html
 msgctxt "button"
 msgid "Continue"
 msgstr ""
@@ -3298,13 +3293,12 @@ msgid "Home"
 msgstr ""
 
 # same-as-parent
-#: templates/_dialog.html
+#: templates/_dialog.html templates/calendar/_export.html templates/enquiries/ask.html
+#: templates/join/enter_code.html templates/people/_application_cards.html
+#: templates/people/volunteer_accommodation.html templates/people/volunteer_retract.html
+#: templates/portal/document.html
+msgctxt "button"
 msgid "Cancel"
-msgstr ""
-
-# same-as-parent
-#: templates/_dialog.html
-msgid "Continue"
 msgstr ""
 
 # same-as-parent
@@ -3497,7 +3491,9 @@ msgstr ""
 # same-as-parent
 #: templates/_tournament_group.html
 msgid "%(count)s more"
-msgstr ""
+msgid_plural "%(count)s more"
+msgstr[0] ""
+msgstr[1] ""
 
 # same-as-parent
 #: templates/base.html
@@ -3610,7 +3606,9 @@ msgstr[1] "Sie haben %(count)s Bewertungen zu erledigen"
 # same-as-parent
 #: templates/home.html
 msgid "%(count)s changed"
-msgstr ""
+msgid_plural "%(count)s changed"
+msgstr[0] ""
+msgstr[1] ""
 
 # agent-translated
 #: templates/home.html
@@ -3815,14 +3813,6 @@ msgid "Download CSV"
 msgstr ""
 
 # same-as-parent
-#: templates/calendar/_export.html templates/enquiries/ask.html templates/join/enter_code.html
-#: templates/people/_application_cards.html templates/people/volunteer_accommodation.html
-#: templates/people/volunteer_retract.html templates/portal/document.html
-msgctxt "button"
-msgid "Cancel"
-msgstr ""
-
-# same-as-parent
 #: templates/calendar/_readonly.html
 msgid "Calendar view"
 msgstr ""
@@ -3925,6 +3915,7 @@ msgstr "Beheben Sie das Problem unten und senden Sie die Nachricht noch einmal."
 
 # same-as-parent
 #: templates/enquiries/ask.html
+msgctxt "consent"
 msgid ""
 "The people who manage volunteers at %(tournament)s read this. The answer comes by e-mail to "
 "%(email)s and shows on this page."
@@ -4005,6 +3996,7 @@ msgstr "Beheben Sie die Probleme unten und schicken Sie das Formular noch einmal
 
 # agent-translated
 #: templates/enquiries/contact.html
+msgctxt "consent"
 msgid ""
 "A league question goes to the organizers of that league. Every other message goes to the people "
 "who manage volunteers. They see your name, your e-mail address and your message."
@@ -7186,7 +7178,9 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
 msgid "%(count)s upcoming"
-msgstr ""
+msgid_plural "%(count)s upcoming"
+msgstr[0] ""
+msgstr[1] ""
 
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
@@ -7196,7 +7190,9 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
 msgid "%(count)s to do"
-msgstr ""
+msgid_plural "%(count)s to do"
+msgstr[0] ""
+msgstr[1] ""
 
 # same-as-parent
 #: templates/tournament/_dashboard_public.html

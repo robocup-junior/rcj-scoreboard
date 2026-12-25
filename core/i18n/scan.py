@@ -188,7 +188,7 @@ _JS_NAMES = re.compile(
 
 # What a script puts into a class attribute: pieces like ' sel' are no text.
 _JS_CLASS = re.compile(
-    r"\bclass(?:Name)?\b\s*[:=]\s*(?:'[^'\n]*'|\"[^\"\n]*\"|\([^()\n]*\)|[^,;}'\"\n])+"
+    r"\bclass(?:Name)?\b\s*[:=]\s*(?:'[^'\n]*'|\"[^\"\n]*\"|\([^()\n]*\)|=>|[^,;}>`'\"\n])+"
 )
 
 

@@ -8,7 +8,7 @@
   </div>
   {% if group.more_past %}
     <details class="home-more">
-      <summary>{{ past_label|default:past_tournaments }} <span class="muted">· {% blocktranslate trimmed with count=group.more_past|length %}{{ count }} more{% endblocktranslate %}</span></summary>
+      <summary>{{ past_label|default:past_tournaments }} <span class="muted">· {% blocktranslate trimmed count count=group.more_past|length %}{{ count }} more{% plural %}{{ count }} more{% endblocktranslate %}</span></summary>
       <div class="t-grid">
         {% for card in group.more_past %}{% include card_template|default:"_tournament_card.html" %}{% endfor %}
       </div>

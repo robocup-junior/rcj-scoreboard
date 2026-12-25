@@ -487,8 +487,7 @@
     const parts = sc.disciplines.map((d) => d.toUpperCase()).concat(sc.leagues.filter((i) => C.LG[i]).map((i) => C.LG[i].abbrev));
     if (sc.teams.length === 1) parts.push(gettext('TEAM'));
     else if (sc.teams.length) parts.push(interpolate(gettext('GROUP %(n)s'), { n: sc.teams.length }, true));
-    const size = big ? ' lg' : ''; // not translated
-    return h('span', { class: 'cal2-sb k-' + sc.kind + size, title: scopeText(sc) }, parts.length ? parts.join('+') : gettext('ALL'));
+    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : gettext('ALL'));
   }
   const hasLabel = (e, l) => e.scheduling === l;
   const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : ''); // not translated

@@ -21,6 +21,7 @@ from core.people.approvers import waiting_summary
 from core.people.models import Role
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
+from tests.helpers import unchanged_post
 
 pytestmark = pytest.mark.django_db
 
@@ -125,7 +126,7 @@ def test_role_names_are_in_the_language_of_the_mail(written, greta):
     assert "Organisationsteam" in seat.html_body
 
 
-def test_a_half_edited_text_stays_in_one_language_when_the_main_one_changes(written, greta):
+def test_a_half_edited_text_stays_in_one_language_when_the_main_one_changes(written):
     text = ensure_volunteer_texts(written)[Purpose.ACCEPTED]
     _edit(text, html_body="<p>Come at nine</p>")
     written.main_language, written.other_languages = "de", ["en"]
@@ -171,19 +172,16 @@ def test_the_rejection_editor_opens_in_the_language_of_the_applicant(written, gr
     assert "können wir Dich leider nicht" in html
 
 
-def _form(client, written, purpose=Purpose.ACCEPTED):
+def _form(client, written):
     client.force_login(UserFactory(is_superuser=True))
-    text = ensure_volunteer_texts(written)[purpose]
+    text = ensure_volunteer_texts(written)[Purpose.ACCEPTED]
     url = reverse("tournament:mail_template_edit", kwargs={"slug": written.slug, "pk": text.pk})
-    form = client.get(url).context["form"]
-    data = {
-        f.html_name: f.value() for f in form if f.value() is not None and f.value() is not False
-    }
-    return text, url, form, data
+    return text, url, unchanged_post(client.get(url).context["form"])
 
 
 def test_the_editor_shows_the_standard_translation_and_does_not_keep_it_unchanged(client, written):
-    text, url, form, data = _form(client, written)
+    text, url, data = _form(client, written)
+    form = client.get(url).context["form"]
     assert "wurde angenommen" in data["tr_de_html_body"]
     assert not form.translation_languages[0]["missing"]
     assert client.post(url, data).status_code == 302
@@ -192,7 +190,7 @@ def test_the_editor_shows_the_standard_translation_and_does_not_keep_it_unchange
 
 
 def test_a_translation_written_in_the_editor_is_cleaned_and_sent(client, written, greta):
-    text, url, _form_shown, data = _form(client, written)
+    text, url, data = _form(client, written)
     data["tr_de_html_body"] = "<p>Schön, dass Du kommst<script>x()</script></p>"
     assert client.post(url, data).status_code == 302
     text.refresh_from_db()

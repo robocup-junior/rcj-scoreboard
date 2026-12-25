@@ -15,7 +15,7 @@
     {% csrf_token %}
     {% include "_error_summary.html" with title=_("Not sent") intro=_("Fix the problem below and send again.") %}
     {% include "tournament/_form_field.html" with field=form.message %}
-    <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name email=request.user.email %}The people who manage volunteers at {{ tournament }} read this. The answer comes by e-mail to {{ email }} and shows on this page.{% endblocktranslate %}</p>
+    <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name email=request.user.email context "consent" %}The people who manage volunteers at {{ tournament }} read this. The answer comes by e-mail to {{ email }} and shows on this page.{% endblocktranslate %}</p>
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-primary">{% translate "Send question" %}</button>
       <a class="btn btn-outline-secondary" href="{% if sees_tournament %}{% url 'tournament:volunteer_checklist' slug=tournament.slug %}{% else %}{% url 'tournament:volunteer_data' slug=tournament.slug %}{% endif %}">{% translate "Cancel" context "button" %}</a>

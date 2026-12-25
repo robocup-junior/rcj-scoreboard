@@ -437,7 +437,9 @@ msgstr ""
 # same-as-parent
 #: static/js/picklist.js
 msgid "%(count)s selected"
-msgstr ""
+msgid_plural "%(count)s selected"
+msgstr[0] ""
+msgstr[1] ""
 
 # same-as-parent
 #: static/js/portal_form.js

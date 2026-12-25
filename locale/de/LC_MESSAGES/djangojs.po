@@ -435,7 +435,9 @@ msgstr "Alle Zeilen von %(heading)s"
 # agent-translated
 #: static/js/picklist.js
 msgid "%(count)s selected"
-msgstr "%(count)s ausgewählt"
+msgid_plural "%(count)s selected"
+msgstr[0] "%(count)s ausgewählt"
+msgstr[1] "%(count)s ausgewählt"
 
 # agent-translated
 #: static/js/portal_form.js
