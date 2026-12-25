@@ -1,11 +1,13 @@
 """What is wrong or unfinished on a map, against the rules of its stage: the Checks card of the map
-builder. Pure: a map document and the graph of the stage's rule set (None when the stage has no
-usable rules).
+builder. Pure: a map document, the layout and graph of the stage's rule set (None for both
+when the stage has no usable rules).
 
 A map is checked as its document (:mod:`rescue.maps.format`): :func:`check_maze`, :func:`check_line`.
 
 Each problem is a Must fix (the map cannot be judged as it is), a To do (a judge cannot enter
-something yet) or a Note, and carries the tile or element the builder's button selects.
+something yet) or a Note, and carries the tile or element the builder's button selects. The only
+line about the rules is the one count every screen words the same way: ``Judge screen: N inputs
+are not set up yet``.
 """
 
 from __future__ import annotations
@@ -14,20 +16,13 @@ from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements, grid
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
-from rescue.maps.path_checks import (
-    MUST,
-    NOTE,
-    TODO,
-    MapProblem,
-    line_path_problems,
-    maze_path_problems,
-)
+from rescue.maps.path_checks import MapProblem, line_path_problems
 from rescue.maps.rings import rings_state
 from rescue.maps.tile_library import sets
-from rescue.rules.layout.model import inputs_of
+from rescue.rules.layout import check as layout_check
+from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, NOTE, TODO
 
-#: The inputs an element type can feed, by node type.
-ELEMENT_INPUTS = ("ticks", "list")
+RULES_TODO = "rules-todo"
 
 #: Rule 4.4.6.1: a victim may not hang on or next to these tiles, by the rule set input their type
 #: links to. A type with the ``no_entry`` effect, such as the black tile, is added by what it does,
@@ -65,6 +60,19 @@ def _removed_inputs(doc: dict, graph: dict) -> list[MapProblem]:
                 )
             )
     return found
+
+
+def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
+    todo = layout_check.to_do_count(layout_check.check(layout, graph))
+    if not todo:
+        return []
+    return [
+        MapProblem(
+            TODO,
+            RULES_TODO,
+            f"Judge screen: {todo} input{' is' if todo == 1 else 's are'} not set up yet.",
+        )
+    ]
 
 
 # --- Maze: the map document -----------------------------------------------------------------
@@ -199,9 +207,9 @@ def _unreachable(doc: dict) -> list[MapProblem]:
     ]
 
 
-def check_maze(doc: dict, graph: dict | None = None) -> list[MapProblem]:
+def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Maze map document, Must fix first, each group in the order found.
-    ``graph``: the stage's rules, or None."""
+    ``layout`` and ``graph``: the stage's rules, or None."""
     types = map_model.types(doc)
     starts = role_tiles(doc, "start")
     if not starts:
@@ -227,9 +235,9 @@ def check_maze(doc: dict, graph: dict | None = None) -> list[MapProblem]:
                 )
             )
     found += _victims(doc, types) + _cognitive(doc, types) + _entry(doc, types)
-    if graph is not None:
+    if layout is not None and graph is not None:
         found += _removed_inputs(doc, graph)
-    found += maze_path_problems(doc, graph)
+        found += _rules_todo(layout, graph)
     return _sorted(found)
 
 
@@ -242,10 +250,12 @@ def _geometry(doc: dict) -> list[MapProblem]:
     return []
 
 
-def _line_victims(doc: dict, inputs: dict) -> list[MapProblem]:
+def _line_victims(doc: dict, layout: dict) -> list[MapProblem]:
     """Line: the live and dead victims of the last stretch, when the map has an evacuation zone and
     the rules take them."""
-    if not map_model.has_zone(doc) or not any(e.get("rows") == "added" for e in inputs.values()):
+    if not map_model.has_zone(doc) or not any(
+        e.get("rows") == "added" for e in layout["inputs"].values()
+    ):
         return []
     live, dead = (map_model.victim_counts(doc)[k] for k in ("live", "dead"))
     if live + dead == 0:
@@ -259,11 +269,11 @@ def _line_victims(doc: dict, inputs: dict) -> list[MapProblem]:
     return [MapProblem(NOTE, "victims", f"Victims in the last stretch: {live} live, {dead} dead.")]
 
 
-def _unavailable(doc: dict, inputs: dict) -> list[MapProblem]:
+def _unavailable(doc: dict, layout: dict) -> list[MapProblem]:
     """A To do for each tile design the map embeds with an attribute the rule set has no input for."""
     found = []
     for key, design in doc["tile_set"]["designs"].items():
-        cleared = sets.link_attrs(design, inputs).cleared
+        cleared = sets.link_attrs(design, layout["inputs"]).cleared
         if not cleared:
             continue
         tiles = tuple(grid.tile_key(t) for t in doc["tiles"] if t["design"] == key)
@@ -280,13 +290,14 @@ def _unavailable(doc: dict, inputs: dict) -> list[MapProblem]:
     return found
 
 
-def check_line(doc: dict, graph: dict | None = None) -> list[MapProblem]:
+def _line_with_layout(doc: dict, layout: dict, graph: dict) -> list[MapProblem]:
+    return _removed_inputs(doc, graph) + _unavailable(doc, layout) + _rules_todo(layout, graph)
+
+
+def check_line(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Line map document, Must fix first: no start tile, the route (the path
     checks), the victims of the last stretch and what the rules and the tile set do not have."""
     found = _geometry(doc) + line_path_problems(doc)
-    if graph is not None:
-        inputs = inputs_of(graph)
-        found += (
-            _line_victims(doc, inputs) + _removed_inputs(doc, graph) + _unavailable(doc, inputs)
-        )
+    if layout is not None and graph is not None:
+        found += _line_victims(doc, layout) + _line_with_layout(doc, layout, graph)
     return _sorted(found)

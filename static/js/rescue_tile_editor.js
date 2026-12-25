@@ -122,7 +122,8 @@
       pattern.setAttribute('height', n);
       gridLines.setAttribute('d', 'M' + n + ' 0V' + n + 'H0');
     }
-    try { var kept = window.localStorage.getItem(SNAP_KEY); if (kept) { snapSizeInput.value = kept; } } catch (e) { /* storage blocked: the default stays */ }
+    var kept = rcj.local.get(SNAP_KEY);
+    if (kept) { snapSizeInput.value = kept; }
     function snap(p) {
       var q = [clamp(p[0]), clamp(p[1])];
       if (snapBox.checked) { q = window.RCJTileGeom.snapToGrid(q, gridSize()); }
@@ -468,7 +469,7 @@
     snapBox.addEventListener('change', showGrid);
     snapSizeInput.addEventListener('input', function () {
       drawGrid();
-      try { window.localStorage.setItem(SNAP_KEY, String(gridSize())); } catch (e) { /* storage blocked */ }
+      rcj.local.set(SNAP_KEY, gridSize());
     });
     snapSizeInput.addEventListener('change', function () { snapSizeInput.value = gridSize(); });
 

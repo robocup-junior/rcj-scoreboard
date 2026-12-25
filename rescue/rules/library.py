@@ -16,11 +16,12 @@ BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
 
 class RuleSetLibrary(GraphLibrary):
     model = RescueRuleSet
-    fields = ("league_type", "kind", "year", "variant", "notes", "definition")
+    fields = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
     noun = bundled_noun = "rule set"
 
     def bundled(self):
-        return json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+        entries = json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+        return [{"layout": {}, **entry} for entry in entries]
 
 
 LIBRARY = RuleSetLibrary()

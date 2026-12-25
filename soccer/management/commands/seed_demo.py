@@ -14,6 +14,7 @@ from django.core.management.base import CommandError
 from django.db import transaction
 
 from core.activity.audit import audit_context, log_created
+from core.archive import lock_tournament
 from core.management.demo import DemoCommand
 from core.models import (
     Field,
@@ -174,6 +175,7 @@ class Command(DemoCommand):
             ):
                 raise CommandError("Aborted.")
             with transaction.atomic():
+                lock_tournament(existing.pk, refuse_archived=False)
                 # Referee and team links are PROTECT, so clear them bottom-up first.
                 MatchReferee.objects.filter(match__stage__league__tournament=existing).delete()
                 Match.objects.filter(stage__league__tournament=existing).delete()

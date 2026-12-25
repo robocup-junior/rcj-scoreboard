@@ -1,12 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz ui %}
 
 {% block title %}Volunteer · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Application</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Application" %}{% endblock %}
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">

@@ -61,6 +61,7 @@ from core.views import (
     volunteer_form,
     volunteer_peers,
 )
+from core.web.routes import route
 from soccer.views import (
     autoplace,
     catigoal_import,
@@ -77,773 +78,438 @@ from soccer.views import (
 app_name = "tournament"
 
 entry_patterns = [
-    path("", stage_entry.StageEntryListView.as_view(), name="entry_list"),
-    path("new/", stage_entry.StageEntryCreateView.as_view(), name="entry_create"),
-    path(
+    route("", stage_entry.StageEntryListView, "entry_list"),
+    route("new/", stage_entry.StageEntryCreateView, "entry_create"),
+    route(
         "populate-from-source/",
-        stage_entry_reset.StageEntryResetToSourceView.as_view(),
-        name="entry_populate_from_source",
+        stage_entry_reset.StageEntryResetToSourceView,
+        "entry_populate_from_source",
     ),
-    path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),
-    path("<int:eid>/delete/", stage_entry.StageEntryDeleteView.as_view(), name="entry_delete"),
-    path(
-        "<int:eid>/withdraw/", stage_entry.StageEntryWithdrawView.as_view(), name="entry_withdraw"
-    ),
-    path(
-        "<int:eid>/activate/", stage_entry.StageEntryActivateView.as_view(), name="entry_activate"
-    ),
+    route("save/", stage_entry.StageEntryBulkUpdateView, "entry_bulk_update"),
+    route("<int:eid>/delete/", stage_entry.StageEntryDeleteView, "entry_delete"),
+    route("<int:eid>/withdraw/", stage_entry.StageEntryWithdrawView, "entry_withdraw"),
+    route("<int:eid>/activate/", stage_entry.StageEntryActivateView, "entry_activate"),
 ]
 
 stage_patterns = [
-    path(
-        "standings/pdf/", standings_pdf.StageStandingsPDFView.as_view(), name="stage_standings_pdf"
-    ),
-    path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
-    path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
+    route("standings/pdf/", standings_pdf.StageStandingsPDFView, "stage_standings_pdf"),
+    route("edit/", stage.StageUpdateView, "stage_edit"),
+    route("delete/", stage.StageDeleteView, "stage_delete"),
     path("entries/", include(entry_patterns)),
-    path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
-    path(
-        "fixtures/checks/",
-        stage_entry.StageContinueChecksView.as_view(),
-        name="stage_continue_checks",
-    ),
-    path(
-        "fixtures/new/",
-        fixtures.StageGenerateFixturesView.as_view(),
-        name="stage_generate_fixtures_confirm",
-    ),
-    path(
-        "fixtures/plan/",
-        fixtures.StagePlanFixturesView.as_view(),
-        name="stage_plan_fixtures_confirm",
-    ),
-    path("rounds/next/", swiss.StageNextRoundView.as_view(), name="stage_next_round"),
-    path(
-        "rounds/next/confirm/",
-        swiss.StageNextRoundView.as_view(),
-        name="stage_next_round_confirm",
-    ),
-    path("autoplace/new/", autoplace.StageAutoplaceView.as_view(), name="stage_autoplace_confirm"),
-    path(
-        "autoplace/report/",
-        autoplace.StageAutoplaceReportView.as_view(),
-        name="stage_autoplace_report",
-    ),
+    route("unfreeze/", stage_entry.StageUnfreezeView, "stage_unfreeze"),
+    route("fixtures/checks/", stage_entry.StageContinueChecksView, "stage_continue_checks"),
+    route("fixtures/new/", fixtures.StageGenerateFixturesView, "stage_generate_fixtures_confirm"),
+    route("fixtures/plan/", fixtures.StagePlanFixturesView, "stage_plan_fixtures_confirm"),
+    route("rounds/next/", swiss.StageNextRoundView, "stage_next_round"),
+    route("rounds/next/confirm/", swiss.StageNextRoundView, "stage_next_round_confirm"),
+    route("autoplace/new/", autoplace.StageAutoplaceView, "stage_autoplace_confirm"),
+    route("autoplace/report/", autoplace.StageAutoplaceReportView, "stage_autoplace_report"),
 ]
 
 # The old Fields pages (a league's, and the tournament's list, add and field pages) open the
 # Fields & rooms page (``fields/``) on that sport or field.
-_old_fields = locations.OldFieldsPageView.as_view()
 field_patterns = [
-    path("", _old_fields, name="locations_old"),
-    path("new/", _old_fields, name="locations_old"),
-    path("<int:pk>/", _old_fields, name="locations_old"),
-    path("<int:pk>/edit/", _old_fields, name="locations_old"),
-    path("<int:pk>/delete/", _old_fields, name="locations_old"),
+    route("", locations.OldFieldsPageView, "locations_old"),
+    route("new/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/edit/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/delete/", locations.OldFieldsPageView, "locations_old"),
 ]
 
 tournament_field_patterns = [
-    path("", locations.LocationsView.as_view(), name="locations"),
-    path("signs/", standings_pdf.VenueSignsView.as_view(), name="venue_signs"),
-    path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
-    path("new/", _old_fields, name="locations_old"),
-    path("names/", _old_fields, name="locations_old"),
-    path("<int:pk>/", _old_fields, name="locations_old"),
-    path("<int:pk>/edit/", _old_fields, name="locations_old"),
-    path("<int:pk>/delete/", _old_fields, name="locations_old"),
-    path("locations/<int:pk>/", _old_fields, name="locations_old"),
+    route("", locations.LocationsView, "locations"),
+    route("signs/", standings_pdf.VenueSignsView, "venue_signs"),
+    route("add/", locations.FieldsAddView, "locations_add"),
+    route("new/", locations.OldFieldsPageView, "locations_old"),
+    route("names/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/edit/", locations.OldFieldsPageView, "locations_old"),
+    route("<int:pk>/delete/", locations.OldFieldsPageView, "locations_old"),
+    route("locations/<int:pk>/", locations.OldFieldsPageView, "locations_old"),
 ]
 
 league_patterns = [
-    path("standings/pdf/", standings_pdf.StandingsPDFView.as_view(), name="league_standings_pdf"),
-    path(
-        "overall/pdf/",
-        standings_pdf.StandingsPDFView.as_view(overall=True),
-        name="overall_standings_pdf",
-    ),
-    path("", league.LeagueDetailView.as_view(), name="league_detail"),
-    path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
-    path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
-    path(
-        "stages/suggested/apply/",
-        stage.StageApplySuggestionView.as_view(),
-        name="stage_apply_suggestion",
-    ),
+    route("standings/pdf/", standings_pdf.StandingsPDFView, "league_standings_pdf"),
+    route("overall/pdf/", standings_pdf.StandingsPDFView, "overall_standings_pdf", overall=True),
+    route("", league.LeagueDetailView, "league_detail"),
+    route("edit/", league.LeagueUpdateView, "league_edit"),
+    route("delete/", league.LeagueDeleteView, "league_delete"),
+    route("stages/reorder/", stage.StageReorderView, "stage_reorder"),
+    route("stages/suggested/apply/", stage.StageApplySuggestionView, "stage_apply_suggestion"),
     path("stages/<int:pk>/", include(stage_patterns)),
-    path("teams/", team.TeamListView.as_view(), name="team_list"),
-    path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
-    path(
-        "teams/<int:team_pk>/follow/",
-        notification_views.TeamFollowView.as_view(),
-        name="team_follow",
-    ),
-    path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
-    path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
-    path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
-    path("teams/<int:pk>/withdraw/", team.TeamWithdrawView.as_view(), name="team_withdraw"),
-    path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
-    path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
-    path(
-        "teams/import/example/",
-        team_import.TeamImportExampleView.as_view(),
-        name="team_import_example",
-    ),
-    path(
-        "teams/import/template.csv",
-        team_import.TeamImportTemplateView.as_view(),
-        name="team_import_template",
-    ),
-    path(
-        "teams/import/confirm/",
-        team_import.TeamImportConfirmView.as_view(),
-        name="team_import_confirm",
-    ),
+    route("teams/", team.TeamListView, "team_list"),
+    route("teams/<int:team_pk>/schedule/", team.TeamScheduleView, "team_schedule"),
+    route("teams/<int:team_pk>/follow/", notification_views.TeamFollowView, "team_follow"),
+    route("teams/new/", team.TeamCreateView, "team_create"),
+    route("teams/<int:pk>/edit/", team.TeamUpdateView, "team_edit"),
+    route("teams/<int:pk>/delete/", team.TeamDeleteView, "team_delete"),
+    route("teams/<int:pk>/withdraw/", team.TeamWithdrawView, "team_withdraw"),
+    route("teams/<int:pk>/reminders/", team.TeamRemindersView, "team_reminders"),
+    route("teams/import/", team_import.TeamImportUploadView, "team_import"),
+    route("teams/import/example/", team_import.TeamImportExampleView, "team_import_example"),
+    route("teams/import/template.csv", team_import.TeamImportTemplateView, "team_import_template"),
+    route("teams/import/confirm/", team_import.TeamImportConfirmView, "team_import_confirm"),
     path("fields/", include(field_patterns)),
 ]
 
 referee_patterns = [
-    path("", referee.RefereeListView.as_view(), name="referee_list"),
-    path(
-        "planning-settings/",
-        referee.RefereePlanSettingsView.as_view(),
-        name="referee_plan_settings",
+    route("", referee.RefereeListView, "referee_list"),
+    route("planning-settings/", referee.RefereePlanSettingsView, "referee_plan_settings"),
+    route("join-links/", join.JoinLinkActionView, "join_link_create"),
+    route("join-links/<int:pk>/", join.JoinLinkActionView, "join_link_action"),
+    route("import/", referee_import.RefereeImportUploadView, "referee_import"),
+    route(
+        "import/template.csv", referee_import.RefereeImportTemplateView, "referee_import_template"
     ),
-    path("join-links/", join.JoinLinkActionView.as_view(), name="join_link_create"),
-    path("join-links/<int:pk>/", join.JoinLinkActionView.as_view(), name="join_link_action"),
-    path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
-    path(
-        "import/template.csv",
-        referee_import.RefereeImportTemplateView.as_view(),
-        name="referee_import_template",
-    ),
-    path(
-        "import/confirm/",
-        referee_import.RefereeImportConfirmView.as_view(),
-        name="referee_import_confirm",
-    ),
-    path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
-    path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
-    path("<int:pk>/edit/", referee.RefereeEditRedirect.as_view(), name="referee_edit"),
-    path(
-        "<int:pk>/past-events/",
-        referee.RefereePastEventsView.as_view(),
-        name="referee_past_events",
-    ),
-    path(
+    route("import/confirm/", referee_import.RefereeImportConfirmView, "referee_import_confirm"),
+    route("<int:pk>/", referee.RefereeDetailView, "referee_detail"),
+    route("<int:pk>/matches/", referee.RefereeMatchesView, "referee_matches"),
+    route("<int:pk>/edit/", referee.RefereeEditRedirect, "referee_edit"),
+    route("<int:pk>/past-events/", referee.RefereePastEventsView, "referee_past_events"),
+    route(
         "<int:pk>/conflicts/<int:cid>/reason/",
-        referee.RefereeConflictReasonView.as_view(),
-        name="referee_conflict_reason",
+        referee.RefereeConflictReasonView,
+        "referee_conflict_reason",
     ),
 ]
 
 # The People area: Everyone, the person forms, and the Volunteer applications tabs
 # (``applications*``).
 people_patterns = [
-    path("", people.PeopleListView.as_view(), name="people"),
-    path("organizers/", organizers.OrganizersView.as_view(), name="people_organizers"),
-    path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
-    path("new/", people.PersonCreateView.as_view(), name="person_create"),
-    path("accommodation/", accommodation.AccommodationView.as_view(), name="accommodation"),
-    path(
-        "accommodation/blocks/",
-        accommodation.AccommodationBlocksView.as_view(),
-        name="accommodation_blocks",
+    route("", people.PeopleListView, "people"),
+    route("organizers/", organizers.OrganizersView, "people_organizers"),
+    route("badges.pdf", badge_pdfs.PeopleBadgesPdfView, "people_badges_pdf"),
+    route("new/", people.PersonCreateView, "person_create"),
+    route("accommodation/", accommodation.AccommodationView, "accommodation"),
+    route("accommodation/blocks/", accommodation.AccommodationBlocksView, "accommodation_blocks"),
+    route(
+        "<int:pk>/accommodation/", accommodation.AccommodationConfirmView, "accommodation_confirm"
     ),
-    path(
-        "<int:pk>/accommodation/",
-        accommodation.AccommodationConfirmView.as_view(),
-        name="accommodation_confirm",
-    ),
-    path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
-    path(
-        "<int:pk>/delete/",
-        application_retract.PersonDeleteView.as_view(),
-        name="person_delete",
-    ),
-    path(
+    route("<int:pk>/edit/", person_page.PersonUpdateView, "person_edit"),
+    route("<int:pk>/delete/", application_retract.PersonDeleteView, "person_delete"),
+    route(
         "<int:pk>/delete-application/",
-        application_retract.ApplicationDeleteView.as_view(),
-        name="application_delete",
+        application_retract.ApplicationDeleteView,
+        "application_delete",
     ),
-    path("import/", people_import.PeopleImportUploadView.as_view(), name="people_import"),
-    path(
-        "import/confirm/",
-        people_import.PeopleImportConfirmView.as_view(),
-        name="people_import_confirm",
+    route("import/", people_import.PeopleImportUploadView, "people_import"),
+    route("import/confirm/", people_import.PeopleImportConfirmView, "people_import_confirm"),
+    route("import/template.csv", people_import.PeopleImportTemplateView, "people_import_template"),
+    route("assign/inline/", people.PeopleInlineAssignView, "people_inline_assign"),
+    route("peer-roles/", volunteer_peers.VolunteerPeerRolesView, "people_peer_roles"),
+    route("roles/", role_setup.RolesView, "roles"),
+    route("roles/permissions/", role_setup.RolePermissionsView, "role_permissions"),
+    route("roles/new/", role_setup.RoleCreateView, "role_create"),
+    route("roles/<int:pk>/edit/", role_setup.RoleUpdateView, "role_edit"),
+    route("roles/<int:pk>/delete/", role_setup.RoleDeleteView, "role_delete"),
+    route("qualifications/", qualifications.QualificationsView, "qualifications"),
+    route("qualifications/new/", qualifications.QualificationEditView, "qualification_create"),
+    route(
+        "qualifications/<int:pk>/edit/", qualifications.QualificationEditView, "qualification_edit"
     ),
-    path(
-        "import/template.csv",
-        people_import.PeopleImportTemplateView.as_view(),
-        name="people_import_template",
-    ),
-    path(
-        "assign/inline/",
-        people.PeopleInlineAssignView.as_view(),
-        name="people_inline_assign",
-    ),
-    path(
-        "peer-roles/",
-        volunteer_peers.VolunteerPeerRolesView.as_view(),
-        name="people_peer_roles",
-    ),
-    path("roles/", role_setup.RolesView.as_view(), name="roles"),
-    path("roles/permissions/", role_setup.RolePermissionsView.as_view(), name="role_permissions"),
-    path("roles/new/", role_setup.RoleCreateView.as_view(), name="role_create"),
-    path("roles/<int:pk>/edit/", role_setup.RoleUpdateView.as_view(), name="role_edit"),
-    path("roles/<int:pk>/delete/", role_setup.RoleDeleteView.as_view(), name="role_delete"),
-    path("qualifications/", qualifications.QualificationsView.as_view(), name="qualifications"),
-    path(
-        "qualifications/new/",
-        qualifications.QualificationEditView.as_view(),
-        name="qualification_create",
-    ),
-    path(
-        "qualifications/<int:pk>/edit/",
-        qualifications.QualificationEditView.as_view(),
-        name="qualification_edit",
-    ),
-    path(
+    route(
         "qualifications/<int:pk>/delete/",
-        qualifications.QualificationDeleteView.as_view(),
-        name="qualification_delete",
+        qualifications.QualificationDeleteView,
+        "qualification_delete",
     ),
-    path(
-        "past-tournaments/new/",
-        role_setup.PastEventEditView.as_view(),
-        name="past_event_create",
-    ),
-    path(
-        "past-tournaments/<int:pk>/edit/",
-        role_setup.PastEventEditView.as_view(),
-        name="past_event_edit",
-    ),
-    path(
-        "past-tournaments/<int:pk>/delete/",
-        role_setup.PastEventDeleteView.as_view(),
-        name="past_event_delete",
-    ),
-    path(
-        "applications/",
-        applications.ApplicationListView.as_view(tab="waiting"),
-        name="applications",
-    ),
-    path(
-        "applications/held/",
-        applications.ApplicationListView.as_view(tab="held"),
-        name="applications_held",
-    ),
-    path(
+    route("past-tournaments/new/", role_setup.PastEventEditView, "past_event_create"),
+    route("past-tournaments/<int:pk>/edit/", role_setup.PastEventEditView, "past_event_edit"),
+    route("past-tournaments/<int:pk>/delete/", role_setup.PastEventDeleteView, "past_event_delete"),
+    route("applications/", applications.ApplicationListView, "applications", tab="waiting"),
+    route("applications/held/", applications.ApplicationListView, "applications_held", tab="held"),
+    route(
         "applications/approved/",
-        applications.ApplicationListView.as_view(tab="approved"),
-        name="applications_approved",
+        applications.ApplicationListView,
+        "applications_approved",
+        tab="approved",
     ),
-    path(
+    route(
         "applications/declined/",
-        applications.ApplicationListView.as_view(tab="declined"),
-        name="applications_declined",
+        applications.ApplicationListView,
+        "applications_declined",
+        tab="declined",
     ),
-    path(
-        "applications/settings/",
-        applications.ApplicationSettingsView.as_view(),
-        name="applications_settings",
-    ),
-    path(
+    route("applications/settings/", applications.ApplicationSettingsView, "applications_settings"),
+    route(
         "applications/<int:pk>/decide/",
-        application_actions.ApplicationDecideView.as_view(),
-        name="application_decide",
+        application_actions.ApplicationDecideView,
+        "application_decide",
     ),
-    path(
-        "applications/rules/",
-        application_settings.ApplicationRulesView.as_view(),
-        name="applications_rules",
-    ),
-    path(
+    route("applications/rules/", application_settings.ApplicationRulesView, "applications_rules"),
+    route(
         "applications/response-times/",
-        application_settings.ResponseTimesView.as_view(),
-        name="applications_response_times",
+        application_settings.ResponseTimesView,
+        "applications_response_times",
     ),
-    path(
-        "applications/groups/",
-        application_settings.ApplicationGroupsView.as_view(),
-        name="applications_groups",
+    route(
+        "applications/groups/", application_settings.ApplicationGroupsView, "applications_groups"
     ),
-    path(
-        "applications/notice/",
-        application_settings.ApplicationNoticeView.as_view(),
-        name="applications_notice",
+    route(
+        "applications/notice/", application_settings.ApplicationNoticeView, "applications_notice"
     ),
-    path(
+    route(
         "applications/notice/mail/",
-        application_settings.ApplicationNoticeMailView.as_view(),
-        name="applications_notice_mail",
+        application_settings.ApplicationNoticeMailView,
+        "applications_notice_mail",
     ),
-    path(
-        "applications/drafts/",
-        application_pages.ApplicationDraftsView.as_view(),
-        name="applications_drafts",
-    ),
-    path(
+    route("applications/drafts/", application_pages.ApplicationDraftsView, "applications_drafts"),
+    route(
         "applications/drafts/remind/",
-        application_settings.ApplicationRemindDraftsView.as_view(),
-        name="applications_remind_drafts",
+        application_settings.ApplicationRemindDraftsView,
+        "applications_remind_drafts",
     ),
-    path(
-        "applications/mail/",
-        application_pages.VolunteerMailLogView.as_view(),
-        name="applications_mail",
-    ),
-    path(
+    route("applications/mail/", application_pages.VolunteerMailLogView, "applications_mail"),
+    route(
         "applications/mail/<int:pk>/",
-        application_pages.VolunteerMailDetailView.as_view(),
-        name="applications_mail_detail",
+        application_pages.VolunteerMailDetailView,
+        "applications_mail_detail",
     ),
-    path(
+    route(
         "applications/<int:pk>/comment/",
-        application_actions.ApplicationCommentView.as_view(),
-        name="application_comment",
+        application_actions.ApplicationCommentView,
+        "application_comment",
     ),
-    path(
+    route(
         "applications/<int:pk>/rejection/",
-        application_actions.ApplicationRejectionView.as_view(),
-        name="application_rejection",
+        application_actions.ApplicationRejectionView,
+        "application_rejection",
     ),
-    path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
-    path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),
-    path("join-links/<int:pk>/edit/", staff.JoinLinkEditView.as_view(), name="join_link_edit"),
-    path("on-site/", onsite.OnsiteDeskView.as_view(), name="onsite"),
-    path("on-site/points/", onsite.OnsitePointsView.as_view(), name="onsite_points"),
-    path("on-site/catering/", onsite.OnsiteCateringView.as_view(), name="onsite_catering"),
-    path("registration/", registration.RegistrationView.as_view(), name="registration"),
-    path(
-        "registration/export/",
-        registration.RegistrationExportView.as_view(),
-        name="registration_export",
-    ),
-    path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
-    path(
-        "join-links/warning-done/",
-        staff.JoinWarningDoneView.as_view(),
-        name="join_warning_done",
-    ),
+    route("join-links/", staff.JoinLinksView, "join_links"),
+    route("join-links/new/", staff.JoinLinkEditView, "join_link_new"),
+    route("join-links/<int:pk>/edit/", staff.JoinLinkEditView, "join_link_edit"),
+    route("on-site/", onsite.OnsiteDeskView, "onsite"),
+    route("on-site/points/", onsite.OnsitePointsView, "onsite_points"),
+    route("on-site/catering/", onsite.OnsiteCateringView, "onsite_catering"),
+    route("registration/", registration.RegistrationView, "registration"),
+    route("registration/export/", registration.RegistrationExportView, "registration_export"),
+    route("join-links/settings/", staff.JoinSettingsView, "join_link_settings"),
+    route("join-links/warning-done/", staff.JoinWarningDoneView, "join_warning_done"),
 ]
 
 urlpatterns = [
-    path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
-    path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
-    path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
-    path("setup/", setup.SetupOverviewView.as_view(), name="setup"),
-    path("setup/move/", setup.SetupMoveView.as_view(), name="setup_move"),
-    path("setup/modules/", setup.SetupModulesView.as_view(), name="setup_modules"),
-    path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
-    path("setup/breaks/add/", setup.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
-    # The addresses of the old wizard's pages, now steps inside the normal pages.
-    path(
-        "setup/leagues/", setup.SetupStepRedirect.as_view(step_key="leagues"), name="setup_leagues"
+    route("", tournament.TournamentDashboardView, "dashboard"),
+    route("edit/", tournament.TournamentUpdateView, "edit"),
+    route("schedule/edit/", tournament.ScheduleSettingsView, "schedule_settings"),
+    route("setup/", setup.SetupOverviewView, "setup"),
+    route("setup/move/", setup.SetupMoveView, "setup_move"),
+    route("setup/modules/", setup.SetupModulesView, "setup_modules"),
+    route("setup/reminders/", setup_reminders.SetupRemindersView, "setup_reminders"),
+    route("setup/breaks/add/", setup.SetupBreaksAddView, "setup_breaks_add"),
+    # Each opens the page that holds this setup step.
+    route("setup/leagues/", setup.SetupStepRedirect, "setup_leagues", step_key="leagues"),
+    route("setup/days/", setup.SetupStepRedirect, "setup_days", step_key="breaks"),
+    route("setup/venue/", setup.SetupStepRedirect, "setup_venue", step_key="tables"),
+    route("setup/plans/", setup.SetupStepRedirect, "setup_plans", step_key="stages"),
+    route("setup/people/", setup.SetupStepRedirect, "setup_people", step_key="people"),
+    route("setup/review/", setup.SetupOverviewView, "setup_review"),
+    route("visibility/", tournament.TournamentVisibilityView, "visibility"),
+    route("delete/", tournament.TournamentDeleteView, "delete"),
+    route("export/", export.TournamentExportView, "export"),
+    route("archive/", tournament.TournamentArchiveView, "archive"),
+    route(
+        "archive/delete-kept/", tournament.TournamentArchiveDeleteKeptView, "archive_delete_kept"
     ),
-    path("setup/days/", setup.SetupStepRedirect.as_view(step_key="breaks"), name="setup_days"),
-    path("setup/venue/", setup.SetupStepRedirect.as_view(step_key="tables"), name="setup_venue"),
-    path("setup/plans/", setup.SetupStepRedirect.as_view(step_key="stages"), name="setup_plans"),
-    path("setup/people/", setup.SetupStepRedirect.as_view(step_key="people"), name="setup_people"),
-    path("setup/review/", setup.SetupOverviewView.as_view(), name="setup_review"),
-    path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
-    path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
-    path("export/", export.TournamentExportView.as_view(), name="export"),
-    path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
-    path(
-        "archive/delete-kept/",
-        tournament.TournamentArchiveDeleteKeptView.as_view(),
-        name="archive_delete_kept",
-    ),
-    path(
-        "refresh-catigoal/",
-        catigoal_import.CatigoalRefreshView.as_view(),
-        name="catigoal_refresh",
-    ),
-    path("sidebar/pin/", sidebar.SidebarPinView.as_view(), name="sidebar_pin"),
-    path("todo/dismiss/", todo.TodoDismissView.as_view(), name="todo_dismiss"),
-    path("todo/restore/", todo.TodoRestoreView.as_view(), name="todo_restore"),
-    path("leagues/", league.LeagueListRedirect.as_view(), name="league_list"),
-    path("stage-series/", stage_series.StageSeriesView.as_view(), name="stage_series"),
-    path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
-    path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
-    path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
+    route("refresh-catigoal/", catigoal_import.CatigoalRefreshView, "catigoal_refresh"),
+    route("sidebar/pin/", sidebar.SidebarPinView, "sidebar_pin"),
+    route("todo/dismiss/", todo.TodoDismissView, "todo_dismiss"),
+    route("todo/restore/", todo.TodoRestoreView, "todo_restore"),
+    route("leagues/", league.LeagueListRedirect, "league_list"),
+    route("stage-series/", stage_series.StageSeriesView, "stage_series"),
+    route("leagues/new/", league.LeagueCreateView, "league_create"),
+    route("leagues/select/", league.LeagueSelectView, "league_select"),
+    route("leagues/reorder/", league.LeagueReorderView, "league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
-    path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
-    path("screen/", venue_screen.VenueScreenView.as_view(), name="venue_screen"),
-    path("screen/<slug:code>/", screens.SavedScreenView.as_view(), name="saved_screen"),
-    path("displays/show/", screens.ShowDisplayView.as_view(), name="show_display"),
-    path("screens/", screens.ScreensView.as_view(), name="screens"),
-    path(
-        "screens/ready/public/",
-        screens.ReadyDisplayPublicView.as_view(),
-        name="screen_ready_public",
+    route("calendar/", calendar.CalendarView, "calendar"),
+    route("screen/", venue_screen.VenueScreenView, "venue_screen"),
+    route("screen/<slug:code>/", screens.SavedScreenView, "saved_screen"),
+    route("displays/show/", screens.ShowDisplayView, "show_display"),
+    route("screens/", screens.ScreensView, "screens"),
+    route("screens/ready/public/", screens.ReadyDisplayPublicView, "screen_ready_public"),
+    route("screens/new/", screens.ScreenEditView, "screen_create"),
+    route("screens/<int:pk>/edit/", screens.ScreenEditView, "screen_edit"),
+    route("screens/<int:pk>/delete/", screens.ScreenDeleteView, "screen_delete"),
+    route("screens/groups/new/", screens.ScreenGroupEditView, "screen_group_create"),
+    route("screens/groups/<int:pk>/edit/", screens.ScreenGroupEditView, "screen_group_edit"),
+    route("screens/groups/<int:pk>/delete/", screens.ScreenGroupDeleteView, "screen_group_delete"),
+    route("screens/configurations/new/", screens.ScreenConfigEditView, "screen_config_create"),
+    route(
+        "screens/configurations/<int:pk>/edit/", screens.ScreenConfigEditView, "screen_config_edit"
     ),
-    path("screens/new/", screens.ScreenEditView.as_view(), name="screen_create"),
-    path("screens/<int:pk>/edit/", screens.ScreenEditView.as_view(), name="screen_edit"),
-    path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
-    path("screens/groups/new/", screens.ScreenGroupEditView.as_view(), name="screen_group_create"),
-    path(
-        "screens/groups/<int:pk>/edit/",
-        screens.ScreenGroupEditView.as_view(),
-        name="screen_group_edit",
-    ),
-    path(
-        "screens/groups/<int:pk>/delete/",
-        screens.ScreenGroupDeleteView.as_view(),
-        name="screen_group_delete",
-    ),
-    path(
-        "screens/configurations/new/",
-        screens.ScreenConfigEditView.as_view(),
-        name="screen_config_create",
-    ),
-    path(
-        "screens/configurations/<int:pk>/edit/",
-        screens.ScreenConfigEditView.as_view(),
-        name="screen_config_edit",
-    ),
-    path(
+    route(
         "screens/configurations/<int:pk>/delete/",
-        screens.ScreenConfigDeleteView.as_view(),
-        name="screen_config_delete",
+        screens.ScreenConfigDeleteView,
+        "screen_config_delete",
     ),
-    path("calendar/public/", tournament.PublicCalendarDataView.as_view(), name="public_calendar"),
-    path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
-    path("calendar/grid-size/", calendar.CalendarGridSizeView.as_view(), name="calendar_grid_size"),
-    path(
-        "calendar/referees/",
-        calendar.RefereeCalendarView.as_view(),
-        name="calendar_referees",
-    ),
-    path(
-        "calendar/referees/paint/",
-        calendar.RefereePaintView.as_view(),
-        name="calendar_referees_paint",
-    ),
-    path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
-    path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
-    path(
-        "calendar/move/",
-        calendar_api.CalendarCommandView.as_view(hook="move"),
-        name="calendar_move",
-    ),
-    path(
-        "calendar/swap/",
-        calendar_api.CalendarCommandView.as_view(hook="swap"),
-        name="calendar_swap",
-    ),
-    path(
+    route("calendar/public/", tournament.PublicCalendarDataView, "public_calendar"),
+    route("calendar/paint/", calendar.CalendarPaintView, "calendar_paint"),
+    route("calendar/grid-size/", calendar.CalendarGridSizeView, "calendar_grid_size"),
+    route("calendar/referees/", calendar.RefereeCalendarView, "calendar_referees"),
+    route("calendar/referees/paint/", calendar.RefereePaintView, "calendar_referees_paint"),
+    route("calendar/data/", calendar_api.CalendarDataView, "calendar_data"),
+    route("calendar/marks/", calendar_api.CalendarMarksView, "calendar_marks"),
+    route("calendar/move/", calendar_api.CalendarCommandView, "calendar_move", hook="move"),
+    route("calendar/swap/", calendar_api.CalendarCommandView, "calendar_swap", hook="swap"),
+    # The mover checks who may move what: whoever manages the locations may empty a closed one.
+    route(
         "calendar/move-column/",
-        # The mover checks who may move what: whoever manages the locations may empty a closed one.
-        calendar_api.CalendarCommandView.as_view(
-            hook="move_column", required_caps=Cap.SCHEDULE_VIEW
-        ),
-        name="calendar_move_column",
+        calendar_api.CalendarCommandView,
+        "calendar_move_column",
+        hook="move_column",
+        required_caps=Cap.SCHEDULE_VIEW,
     ),
-    path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
-    path(
-        "calendar/unplace/",
-        calendar_api.CalendarCommandView.as_view(hook="unplace"),
-        name="calendar_unplace",
+    route("calendar/shift/", calendar_api.CalendarShiftView, "calendar_shift"),
+    route(
+        "calendar/unplace/", calendar_api.CalendarCommandView, "calendar_unplace", hook="unplace"
     ),
-    path(
+    route(
         "calendar/importance/",
-        calendar_api.CalendarCommandView.as_view(hook="importance"),
-        name="calendar_importance",
+        calendar_api.CalendarCommandView,
+        "calendar_importance",
+        hook="importance",
     ),
-    path(
+    route(
         "calendar/schedule-automatically/",
-        calendar_api.CalendarCommandView.as_view(hook="resolve"),
-        name="calendar_resolve",
+        calendar_api.CalendarCommandView,
+        "calendar_resolve",
+        hook="resolve",
     ),
-    path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
-    path(
+    route("calendar/publish/", calendar_api.CalendarPublishView, "calendar_publish"),
+    route(
         "calendar/publish/preview/",
-        publish_popup.CalendarPublishPreviewView.as_view(),
-        name="calendar_publish_preview",
+        publish_popup.CalendarPublishPreviewView,
+        "calendar_publish_preview",
     ),
-    path(
-        "calendar/event-move/",
-        calendar_api.CalendarEventMoveView.as_view(),
-        name="calendar_event_move",
-    ),
-    path("calendar/events/plan/", calendar_api.EventPlanView.as_view(), name="event_plan"),
-    path(
-        "calendar/events/probe/",
-        calendar_api.EventProbeMarksView.as_view(),
-        name="event_probe",
-    ),
-    path(
-        "calendar/reminders/",
-        calendar_api.CalendarRemindersView.as_view(),
-        name="calendar_reminders",
-    ),
-    path("audience/preview/", audience.AudiencePreviewView.as_view(), name="audience_preview"),
-    path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
-    path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
-    path(
-        "calendar/links/<int:pk>/rotate/",
-        ical_views.ICalLinkRotateView.as_view(),
-        name="ical_link_rotate",
-    ),
-    path(
-        "calendar/links/<int:pk>/revoke/",
-        ical_views.ICalLinkRevokeView.as_view(),
-        name="ical_link_revoke",
-    ),
-    path("field-types/", field_types.FieldTypesView.as_view(), name="field_types"),
-    path(
-        "field-types/<int:pk>/delete/",
-        field_types.FieldTypeDeleteView.as_view(),
-        name="field_type_delete",
-    ),
-    path(
-        "event-categories/",
-        event_categories.EventCategoriesView.as_view(),
-        name="event_categories",
-    ),
-    path(
+    route("calendar/event-move/", calendar_api.CalendarEventMoveView, "calendar_event_move"),
+    route("calendar/events/plan/", calendar_api.EventPlanView, "event_plan"),
+    route("calendar/events/probe/", calendar_api.EventProbeMarksView, "event_probe"),
+    route("calendar/reminders/", calendar_api.CalendarRemindersView, "calendar_reminders"),
+    route("audience/preview/", audience.AudiencePreviewView, "audience_preview"),
+    route("calendar/links/", ical_views.ICalLinksView, "ical_links"),
+    route("calendar/links/new/", ical_views.ICalLinkCreateView, "ical_link_create"),
+    route("calendar/links/<int:pk>/rotate/", ical_views.ICalLinkRotateView, "ical_link_rotate"),
+    route("calendar/links/<int:pk>/revoke/", ical_views.ICalLinkRevokeView, "ical_link_revoke"),
+    route("field-types/", field_types.FieldTypesView, "field_types"),
+    route("field-types/<int:pk>/delete/", field_types.FieldTypeDeleteView, "field_type_delete"),
+    route("event-categories/", event_categories.EventCategoriesView, "event_categories"),
+    route(
         "event-categories/<int:pk>/delete/",
-        event_categories.EventCategoryDeleteView.as_view(),
-        name="event_category_delete",
+        event_categories.EventCategoryDeleteView,
+        "event_category_delete",
     ),
-    path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
-    path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
-    path("artwork/<path:file>", artwork_files.ArtworkFileView.as_view(), name="artwork_file"),
-    path("badges/kinds/new/", badge_setup.BadgeKindEditView.as_view(), name="badge_kind_create"),
-    path(
-        "badges/kinds/<int:pk>/edit/",
-        badge_setup.BadgeKindEditView.as_view(),
-        name="badge_kind_edit",
+    route("badges/", badge_setup.BadgeSetupView, "badge_setup"),
+    route("badges/sample.pdf", badge_setup.BadgeSampleView, "badge_sample"),
+    route("artwork/<path:file>", artwork_files.ArtworkFileView, "artwork_file"),
+    route("badges/kinds/new/", badge_setup.BadgeKindEditView, "badge_kind_create"),
+    route("badges/kinds/<int:pk>/edit/", badge_setup.BadgeKindEditView, "badge_kind_edit"),
+    route("badges/kinds/<int:pk>/delete/", badge_setup.BadgeKindDeleteView, "badge_kind_delete"),
+    route("badges/other/new/", badge_setup.CustomBadgeEditView, "custom_badge_create"),
+    route("badges/other/<int:pk>/edit/", badge_setup.CustomBadgeEditView, "custom_badge_edit"),
+    route(
+        "badges/other/<int:pk>/delete/", badge_setup.CustomBadgeDeleteView, "custom_badge_delete"
     ),
-    path(
-        "badges/kinds/<int:pk>/delete/",
-        badge_setup.BadgeKindDeleteView.as_view(),
-        name="badge_kind_delete",
+    route("contact-kinds/", contact_kinds.ContactKindsView, "contact_kinds"),
+    route(
+        "contact-kinds/<int:pk>/delete/", contact_kinds.ContactKindDeleteView, "contact_kind_delete"
     ),
-    path(
-        "badges/other/new/", badge_setup.CustomBadgeEditView.as_view(), name="custom_badge_create"
-    ),
-    path(
-        "badges/other/<int:pk>/edit/",
-        badge_setup.CustomBadgeEditView.as_view(),
-        name="custom_badge_edit",
-    ),
-    path(
-        "badges/other/<int:pk>/delete/",
-        badge_setup.CustomBadgeDeleteView.as_view(),
-        name="custom_badge_delete",
-    ),
-    path(
-        "contact-kinds/",
-        contact_kinds.ContactKindsView.as_view(),
-        name="contact_kinds",
-    ),
-    path(
-        "contact-kinds/<int:pk>/delete/",
-        contact_kinds.ContactKindDeleteView.as_view(),
-        name="contact_kind_delete",
-    ),
-    path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
-    path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
-    path(
-        "team-events/publish/",
-        team_event_publish.TeamEventPublishView.as_view(),
-        name="team_event_publish",
-    ),
-    path(
-        "team-events/<int:pk>/discard/",
-        team_event.TeamEventDiscardView.as_view(),
-        name="team_event_discard",
-    ),
-    path(
+    route("team-events/", team_event.TeamEventListView, "team_event_list"),
+    route("team-events/new/", team_event.TeamEventCreateView, "team_event_create"),
+    route("team-events/publish/", team_event_publish.TeamEventPublishView, "team_event_publish"),
+    route("team-events/<int:pk>/discard/", team_event.TeamEventDiscardView, "team_event_discard"),
+    route(
         "team-events/<int:pk>/take-back/",
-        team_event_publish.TeamEventTakeBackView.as_view(),
-        name="team_event_take_back",
+        team_event_publish.TeamEventTakeBackView,
+        "team_event_take_back",
     ),
-    path(
-        "team-events/<int:pk>/edit/",
-        team_event.TeamEventUpdateView.as_view(),
-        name="team_event_edit",
+    route("team-events/<int:pk>/edit/", team_event.TeamEventUpdateView, "team_event_edit"),
+    route(
+        "team-events/<int:pk>/cancel/", team_event_confirm.TeamEventCancelView, "team_event_cancel"
     ),
-    path(
-        "team-events/<int:pk>/cancel/",
-        team_event_confirm.TeamEventCancelView.as_view(),
-        name="team_event_cancel",
-    ),
-    path(
+    route(
         "team-events/<int:pk>/reinstate/",
-        team_event_confirm.TeamEventReinstateView.as_view(),
-        name="team_event_reinstate",
+        team_event_confirm.TeamEventReinstateView,
+        "team_event_reinstate",
     ),
-    path(
-        "team-events/<int:pk>/delete/",
-        team_event_confirm.TeamEventDeleteView.as_view(),
-        name="team_event_delete",
+    route(
+        "team-events/<int:pk>/delete/", team_event_confirm.TeamEventDeleteView, "team_event_delete"
     ),
-    path(
-        "team-events/people/",
-        team_event_people.TeamEventPeopleView.as_view(),
-        name="team_event_people",
-    ),
-    path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
-    path("teams/badges.pdf", badge_pdfs.TeamBadgesPdfView.as_view(), name="team_badges_pdf"),
+    route("team-events/people/", team_event_people.TeamEventPeopleView, "team_event_people"),
+    route("teams/", team.TournamentTeamListView, "team_list_all"),
+    route("teams/badges.pdf", badge_pdfs.TeamBadgesPdfView, "team_badges_pdf"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("people/", include(people_patterns)),
-    path("my-schedule/", referee.MyMatchesView.as_view(), name="my_matches"),
-    path(
-        "my-schedule/calendar/",
-        ical_views.MyMatchesCalendarView.as_view(),
-        name="my_matches_calendar",
-    ),
-    # The page used to be called "My matches"; old links and bookmarks keep working.
-    path(
-        "my-matches/",
-        referee.MyMatchesOldRedirect.as_view(),
-        name="my_matches_old",
-    ),
-    path("activity/", activity.ActivityListView.as_view(), name="activity"),
-    path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
-    path(
-        "mail/",
-        mail_compose_views.MailComposeView.as_view(),
-        name="mail_compose",
-    ),
-    path(
-        "mail/outgoing/",
-        outgoing_mails.OutgoingMailsView.as_view(),
-        name="mail_outgoing",
-    ),
-    path(
-        "mail/outgoing/act/",
-        outgoing_mails.OutgoingMailActionView.as_view(),
-        name="mail_outgoing_action",
-    ),
-    path(
-        "mail/drafts/",
-        outgoing_mails.MailDraftsView.as_view(),
-        name="mail_drafts",
-    ),
-    path(
-        "mail/drafts/<int:pk>/delete/",
-        outgoing_mails.MailDraftDeleteView.as_view(),
-        name="mail_draft_delete",
-    ),
-    # The two old log pages are gone; their addresses open Outgoing mails.
-    path(
-        "mail/sent/",
-        outgoing_mails.OutgoingRedirectView.as_view(),
-        name="mail_sent_log",
-    ),
-    path(
-        "mail/sent/<int:pk>/",
-        mail_compose_views.MailDetailView.as_view(),
-        name="mail_detail",
-    ),
-    path(
+    route("my-schedule/", referee.MyMatchesView, "my_matches"),
+    route("my-schedule/calendar/", ical_views.MyMatchesCalendarView, "my_matches_calendar"),
+    # An earlier address; links and bookmarks to it keep working.
+    route("my-matches/", referee.MyMatchesOldRedirect, "my_matches_old"),
+    route("activity/", activity.ActivityListView, "activity"),
+    route("activity.csv", activity.ActivityCsvView, "activity_csv"),
+    route("mail/", mail_compose_views.MailComposeView, "mail_compose"),
+    route("mail/outgoing/", outgoing_mails.OutgoingMailsView, "mail_outgoing"),
+    route("mail/outgoing/act/", outgoing_mails.OutgoingMailActionView, "mail_outgoing_action"),
+    route("mail/drafts/", outgoing_mails.MailDraftsView, "mail_drafts"),
+    route("mail/drafts/<int:pk>/delete/", outgoing_mails.MailDraftDeleteView, "mail_draft_delete"),
+    # Opens Outgoing mails, as ``notifications/`` does.
+    route("mail/sent/", outgoing_mails.OutgoingRedirectView, "mail_sent_log"),
+    route("mail/sent/<int:pk>/", mail_compose_views.MailDetailView, "mail_detail"),
+    route(
         "notifications/settings/",
-        notification_views.NotificationSettingsView.as_view(),
-        name="notification_settings",
+        notification_views.NotificationSettingsView,
+        "notification_settings",
     ),
-    path(
+    route(
         "notifications/reminders/",
-        notification_views.NotificationRemindersView.as_view(),
-        name="notification_reminders",
+        notification_views.NotificationRemindersView,
+        "notification_reminders",
     ),
-    path(
-        "notifications/",
-        outgoing_mails.OutgoingRedirectView.as_view(),
-        name="notification_log",
+    route("notifications/", outgoing_mails.OutgoingRedirectView, "notification_log"),
+    route("notifications/welcome/", notification_views.WelcomeEmailView, "notification_welcome"),
+    route(
+        "notifications/lookup/", notification_views.NotificationLookupView, "notification_lookup"
     ),
-    path(
-        "notifications/welcome/",
-        notification_views.WelcomeEmailView.as_view(),
-        name="notification_welcome",
+    route("notifications/me/", notification_views.MyNotificationsView, "my_notifications"),
+    route("mail/templates/", mail_template_views.MailTemplateListView, "mail_template_list"),
+    route(
+        "mail/templates/new/", mail_template_views.MailTemplateCreateView, "mail_template_create"
     ),
-    path(
-        "notifications/lookup/",
-        notification_views.NotificationLookupView.as_view(),
-        name="notification_lookup",
-    ),
-    path(
-        "notifications/me/",
-        notification_views.MyNotificationsView.as_view(),
-        name="my_notifications",
-    ),
-    path(
-        "mail/templates/",
-        mail_template_views.MailTemplateListView.as_view(),
-        name="mail_template_list",
-    ),
-    path(
-        "mail/templates/new/",
-        mail_template_views.MailTemplateCreateView.as_view(),
-        name="mail_template_create",
-    ),
-    path(
-        "mail/recipients/",
-        mail_compose_views.MailRecipientsView.as_view(),
-        name="mail_recipients",
-    ),
-    path(
+    route("mail/recipients/", mail_compose_views.MailRecipientsView, "mail_recipients"),
+    route(
         "mail/templates/save-text/",
-        mail_template_views.SaveAsSavedTextView.as_view(),
-        name="mail_template_save_text",
+        mail_template_views.SaveAsSavedTextView,
+        "mail_template_save_text",
     ),
-    path(
-        "mail/templates/save-as/",
-        mail_template_views.SaveAsTemplateView.as_view(),
-        name="mail_template_save_as",
+    route(
+        "mail/templates/save-as/", mail_template_views.SaveAsTemplateView, "mail_template_save_as"
     ),
-    path(
+    route(
         "mail/templates/<int:pk>/edit/",
-        mail_template_views.MailTemplateEditView.as_view(),
-        name="mail_template_edit",
+        mail_template_views.MailTemplateEditView,
+        "mail_template_edit",
     ),
-    path(
+    route(
         "mail/templates/<int:pk>/delete/",
-        mail_template_views.MailTemplateDeleteView.as_view(),
-        name="mail_template_delete",
+        mail_template_views.MailTemplateDeleteView,
+        "mail_template_delete",
     ),
-    path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),
-    path(
-        "volunteer/retract/",
-        application_retract.VolunteerRetractView.as_view(),
-        name="volunteer_retract",
+    route("volunteer/", volunteer_form.VolunteerFormView, "volunteer_form"),
+    route("volunteer/retract/", application_retract.VolunteerRetractView, "volunteer_retract"),
+    route(
+        "volunteer/checklist/", volunteer_checklist.VolunteerChecklistView, "volunteer_checklist"
     ),
-    path(
-        "volunteer/checklist/",
-        volunteer_checklist.VolunteerChecklistView.as_view(),
-        name="volunteer_checklist",
-    ),
-    path(
+    route(
         "volunteer/accommodation/",
-        volunteer_accommodation.VolunteerAccommodationView.as_view(),
-        name="volunteer_accommodation",
+        volunteer_accommodation.VolunteerAccommodationView,
+        "volunteer_accommodation",
     ),
-    path(
+    route(
         "volunteer/accommodation/files/<int:file_pk>/",
-        volunteer_accommodation.AccommodationFileView.as_view(),
-        name="accommodation_file",
+        volunteer_accommodation.AccommodationFileView,
+        "accommodation_file",
     ),
-    path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
-    path(
-        "volunteer/ask/",
-        enquiry_public_views.VolunteerAskView.as_view(),
-        name="volunteer_ask",
-    ),
-    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
-    path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
-    path(
-        "mail/enquiries/mailbox/",
-        enquiry_views.EnquiryMailboxView.as_view(),
-        name="mail_enquiry_mailbox",
-    ),
-    path(
-        "mail/enquiries/<int:pk>/",
-        enquiry_views.EnquiryDetailView.as_view(),
-        name="mail_enquiry_detail",
-    ),
+    route("volunteer/data/", volunteer_data.VolunteerDataView, "volunteer_data"),
+    route("volunteer/ask/", enquiry_public_views.VolunteerAskView, "volunteer_ask"),
+    route("contact/", enquiry_public_views.ContactView, "contact"),
+    route("mail/enquiries/", enquiry_views.EnquiryListView, "mail_enquiries"),
+    route("mail/enquiries/mailbox/", enquiry_views.EnquiryMailboxView, "mail_enquiry_mailbox"),
+    route("mail/enquiries/<int:pk>/", enquiry_views.EnquiryDetailView, "mail_enquiry_detail"),
 ]

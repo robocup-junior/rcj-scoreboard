@@ -44,7 +44,6 @@
 .fx2-card { border: 1px solid var(--line); border-radius: 7px; padding: .35rem .5rem; background: var(--surface); }
 .fx2-card.is-sel { outline: 2px solid var(--accent); }
 .fx2-card.is-unplaced { border-style: dashed; }
-.fx2-card.is-fade { opacity: .55; }
 .fx2-hd { display: flex; gap: .45rem; align-items: center; font-size: .85rem; flex-wrap: wrap; }
 .fx2-where { margin-left: auto; font-size: .75rem; color: var(--ink-2); }
 .fx2-grip { cursor: grab; padding: 0 .4rem; border-radius: 4px; background: var(--surface-2); font-size: .75rem; }

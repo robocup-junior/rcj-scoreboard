@@ -233,9 +233,7 @@ class TestMatchPage:
 
     def facet_confirming_runs_under_the_tournament_lock(self, scorer_client, setup):
         _, (a,) = conditional(setup.home_team)
-        with mock.patch(
-            "core.archive_views.lock_tournament", wraps=archive.lock_tournament
-        ) as lock:
+        with mock.patch("core.archive.lock_tournament", wraps=archive.lock_tournament) as lock:
             scorer_client.post(
                 edit_url(setup, "soccer:match_inspection_confirm"), {"condition": [a.pk]}
             )
@@ -354,9 +352,7 @@ class TestCommitteeClear:
         self, host_client, setup
     ):
         inspection, _ = conditional(setup.home_team)
-        with mock.patch(
-            "core.archive_views.lock_tournament", wraps=archive.lock_tournament
-        ) as lock:
+        with mock.patch("core.archive.lock_tournament", wraps=archive.lock_tournament) as lock:
             self.clear(host_client, setup, setup.home_team, inspection, clear_note="ok")
             host_client.post(robot_url(setup.home_team), {"robot": 1})
         assert lock.call_count == 2

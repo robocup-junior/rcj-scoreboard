@@ -289,7 +289,7 @@ def apply_entry_edits(stage, review_: EditReview) -> None:
     on the team's entry, so a later unfreeze and regenerate reproduces them.
     """
     frozen = stage.entries.filter(frozen_at__isnull=False).exists()
-    entries = {e.team_id: e for e in stage.entries.select_for_update(of=("self",))}
+    entries = {e.team_id: e for e in stage.entries.all()}
     for team in review_.benched:
         entry = entries[team.pk]
         if frozen:

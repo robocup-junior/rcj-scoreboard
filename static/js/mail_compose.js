@@ -20,14 +20,9 @@
     body.value = html;
     if (body._quill) { body._quill.clipboard.dangerouslyPasteHTML(html); }
   };
-  // The picker is a single pick list (radio rows, "None" is the blank one).
-  var picked = function () {
-    var box = pick.querySelector('input[type="radio"]:checked');
-    return box ? box.value : "";
-  };
   pick.addEventListener("change", function (e) {
     if (e.target.type !== "radio") return;
-    var t = templates[picked()];
+    var t = templates[rcj.picked(pick)];
     if (!t) { saveText.hidden = true; return; }
     subject.value = t.subject;
     setBody(t.html_body);
@@ -52,7 +47,7 @@
     });
   });
   saveText.addEventListener("click", function () {
-    var t = templates[picked()];
+    var t = templates[rcj.picked(pick)];
     if (!t || !t.purpose) { return; }
     rcj.dialog.confirm({
       body: 'Replace the message template "' + t.name + '" with this subject and body? Teams get the new text from the next message on.',
@@ -75,7 +70,7 @@
       if ((templates[box.value] || {}).purpose === initialPurpose) { box.checked = true; }
     });
     if (pick.picklist) { pick.picklist.refresh(); }
-    var chosen = templates[picked()];
+    var chosen = templates[rcj.picked(pick)];
     if (chosen) { saveText.hidden = false; saveText.textContent = 'Save to "' + chosen.name + '"'; }
   }
 

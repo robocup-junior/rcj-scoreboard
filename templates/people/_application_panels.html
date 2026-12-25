@@ -14,26 +14,17 @@
 {% endif %}
 {% card title="Decisions" id="decisions" flush=True %}
   <p class="card-intro">Every approval and veto, with who made it and when.</p>
-  {% if approval.decisions %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle stack mb-0">
-      <thead>
-        <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Side</th><th scope="col">What</th><th scope="col">Warnings shown</th></tr>
-      </thead>
-      <tbody>
-        {% for decision in approval.decisions %}
-          <tr data-decision="{{ decision.action }}">
-            <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i T" }}</td>
-            <td data-label="Who">{% firstof decision.actor.email "—" %}</td>
-            <td data-label="Side">{{ decision.side_name|default:"—" }}</td>
-            <td data-label="What">{{ decision.what }}</td>
-            <td data-label="Warnings shown">{% for text in decision.warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}—{% endfor %}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}{% card_empty "No decision yet." %}{% endif %}
+  {% table "When" "Who" "Side" "What" "Warnings shown" css="align-middle stack mb-0" empty="No decision yet." %}
+    {% for decision in approval.decisions %}
+      <tr data-decision="{{ decision.action }}">
+        <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i T" }}</td>
+        <td data-label="Who">{% firstof decision.actor.email "—" %}</td>
+        <td data-label="Side">{{ decision.side_name|default:"—" }}</td>
+        <td data-label="What">{{ decision.what }}</td>
+        <td data-label="Warnings shown">{% for text in decision.warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}—{% endfor %}</td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% card title="Comments" id="comments" count=approval.comments|length %}
   <p class="card-intro">Only people who can approve see comments. The volunteer never sees them. Everyone who commented before gets an e-mail about a new comment.</p>

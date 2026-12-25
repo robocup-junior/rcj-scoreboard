@@ -2,7 +2,7 @@
 {% load ui %}
 {# The organizer team page (interviews.team_views.TeamView): every interviewer's scores and comments for one team, with Reopen (a submitted score) and Clear conflict (a declared one). Comments are for organizers only. #}
 {% block page_title %}{{ team.name }} · Interviews · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs team.name %}{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ interview.league.abbrev }}</span> {{ team.name }}{% endblock %}
 
 {% block tournament_content %}

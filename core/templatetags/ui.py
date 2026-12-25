@@ -1,5 +1,5 @@
-"""Page layout components: ``{% page_tabs %}``, ``{% card %}``, ``{% card_empty %}``,
-``{% publish_pill %}``, ``{% publish_words %}`` and ``{% post_button %}``.
+"""Page layout components: ``{% crumbs %}``, ``{% page_tabs %}``, ``{% card %}``, ``{% card_empty %}``,
+``{% table %}``, ``{% publish_pill %}``, ``{% publish_words %}`` and ``{% post_button %}``.
 
 Usage and examples: docs/DESIGN.md, "Page layout components".
 """
@@ -76,12 +76,14 @@ for _name in _SLOT_NAMES:
 
 
 class _CardNode(template.Node):
-    def __init__(self, nodelist, options):
+    def __init__(self, nodelist, title, options):
         self.nodelist = nodelist
+        self.title = title
         self.options = options
 
     def render(self, context):
         options = {key: value.resolve(context) for key, value in self.options.items()}
+        title = self.title.render(context)
         render_context = context.render_context
         outer = render_context.get(_SLOTS)
         slots = render_context[_SLOTS] = {}
@@ -92,7 +94,7 @@ class _CardNode(template.Node):
         return render_to_string(
             "components/card.html",
             {
-                "title": options.get("title", ""),
+                "title": mark_safe(title),
                 "subtitle": options.get("subtitle", ""),
                 "count": options.get("count"),
                 "id": options.get("id", ""),
@@ -110,7 +112,6 @@ class _CardNode(template.Node):
 
 
 _CARD_OPTIONS = (
-    "title",
     "subtitle",
     "count",
     "id",
@@ -127,17 +128,20 @@ _CARD_OPTIONS = (
 def card(parser, token):
     """``{% card title=… subtitle=… count=… id=… collapsible=False collapsed=False remember=False
     flush=False muted=False %}…{% endcard %}``; ``{% card_pills %}`` and ``{% card_actions %}`` blocks inside
-    fill the header (anywhere in the body, also inside ``{% if %}``)."""
+    fill the header (anywhere in the body, also inside ``{% if %}``). The title may hold ``{{ … }}``."""
     bits = token.split_contents()[1:]
-    options = {}
+    title, options = _Text(parser, '""'), {}
     for bit in bits:
         key, sep, value = bit.partition("=")
-        if not sep or key not in _CARD_OPTIONS:
+        if sep and key == "title":
+            title = _Text(parser, value)
+        elif sep and key in _CARD_OPTIONS:
+            options[key] = parser.compile_filter(value)
+        else:
             raise TemplateSyntaxError(f"card: unknown or malformed argument {bit!r}")
-        options[key] = parser.compile_filter(value)
     nodelist = parser.parse(("endcard",))
     parser.delete_first_token()
-    return _CardNode(nodelist, options)
+    return _CardNode(nodelist, title, options)
 
 
 @register.simple_tag
@@ -250,3 +254,95 @@ def post_button(parser, token):
         route, *args = map(parser.compile_filter, positional[1:])
         options["url"] = URLNode(route, args, {}, None)
     return _PostButtonNode(options, fields)
+
+
+_COLUMN = re.compile(r"((?:end:|hidden:|text:|nosort:)*)(.+)")
+_TABLE_OPTIONS = ("label", "css", "id", "sortable", "empty", "wrap")
+
+
+class _TableNode(template.Node):
+    def __init__(self, columns, options, nodelist):
+        self.columns = columns
+        self.options = options
+        self.nodelist = nodelist
+
+    def render(self, context):
+        options = {key: value.render(context) for key, value in self.options.items()}
+        rows = self.nodelist.render(context)
+        if "empty" in options and not rows.strip():
+            return card_empty(mark_safe(options["empty"]))
+        css = options.get("css")
+        table = _attributes(
+            ("class", f"table table-sm {css}" if css else "table table-sm"),
+            ("id", options.get("sortable") or options.get("id")),
+            ("aria-label", options.get("label")),
+        )
+        head = "".join(self._heading(kinds, text.render(context)) for kinds, text in self.columns)
+        sortable = " data-sortable" if "sortable" in options else ""
+        html = (
+            f"<table{sortable}{table}><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
+        )
+        wrap = options.get("wrap", "table-wrap")
+        return mark_safe(f'<div class="{wrap}">{html}</div>' if wrap else html)
+
+    @staticmethod
+    def _heading(kinds, text):
+        attributes = _attributes(
+            ("class", "text-end" if "end" in kinds else None),
+            ("data-sort-type", "text" if "text" in kinds else None),
+            ("data-sort", "none" if "nosort" in kinds else None),
+        )
+        if "hidden" in kinds:
+            text = f'<span class="visually-hidden">{text}</span>'
+        return f'<th scope="col"{attributes}>{text}</th>'
+
+
+@register.tag
+def table(parser, token):
+    """``{% table "Name" end:"Points" hidden:"Actions" label="Teams" empty="No teams yet." %}``
+    rows ``{% endtable %}``: a table with a plain head, one argument per column.
+
+    Before a column's name: ``end:`` aligns it right, ``hidden:`` leaves the name to screen
+    readers, and in a sortable table ``text:`` sorts by name and ``nosort:`` not at all.
+
+    ``label``: the table's name for screen readers. ``empty``: what the card says instead of the
+    table when no row is rendered. ``css``: classes besides ``table table-sm``. ``id``;
+    ``sortable``: the ``id`` of a table people can sort. ``wrap``: the classes of the element around
+    it (``table-wrap`` scrolls a wide table), blank for none."""
+    columns, options = [], {}
+    for bit in token.split_contents()[1:]:
+        keyword = _KEYWORD.fullmatch(bit)
+        if keyword:
+            if keyword[1] not in _TABLE_OPTIONS:
+                raise TemplateSyntaxError(f"table: unknown argument {bit!r}")
+            options[keyword[1]] = _Text(parser, keyword[2])
+        else:
+            kinds, text = _COLUMN.fullmatch(bit).groups()
+            columns.append((kinds.split(":"), _Text(parser, text)))
+    nodelist = parser.parse(("endtable",))
+    parser.delete_first_token()
+    return _TableNode(columns, options, nodelist)
+
+
+class _CrumbsNode(template.Node):
+    def __init__(self, trail):
+        self.trail = trail
+
+    def render(self, context):
+        *links, page = (text.render(context) for text in self.trail)
+        if not page:
+            return ""
+        links = zip(links[::2], links[1::2], strict=True)
+        items = [f'<a href="{address}">{label}</a>' for label, address in links]
+        items.append(f'<span class="cur">{page}</span>')
+        return mark_safe("".join(f'<span class="sep">/</span>{item}' for item in items))
+
+
+@register.tag
+def crumbs(parser, token):
+    """``{% crumbs "Runs" runs_url "Edit" %}``: what a page adds to the breadcrumb. A label and its
+    address in turn; the last label is the page itself and has none. A blank page adds nothing."""
+    trail = [_Text(parser, bit) for bit in token.split_contents()[1:]]
+    if len(trail) % 2 == 0:
+        raise TemplateSyntaxError("crumbs takes a label and its address in turn, then the page")
+    return _CrumbsNode(trail)

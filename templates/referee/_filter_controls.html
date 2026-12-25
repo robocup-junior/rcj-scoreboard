@@ -1,6 +1,4 @@
 {% load picklist_tags form_extras %}
-{% include "_filter_league_name.html" with q_placeholder="Search names" %}
-<div>
-  <label>Status</label>
-  {% picklist "status" status_choices|with_none:"Any" selected=state.values.status single=True popover="Status" empty="any" label="Status" id="fbar-status" %}
-</div>
+{% filter_pick "League" "league" leagues|league_choices selected=state.values.league|pks popover="Leagues" id="fbar-league" %}
+{% filter_input "Name" "q" state.values.q id="fbar-q" placeholder="Search names" %}
+{% filter_pick "Status" "status" status_choices|with_none:"Any" selected=state.values.status single=True empty="any" id="fbar-status" %}

@@ -1,10 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
-  <span class="sep">/</span>
-  <span class="cur">{{ action_label }}</span>
+  {% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as fixtures_url %}
+  {% crumbs "Fixtures" fixtures_url action_label %}
 {% endblock %}
 
 {% block page_title %}{{ action_label }} — {{ stage.name }} · {% endblock %}

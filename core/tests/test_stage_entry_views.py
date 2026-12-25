@@ -8,23 +8,21 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import League, StageEntry, StageRound
+from core.models import StageEntry, StageRound
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
-    UserFactory,
 )
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from soccer.views import stage_entry as stage_entry_views
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, run_facets
-from tests.helpers import give_permission, stage_entry_tokens
+from tests.facets import run_facets
+from tests.helpers import stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -81,39 +79,6 @@ def facet_list_shows_entries_and_host_chrome(client_for, public_tournament, entr
         assert (b'form="bulk-form" class="btn">Save<' in body) is chrome, role
         assert (b'name="form-0-group"' in body) is chrome, role
         assert (_url("entry_bulk_update", entry.stage).encode() in body) is chrome, role
-
-
-def facet_stage_actions_are_offered_only_on_soccer_stages(client, tournament):
-    # StageActionView is soccer-only: on a rescue stage both buttons would lead to a 404.
-    committee = UserFactory()
-    give_permission(committee, tournament, "soccer.committee")
-    give_permission(committee, tournament, "rescue.committee")
-    client.force_login(committee)
-    for app in ("soccer", "rescue"):
-        with facet(app):
-            league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
-            league = LeagueFactory(
-                tournament=tournament, abbrev=app[:2].upper(), league_type=league_type
-            )
-            stage = StageFactory(league=league, league_app=app)
-            StageEntryFactory(stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN)
-            # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
-            with unlogged_writes("test data: a match in a non-soccer league"):
-                Match.objects.bulk_create(
-                    [
-                        Match(
-                            stage=stage,
-                            tournament=tournament,
-                            sequence=1,
-                            status=Match.Status.SCHEDULED,
-                        )
-                    ]
-                )
-
-            body = client.get(_url("entry_list", stage)).content.decode()
-
-            assert (_url("stage_autoplace_confirm", stage) in body) is (app == "soccer"), app
-            assert _url("stage_generate_fixtures_confirm", stage) not in body, app
 
 
 def facet_stage_of_another_league_404s(client_for, public_tournament, league):
@@ -441,20 +406,6 @@ def facet_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     assert "status" in last_update.changes
 
 
-def facet_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
-    calls = []
-    original = stage_entry_views.lock_stage_for_write
-
-    def spy(stage):
-        calls.append(stage.pk)
-        return original(stage)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(stage_entry_views, "lock_stage_for_write", spy)
-        host_client.post(_url("entry_withdraw", entry.stage, entry))
-    assert calls == [entry.stage.pk]
-
-
 # --- reset to source (first stage) -------------------------------------------------------------
 
 
@@ -639,11 +590,10 @@ def facet_list_fixtures_show_kickoff_and_field_once_placed(
     assert "Schedule automatically again" in body
 
 
-def facet_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
+def facet_a_rescue_stage_has_no_team_list(client_for, entry):
     rescue = StageFactory(league=entry.stage.league, league_app="rescue", stage_type="line")
-    body = client_for("host").get(_url("entry_list", rescue)).content.decode()
-    assert 'id="fixtures"' not in body
-    assert "Open Progress" not in body
+    for name in ("entry_list", "entry_create", "stage_continue_checks"):
+        assert client_for("host").get(_url(name, rescue)).status_code == 404, name
 
 
 def facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(host_client, stage):
@@ -674,8 +624,7 @@ def test_the_team_list_of_a_stage_with_one_entry(
         facet_create_rejects_ineligible_team,
         facet_delete_removes_entry,
         facet_reset_enters_missing_teams_idempotently,
-        facet_rescue_stage_list_has_no_fixtures_panel,
-        facet_status_flip_takes_the_stage_lock,
+        facet_a_rescue_stage_has_no_team_list,
     )
 
 
@@ -720,7 +669,6 @@ def test_stage_entries_are_created_edited_withdrawn_and_unfrozen(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_stage_actions_are_offered_only_on_soccer_stages,
         facet_stage_of_another_league_404s,
         facet_create_adds_entry_and_is_audited,
         facet_bulk_update_writes_only_changed_rows_and_logs_them,

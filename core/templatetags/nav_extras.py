@@ -5,6 +5,7 @@ from django.template.defaultfilters import urlencode
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 from core.models import Tournament
 from core.publish import bar as bars
@@ -31,6 +32,22 @@ def url_back_here(context, viewname, **kwargs):
     """
     url = reverse(viewname, kwargs=kwargs)
     return f"{url}?next={urlencode(context['request'].get_full_path())}"
+
+
+@register.simple_tag(takes_context=True)
+def side_item(context, label, icon, route="", *args, url="", key=""):
+    """A sidebar link, to a route or to ``url``: ``{% side_item "Teams" "◍" "app:teams" slug %}``.
+    It is marked as the current one on that route or, with ``key``, on any of the sections
+    (``nav_section_key``) and views it names, separated by blanks."""
+    match = getattr(context.get("request"), "resolver_match", None)
+    here = {context.get("nav_section_key"), getattr(match, "view_name", None)}
+    return format_html(
+        '<a class="side-item{}" href="{}"><span class="icon">{}</span><span>{}</span></a>',
+        "" if here.isdisjoint((key or route).split()) else " active",
+        url or reverse(route, args=args),
+        icon,
+        label,
+    )
 
 
 class _TournamentTimezoneNode(template.Node):

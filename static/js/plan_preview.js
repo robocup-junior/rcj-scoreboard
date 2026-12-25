@@ -18,10 +18,7 @@
   const form = document.querySelector('[data-plan-form]');
   const input = form && form.querySelector('input[name="items"]');
   const status = document.querySelector('[data-plan-status]');
-  const caption = document.querySelector('[data-mini-caption]');
-  const MARGIN = 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  const hhmm = RCJLocalTime.hhmm;
   const minutes = (stamp) => +stamp.slice(11, 13) * 60 + +stamp.slice(14, 16);
   const say = (text) => { if (status) status.textContent = text; };
   const proposed = () => slots.map((s, n) => ({
@@ -34,20 +31,11 @@
   // when an item of those days holds no location. On a narrow screen the grid scrolls sideways to
   // the first planned slot.
   function frame() {
-    const items = proposed();
-    const days = [...new Set(items.map((i) => i.day))].sort();
-    const from = Math.max(0, Math.floor((Math.min(...items.map((i) => i.start)) - MARGIN) / 15) * 15);
-    const to = Math.min(1440, Math.ceil((Math.max(...items.map((i) => i.end)) + MARGIN) / 15) * 15);
-    const held = new Set(items.map((i) => i.tables[0]));
+    const items = proposed(), days = items.map((i) => i.day), held = new Set(items.map((i) => i.tables[0]));
     const tables = cal.data().tables.filter((t) => held.has(t.id) || groups.includes(t.group)).map((t) => t.id);
     // calendar_core.js puts an item in the lane when it holds no card column (cardsIn).
     const lane = cal.data().events.some((e) => (e.venue || !(e.held || []).length) && e.segments.some((s) => days.includes(s.day)));
-    cal.setProposed(items);
-    cal.setWindow({ day: days[0], days, from, to, tables, lane });
-    if (caption) {
-      const name = (date) => { const d = cal.data().days.find((x) => x.date === date); return d ? d[days.length > 1 ? 'short' : 'full'] : date; };
-      caption.textContent = days.map(name).join(', ') + ' · ' + hhmm(from) + '–' + hhmm(to);
-    }
+    window.RCJMini.show(items, { margin: 60, tables, lane });
     const host = document.querySelector('#cal-app [data-calendar-host]'), first = host && host.querySelector('.cal2-prop');
     if (first) host.scrollLeft += first.getBoundingClientRect().left - host.getBoundingClientRect().left - 60;
   }

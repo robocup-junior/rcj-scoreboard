@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from core.models import tournament_tz
 from core.roles import Cap
+from core.web.nav import league_url
 from inspection.models import InspectionPoint, LeagueInspection, Robot
 from inspection.occasions import OccasionKind
 from inspection.rules import Need
@@ -120,10 +121,7 @@ class SoccerOccasions(OccasionKind):
         return self.warning_text(count) if count else None
 
     def surplus_robots_url(self, league) -> str:
-        return reverse(
-            "soccer:inspection_surplus_robots",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-        )
+        return league_url(league, "soccer:inspection_surplus_robots")
 
     def confirm_url(self, match) -> str:
         return reverse(

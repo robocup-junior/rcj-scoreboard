@@ -12,12 +12,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.activity.audit import log_change, log_created
-from core.archive import TournamentArchived
+from core.archive import lock_tournament
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import _attempt_match, _lock_tournament_rows, _validate_inputs
+from soccer.schedule.autoplace import _attempt_match, _validate_inputs
 from soccer.schedule.dependencies import (
     _RESULT_ORDERED_STAGE_TYPES,
     _dependency_floor,
@@ -283,8 +283,7 @@ def _audit_notes(match, findings, accepted_problems) -> dict[str, list[str]]:
 
 def _write(placement, notes) -> None:
     match = placement.match
-    # Tournament/match locks serialize schedule writers. CAS also protects
-    # against result writers, which deliberately do not take the tournament lock.
+    # The version in the UPDATE is the last check: a placement never overwrites a newer match.
     updated = Match.objects.filter(
         pk=match.pk,
         version=match.version,
@@ -327,14 +326,6 @@ def _write(placement, notes) -> None:
     )
 
 
-def _lock_schedule(stage):
-    """``_lock_tournament_rows``, refusing an archive that landed after the view's check."""
-    try:
-        _lock_tournament_rows(stage)
-    except TournamentArchived as exc:
-        raise ScheduleChangeError([str(exc)]) from exc
-
-
 def _check_expected(expected_versions):
     """Under the lock: every match in ``{pk: version}`` is still at that version."""
     if not expected_versions:
@@ -369,7 +360,7 @@ def change_schedule(
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
-        _lock_schedule(changes[0].match.stage)
+        lock_tournament(changes[0].match.stage.league.tournament_id)
         _check_expected(expected_versions)
         return _apply_changes(changes, frozenset(confirmed_kinds), frozenset(accepted_problems))
 
@@ -377,7 +368,7 @@ def change_schedule(
 def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
     """Auto-place exactly this match, preserving all other fixtures and assignments."""
     with transaction.atomic(), actor_context(actor):
-        _lock_schedule(match.stage)
+        lock_tournament(match.stage.league.tournament_id)
         match = Match.objects.with_timing().get(pk=match.pk)
         if match.version != version:
             raise ScheduleChangeError(["Match changed. Reload before trying again."], stale=True)

@@ -6,7 +6,6 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
-from core.archive import TournamentArchived
 from core.ids import parse_pks
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.publish.bar import match_changes
@@ -75,26 +74,23 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
         # ``match_ids``: a field called ``matches`` would shadow ``form.matches`` in the page's
         # other scripts (kbar.js and the results desk call it as a function).
         ids = parse_pks(request.POST.getlist("match_ids"))
-        try:
-            if action in ("prompt_yes", "prompt_no"):
-                self._answer_prompt(action == "prompt_yes")
-            elif action not in (*publishing.ACTIONS, "hide_placeholders", "show_placeholders"):
-                messages.error(request, "Choose Publish, Unpublish or a placeholder setting.")
-            elif not ids:
-                messages.error(request, "Select at least one match first.")
-            elif action in publishing.ACTIONS:
-                self._set_visibility(ids, action)
-            else:
-                changed = publishing.set_hide_placeholders(
-                    self.tournament,
-                    ids,
-                    action == "hide_placeholders",
-                    actor=request.user,
-                    stage=self.stage,
-                )
-                messages.success(request, f"Placeholder settings saved ({changed} changed).")
-        except TournamentArchived:
-            messages.error(request, "This tournament is archived.")
+        if action in ("prompt_yes", "prompt_no"):
+            self._answer_prompt(action == "prompt_yes")
+        elif action not in (*publishing.ACTIONS, "hide_placeholders", "show_placeholders"):
+            messages.error(request, "Choose Publish, Unpublish or a placeholder setting.")
+        elif not ids:
+            messages.error(request, "Select at least one match first.")
+        elif action in publishing.ACTIONS:
+            self._set_visibility(ids, action)
+        else:
+            changed = publishing.set_hide_placeholders(
+                self.tournament,
+                ids,
+                action == "hide_placeholders",
+                actor=request.user,
+                stage=self.stage,
+            )
+            messages.success(request, f"Placeholder settings saved ({changed} changed).")
         return redirect(self.url("soccer:stage_publish"))
 
     def _answer_prompt(self, publish: bool):

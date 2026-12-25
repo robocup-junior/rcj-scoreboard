@@ -1,3 +1,4 @@
+{% load ui %}
 {% comment %}
   Staffing counts: headline numbers, then assignments per role, one table per league.
   Rendered inside the list page and again by the inline-assign endpoint, which posts
@@ -13,26 +14,16 @@
 <div class="row g-4">
   {% for group in stats_groups %}
     <div class="col-md-4">
-      <div class="table-wrap">
-        <table class="table table-sm align-middle mb-0">
-          <thead>
-            <tr>
-              <th scope="col">{{ group.label }}</th>
-              <th scope="col" class="text-end">Assigned</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for role in group.roles %}
-              <tr>
-                <td>{{ role.name }}</td>
-                <td class="text-end">{{ role.volunteer_count }}</td>
-              </tr>
-            {% empty %}
-              <tr><td colspan="2" class="text-muted">No roles yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+      {% table group.label end:"Assigned" css="align-middle mb-0" %}
+        {% for role in group.roles %}
+          <tr>
+            <td>{{ role.name }}</td>
+            <td class="text-end">{{ role.volunteer_count }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2" class="text-muted">No roles yet.</td></tr>
+        {% endfor %}
+      {% endtable %}
     </div>
   {% empty %}
     <div class="col">

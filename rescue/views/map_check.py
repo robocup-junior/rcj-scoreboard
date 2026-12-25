@@ -14,7 +14,7 @@ from core.roles import Cap
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.maps import course_check
 from rescue.maps import model as map_model
-from rescue.maps.path_checks import MUST
+from rescue.rules.layout.check import MUST
 from rescue.views.base import RescueMapPage
 from rescue.views.map_elements import map_cards
 

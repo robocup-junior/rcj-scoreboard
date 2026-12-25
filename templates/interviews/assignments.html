@@ -24,34 +24,27 @@
         <span class="muted">Gives every team {{ i.interviewers_per_team }} different interviewers, spread evenly, skipping conflicts of interest. Interviewers already assigned stay.</span>
       </form>
     {% endif %}
-    {% if card.rows %}
-    <div class="table-wrap">
-      <table class="table table-sm" aria-label="Interviewers of {{ i.name }}, {{ card.league.abbrev }}">
-        <thead><tr><th scope="col">Team</th><th scope="col">Interviewers</th></tr></thead>
-        <tbody>
-        {% for row in card.rows %}
-          <tr>
-            <th scope="row" data-label="Team">{{ row.team.name }}</th>
-            <td data-label="Interviewers">
-              {% for a in row.assignments %}
-                <div class="d-flex flex-wrap gap-2 align-items-center">
-                  <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}{% role_mark a.interviewer %}</span>
-                  {% if a.lapsed %}<span class="pill warn" title="They no longer hold the Interviewer role for this sport">no Interviewer role</span>{% endif %}
-                  {% if a.conflict_declared %}<span class="pill danger" title="They declared a conflict with this team, so they do not count as its interviewer">conflict declared</span>{% endif %}
-                  {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
-                  {% if not tournament.is_archived %}
-                  {% post_button "Remove" action="remove" interview=i.pk assignment=a.pk css="btn btn-sm btn-outline-danger" confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." aria_label="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}" %}
-                  {% endif %}
-                </div>
-              {% empty %}<span class="muted">None</span>{% endfor %}
-              {% if row.short %}<div class="doc-hint">{{ row.counting }} of {{ i.interviewers_per_team }}</div>{% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}{% card_empty "No teams in this league yet." %}{% endif %}
+    {% table "Team" "Interviewers" label="Interviewers of {{ i.name }}, {{ card.league.abbrev }}" empty="No teams in this league yet." %}
+      {% for row in card.rows %}
+        <tr>
+          <th scope="row" data-label="Team">{{ row.team.name }}</th>
+          <td data-label="Interviewers">
+            {% for a in row.assignments %}
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}{% role_mark a.interviewer %}</span>
+                {% if a.lapsed %}<span class="pill warn" title="They no longer hold the Interviewer role for this sport">no Interviewer role</span>{% endif %}
+                {% if a.conflict_declared %}<span class="pill danger" title="They declared a conflict with this team, so they do not count as its interviewer">conflict declared</span>{% endif %}
+                {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
+                {% if not tournament.is_archived %}
+                {% post_button "Remove" action="remove" interview=i.pk assignment=a.pk css="btn btn-sm btn-outline-danger" confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." aria_label="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}" %}
+                {% endif %}
+              </div>
+            {% empty %}<span class="muted">None</span>{% endfor %}
+            {% if row.short %}<div class="doc-hint">{{ row.counting }} of {{ i.interviewers_per_team }}</div>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
     {% if card.by_hand and card.rows and not tournament.is_archived %}
       <h3 class="h6 mt-3">Add by hand</h3>
       <form method="post" class="d-flex flex-wrap gap-2 align-items-center">{% csrf_token %}

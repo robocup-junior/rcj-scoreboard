@@ -31,6 +31,16 @@
     node.append(...children.flat().filter(function (child) { return child != null && child !== false; }));
     return node;
   };
+  // The value of the radio picked inside `node`, "" when none is.
+  rcj.picked = function (node) {
+    var radio = node.querySelector('input[type="radio"]:checked');
+    return radio ? radio.value : "";
+  };
+  // The two letters that stand for a name: "Red Ball" is "RB", "Ramp" is "RA".
+  rcj.initials = function (name) {
+    var words = String(name || "?").trim().split(/\s+/);
+    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+  };
   // An SVG node, added to `parent` when there is one.
   rcj.svg = function (tag, attrs, parent, text) {
     var node = setAttributes(doc.createElementNS("http://www.w3.org/2000/svg", tag), attrs);
@@ -44,8 +54,8 @@
   //   {status, kind, ok, body, message}
   // status: the HTTP status, 0 without an answer (offline); 401 also when the call ended on
   //   the sign-in page. kind: ok | needsConfirm | stale | archived | error.
-  // body: the server's JSON, {} when it sent none. message: what the server said, else a general
-  //   sentence; a page with its own sentence reads `answer.body.error || "Its sentence."`.
+  // body: the server's JSON, {} when it sent none. message: what the server said (every one of a list of
+  //   errors), else a general sentence; a page with its own sentence reads `answer.body.error || "Its sentence."`.
   function classify(status, json, otherwise) {
     var body = json || {};
     var kind = status === 423 || body.reason === "archived" ? "archived"
@@ -55,7 +65,7 @@
     if (kind === "archived") otherwise = "This tournament has been archived, so nothing can be changed.";
     return {
       status: status, kind: kind, ok: kind === "ok", body: body,
-      message: body.message || (body.errors || [])[0] || body.error || otherwise || "The server answered " + status + ".",
+      message: body.message || (Array.isArray(body.errors) ? body.errors.join(" ") : "") || body.error || otherwise || "The server answered " + status + ".",
     };
   }
   // The answer of a fetch that wants JSON or, with `html`, a fragment (answer.html); either may get JSON.
@@ -322,20 +332,34 @@
     event.preventDefault(); rcj.form(form, event.submitter);
   });
 
-  // ---- local: this browser's memory (localStorage), never throws ----------------------------
-  // key(prefix, id) is the one "per page + sport" rule: cards and sorted tables remember their
-  // state under the page's path and ?sport=, so the same id on another page or sport is separate.
-  rcj.local = {
-    key: function (prefix, id) {
-      var sport = new URLSearchParams(root.location.search).get("sport") || "";
-      return prefix + ":" + root.location.pathname + "?sport=" + sport + ":" + id;
-    },
-    get: function (key) {
-      try { return root.localStorage.getItem(key); } catch (e) { return null; } // storage blocked
-    },
-    set: function (key, value) {
-      try { root.localStorage.setItem(key, String(value)); } catch (e) { /* storage blocked: not remembered */ }
-    },
+  // ---- local, session: the memory of this browser and of this tab, never throws -------------
+  // get and set hold a text, read and write any JSON value.
+  function memory(name) {
+    return {
+      get: function (key) {
+        try { return root[name].getItem(key); } catch (e) { return null; } // storage blocked
+      },
+      // null forgets the key. Returns whether the browser did it: storage can be full or blocked.
+      set: function (key, value) {
+        try {
+          if (value === null) root[name].removeItem(key); else root[name].setItem(key, String(value));
+          return true;
+        } catch (e) { return false; }
+      },
+      // null for a missing or broken value.
+      read: function (key) {
+        try { return JSON.parse(this.get(key)); } catch (e) { return null; }
+      },
+      write: function (key, value) { return this.set(key, value === null ? null : JSON.stringify(value)); },
+    };
+  }
+  rcj.local = memory("localStorage");
+  rcj.session = memory("sessionStorage");
+  // The one "per page + sport" rule: cards and sorted tables remember their state under the page's
+  // path and ?sport=, so the same id on another page or sport is separate.
+  rcj.local.key = function (prefix, id) {
+    var sport = new URLSearchParams(root.location.search).get("sport") || "";
+    return prefix + ":" + root.location.pathname + "?sport=" + sport + ":" + id;
   };
 
   // ---- toast: success stays until the next click; errors are never toasts -----------------
@@ -394,9 +418,7 @@
   // it (or without a DOM) every question answers "no": nothing is ever done unasked.
   var MUTE_KEY = "rcj-dialog-mute";
   var MUTE_MS = 5 * 60 * 1000;
-  function readMutes() {
-    try { return JSON.parse(root.sessionStorage.getItem(MUTE_KEY) || "{}") || {}; } catch (e) { return {}; }
-  }
+  function readMutes() { return rcj.session.read(MUTE_KEY) || {}; }
   var dialog = { current: null };
   // "Don't warn about this for 5 minutes": per kind of warning, per browser tab (sessionStorage).
   dialog.isSuppressed = function (kind) {
@@ -406,7 +428,7 @@
   dialog.mute = function (kind, ms) {
     var all = readMutes();
     all[kind] = Date.now() + (ms || MUTE_MS);
-    try { root.sessionStorage.setItem(MUTE_KEY, JSON.stringify(all)); } catch (e) { /* private mode: no muting */ }
+    rcj.session.write(MUTE_KEY, all);
   };
   // True when the warnings can be confirmed without asking: every one is amber, has a kind, and
   // that kind is muted. A red kind is never auto-confirmed, and muting one kind never mutes another.

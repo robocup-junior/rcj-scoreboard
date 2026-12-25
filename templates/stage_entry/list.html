@@ -1,14 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Fixtures</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Fixtures" %}{% endblock %}
 
 {% block page_title %}Fixtures — {{ stage.name }} {% if is_frozen %} {% endif %} · {% endblock %}
 {% block tournament_heading %}
   Fixtures — {{ stage.name }}
-  {% if is_frozen and "league.configure" in caps or is_frozen and "schedule.edit" in caps %}
+  {% if is_frozen and fx %}
     <span class="pill warn" title="Fixtures have been generated">team list locked</span>
   {% endif %}
 {% endblock %}
@@ -26,57 +24,34 @@
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete all matches of this stage…</a>
   {% endif %}
-  {% if not fx and stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
-    <a class="btn"
-       href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      Schedule automatically again
-    </a>
-  {% endif %}
 {% endblock %}
 
 {% block page_actions %}
   {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
-  {% if fx %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
-  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
-    {% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
-    {% if entries %}
-      {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate fixtures" primary_url=generate_url %}
-    {% else %}
-      {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate fixtures" blocked_reason="Add at least one team to generate fixtures." %}
-    {% endif %}
-  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
-    {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Schedule automatically" primary_url=autoplace_url %}
-  {% else %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
-  {% endif %}
+  {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
 {% endblock %}
 
 {% block tournament_content %}
 
-{% if is_frozen and "league.configure" in caps or is_frozen and "schedule.edit" in caps %}
+{% if is_frozen and fx %}
   <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
     <strong>The team list is locked.</strong>
     Fixtures have been generated.
     Use <em>Withdraw</em> on individual entries; <em>Remove</em>
     is unavailable until you delete all matches of this stage. To change the teams of one match,
     use its match page.
-    {% if "league.configure" in caps %}<em>+ Add team</em> still brings a team in; the fixtures already
-    generated stay as they are.{% endif %}
+    <em>+ Add team</em> still brings a team in; the fixtures already generated stay as they are.
   </div>
 {% endif %}
 
-{% if source_status and "league.configure" in caps %}
-  {% if source_status.notice %}
-    <div class="alert alert-info" role="status" id="source-notice" style="margin:0 28px 14px">
-      {{ source_status.notice }}
-    </div>
-  {% endif %}
+{% if source_status.notice %}
+  <div class="alert alert-info" role="status" id="source-notice" style="margin:0 28px 14px">
+    {{ source_status.notice }}
+  </div>
 {% endif %}
 
 <div class="meta-row">
-  {% if source_status and "league.configure" in caps %}
+  {% if source_status %}
     {% if source_status.can_reset %}
       <a class="btn"
          href="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ source_status.label }}</a>
@@ -101,9 +76,9 @@
   </details>
 {% elif is_frozen and fixture_count %}
   {% include "stage_entry/_fixtures_panel.html" %}
-  <details class="panel teams-collapsed" style="margin-top:14px"{% if bulk_errors %} open{% endif %}>
+  <details class="panel teams-collapsed" style="margin-top:14px">
     <summary class="panel-head" style="cursor:pointer">
-      <span class="panel-title">Teams · {{ entries|length }} {% if "league.configure" in caps or "schedule.edit" in caps %}(team list locked){% endif %}</span>
+      <span class="panel-title">Teams · {{ entries|length }}</span>
     </summary>
     {% include "stage_entry/_teams_panel.html" %}
   </details>

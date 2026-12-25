@@ -1,7 +1,5 @@
 """Mail's raw and saved audiences only read accounts currently in this tournament."""
 
-import json
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -16,14 +14,14 @@ from tests.helpers import give_permission, make_caller
 pytestmark = pytest.mark.django_db
 
 
-def test_raw_json_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
+def test_the_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
     client.force_login(make_caller("host", tournament))
     path = reverse("tournament:mail_recipients", kwargs={"slug": tournament.slug})
     for named in (False, True):
         outsider = UserFactory(
             first_name="Private" if named else "", last_name="Person" if named else ""
         )
-        response = client.post(path, {"audience": json.dumps({"people": [outsider.pk]})})
+        response = client.post(path, {"audience": [f"u:{outsider.pk}"]})
         assert response.status_code == 200
         assert response.context["other"] == []
         assert outsider.email not in response.content.decode()

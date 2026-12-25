@@ -90,9 +90,7 @@
 
         {% include "_error_summary.html" with summary_errors=block.point_conflict stale=True latest_url=page_url %}
         {% if block.points %}
-          <table class="table table-sm align-middle mb-2">
-            <thead><tr><th scope="col">Point</th><th scope="col">When</th><th scope="col">Checklist</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-            <tbody>
+          {% table "Point" "When" "Checklist" hidden:"Actions" css="align-middle mb-2" wrap="" %}
             {% for row in block.points %}
               <tr data-point="{{ row.point.pk }}">
                 <td>{{ row.point.name }}</td>
@@ -123,8 +121,7 @@
                 </td>
               </tr>
             {% endfor %}
-            </tbody>
-          </table>
+          {% endtable %}
         {% else %}
           <p class="text-muted">No inspection points.</p>
         {% endif %}

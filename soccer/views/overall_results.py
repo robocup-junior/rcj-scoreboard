@@ -32,7 +32,7 @@ class FinalRankingPublishView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         if self.league.league_type != League.Type.SOCCER:
             raise Http404
         publish = request.POST.get("action") != "unpublish"
-        league = League.objects.select_for_update().get(pk=self.league.pk)
+        league = League.objects.get(pk=self.league.pk)
         if publish and not overall_results.final_ranking_ready(league):
             messages.error(
                 request,

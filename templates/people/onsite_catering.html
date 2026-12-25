@@ -11,16 +11,11 @@
 <p class="small mb-2">{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.</p>
 {% card title="Dietary requirements" %}
   {% if counts %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle stack mb-0">
-      <thead><tr><th scope="col">Requirement</th><th scope="col" class="text-end">People</th></tr></thead>
-      <tbody>
-        {% for label, count in counts %}
-        <tr><td class="stack-title">{{ label }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table "Requirement" end:"People" css="align-middle stack mb-0" %}
+    {% for label, count in counts %}
+    <tr><td class="stack-title">{{ label }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
+    {% endfor %}
+  {% endtable %}
   {% else %}
   <p class="small text-muted mb-0">Nobody picked one.</p>
   {% endif %}

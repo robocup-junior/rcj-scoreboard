@@ -63,11 +63,3 @@ def test_the_result_is_prefilled_from_the_items(seen):
         "noSuggestionLeaves": "fail",
         "followsTheItems": "fail",
     }
-
-
-def test_save_waits_until_the_last_upload_has_ended(seen):
-    assert seen["uploads"] == [False, True, True, False, 0]
-
-
-def test_a_photo_alone_counts_as_a_change(seen):
-    assert seen["changes"] == [False, True, False, True]

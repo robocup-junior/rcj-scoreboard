@@ -9,18 +9,14 @@
   function key(url) { return "rcj-scroll:" + new URL(url || location.href, location.href).pathname; }
   // Keep the position for the next arrival at `url` (this page's when left out).
   rcj.keepScroll = function (url) {
-    try { sessionStorage.setItem(key(url), JSON.stringify([scrollX, scrollY])); } catch (e) { /* storage blocked */ }
+    rcj.session.write(key(url), [scrollX, scrollY]);
   };
   document.addEventListener("submit", function (event) { if (!event.defaultPrevented) rcj.keepScroll(); });
   window.addEventListener("pageshow", function () {
-    try {
-      var value = sessionStorage.getItem(key());
-      if (!value) return;
-      sessionStorage.removeItem(key());
-      if (document.querySelector("[data-error-summary]")) return;
-      var xy = JSON.parse(value);
-      requestAnimationFrame(function () { scrollTo(xy[0], xy[1]); });
-    } catch (e) { /* storage blocked */ }
+    var xy = rcj.session.read(key());
+    rcj.session.write(key(), null);
+    if (!xy || document.querySelector("[data-error-summary]")) return;
+    requestAnimationFrame(function () { scrollTo(xy[0], xy[1]); });
   });
 })();
 

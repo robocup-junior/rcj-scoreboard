@@ -6,7 +6,7 @@ import copy
 
 from django.db.models import Q, prefetch_related_objects
 
-from core.audience import Directory, effective, people_reached, seen
+from core.audience import Directory, effective, load_columns, seen
 from core.models import Field
 from core.team_events.models import TeamEvent
 
@@ -150,15 +150,15 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     rows = TeamEvent.objects.filter(tournament=tournament)
     if not include_draft:
         rows = rows.filter(published_at__isnull=False)
-    rows = rows.prefetch_related("fields", "leagues", "teams", "staff_referees", "staff_users")
-    rows = rows.order_by()
+    rows = rows.prefetch_related("fields", "leagues", "teams__league").order_by()
     if not wanted and user_id is None:
         return []
     directory = Directory(tournament)
     rows = list(rows) if include_draft else published_view(rows)
+    load_columns(rows)
 
     def reaches(event) -> bool:
-        reached = people_reached(event, directory)
+        reached = effective(event).people_reached(directory)
         return bool(wanted & reached.referee_ids) or user_id in reached.user_ids
 
     mine = [event for event in rows if not event.is_venue and reaches(event)]

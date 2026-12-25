@@ -1,11 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 
 {% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
-  <span class="sep">/</span>
-  <span class="cur">{% if mail_template %}Edit{% else %}New{% endif %}</span>
+  {% url 'tournament:mail_template_list' slug=tournament.slug as templates_url %}
+  {% if mail_template %}{% crumbs "Templates" templates_url "Edit" %}{% else %}{% crumbs "Templates" templates_url "New" %}{% endif %}
 {% endblock %}
 
 {% block page_title %}{% if mail_template %}Edit Template{% else %}New Template{% endif %} · {% endblock %}

@@ -16,7 +16,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from core.audience import Audience, Directory, people_reached
+from core.audience import Audience, Directory, effective, load_columns
 from core.models import Team
 from core.team_events.models import VENUE_KINDS, TeamEvent
 
@@ -89,64 +89,17 @@ def _team_rows(tournament_ids) -> list[tuple[int, int, str, int]]:
     )
 
 
-def scope_team_ids(rows, *, disciplines=(), league_ids=(), team_ids=(), tournament_id=None) -> set:
-    """The teams a scope covers, from ``_team_rows``. Nothing selected is every team of the
-    tournament (the whole competition); otherwise the union of the three parts."""
-    disciplines, league_ids, team_ids = set(disciplines), set(league_ids), set(team_ids)
-    everyone = not (disciplines or league_ids or team_ids)
-    found = set()
-    for team_id, league_id, league_type, tid in rows:
-        if tournament_id is not None and tid != tournament_id:
-            continue
-        if everyone or team_id in team_ids or league_id in league_ids or league_type in disciplines:
-            found.add(team_id)
-    return found
-
-
 def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
-    """``{event pk: team ids}``: the teams in the event's scope, as of now.
-
-    The teams are those of the event's audience (``core.audience``: Everyone, disciplines, the
-    teams sections, their leagues and single teams); an event without an audience reads the
-    audience of its scope fields (nothing selected is the whole competition). One query for the teams and the (prefetched)
-    link tables, whatever the number of events, so a late-added team is included and a
-    ceremony for 150 teams costs the same.
-    """
+    """``{event pk: team ids}``: the teams in each event's audience, as of now, so a late-added
+    team is included. One query for the teams, whatever the number of events, and none when every
+    event names single teams only."""
     events = list(events)
-    if events:
-        from django.db.models import prefetch_related_objects
-
-        prefetch_related_objects(
-            events,
-            *(
-                name
-                for name in ("teams", "leagues")
-                if not all(name in getattr(e, "_prefetched_objects_cache", {}) for e in events)
-            ),
-        )
+    load_columns(events)
     rows = None
     found = {}
     for event in events:
-        if not event.audience:  # written with scope fields only
-            own = {team.pk for team in event.teams.all()}
-            league_ids = {league.pk for league in event.leagues.all()}
-            disciplines = event.discipline_list
-            if not (league_ids or disciplines) and own:
-                found[event.pk] = own
-                continue
-            if rows is None:
-                rows = _team_rows({e.tournament_id for e in events})
-            found[event.pk] = scope_team_ids(
-                rows,
-                disciplines=disciplines,
-                league_ids=league_ids,
-                team_ids=own,
-                tournament_id=event.tournament_id,
-            )
-            continue
-        a = Audience.from_json(event.audience)
+        a = effective(event)
         if not a.everyone and not any(a.groups(("teams",))):
-            # explicit teams only (or none): no need to read every team
             found[event.pk] = a.teams
             continue
         if rows is None:
@@ -162,36 +115,26 @@ def event_league_ids(event: TeamEvent, *, leagues=None, team_league_ids=None) ->
     can pass them to avoid a query for each event."""
     if leagues is None:
         leagues = list(event.tournament.leagues.all())
-    if not event.audience:  # written with scope fields only
-        ids = {league.pk for league in event.leagues.all()}
-        if event.is_competition_wide:
-            return {lg.pk for lg in leagues}
-        ids |= {lg.pk for lg in leagues if lg.league_type in set(event.discipline_list)}
-    else:
-        ids = Audience.from_json(event.audience).league_ids(leagues)
-        if ids is None:
-            return {lg.pk for lg in leagues}
+    ids = effective(event).league_ids(leagues)
+    if ids is None:
+        return {lg.pk for lg in leagues}
     if team_league_ids is None:
         team_league_ids = event.teams.values_list("league_id", flat=True)
-    return set(ids) | set(team_league_ids)
+    return ids | set(team_league_ids)
 
 
 def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
     """The leagues an item applies to (a venue-level event: blocked period, lunch, soft block,
-    note; or any item's band on the calendar): ``None`` for everyone (and for an audience that
-    names no league at all, only people), else the set. ``leagues`` are the tournament's."""
-    if not event.audience:  # written with scope fields only
-        if event.is_competition_wide:
-            return None
-        wanted = set(event.discipline_list)
-        ids = {lg.pk for lg in event.leagues.all()}
-        return frozenset(ids | {lg.pk for lg in leagues if lg.league_type in wanted})
-    a = Audience.from_json(event.audience)
+    note; or any item's band on the calendar): ``None`` for everyone and for an audience of
+    people only, else the set, which is empty for single teams and for a discipline without
+    leagues. ``leagues`` are the tournament's."""
+    a = effective(event)
     ids = a.league_ids(leagues)
     if ids is None:
         return None
-    if not ids and not a.teams:
-        return None if (a.people or a.sections) else frozenset()
+    disciplines, _ = a.groups()
+    if not (ids or disciplines or a.teams) and (a.people or a.sections):
+        return None
     return frozenset(ids)
 
 
@@ -221,11 +164,12 @@ def labelled_events(tournament, scheduling) -> list[tuple[TeamEvent, int | None]
 
 
 def _per_league(tournament, **only) -> list[tuple[TeamEvent, int | None]]:
-    rows = (
-        TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED, **only)
-        .prefetch_related("leagues")
-        .order_by("starts_at", "pk")
+    rows = list(
+        TeamEvent.objects.filter(
+            tournament=tournament, status=TeamEvent.Status.SCHEDULED, **only
+        ).order_by("starts_at", "pk")
     )
+    load_columns(rows)
     leagues = list(tournament.leagues.all())
     found = []
     for event in rows:
@@ -284,30 +228,20 @@ def unschedulable_leagues(staff, tournament, league_ids: Iterable[int], *, edita
     ]
 
 
-def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
-    """Every league a to-be-saved audience (``data``: ``audience``, else disciplines, leagues,
-    teams) touches. Everyone touches every league; without an audience, nothing selected does."""
+def audience_league_ids(tournament, audience: Audience) -> set[int]:
+    """Every league an audience touches, those of its single teams included. Everyone touches
+    every league."""
     leagues = list(tournament.leagues.all())
-    a = data.get("audience")
-    if a is not None:
-        ids = a.league_ids(leagues)
-        if ids is None:
-            return {lg.pk for lg in leagues}
-        found = set(ids) | {t.league_id for t in data.get("teams", ())}
-        if a.teams:
-            found |= set(
-                Team.objects.filter(pk__in=a.teams, league__tournament=tournament).values_list(
-                    "league_id", flat=True
-                )
-            )
-        return found
-    chosen = {lg.pk for lg in data.get("leagues", ())}
-    chosen |= {t.league_id for t in data.get("teams", ())}
-    wanted = set(data.get("disciplines", ()))
-    chosen |= {lg.pk for lg in leagues if lg.league_type in wanted}
-    if not (chosen or wanted or data.get("teams")):
+    ids = audience.league_ids(leagues)
+    if ids is None:
         return {lg.pk for lg in leagues}
-    return chosen
+    if audience.teams:
+        ids |= set(
+            Team.objects.filter(pk__in=audience.teams, league__tournament=tournament).values_list(
+                "league_id", flat=True
+            )
+        )
+    return ids
 
 
 # --- Busy time -------------------------------------------------------------------------
@@ -330,14 +264,6 @@ def _blocking(tournament, start, end, *, include_try=True):
     return qs
 
 
-#: What ``event_spans`` prefetches to know whom or what an event keeps busy.
-_SPAN_LINKS = {
-    "team": ("teams", "leagues"),
-    "referee": ("teams", "leagues", "staff_referees", "staff_users"),
-    "field": ("fields",),
-}
-
-
 def event_spans(
     tournament, by: str, *, start=None, end=None, include_try=True
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
@@ -350,18 +276,16 @@ def event_spans(
     that window; without ``include_try`` "Try to avoid" events are left out. A fixed number of
     queries however many events there are.
     """
-    events = list(
-        _blocking(tournament, start, end, include_try=include_try).prefetch_related(
-            *_SPAN_LINKS[by]
-        )
-    )
+    blocking = _blocking(tournament, start, end, include_try=include_try)
+    events = list(blocking.prefetch_related("fields") if by == "field" else blocking)
     if by == "team":
         members = audiences(events)
     elif by == "field":
         members = {event.pk: event.field_ids for event in events}
     else:
+        load_columns(events)
         directory = Directory(tournament)
-        members = {e.pk: people_reached(e, directory).referee_ids for e in events}
+        members = {e.pk: effective(e).people_reached(directory).referee_ids for e in events}
     spans: dict[int, list] = defaultdict(list)
     for event in events:
         for pk in members[event.pk]:
@@ -378,7 +302,7 @@ def team_event_intervals(tournament, team_ids: Iterable[int]) -> dict[int, list[
 def events_overlapping(tournament, team_ids: Iterable[int], start, end) -> list[TeamEvent]:
     """Scheduled events that keep any of ``team_ids`` busy during ``[start, end)``."""
     wanted = set(team_ids)
-    events = list(_blocking(tournament, start, end).prefetch_related("teams", "leagues"))
+    events = list(_blocking(tournament, start, end))
     members = audiences(events)
     return [event for event in events if members[event.pk] & wanted]
 
@@ -391,14 +315,11 @@ def seats_overlapping(tournament, user_ids: Iterable[int], start, end) -> list[t
     wanted = set(user_ids)
     if not wanted:
         return []
-    events = list(
-        _blocking(tournament, start, end).prefetch_related(
-            "teams", "leagues", "staff_referees", "staff_users"
-        )
-    )
+    events = list(_blocking(tournament, start, end))
+    load_columns(events)
     directory = Directory(tournament)
     return [
         (event.name, user_id)
         for event in events
-        for user_id in sorted(people_reached(event, directory).user_ids & wanted)
+        for user_id in sorted(effective(event).people_reached(directory).user_ids & wanted)
     ]

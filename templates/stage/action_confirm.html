@@ -1,10 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {# Confirm page for core.web.actions.StageActionView; pages add content via the two extra blocks. #}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">{{ title }}</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs title %}{% endblock %}
 
 {% block page_title %}{{ title }} — {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}{{ title }} — {{ stage.name }}{% endblock %}
@@ -19,18 +17,16 @@
 
   {% include "stage/_fill_confirm.html" %}
 
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">Summary</div></div>
+  {% card title="Summary" flush=True %}
     <dl class="summary-dl" style="padding:12px 18px">
       {% for label, value in plan.summary %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     </dl>
-  </div>
+  {% endcard %}
 
   {% block before_preconditions %}{% endblock %}
 
   {% if plan.preconditions %}
-    <div class="panel">
-      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
+    {% card title="Preconditions" flush=True %}
       <table class="table table-sm table-borderless">
         <tbody>
           {% for p in plan.preconditions %}
@@ -55,7 +51,7 @@
           {% endfor %}
         </tbody>
       </table>
-    </div>
+    {% endcard %}
   {% endif %}
 
   {% block after_preconditions %}{% endblock %}

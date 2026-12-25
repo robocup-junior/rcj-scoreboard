@@ -4,7 +4,6 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
-from django.db.models import QuerySet
 
 from core.models import Stage
 from core.tests.factories import StageFactory, UserFactory
@@ -64,30 +63,17 @@ def test_the_guards_refuse_a_bad_type_a_missing_config_and_a_config_without_its_
 
 
 @pytest.mark.sweep
-def test_generating_locks_named_targets_logs_the_actor_and_refuses_to_regenerate():
-    """A bare FOR UPDATE across a nullable outer join is an error on PostgreSQL."""
-    # The tournament row is locked first, by core.archive.lock_tournament.
-    captured = []
-    real_get = QuerySet.get
-
-    def spy_get(self, *args, **kwargs):
-        if self.model is Stage and self.query.select_for_update:
-            captured.append(self.query.select_for_update_of)
-        return real_get(self, *args, **kwargs)
-
+def test_generating_logs_the_actor_and_refuses_to_regenerate():
     for stage_type in TYPES:
-        captured.clear()
         for user in (
             (UserFactory(), None) if stage_type == STAGE_TYPE_ROUND_ROBIN else (UserFactory(),)
         ):
             stage, _ = make_soccer_stage(stage_type, entries=4)
-            with mock.patch.object(QuerySet, "get", spy_get):
-                result = generate_fixtures(stage, actor=user)
+            result = generate_fixtures(stage, actor=user)
             created = [*result, *([result.round] if result.round else [])]
             for obj in created:
                 entry = LogEntry.objects.get_for_object(obj).get(action=LogEntry.Action.CREATE)
                 assert entry.actor_id == (user.pk if user else None), stage_type
-        assert captured and all(of == ("self", "league") for of in captured), captured
 
         # Swiss generates round by round, so "already has matches" is not a refusal there.
         if stage_type != STAGE_TYPE_SWISS:

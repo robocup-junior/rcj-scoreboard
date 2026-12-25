@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static picklist_tags form_extras %}
+{% load static picklist_tags form_extras ui %}
 {% block page_title %}Print signs · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Print signs</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Print signs" %}{% endblock %}
 {% block tournament_heading %}Print signs{% endblock %}
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/standings_pdf.css' %}">
@@ -11,8 +11,7 @@
   <form data-pdf-form data-signs method="post" enctype="multipart/form-data">
     {% csrf_token %}
     <input type="hidden" name="token" value="{{ token }}">
-    <section class="panel">
-      <div class="panel-head"><h2 class="panel-title">Venue signs</h2></div>
+    {% card title="Venue signs" heading=2 flush=True %}
       <div class="p-3">
         <div class="form-label">Locations and leagues</div>
         {% picklist "sign" choices selected=sign_kinds group="all" select_all=True noun="signs" noun_one="sign" label="Locations and leagues" submit=False id="venue-signs" %}
@@ -37,7 +36,7 @@
         <p class="form-text">One page per sign. Plain signs use landscape A4.</p>
         <button class="btn btn-primary" name="action" value="plain" formnovalidate>Download plain PDF</button>
       </div>
-    </section>
+    {% endcard %}
     <section class="panel mt-3">
       <div class="panel-head"><h2 class="panel-title">Signs with artwork</h2></div>
       <div class="p-3">

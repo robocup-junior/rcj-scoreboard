@@ -59,32 +59,21 @@
 {% card title="Reviewers" count=reviewer_table|length flush=True %}
   {% if remind_reviewers_url and not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{{ remind_reviewers_url }}">Remind reviewers</a>{% endcard_actions %}{% endif %}
   <p class="card-intro">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
-  {% if reviewer_table %}
-  <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="reviewer-status" aria-label="Reviewer completion status">
-      <thead>
-        <tr><th scope="col" data-sort-type="text">Reviewer</th><th scope="col">Assigned</th><th scope="col">Done</th><th scope="col" data-sort="none">Reviews</th></tr>
-      </thead>
-      <tbody>
-        {% for entry in reviewer_table %}
-          <tr>
-            <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% role_mark entry.reviewer %}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
-            <td data-sort-value="{{ entry.total }}"><span class="pill ok">{{ entry.total }}</span></td>
-            <td data-sort-value="{{ entry.done }}">{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.done }} of {{ entry.total }} done</span>{% endif %}</td>
-            <td>
-              <ul class="mb-0">
-                {% for line in entry.lines %}
-                  <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }} {% with p=line.progress %}{% include "documents/_review_line.html" %} {% include "documents/_review_actions.html" with team=line.row.team config=line.row.config %}{% endwith %}</li>
-                {% endfor %}
-              </ul>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-    {% card_empty "No reviewers match these filters." %}
-  {% endif %}
+  {% table text:"Reviewer" "Assigned" "Done" nosort:"Reviews" label="Reviewer completion status" sortable="reviewer-status" empty="No reviewers match these filters." wrap="table-responsive" %}
+    {% for entry in reviewer_table %}
+      <tr>
+        <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% role_mark entry.reviewer %}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
+        <td data-sort-value="{{ entry.total }}"><span class="pill ok">{{ entry.total }}</span></td>
+        <td data-sort-value="{{ entry.done }}">{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.done }} of {{ entry.total }} done</span>{% endif %}</td>
+        <td>
+          <ul class="mb-0">
+            {% for line in entry.lines %}
+              <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }} {% with p=line.progress %}{% include "documents/_review_line.html" %} {% include "documents/_review_actions.html" with team=line.row.team config=line.row.config %}{% endwith %}</li>
+            {% endfor %}
+          </ul>
+        </td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% endblock %}

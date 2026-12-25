@@ -6,6 +6,7 @@ template library sits beside them, without a tournament.
 
 from django.urls import include, path
 
+from core.web.routes import route
 from documents import (
     answers_view,
     cabinet,
@@ -23,183 +24,94 @@ from documents import (
 )
 from documents.graphs import views as graph_views
 
+_ITEM = "leagues/<str:abbrev>/documents/<int:pk>/"
+_REVIEW = _ITEM + "review/<int:team_pk>/"
+
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
-    path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
-    path("documents/status/", submissions.SubmissionsView.as_view(), name="submissions"),
-    path("documents/reviewers/", reviewers.ReviewersView.as_view(), name="reviewers"),
-    path("documents/answers/", answers_view.AnswersView.as_view(), name="answers"),
-    path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
-    path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
-    path(
-        "documents/types/",
-        type_views.TournamentTypesView.as_view(),
-        name="tournament_types",
-    ),
-    path(
-        "documents/types/<int:pk>/",
-        type_views.TournamentTypeEditView.as_view(),
-        name="tournament_type_edit",
-    ),
-    path(
+    route("documents/", hub.DocumentsHubView, "hub"),
+    route("documents/status/", submissions.SubmissionsView, "submissions"),
+    route("documents/reviewers/", reviewers.ReviewersView, "reviewers"),
+    route("documents/answers/", answers_view.AnswersView, "answers"),
+    route("documents/my-reviews/", review.MyReviewsView, "my_reviews"),
+    route("documents/import-teams/", items.ImportTeamsView, "import_teams"),
+    route("documents/types/", type_views.TournamentTypesView, "tournament_types"),
+    route("documents/types/<int:pk>/", type_views.TournamentTypeEditView, "tournament_type_edit"),
+    route(
         "documents/types/<int:pk>/update/",
-        type_views.TournamentTypeUpdateView.as_view(),
-        name="tournament_type_update",
+        type_views.TournamentTypeUpdateView,
+        "tournament_type_update",
     ),
-    path(
-        "documents/images/<str:key>/",
-        file_serving.AnswerImageView.as_view(),
-        name="answer_image",
+    route("documents/images/<str:key>/", file_serving.AnswerImageView, "answer_image"),
+    route("leagues/<str:abbrev>/documents/add/", items.DocumentAddView, "add"),
+    route("leagues/<str:abbrev>/documents/add/files/", items.DocumentAddFilesView, "add_files"),
+    route(_ITEM, items.ItemSettingsView, "settings"),
+    route(_ITEM + "files/", items.ItemFilesView, "files"),
+    route(_ITEM + "delete/", items.ItemDeleteView, "delete"),
+    route(_ITEM + "reset/", items.ItemResetView, "reset"),
+    route(_ITEM + "teams/", items.DocumentTeamsView, "teams"),
+    route(_REVIEW, review.ReviewFormView, "review_team"),
+    route(_ITEM + "team/<int:team_pk>/", review_overview.ReviewOverviewView, "review_overview"),
+    route(_REVIEW + "save/", review.ReviewSaveView, "review_save"),
+    route(_REVIEW + "submit/", review.ReviewSubmitView, "review_submit"),
+    route(_REVIEW + "reopen/", review_overview.ReviewReopenView, "review_reopen"),
+    route(_REVIEW + "ask-reopen/", review.ReviewAskReopenView, "review_ask_reopen"),
+    route(_REVIEW + "conflict/", review.ReviewConflictView, "review_conflict"),
+    route(
+        _REVIEW + "clear-conflict/",
+        review_overview.ReviewClearConflictView,
+        "review_clear_conflict",
     ),
-    path(
-        "leagues/<str:abbrev>/documents/add/",
-        items.DocumentAddView.as_view(),
-        name="add",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/add/files/",
-        items.DocumentAddFilesView.as_view(),
-        name="add_files",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/",
-        items.ItemSettingsView.as_view(),
-        name="settings",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/files/",
-        items.ItemFilesView.as_view(),
-        name="files",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/delete/",
-        items.ItemDeleteView.as_view(),
-        name="delete",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/reset/",
-        items.ItemResetView.as_view(),
-        name="reset",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/teams/",
-        items.DocumentTeamsView.as_view(),
-        name="teams",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/",
-        review.ReviewFormView.as_view(),
-        name="review_team",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/team/<int:team_pk>/",
-        review_overview.ReviewOverviewView.as_view(),
-        name="review_overview",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/save/",
-        review.ReviewSaveView.as_view(),
-        name="review_save",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/submit/",
-        review.ReviewSubmitView.as_view(),
-        name="review_submit",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/reopen/",
-        review_overview.ReviewReopenView.as_view(),
-        name="review_reopen",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/ask-reopen/",
-        review.ReviewAskReopenView.as_view(),
-        name="review_ask_reopen",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/conflict/",
-        review.ReviewConflictView.as_view(),
-        name="review_conflict",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/clear-conflict/",
-        review_overview.ReviewClearConflictView.as_view(),
-        name="review_clear_conflict",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/files/<str:question_id>/",
-        review.ReviewFileServeView.as_view(),
-        name="review_file",
-    ),
+    route(_REVIEW + "files/<str:question_id>/", review.ReviewFileServeView, "review_file"),
 ]
 
 cabinet_urls = [
-    path("cabinet/", cabinet.CabinetBrowseView.as_view(), name="browse"),
-    path("cabinet/everyone/", cabinet.CabinetFolderView.as_view(), name="everyone"),
-    path("cabinet/sport/<str:sport>/", cabinet.CabinetFolderView.as_view(), name="sport"),
-    path("cabinet/league/<str:abbrev>/", cabinet.CabinetFolderView.as_view(), name="league"),
-    path("cabinet/team/<int:team_pk>/", cabinet.CabinetFolderView.as_view(), name="team"),
-    path("cabinet/files/<int:file_pk>/", cabinet.CabinetServeView.as_view(), name="file"),
+    route("cabinet/", cabinet.CabinetBrowseView, "browse"),
+    route("cabinet/everyone/", cabinet.CabinetFolderView, "everyone"),
+    route("cabinet/sport/<str:sport>/", cabinet.CabinetFolderView, "sport"),
+    route("cabinet/league/<str:abbrev>/", cabinet.CabinetFolderView, "league"),
+    route("cabinet/team/<int:team_pk>/", cabinet.CabinetFolderView, "team"),
+    route("cabinet/files/<int:file_pk>/", cabinet.CabinetServeView, "file"),
 ]
 
 _TEAM = "team/<int:team_pk>/"
 
 #: The team's own pages: a signed-in contact of the team, or staff via View as team. No token.
 portal_urls = [
-    path(_TEAM, portal.TeamPortalHomeView.as_view(), name="home"),
-    path(_TEAM + "calendar/", portal.TeamPortalCalendarView.as_view(), name="calendar"),
-    path(_TEAM + "documents/", portal.TeamPortalDocumentsView.as_view(), name="documents"),
-    path(_TEAM + "files/", cabinet.TeamFilesView.as_view(), name="files"),
-    path(
-        _TEAM + "calendar/data/", portal.TeamPortalCalendarDataView.as_view(), name="calendar_data"
-    ),
-    path(
-        _TEAM + "cabinet/files/<int:file_pk>/",
-        cabinet.TeamCabinetDownloadView.as_view(),
-        name="cabinet_file",
-    ),
-    path(
-        _TEAM + "autosave-setting/",
-        portal.AutosaveSettingView.as_view(),
-        name="autosave_setting",
-    ),
-    path(_TEAM + "documents/<int:pk>/", portal_views.DocumentFormView.as_view(), name="document"),
-    path(
+    route(_TEAM, portal.TeamPortalHomeView, "home"),
+    route(_TEAM + "calendar/", portal.TeamPortalCalendarView, "calendar"),
+    route(_TEAM + "documents/", portal.TeamPortalDocumentsView, "documents"),
+    route(_TEAM + "files/", cabinet.TeamFilesView, "files"),
+    route(_TEAM + "calendar/data/", portal.TeamPortalCalendarDataView, "calendar_data"),
+    route(_TEAM + "cabinet/files/<int:file_pk>/", cabinet.TeamCabinetDownloadView, "cabinet_file"),
+    route(_TEAM + "autosave-setting/", portal.AutosaveSettingView, "autosave_setting"),
+    route(_TEAM + "documents/<int:pk>/", portal_views.DocumentFormView, "document"),
+    route(
         _TEAM + "documents/<int:pk>/upload-image/",
-        portal_api.AnswerImageUploadView.as_view(),
-        name="document_upload_image",
+        portal_api.AnswerImageUploadView,
+        "document_upload_image",
     ),
-    path(_TEAM + "documents/<int:pk>/answer/", portal_api.AnswerView.as_view(), name="answer"),
-    path(
-        _TEAM + "documents/<int:pk>/answer-file/",
-        portal_api.AnswerFileView.as_view(),
-        name="answer_file",
-    ),
-    path(
+    route(_TEAM + "documents/<int:pk>/answer/", portal_api.AnswerView, "answer"),
+    route(_TEAM + "documents/<int:pk>/answer-file/", portal_api.AnswerFileView, "answer_file"),
+    route(
         _TEAM + "documents/<int:pk>/answer-file/remove/",
-        portal_api.AnswerFileRemoveView.as_view(),
-        name="answer_file_remove",
+        portal_api.AnswerFileRemoveView,
+        "answer_file_remove",
     ),
-    path(_TEAM + "documents/<int:pk>/submit/", portal_api.SubmitView.as_view(), name="submit"),
-    path(_TEAM + "documents/<int:pk>/share/", portal_api.ShareView.as_view(), name="share"),
+    route(_TEAM + "documents/<int:pk>/submit/", portal_api.SubmitView, "submit"),
+    route(_TEAM + "documents/<int:pk>/share/", portal_api.ShareView, "share"),
 ]
 
 #: The site libraries of templates and scoring graphs: no tournament in the URL, site admins only.
 site_urls = [
-    path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
-    path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
-    path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
-    path("document-types/<int:pk>/copy/", type_views.SiteTypeCopyView.as_view(), name="type_copy"),
-    path("scoring-graphs/", graph_views.SiteGraphsView.as_view(), name="scoring_library"),
-    path(
-        "scoring-graphs/<int:pk>/",
-        graph_views.ScoringLibraryEditView.as_view(),
-        name="scoring_library_edit",
-    ),
-    path(
-        "scoring-graphs/<int:pk>/copy/",
-        graph_views.LibraryCopyGraphView.as_view(),
-        name="scoring_library_copy",
+    route("document-types/", type_views.SiteTypesView, "types"),
+    route("document-types/export/", type_views.SiteTypesExportView, "types_export"),
+    route("document-types/<int:pk>/", type_views.SiteTypeEditView, "type_edit"),
+    route("document-types/<int:pk>/copy/", type_views.SiteTypeCopyView, "type_copy"),
+    route("scoring-graphs/", graph_views.SiteGraphsView, "scoring_library"),
+    route("scoring-graphs/<int:pk>/", graph_views.ScoringLibraryEditView, "scoring_library_edit"),
+    route(
+        "scoring-graphs/<int:pk>/copy/", graph_views.LibraryCopyGraphView, "scoring_library_copy"
     ),
 ]
 

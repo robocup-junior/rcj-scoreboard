@@ -470,12 +470,7 @@ class _MatchSync:
 
     def _update(self, pm, officials) -> Action:
         """Bring a match up to the feed; SKIP when nothing but the bookkeeping changed."""
-        # Lock the row: live scoring writes via the match CAS path, not the tournament lock.
-        obj = (
-            Match.objects.select_for_update()
-            .filter(stage=self.stages[pm.stage_key], sequence=pm.sequence)
-            .first()
-        )
+        obj = Match.objects.filter(stage=self.stages[pm.stage_key], sequence=pm.sequence).first()
         if obj is None:
             # Moved into a stage rename adoption could not resolve; never duplicate it.
             return Action.SKIP

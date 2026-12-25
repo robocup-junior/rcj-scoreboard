@@ -7,17 +7,11 @@
   if (!root) return;
   var api = root.dataset.api;
   var category = root.querySelector("[data-rem-category]"); // a single pick list
-  function categoryValue() {
-    var box = category.querySelector('input[type="radio"]:checked');
-    return box ? box.value : "";
-  }
   var line = root.querySelector("[data-rem-line]");
   var now = root.querySelector("[data-rem-now]");
   var summary = root.querySelector("[data-rem-summary]");
   var errorBox = root.querySelector("[data-rem-error]");
   var toast = root.querySelector("[data-rem-toast]");
-  var rowsBox = root.querySelector("[data-reminder-rows]");
-  var atBox = root.querySelector("[data-reminder-at-rows]");
   var tree = root.querySelector("[data-rem-tree]");
   var timer = 0;
   var guard = false;
@@ -52,44 +46,6 @@
     load();
   });
 
-  function split(minutes) {
-    if (minutes % 1440 === 0) return [minutes / 1440, "days"];
-    if (minutes % 60 === 0) return [minutes / 60, "hours"];
-    return [minutes, "minutes"];
-  }
-
-  function fillRows(minutes, at) {
-    var list = rowsBox.querySelector("[data-reminder-list]");
-    list.innerHTML = "";
-    (minutes || []).forEach(function (m) {
-      var pair = split(m);
-      var li = window.RCJReminderRows.append(rowsBox, pair[1]);
-      li.querySelector('input[type="number"]').value = pair[0];
-    });
-    var times = atBox.querySelector("[data-once-list]");
-    times.innerHTML = "";
-    (at || []).forEach(function (value) {
-      var li = document.createElement("li");
-      li.className = "mb-1";
-      li.innerHTML = '<input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="rem_at"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove>Remove</button>';
-      li.querySelector("input").value = value;
-      times.appendChild(li);
-    });
-  }
-
-  function rows() {
-    var out = [];
-    rowsBox.querySelectorAll("[data-reminder-row]").forEach(function (li) {
-      var n = parseInt(li.querySelector('input[type="number"]').value, 10);
-      var unit = window.RCJReminderRows.unit(li);
-      if (n > 0) out.push({ before: n * (unit === "days" ? 1440 : unit === "hours" ? 60 : 1) });
-    });
-    atBox.querySelectorAll('input[name="rem_at"]').forEach(function (input) {
-      if (input.value) out.push({ at: input.value });
-    });
-    return out;
-  }
-
   function show(message) {
     errorBox.hidden = !message;
     errorBox.textContent = message || "";
@@ -104,11 +60,11 @@
     ready = false;
     summary.hidden = true;
     show("");
-    var answer = await rcj.api.get(api, { category: categoryValue(), level: level });
+    var answer = await rcj.api.get(api, { category: rcj.picked(category), level: level });
     var data = answer.body;
     if (!answer.ok) return show((data.errors || [data.error || "Could not load."])[0]);
     paint(data);
-    fillRows(data.rows, data.at);
+    window.RCJReminderRows.fill(root, data.rows, data.at);
     token = data.token;
     before = state();
     ready = true;
@@ -116,7 +72,7 @@
   }
 
   async function send(verb, preview) {
-    var answer = await rcj.api.post(api, { category: categoryValue(), level: level, verb: verb, rows: rows(), token: token, preview: preview });
+    var answer = await rcj.api.post(api, { category: rcj.picked(category), level: level, verb: verb, rows: window.RCJReminderRows.read(root), token: token, preview: preview });
     var data = answer.body;
     if (!answer.ok) {
       show((data.errors || [data.error || "Could not save the reminders. Stay here and try again."])[0]);
@@ -154,7 +110,7 @@
   category.addEventListener("change", function (e) { if (e.target.type === "radio") load(); });
 
   function state() {
-    return JSON.stringify({ category: categoryValue(), level: level, rows: rows() });
+    return JSON.stringify({ category: rcj.picked(category), level: level, rows: window.RCJReminderRows.read(root) });
   }
 
   async function saveCurrent(verb) {
@@ -164,7 +120,7 @@
     if (!data) return false;
     bullets(data);
     paint(data);
-    fillRows(data.rows, data.at);
+    window.RCJReminderRows.fill(root, data.rows, data.at);
     token = data.token;
     before = state();
     root.removeAttribute("data-wizard-unsaved");

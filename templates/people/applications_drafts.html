@@ -19,34 +19,21 @@
   {% endcard_actions %}
 {% endcard %}
 {% endif %}
-<div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
-      <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Started</th>
-        <th scope="col">Last saved</th>
-        <th scope="col">Reminded</th>
-        <th scope="col" class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for draft in drafts %}
-        <tr id="draft-{{ draft.pk }}">
-          <td class="stack-title">{{ draft.user.email }}{% if draft.user.first_name %}<div><small class="text-muted">{{ draft.user.first_name }} {{ draft.user.last_name }}</small></div>{% endif %}</td>
-          <td data-label="Started">{{ draft.created_at|date:"j M, H:i T" }}</td>
-          <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i T" }}</td>
-          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
-          <td class="text-end stack-actions" data-label="">
-            {% if not closed %}
-            {% post_button "Remind" next=request.get_full_path url=remind_action send="draft={{ draft.pk }}" %}
-            {% endif %}
-          </td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+{% table "Name" "Started" "Last saved" "Reminded" end:"Actions" css="align-middle stack" %}
+  {% for draft in drafts %}
+    <tr id="draft-{{ draft.pk }}">
+      <td class="stack-title">{{ draft.user.email }}{% if draft.user.first_name %}<div><small class="text-muted">{{ draft.user.first_name }} {{ draft.user.last_name }}</small></div>{% endif %}</td>
+      <td data-label="Started">{{ draft.created_at|date:"j M, H:i T" }}</td>
+      <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i T" }}</td>
+      <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+      <td class="text-end stack-actions" data-label="">
+        {% if not closed %}
+        {% post_button "Remind" next=request.get_full_path url=remind_action send="draft={{ draft.pk }}" %}
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+{% endtable %}
 {% else %}
   <p class="text-muted">Nobody has an unsent draft.</p>
 {% endif %}

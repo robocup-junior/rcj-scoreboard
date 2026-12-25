@@ -284,8 +284,8 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     assert audience_team_ids(mixed) == {world["rescue_a"].pk, world["soccer_b"].pk}
 
     # A late team joins a league event, and audiences batch their queries.
-    with django_assert_max_num_queries(6):
-        found = audiences(TeamEvent.objects.prefetch_related("teams", "leagues"))
+    with django_assert_max_num_queries(7):
+        found = audiences(TeamEvent.objects.all())
     late = TeamFactory(league=soccer_league)
     assert late.pk not in found[league_event.pk]
     assert late.pk in audiences([league_event])[league_event.pk]
@@ -298,6 +298,11 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     leagues = [soccer_league, rescue_league]
     assert scope_league_ids(make(tournament), leagues) is None
     assert scope_league_ids(make(tournament, disciplines="soccer"), leagues) == {soccer_league.pk}
+    # A discipline without leagues applies to none, also when the item names people too: only an
+    # audience of people alone applies to everyone.
+    onstage = make(tournament, audience={"disciplines": ["onstage"], "people": [1]})
+    assert scope_league_ids(onstage, leagues) == frozenset()
+    assert scope_league_ids(make(tournament, audience={"people": [1]}), leagues) is None
     _reset()
 
     # What a calendar or a team sees: its own events and those of every higher scope.

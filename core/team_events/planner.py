@@ -1,9 +1,8 @@
 """Where the events of the Add events screen go. Pure functions over busy
 spans: no database, no browser, so they are unit-tested directly.
 
-Three ways to place events, one per "When" choice:
+The two "When" choices that place several items:
 
-* ``place_once``: one item, at the drag or at the day's first open hour;
 * ``place_instances``: N items at the same time on consecutive tournament days; when N exceeds
   the days the rest follow on the last day, one after the other;
 * ``place_per_team``: one slot per team, back to back, each at the first 5-minute-aligned start
@@ -26,7 +25,6 @@ Span = tuple[datetime.datetime, datetime.datetime]
 ALIGN_MINUTES = 5
 #: How far ahead a slot is searched for before giving up (it is then placed at the cursor).
 HORIZON = datetime.timedelta(days=2)
-DEFAULT_LENGTH = datetime.timedelta(minutes=60)
 
 
 @dataclass(frozen=True)
@@ -53,17 +51,6 @@ def align_up(moment: datetime.datetime, minutes: int = ALIGN_MINUTES) -> datetim
 def _overlaps(a: Span, b: Span, pad: datetime.timedelta = datetime.timedelta()) -> bool:
     """Do ``a`` and ``b`` overlap once ``b`` is widened by ``pad`` on both sides?"""
     return a[0] < b[1] + pad and b[0] - pad < a[1]
-
-
-def place_once(
-    day_first_open: datetime.datetime,
-    length: datetime.timedelta = DEFAULT_LENGTH,
-    *,
-    drag_start: datetime.datetime | None = None,
-) -> list[Slot]:
-    """One item: where it was dragged, else at the day's first open hour."""
-    start = drag_start or day_first_open
-    return [Slot(start, start + length)]
 
 
 def place_instances(

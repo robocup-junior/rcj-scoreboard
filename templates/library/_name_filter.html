@@ -1,4 +1,1 @@
-<div>
-  <label for="{{ filter_id }}">Name</label>
-  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="{{ filter_id }}" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">
-</div>
+{% load picklist_tags %}{% filter_input "Name" "q" state.values.q id=filter_id placeholder="Search by name" %}

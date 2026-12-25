@@ -93,11 +93,6 @@
   }
 
   // ---- reading the form --------------------------------------------------------------------
-  function ticked(root) {
-    var radio = root.querySelector('input[type="radio"]:checked');
-    return radio ? radio.value : "";
-  }
-
   // A rows field or cell: [data-rows] holds its own [data-row]s, each a cell ([data-col]) per column; a cell may
   // hold rows of its own. A hidden cell (data-show-field not met) is not read.
   function readRows(container) {
@@ -113,14 +108,14 @@
   }
 
   function readCell(cell) {
-    if (cell.dataset.kind === "select") return ticked(cell);
+    if (cell.dataset.kind === "select") return rcj.picked(cell);
     if (cell.dataset.kind === "rows") return readRows(cell);
     return cell.querySelector("input").value;
   }
 
   function readField(wrap) {
     var kind = wrap.dataset.kind;
-    if (kind === "select") return ticked(wrap);
+    if (kind === "select") return rcj.picked(wrap);
     if (kind === "rows") return readRows(wrap);
     return wrap.querySelector("input").value;
   }
@@ -307,19 +302,19 @@
 
   function connect(button, root) {
     var block = button.closest("[data-connect-block]");
-    var radio = block.querySelector('input[type="radio"]:checked');
+    var picked = rcj.picked(block); // "node/port"
     var message = block.querySelector(".rg-js-reason");
     if (!message) {
       message = rcj.el("div", { class: "invalid-feedback d-block rg-js-reason", role: "alert" });
       block.appendChild(message);
     }
     message.textContent = "";
-    if (!radio || !radio.value) {
+    if (!picked) {
       message.textContent = "Choose what to connect to first.";
       return;
     }
-    var at = radio.value.lastIndexOf("/");
-    var other = { node: radio.value.slice(0, at), port: radio.value.slice(at + 1) };
+    var at = picked.lastIndexOf("/");
+    var other = { node: picked.slice(0, at), port: picked.slice(at + 1) };
     var mine = { node: root.dataset.node, port: button.dataset.port };
     var from = button.dataset.rgConnect === "to" ? mine : other;
     var to = from === mine ? other : mine;

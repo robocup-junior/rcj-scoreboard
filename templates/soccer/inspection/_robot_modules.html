@@ -1,31 +1,24 @@
 {% load nav_extras picklist_tags ui %}{% comment %}The modules of a robot on the team page (soccer's ``robot_extras`` hook): the ones attached, assign a free one and, for the committee, register a new one.{% endcomment %}
 <h3 class="insp-sub">Modules</h3>
 {% if modules %}
-  <div class="table-wrap">
-    <table class="table table-sm mb-0" aria-label="Modules of the robot">
-      <thead>
-        <tr><th scope="col">MAC</th><th scope="col">Label / robot number</th><th scope="col" class="text-end">Actions</th></tr>
-      </thead>
-      <tbody>
-        {% for module in modules %}
-          <tr>
-            <td>{{ module.mac_address }}</td>
-            <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
-            <td class="text-end">
-              <span class="row-actions">
-                {% if "soccer.modules.manage" in caps %}
-                  <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-                {% endif %}
-                {% if can_write %}
-                  {% post_button "Detach" "soccer:robot_module_detach" tournament.slug league.abbrev team.pk robot.number module.pk form_css="" %}
-                {% endif %}
-              </span>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table "MAC" "Label / robot number" end:"Actions" label="Modules of the robot" css="mb-0" %}
+    {% for module in modules %}
+      <tr>
+        <td>{{ module.mac_address }}</td>
+        <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="text-end">
+          <span class="row-actions">
+            {% if "soccer.modules.manage" in caps %}
+              <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+            {% endif %}
+            {% if can_write %}
+              {% post_button "Detach" "soccer:robot_module_detach" tournament.slug league.abbrev team.pk robot.number module.pk form_css="" %}
+            {% endif %}
+          </span>
+        </td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
 {% else %}
   <p class="muted">No modules assigned to this robot.</p>
 {% endif %}

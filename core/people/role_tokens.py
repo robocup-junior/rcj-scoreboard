@@ -273,7 +273,7 @@ def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
 
     For a custom role that means one of the app's own (an earlier "RL Judge" for Rescue
     judge). The custom role is deleted. Returns ``(person, newly granted keys)`` pairs for
-    the caller to mail. No gate: only organizers reach it (:func:`may_edit_roles`).
+    the caller to mail. No gate: only organizers reach it.
     """
     holders = list(Person.objects.filter(assignments__role=role))
     granted = [(person, [key] if _grant_staff(person, key, by) else []) for person in holders]

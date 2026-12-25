@@ -80,13 +80,8 @@
     return control && control.name ? control.name + "=" + control.value : "";
   }
   function restore() {
-    var saved = null;
-    try {
-      saved = JSON.parse(window.sessionStorage.getItem(KEY) || "null");
-      window.sessionStorage.removeItem(KEY);
-    } catch (e) {
-      return;
-    }
+    var saved = rcj.session.read(KEY);
+    rcj.session.write(KEY, null);
     if (!saved || saved.path !== window.location.pathname) return;
     window.scrollTo(0, saved.y || 0);
     var match = Array.prototype.find.call(
@@ -99,18 +94,7 @@
     announce("Preview updated.");
   }
   function resubmit(control) {
-    try {
-      window.sessionStorage.setItem(
-        KEY,
-        JSON.stringify({
-          path: window.location.pathname,
-          y: window.scrollY,
-          key: controlKey(control),
-        })
-      );
-    } catch (e) {
-      /* storage can be blocked: the preview still reloads */
-    }
+    rcj.session.write(KEY, { path: window.location.pathname, y: window.scrollY, key: controlKey(control) });
     announce("Updating the preview.");
     if (update && update.form) update.form.requestSubmit(update);
   }

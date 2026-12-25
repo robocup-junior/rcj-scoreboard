@@ -75,36 +75,11 @@
     return chosen || !suggestion ? current : suggestion;
   }
 
-  /** Counts the running uploads: busy until the last one has ended, however they overlap. */
-  function createUploadTracker() {
-    var running = 0;
-    return {
-      begin: function () { running += 1; },
-      end: function () { running = Math.max(0, running - 1); },
-      count: function () { return running; },
-      busy: function () { return running > 0; },
-    };
-  }
-
-  /** Whether leaving the page loses something: an edited field or an added photo. */
-  function createChangeTracker() {
-    var edits = 0;
-    var photos = 0;
-    return {
-      edited: function () { edits += 1; },
-      photoAdded: function () { photos += 1; },
-      saved: function () { edits = 0; photos = 0; },
-      dirty: function () { return edits > 0 || photos > 0; },
-    };
-  }
-
   var api = {
     limitState: limitState,
     itemPass: itemPass,
     suggestResult: suggestResult,
     nextResult: nextResult,
-    createUploadTracker: createUploadTracker,
-    createChangeTracker: createChangeTracker,
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
@@ -155,14 +130,14 @@
     }
   }
 
-  var tracker = createUploadTracker();
-  var changes = createChangeTracker();
+  var uploads = 0; // running now: Save waits until the last one has ended
+  var changed = false; // leaving loses something: an edited field or an added photo
   var form = doc.querySelector("[data-inspection-form]");
   var saveButton = doc.querySelector("[data-save]");
   var saveStatus = doc.querySelector("[data-save-status]");
 
   function syncSave() {
-    var busy = tracker.busy();
+    var busy = uploads > 0;
     if (form) form.toggleAttribute("data-uploading", busy);
     if (saveButton) saveButton.disabled = busy;
     if (saveStatus) saveStatus.textContent = busy ? "A photo is still uploading\u2026" : "";
@@ -187,7 +162,7 @@
   async function upload(photoForm, file, input) {
     var status = photoForm.querySelector("[data-photo-status]");
     var block = photoForm.closest("[data-photo-block]");
-    tracker.begin();
+    uploads += 1;
     syncSave();
     status.textContent = "Uploading\u2026";
     try {
@@ -209,7 +184,7 @@
       var data = answer.body;
       if (!answer.ok) throw new Error(data.error || "Could not upload the photo. If your session ended, sign in again.");
       addPhoto(block, data, block.getAttribute("data-label") || "");
-      changes.photoAdded();
+      changed = true;
       status.textContent = data.message;
       var missing = block.querySelector("[data-slot-missing]");
       if (missing) { // a required slot now has its photo of today
@@ -221,7 +196,7 @@
       status.textContent = error.message;
     } finally {
       input.value = "";
-      tracker.end();
+      uploads -= 1;
       syncSave();
     }
   }
@@ -265,7 +240,7 @@
   });
 
   root.addEventListener("beforeunload", function (event) {
-    if (!changes.dirty()) return;
+    if (!changed) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -288,7 +263,7 @@
       // A pick list: every radio carries data-passing; the ticked one is the value.
       var any = el.querySelector("[data-passing]");
       var passing = any ? (any.getAttribute("data-passing") || "") : "";
-      return {kind: kind, value: field(el, "input[type=radio]:checked"), passing: passing ? passing.split(",") : []};
+      return {kind: kind, value: rcj.picked(el), passing: passing ? passing.split(",") : []};
     }
     if (kind === "battery") {
       return {
@@ -330,22 +305,22 @@
     if (conditions) conditions.hidden = next !== "conditional";
   }
 
-  form.addEventListener("input", function () { changes.edited(); refresh(); });
-  form.addEventListener("change", function () { changes.edited(); refresh(); });
+  form.addEventListener("input", function () { changed = true; refresh(); });
+  form.addEventListener("change", function () { changed = true; refresh(); });
   if (result) {
     result.addEventListener("change", function () {
       chosen = Boolean(resultValue());
-      changes.edited();
+      changed = true;
       refresh();
     });
   }
   form.addEventListener("submit", function (event) {
-    if (tracker.busy()) {
+    if (uploads) {
       event.preventDefault(); // Save waits for the photos: an upload still running would be left out
       syncSave();
       return;
     }
-    changes.saved();
+    changed = false;
   });
   refresh();
 })(typeof window !== "undefined" ? window : this);

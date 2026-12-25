@@ -51,7 +51,7 @@ class TestConfirmPage:
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
-        assert "<th>Importance</th>" in body and "Round-robin match" in body
+        assert ">Importance</th>" in body and "Round-robin match" in body
         assert "Will schedule — 1 match" in body
         assert f'action="{_url(ready_stage)}"' in body
         assert "disabled" not in body

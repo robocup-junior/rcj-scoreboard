@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 
+from core.archive import TournamentArchived
 from core.models import StageRound
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures, review_fixtures
@@ -46,6 +47,8 @@ def auto_pair_next_round(match: Match, *, actor) -> StageRound | None:
         # Pairs "whatever the stage plans now": the preview is not shown to anyone. Planned
         # rows are filled and kept: nothing is deleted or unassigned where nobody looks.
         return generate_fixtures(stage, actor=actor, keep_planned=True).round
+    except TournamentArchived:
+        return None
     except Exception:
         logger.exception("Automatic pairing of the next Swiss round failed for stage %s", stage.pk)
         return None

@@ -505,8 +505,6 @@ class EventPlanView(_PlanBase):
             items = event_plan.place(self.tournament, params)
         except event_plan.PlanError as exc:
             raise BadRequest(str(exc)) from exc
-        scope = event_plan.form_scope(params, self.tournament)
-        rows = event_plan.marks(self.tournament, items, scope) if items else []
         teams = (
             [
                 {"id": t.pk, "name": t.name, "league": t.league.abbrev}
@@ -517,7 +515,7 @@ class EventPlanView(_PlanBase):
         )
         return json_reply(
             {
-                "items": event_plan.as_json(self.tournament, items, rows),
+                "items": event_plan.as_json(self.tournament, params, items),
                 "teams": teams,
             }
         )
@@ -534,10 +532,4 @@ class EventProbeMarksView(_PlanBase):
             items = event_plan.items_from_json(self.tournament, body.get("items") or [])
         except event_plan.PlanError as exc:
             raise BadRequest(str(exc)) from exc
-        scope = event_plan.form_scope(params, self.tournament)
-        rows = (
-            event_plan.marks(self.tournament, items, scope, exclude_pk=params.exclude_event)
-            if items
-            else []
-        )
-        return json_reply({"items": event_plan.as_json(self.tournament, items, rows)})
+        return json_reply({"items": event_plan.as_json(self.tournament, params, items)})

@@ -300,21 +300,21 @@ def _v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
 
 
 def _v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
-    from soccer.schedule.occupancy import _build_preload, _day_blocks, _day_soft_blocks
+    from soccer.schedule.occupancy import _build_preload, _day_blocks
 
     _long_block(tournament, (-1, T(22)), (1, T(8)))
     _long_block(tournament, (0, T(20)), (2, T(0)), kind="soft")  # ends at midnight: not day 3
     state = _build_preload(stage)
     day = tournament.start_date
     one = datetime.timedelta(days=1)
-    assert [len(_day_blocks(league, day + n * one, state)) for n in (-2, -1, 0, 1, 2)] == [
+    assert [len(_day_blocks(league, day + n * one, state.blocks)) for n in (-2, -1, 0, 1, 2)] == [
         0,
         1,
         1,
         1,
         0,
     ]
-    assert [len(_day_soft_blocks(league, day + n * one, state)) for n in (-1, 0, 1, 2)] == [
+    assert [len(_day_blocks(league, day + n * one, state.soft_blocks)) for n in (-1, 0, 1, 2)] == [
         0,
         1,
         1,

@@ -1,31 +1,19 @@
+{% load ui %}
 {# A Rescue stage's ranking rows (rescue.ranking.compute_ranking). Needs rows. #}
-{% if rows %}
-  <div class="table-wrap">
-    <table class="table table-sm">
-      <thead>
-        <tr>
-          <th>Rank</th><th>Team</th><th>Score</th><th>Time</th><th>Games used</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}
-          <tr>
-            <td>{{ row.rank }}{% if row.overridden %} <span class="pill warn" data-overridden title="An organizer set this place by hand">overridden</span> <span class="muted small">computed {{ row.computed_place }}</span>{% if row.override_reason %} <span class="muted small">&middot; {{ row.override_reason }}</span>{% endif %}{% endif %}</td>
-            <td>{{ row.team.name }}</td>
-            <td>{{ row.final_score|floatformat:2 }}</td>
-            <td>{{ row.total_time_seconds }}s</td>
-            <td>
-              {% for game in row.games %}
-                {% if game.used %}
-                  <span class="pill mute" title="{{ game.run.round.name|default:'—' }} &middot; {{ game.run.normalization_group|default:'—' }}">{{ game.effective_score|floatformat:1 }}</span>
-                {% endif %}
-              {% endfor %}
-            </td>
-          </tr>
+{% table "Rank" "Team" "Score" "Time" "Games used" empty="No runs with an assigned team yet." %}
+  {% for row in rows %}
+    <tr>
+      <td>{{ row.rank }}{% if row.overridden %} <span class="pill warn" data-overridden title="An organizer set this place by hand">overridden</span> <span class="muted small">computed {{ row.computed_place }}</span>{% if row.override_reason %} <span class="muted small">&middot; {{ row.override_reason }}</span>{% endif %}{% endif %}</td>
+      <td>{{ row.team.name }}</td>
+      <td>{{ row.final_score|floatformat:2 }}</td>
+      <td>{{ row.total_time_seconds }}s</td>
+      <td>
+        {% for game in row.games %}
+          {% if game.used %}
+            <span class="pill mute" title="{{ game.run.round.name|default:'—' }} &middot; {{ game.run.normalization_group|default:'—' }}">{{ game.effective_score|floatformat:1 }}</span>
+          {% endif %}
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
-{% else %}
-  <div class="panel-empty">No runs with an assigned team yet.</div>
-{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+{% endtable %}

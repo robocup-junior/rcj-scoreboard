@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from django.db import transaction
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.calendar.busy import holds
 from core.models import StageEntry, Team
 from core.team_events.service import events_overlapping
@@ -128,15 +128,10 @@ def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
     """
     picks = {"home": home, "away": away}
     with transaction.atomic():
-        try:
-            lock_tournament(match.stage.league.tournament_id)
-        except TournamentArchived as exc:
-            raise TeamChangeError(str(exc)) from exc
-        current = (
-            Match.objects.select_for_update(of=("self",))
-            .select_related("stage__league__tournament", "stage_round", "home_team", "away_team")
-            .get(pk=match.pk)
-        )
+        lock_tournament(match.stage.league.tournament_id)
+        current = Match.objects.select_related(
+            "stage__league__tournament", "stage_round", "home_team", "away_team"
+        ).get(pk=match.pk)
         if current.version != version:
             raise TeamChangeError(
                 f"{current.code} was changed meanwhile. Check it and pick the teams again."

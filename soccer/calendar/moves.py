@@ -22,6 +22,7 @@ from django.db.models import F, prefetch_related_objects
 from django.utils import timezone
 
 from core.activity.audit import log_updated, updated_changes
+from core.archive import lock_tournament
 from core.models import tournament_tz
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
@@ -29,7 +30,6 @@ from soccer.schedule import warnings as registry
 from soccer.schedule.changes import (
     ScheduleChangeError,
     _fresh_changes,
-    _lock_schedule,
     change_state,
     open_question,
 )
@@ -118,7 +118,7 @@ def move_marks(match, days, *, movable_other, minutes_from=480, minutes_to=1080)
     step = 15
     for day in days:
         day_start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
-        grid = _grid_for(league, day_start, state, _day_blocks(league, day, state))
+        grid = _grid_for(league, day_start, state, _day_blocks(league, day, state.blocks))
         if grid is None:
             continue
         step = int(grid.step.total_seconds() // 60)
@@ -208,7 +208,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
 def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_played=False):
     """Take a match off the calendar: no start, no table, no referees (a drop back to unplaced).
 
-    One audited write under the tournament and stage locks (an archived tournament refuses, a
+    One audited write under the tournament lock (an archived tournament refuses, a
     stale version refuses). Raises ``ScheduleChangeError``. The assignments go with the slot,
     as in the auto-placer's clear: a referee needs a time to be assigned at.
 
@@ -218,8 +218,8 @@ def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_p
     A played match is taken off only with ``confirmed_played`` (red; its result stays).
     """
     with transaction.atomic(), actor_context(actor):
-        _lock_schedule(match.stage)
-        fresh = Match.objects.select_for_update().filter(pk=match.pk).first()
+        lock_tournament(match.stage.league.tournament_id)
+        fresh = Match.objects.filter(pk=match.pk).first()
         if fresh is None or fresh.version != version:
             raise ScheduleChangeError(
                 ["This match changed since you loaded the page. Reload."], stale=True

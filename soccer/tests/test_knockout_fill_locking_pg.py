@@ -1,7 +1,6 @@
 """PostgreSQL: filling a planned knockout bracket while auto-place runs on the same stage (#378).
 
-The fill locks tournament > stage > the stage's matches by pk; auto-place locks tournament >
-matches. Both start at the tournament row, so one waits for the other and nothing deadlocks.
+Both take the tournament lock first, so one waits for the other and nothing deadlocks.
 """
 
 import datetime
@@ -40,14 +39,14 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
     eligible_referee(stage.league)
     plan_single_elim(stage)
     autoplace_stage(stage)
-    fill_holds_locks = threading.Event()
+    fill_holds_lock = threading.Event()
     order = []
     real_write = edits.write_matches
 
     def slow_write(*args, **kwargs):
-        # The fill holds the tournament, stage and match locks here; give auto-place time
+        # The fill holds the tournament lock here; give auto-place time
         # to start and block on the tournament row before the fill commits.
-        fill_holds_locks.set()
+        fill_holds_lock.set()
         time.sleep(1)
         return real_write(*args, **kwargs)
 
@@ -62,7 +61,7 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
 
     def placing():
         try:
-            assert fill_holds_locks.wait(timeout=10)
+            assert fill_holds_lock.wait(timeout=10)
             _short_lock_timeout()
             with transaction.atomic():
                 autoplace_stage(stage)

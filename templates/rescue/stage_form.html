@@ -1,9 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">New stage</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "New stage" %}{% endblock %}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>

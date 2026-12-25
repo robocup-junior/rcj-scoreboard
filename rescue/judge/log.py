@@ -1,10 +1,11 @@
 """The judge log, version 2: what a judge entered, never what it scores.
 
-``{"v": 2, "start", "clock", "inputs", "events", "signatures"}`` (plain dicts and a list).
+``{"v": 2, "start", "clock", "inputs", "controls", "events", "signatures"}`` (plain dicts and a list).
 ``inputs`` holds the entries by graph input id (the shape
-of each follows how the input is entered: :mod:`rescue.judge.values`), ``clock.seconds`` the time of
-the run. The score is derived, so a re-score gets the same number from the same log; ``breakdown``
-and ``earned`` are written next to them by the scorer.
+of each follows the layout's entry for it: :mod:`rescue.judge.values`), ``controls`` the values of
+the judge-screen controls by row, ``clock.seconds`` the time of the run. The effect of a control and
+the score are derived, so a re-score gets the same number from the same log; ``breakdown`` and
+``earned`` are written next to them by the scorer.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ SECTIONS = {
     "start": dict,
     "clock": dict,
     "inputs": dict,
+    "controls": dict,
     "events": list,
     "signatures": dict,
 }
@@ -30,8 +32,8 @@ def is_v2(log) -> bool:
 
 def clean(raw) -> dict:
     """The sections of a browser-sent log, each of its container type (missing ones empty), the
-    clock's seconds a whole number; anything else is dropped.
-    Raises :class:`InvalidJudgeLog`. What the entries mean is checked against the rules and the
+    clock's seconds a whole number and every control value a bool or unset; anything else is dropped.
+    Raises :class:`InvalidJudgeLog`. What the entries mean is checked against the layout and the
     map when they are read (:func:`rescue.judge.values.build_values`)."""
     if not is_v2(raw):
         raise InvalidJudgeLog
@@ -46,6 +48,11 @@ def clean(raw) -> dict:
     seconds = out["clock"].get("seconds")
     if seconds is not None and not (whole(seconds) is not None and seconds >= 0):
         raise InvalidJudgeLog
+    for rows in out["controls"].values():
+        if not isinstance(rows, dict) or not all(
+            isinstance(v, bool) or v is None for v in rows.values()
+        ):
+            raise InvalidJudgeLog
     return out
 
 

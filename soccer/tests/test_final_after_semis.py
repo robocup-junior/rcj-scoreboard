@@ -25,18 +25,16 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _final_stage(source, *, third):
-    fmt, size = parse_knockout_choice("2", third_place_match=third)
+    values = parse_knockout_choice("2", third_place_match=third)
     stage = StageFactory(
         league=source.stage.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=source.stage.order + 1
     )
     SoccerStageConfigFactory(
         stage=stage,
-        se_bracket_size=size,
-        knockout_format=fmt,
-        third_place_match=third,
+        **values,
         seed_source_stage=source.stage,
         takes_from_place=1,
-        takes_to_place=size,
+        takes_to_place=values["se_bracket_size"],
     )
     return stage
 
@@ -45,8 +43,12 @@ def facet_the_choices_have_no_final_and_third_place_entry_and_the_tick_makes_a_s
     values = [value for value, _ in knockout_choices()]
     assert KNOCKOUT_FINAL_THIRD not in values
     assert values[:5] == ["2", "round:4", "round:8", "round:16", "page_playoff"]
-    assert parse_knockout_choice("2", third_place_match=True) == (KNOCKOUT_FINAL_THIRD, 4)
-    assert parse_knockout_choice("2", third_place_match=False) == (KNOCKOUT_BRACKET, 2)
+    for tick, fmt, size in ((True, KNOCKOUT_FINAL_THIRD, 4), (False, KNOCKOUT_BRACKET, 2)):
+        assert parse_knockout_choice("2", third_place_match=tick) == {
+            "knockout_format": fmt,
+            "se_bracket_size": size,
+            "third_place_match": tick,
+        }
     # A stored final and third place reads back as the Final with the tick on.
     config = SoccerStageConfig(knockout_format=KNOCKOUT_FINAL_THIRD, se_bracket_size=4)
     assert knockout_choice_for(config) == "2" and plays_third_place(config)

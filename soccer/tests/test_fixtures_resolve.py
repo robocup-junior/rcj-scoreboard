@@ -7,6 +7,7 @@ from auditlog.models import LogEntry
 from django.db import connections, transaction
 from django.utils import timezone
 
+from core.archive import lock_tournament
 from core.models import Stage
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from soccer.fixtures.common import FixtureGenerationError
@@ -200,7 +201,9 @@ def test_it_refuses_outside_a_transaction_and_concurrent_semis_both_land_in_the_
     def resolve(pk):
         try:
             with transaction.atomic():
-                resolve_downstream_placeholders(Match.objects.select_for_update().get(pk=pk))
+                match = Match.objects.get(pk=pk)
+                lock_tournament(match.tournament_id)
+                resolve_downstream_placeholders(match)
         except Exception as exc:
             errors.append(exc)
         finally:

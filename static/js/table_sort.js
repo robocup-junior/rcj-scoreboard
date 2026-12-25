@@ -47,16 +47,12 @@
   }
 
   function load(table) {
-    try {
-      var v = JSON.parse(rcj.local.get(storageKey(table)));
-      return v && typeof v.col === "number" && (v.dir === "asc" || v.dir === "desc") ? v : null;
-    } catch (e) {
-      return null;
-    }
+    var v = rcj.local.read(storageKey(table));
+    return v && typeof v.col === "number" && (v.dir === "asc" || v.dir === "desc") ? v : null;
   }
 
   function save(table, state) {
-    rcj.local.set(storageKey(table), JSON.stringify(state));
+    rcj.local.write(storageKey(table), state);
   }
 
   function kindOf(th) {

@@ -35,6 +35,7 @@ from core.activity.audit import log_updated
 from core.archive import lock_tournament
 from core.publish.state import ACTIONS, CHANGED, PUBLISH, REPUBLISH, UNPUBLISH
 from core.visibility import Visibility
+from core.web.nav import stage_url
 from soccer.models import Match
 from soccer.stages.sections import sections
 
@@ -103,9 +104,7 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
     now = timezone.now()
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        rows = Match.objects.select_for_update(of=("self",)).filter(
-            pk__in=list(match_ids), stage__league__tournament=tournament
-        )
+        rows = Match.objects.filter(pk__in=list(match_ids), stage__league__tournament=tournament)
         if stage is not None:
             rows = rows.filter(stage=stage)
         rows = list(
@@ -220,9 +219,7 @@ def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None, stag
     """Per-match "hide placeholders": an unresolved slot reads "Opponent to be decided"."""
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        rows = Match.objects.select_for_update(of=("self",)).filter(
-            pk__in=list(match_ids), stage__league__tournament=tournament
-        )
+        rows = Match.objects.filter(pk__in=list(match_ids), stage__league__tournament=tournament)
         if stage is not None:
             rows = rows.filter(stage=stage)
         rows = list(rows.exclude(hide_placeholders=hide).order_by("pk"))
@@ -309,17 +306,9 @@ def remind_to_publish_cancels(request, stage, *, can_publish: bool) -> int:
     ]
     if not codes:
         return 0
-    from django.urls import reverse
-
-    league = stage.league
     entry = {
         "codes": codes,
-        "url": reverse(
-            "soccer:stage_publish",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        if can_publish
-        else "",
+        "url": stage_url(stage, "soccer:stage_publish") if can_publish else "",
     }
     queued = [e for e in request.session.get(REMINDER_SESSION_KEY, []) if e["url"] != entry["url"]]
     request.session[REMINDER_SESSION_KEY] = [*queued, entry]

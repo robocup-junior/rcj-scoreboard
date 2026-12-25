@@ -13,7 +13,6 @@ from core.people.service import (
     assignable_roles,
     give_role,
     link_people,
-    may_edit_roles,
     permission_role,
     referee_role,
     set_status,
@@ -189,13 +188,16 @@ def facet_committee_edits_only_its_sports_roles(tournament, host, soccer_chair):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     field_lead = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
 
-    assert may_edit_role(host, tournament, scorer)
-    assert may_edit_role(admin, tournament, field_lead)
-    assert may_edit_role(soccer_chair, tournament, scorer)
-    assert not may_edit_role(soccer_chair, tournament, field_lead)
-    assert may_edit_role(rescue_chair, tournament, field_lead)
-    assert not may_edit_role(UserFactory(), tournament, scorer)
-    assert not may_edit_roles(soccer_chair, tournament)
+    def edits(user, role):
+        return may_edit_role(staff_snapshot(user, tournament), user, role)
+
+    assert edits(host, scorer)
+    assert edits(admin, field_lead)
+    assert edits(soccer_chair, scorer)
+    assert not edits(soccer_chair, field_lead)
+    assert edits(rescue_chair, field_lead)
+    assert not edits(UserFactory(), scorer)
+    assert not staff_snapshot(soccer_chair, tournament).everything
 
 
 # -- linking people to their account ------------------------------------------------

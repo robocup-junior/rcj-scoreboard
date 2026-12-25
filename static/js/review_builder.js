@@ -7,7 +7,8 @@
 (function () {
   "use strict";
 
-  const { mount, bind, wholeNumber, el, uid } = window.BuilderCommon;
+  const { mount, bind, wholeNumber, uid } = window.BuilderCommon;
+  const el = rcj.el;
 
   // One level: a range of points (without a "to" it runs up to the next level) and a description,
   // shown to the reviewer above the score bar.

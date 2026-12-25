@@ -9,7 +9,6 @@ are the ones the host unticked in the recipients table."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 
 from core.audience import Audience, Directory
@@ -187,27 +186,14 @@ def evaluate(rule, tournament, people: People | None = None) -> Recipients:
 # --- The compose screen's helpers -----------------------------------------------------------------
 
 
-def rule_from_post(post, tournament=None) -> dict:
+def rule_from_post(post, tournament) -> dict:
     """The recipient rule a posted compose form describes: the audience tree's ticked values
     (``audience`` and ``audience__contacts``, the encoding of ``core.audience``), the hand-in
-    filter and the item names, and no exclusions (the caller adds those). The rule keeps the
-    audience dict of ``core.audience``, so a draft saved before the shared tree
-    still opens. A single JSON object in ``audience`` is read as that dict."""
+    filter and the item names, and no exclusions (the caller adds those)."""
     values = [*post.getlist("audience"), *post.getlist("audience__contacts")]
-    audience = None
-    if len(values) == 1 and values[0].lstrip().startswith("{"):
-        try:
-            audience = json.loads(values[0])
-        except ValueError:
-            audience = None
-        if not isinstance(audience, dict):
-            audience = None
-    if audience is None:
-        found = Audience.from_values(values, Directory(tournament)) if tournament else Audience()
-        audience = found.to_json()
     handin = post.get("handin")
     rule = {
-        "audience": audience,
+        "audience": Audience.from_values(values, Directory(tournament)).to_json(),
         "handin": handin if handin in (HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE) else HANDIN_ANY,
         "items": [i for i in post.getlist("items") if i],
         "excluded": [],

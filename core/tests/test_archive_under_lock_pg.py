@@ -13,6 +13,7 @@ import json
 import pytest
 from django.urls import reverse
 
+from core.archive import TournamentArchived
 from core.concurrency import token_for
 from core.models import Field, League, StageEntry
 from core.tests.factories import (
@@ -25,7 +26,6 @@ from core.tests.factories import (
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -33,7 +33,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
+from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.helpers import race
@@ -87,6 +87,28 @@ def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, to
     assert list(field.leagues.all()) == [other]
 
 
+@pytest.mark.parametrize("bulk", [False, True], ids=["delete page", "bulk action"])
+def test_admin_deletes_wait_for_the_tournament_lock(admin_client, tournament, stage, bulk):
+    entry = StageEntryFactory(stage=stage)
+    if bulk:
+        url = reverse("admin:core_stageentry_changelist")
+        data = {"action": "delete_selected", "_selected_action": [entry.pk], "post": "yes"}
+    else:
+        url, data = reverse("admin:core_stageentry_delete", args=[entry.pk]), {"post": "yes"}
+
+    def still_there():
+        assert StageEntry.objects.filter(pk=entry.pk).exists()
+
+    response = race(
+        tournament,
+        lambda: admin_client.post(url, data),
+        archive=False,
+        while_blocked=still_there,
+    )
+    assert response.status_code == 302
+    assert not StageEntry.objects.filter(pk=entry.pk).exists()
+
+
 @pytest.mark.sweep
 def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
@@ -113,14 +135,14 @@ def _raised(call):
 def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     exc = race(stage.league.tournament, lambda: _raised(lambda: generate_fixtures(stage)))
-    assert isinstance(exc, FixtureGenerationError) and "archived" in str(exc)
+    assert isinstance(exc, TournamentArchived)
     assert not Match.objects.filter(stage=stage).exists()
 
 
 @pytest.mark.sweep
 def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
-    assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
+    assert isinstance(exc, TournamentArchived)
 
 
 @pytest.mark.sweep

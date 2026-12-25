@@ -2,20 +2,18 @@
 
 Organizers edit every role, and create or delete them. The committee of a sport (holders of
 ``Cap.VOLUNTEERS_MANAGE`` there) edits only the description and requirements of that sport's existing
-roles. Junior execs (:func:`is_junior_exec`) edit only the description, of every role. Creating
-and deleting roles stays with organizers (:func:`core.people.service.may_edit_roles`).
+roles. Junior execs (:func:`is_junior_exec`) edit only the description, of every role.
+
+``staff`` is the caller's ``core.scopes.StaffSnapshot``, which a view already holds.
 """
 
-from collections.abc import Callable
-
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
-from core.scopes import staff_snapshot
 
 
-def opens_roles_page(snapshot) -> bool:
-    """Whether the holder of ``snapshot`` may open the Roles page by their seat: an organizer, or
+def opens_roles_page(staff) -> bool:
+    """Whether the holder of ``staff`` may open the Roles page by their seat: an organizer, or
     the committee of some sport. A junior exec opens it too (:func:`is_junior_exec`)."""
-    return snapshot.everything or bool(snapshot.managed_sports)
+    return staff.everything or bool(staff.managed_sports)
 
 
 def is_junior_exec(user, tournament) -> bool:
@@ -32,32 +30,23 @@ def is_junior_exec(user, tournament) -> bool:
     )
 
 
-def _role_editor(snapshot) -> Callable[[object], bool]:
-    """The test of whether the holder of ``snapshot`` may change a role's requirements: every
-    role for an organizer (:func:`core.people.service.may_edit_roles`), else the roles of the
-    sports whose committee they sit on. A role of no sport is the organizers' alone."""
-    if snapshot.everything:
-        return lambda role: True
-    return lambda role: role.decided_by_sport in snapshot.managed_sports
+def may_edit_requirements(staff, role) -> bool:
+    """Whether the holder of ``staff`` may change ``role``'s requirements: every role for an
+    organizer, else the roles of the sports whose committee they sit on. A role of no sport is
+    the organizers' alone."""
+    return staff.everything or role.decided_by_sport in staff.managed_sports
 
 
-def may_edit_requirements(user, tournament, role) -> bool:
-    """Whether ``user`` may change ``role``'s requirements (:func:`_role_editor`)."""
-    return _role_editor(staff_snapshot(user, tournament))(role)
+def may_edit_role(staff, user, role) -> bool:
+    """Whether ``user``, the holder of ``staff``, may change ``role``'s description: those who
+    change its requirements, and the junior execs."""
+    return may_edit_requirements(staff, role) or is_junior_exec(user, role.tournament_id)
 
 
-def may_edit_role(user, tournament, role) -> bool:
-    """Whether ``user`` may change ``role``'s description: those who change its requirements,
-    and the junior execs."""
-    return may_edit_requirements(user, tournament, role) or is_junior_exec(user, tournament)
-
-
-def editable_role_ids(user, tournament) -> set[int]:
-    """The ids of the roles ``user`` may edit (:func:`may_edit_role` for each): all of them for
-    a junior exec, else those whose requirements they change."""
+def editable_role_ids(staff, user, tournament) -> set[int]:
+    """The ids of the roles ``user`` may edit (:func:`may_edit_role` for each)."""
     roles = list(tournament.roles.select_related("league"))
-    edits = _role_editor(staff_snapshot(user, tournament))
-    ids = {role.pk for role in roles if edits(role)}
+    ids = {role.pk for role in roles if may_edit_requirements(staff, role)}
     if len(ids) < len(roles) and is_junior_exec(user, tournament):
         return {role.pk for role in roles}
     return ids

@@ -23,9 +23,9 @@ from dataclasses import dataclass, field
 from django.db import transaction
 
 from core.activity.audit import log_change
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE, paint
-from core.calendar.hours import TournamentHours, store_windows, tournament_days
+from core.calendar.hours import TournamentHours, tournament_days
 from core.models import tournament_tz
 from soccer.fixtures.common import actor_context
 from soccer.models import Match
@@ -37,7 +37,7 @@ REFUSED = "refused"
 
 
 class TableSwapError(Exception):
-    """The request itself is wrong (same table, another tournament, archived), nothing was judged."""
+    """The request itself is wrong (same table, another tournament), nothing was judged."""
 
 
 @dataclass
@@ -105,12 +105,12 @@ def _move_hours(source, target, since) -> list[str]:
             windows = hours.windows(target, day)
             for start, end in pieces:
                 windows = paint(windows, start=start, end=end, mode=AVAILABLE)
-            store_windows(target, day, windows)
+            hours.store(target, day, windows)
         kept = paint(
             hours.windows(source, day), start=day_start, end=datetime.time.max, mode=UNAVAILABLE
         )
         # An empty decided day stays closed instead of falling back to live defaults.
-        store_windows(source, day, kept)
+        hours.store(source, day, kept)
         if not pieces:
             continue
         notes.append(
@@ -140,14 +140,11 @@ def _move_one(match, target, actor, confirm: bool):
 @contextmanager
 def _judging(plan, tournament, actor):
     """Moves made here stay only when ``plan.applied`` is still set at the end."""
-    try:
-        with transaction.atomic(), actor_context(actor):
-            lock_tournament(tournament.pk)
-            yield
-            if not plan.applied:
-                transaction.set_rollback(True)
-    except TournamentArchived as exc:
-        raise TableSwapError(str(exc)) from exc
+    with transaction.atomic(), actor_context(actor):
+        lock_tournament(tournament.pk)
+        yield
+        if not plan.applied:
+            transaction.set_rollback(True)
 
 
 def _judge(plan, matches, target, *, confirm_pks, actor, allowed) -> None:

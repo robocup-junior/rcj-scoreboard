@@ -21,6 +21,7 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.roles import Cap
 from core.text import counted
 from core.web.actions import SessionReportMixin, StageActionView
+from core.web.nav import league_url
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation
 from soccer.fixtures.generate import generate_fixtures
@@ -577,10 +578,7 @@ class AdvancePlacementView(_WizardView, TemplateView):
         summary = placement_summary(self.stage)
         ctx.update(
             summary=summary,
-            league_url=reverse(
-                "tournament:league_detail",
-                kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev},
-            ),
+            league_url=league_url(self.league, "tournament:league_detail"),
             progress_url=self.url("soccer:stage_progress"),
             calendar_url=reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
         )

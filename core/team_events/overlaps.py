@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from django.db.models import Q
 
-from core.audience import Directory, people_reached
+from core.audience import Directory, effective
 from core.calendar.busy import holds
 from core.models import Field, Team, TeamContact, tournament_tz
 from core.team_events.models import TeamEvent
@@ -238,11 +238,7 @@ def overlap_warnings(
         user_ids={p.user_id for p in people.values() if p.user_id is not None},
         referee_ids={p.referee_id for p in people.values() if p.referee_id is not None},
     )
-    events = list(
-        _blocking(tournament, lo, hi).prefetch_related(
-            "teams", "leagues", "staff_referees", "staff_users", "fields"
-        )
-    )
+    events = list(_blocking(tournament, lo, hi).prefetch_related("fields"))
     members = audiences(events)
     directory = directory or Directory(tournament)
 
@@ -254,7 +250,7 @@ def overlap_warnings(
             out += getattr(clashes, hold.kind)(probe, crew, hold)
         for event in events:
             if event.pk != probe.exclude_pk and _in_the_way(probe, event):
-                reached = people_reached(event, directory)
+                reached = effective(event).people_reached(directory)
                 also = [
                     person
                     for person in crew
@@ -288,7 +284,7 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
         )
         for event in events
         if not event.is_cancelled and not event.is_info and not event.is_venue
-        for reached in [people_reached(event, directory)]
+        for reached in [effective(event).people_reached(directory)]
     ]
     return {
         key: len(found) for key, found in overlap_warnings(tournament, probes, directory).items()

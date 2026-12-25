@@ -1,6 +1,6 @@
 """The rows a map gives a judge: Line stretches, Maze victims, the placements of element types.
 Pure functions of a map document (:mod:`rescue.maps.format`); the element types are the ones the
-document embeds (``doc["types"]``), never a library.
+document embeds (``doc["types"]``), never a library or a layout.
 
 Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a Line item is
 ``<type or input>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores
@@ -63,7 +63,7 @@ class Placed:
     """The placements that feed each input of one map document, as rows ``{"id", "tile", "weight",
     "type", "values", "facts"}``: the placements of the types whose ``link`` names the input, plus
     (Line) the links of the tile designs on the route. ``values``: what the type's link fixes;
-    ``facts``: :func:`element_facts`. ``inputs``: how the graph's inputs are entered (one with
+    ``facts``: :func:`element_facts`. ``inputs``: the layout's ``inputs`` (an input with
     ``weights`` gives a placement that counts n n rows)."""
 
     def __init__(self, league: str, doc: dict | None, inputs: dict, *, entry: bool = False):

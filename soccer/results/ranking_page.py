@@ -139,9 +139,7 @@ class OverallView(RankingPage):
             lock_tournament(self.tournament.pk)
             existing = {
                 (row.team_id, row.criterion): row
-                for row in AwardScore.objects.select_for_update()
-                .filter(team__league=league)
-                .order_by("pk")
+                for row in AwardScore.objects.filter(team__league=league).order_by("pk")
             }
             for team, criterion, orig, value in changes:
                 row = existing.get((team.pk, criterion))

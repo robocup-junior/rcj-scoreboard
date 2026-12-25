@@ -8,11 +8,10 @@ and no calendar item is touched; the confirm page lists them for the organizer t
 
 from dataclasses import dataclass
 
-from django.db import connection
 from django.db.models import Q
 from django.utils import timezone
 
-from core.models import Stage, StageEntry
+from core.models import StageEntry
 from rescue.models import RescueRun
 from soccer.models import Match
 
@@ -105,17 +104,10 @@ def withdraw_from_tournament(team) -> list:
     """Withdraw ``team``'s active entries in every stage; returns them.
 
     Call inside ``transaction.atomic()`` with the tournament row already locked
-    (``core.archive.lock_tournament``): the stages are locked next, then the entries, the same
-    order as every other StageEntry writer. Each entry is saved on its own, so the audit log
+    (``core.archive.lock_tournament``). Each entry is saved on its own, so the audit log
     records every change.
     """
-    if not connection.in_atomic_block:
-        raise RuntimeError("withdraw_from_tournament() must run inside transaction.atomic().")
-    stage_ids = set(StageEntry.objects.filter(team=team).values_list("stage_id", flat=True))
-    list(Stage.objects.select_for_update().filter(pk__in=stage_ids).order_by("pk"))
-    entries = list(
-        _entries(team).select_for_update(of=("self",)).filter(status=StageEntry.Status.ACTIVE)
-    )
+    entries = list(_entries(team).filter(status=StageEntry.Status.ACTIVE))
     for entry in entries:
         entry.status = StageEntry.Status.WITHDRAWN
         entry.save(update_fields=["status"])

@@ -481,12 +481,6 @@ def grantable_keys(user, tournament) -> frozenset[str]:
     return frozenset(_keys_of(snapshot.managed_sports))
 
 
-def may_edit_roles(user, tournament) -> bool:
-    """Whether ``user`` may create, rename and delete the tournament's roles and set what they
-    carry (``permission``, ``is_referee``): organizers only."""
-    return _snapshot(user, tournament).everything
-
-
 def refused_message(labels) -> str:
     return (
         f"You cannot give or take away {', '.join(sorted(labels))}: People shows "

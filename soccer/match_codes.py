@@ -76,7 +76,7 @@ def rename_league(league, old: str):
     logs each row itself, as save would.
     """
     before, after = _prefix(old), _prefix(league.abbrev)
-    rows = Match.objects.select_for_update(of=("self",)).select_related("stage__league")
+    rows = Match.objects.select_related("stage__league")
     renamed = []
     for match in rows.filter(stage__league=league).order_by("pk"):
         # A code carries the prefix itself; only a placeholder may lead with "Winner of ".

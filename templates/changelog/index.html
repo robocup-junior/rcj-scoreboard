@@ -1,32 +1,27 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 
-{% block title %}What's new · RCJ Scoreboard{% endblock %}
+{% block page_title %}What's new · {% endblock %}
 
 {% block topbar_crumbs %}
   <span class="cur">What's new</span>
 {% endblock %}
 
-{% block content %}
-<div class="main-head">
-  <div>
-    <div class="eyebrow">what's new</div>
-    <h1>What changed</h1>
-    <div class="sub">New features, improvements and fixes in RCJ Scoreboard.</div>
-  </div>
-</div>
+{% block eyebrow %}<div class="eyebrow">what's new</div>{% endblock %}
+{% block tournament_heading %}What changed{% endblock %}
+{% block sub %}<div class="sub">New features, improvements and fixes in RCJ Scoreboard.</div>{% endblock %}
+{% block page_attrs %}class="page changelog-page"{% endblock %}
 
-<div class="page changelog-page">
-  {% for release in releases %}
-    <article class="panel changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
-      <div class="panel-head">
-        <h2 class="panel-title changelog-date">{{ release.date|date:"D j M Y" }}</h2>
-      </div>
-      <div class="panel-body">
-        {% include "changelog/_release_body.html" %}
-      </div>
-    </article>
-  {% empty %}
-    <p class="muted">No changes have been published yet.</p>
-  {% endfor %}
-</div>
+{% block tournament_content %}
+{% for release in releases %}
+  <article class="panel changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
+    <div class="panel-head">
+      <h2 class="panel-title changelog-date">{{ release.date|date:"D j M Y" }}</h2>
+    </div>
+    <div class="panel-body">
+      {% include "changelog/_release_body.html" %}
+    </div>
+  </article>
+{% empty %}
+  <p class="muted">No changes have been published yet.</p>
+{% endfor %}
 {% endblock %}

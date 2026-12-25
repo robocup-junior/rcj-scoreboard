@@ -10,7 +10,7 @@ from core.models import TeamEvent
 from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation
 from core.team_events.writes import save_team_events
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.helpers import as_add_events
+from tests.helpers import as_add_events, scope_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -50,7 +50,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
             "name": "Interview",
             "length": 10,
             "tables": [table.pk],
-            "leagues": [league.pk],
+            "audience": [f"l:teams:{league.pk}"],
         },
     )
     assert response.status_code == 200
@@ -130,7 +130,10 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     day = tournament.start_date.isoformat()
     item = {"start": f"{day}T10:15", "end": f"{day}T10:30", "tables": [], "name": "Talk"}
     probed = post_json(
-        host_client, "event_probe", tournament, {"leagues": [league.pk], "items": [item]}
+        host_client,
+        "event_probe",
+        tournament,
+        {"audience": [f"l:teams:{league.pk}"], "items": [item]},
     ).json()["items"]
     assert probed[0]["level"] == "red" and "Avoid period" in probed[0]["reasons"][0]
 
@@ -219,7 +222,7 @@ def test_a_batch_is_saved_through_one_write_path(tournament, league):
             "team": teams[1],
         },
     ]
-    data = {"name": "Interview", "kind": "interview"}
+    data = {"name": "Interview", "kind": "interview", "audience": scope_audience()}
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, data, items)
     assert len(asked.value.warnings) == len(set(asked.value.warnings)) >= 2
@@ -230,11 +233,11 @@ def test_a_batch_is_saved_through_one_write_path(tournament, league):
     # An empty or invalid batch writes nothing.
     count = TeamEvent.objects.count()
     with pytest.raises(TeamEventError):
-        save_team_events(tournament, {"name": "x", "kind": "interview"}, [])
+        save_team_events(tournament, data, [])
     with pytest.raises(TeamEventError):
         save_team_events(
             tournament,
-            {"name": "x", "kind": "interview"},
+            data,
             [{"start": at(tournament, 10), "end": at(tournament, 9), "tables": []}],
         )
     assert TeamEvent.objects.count() == count
@@ -243,5 +246,5 @@ def test_a_batch_is_saved_through_one_write_path(tournament, league):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
     items = [{"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7]}]
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
-        save_team_events(tournament, {"name": "Challenge", "kind": "technical_challenge"}, items)
+        save_team_events(tournament, data, items)
     assert any("more than one location" in w.text for w in asked.value.warnings)

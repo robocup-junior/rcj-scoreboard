@@ -21,64 +21,16 @@
   const $$ = (s) => [...form.querySelectorAll(s)];
   const el = {
     title: $('[data-loc-title]'), error: $('[data-loc-error]'), action: $('[data-loc-action]'), pk: $('[data-loc-pk]'),
-    name: $('[data-loc-name]'), typeRow: $('[data-loc-type-row]'),
+    name: $('[data-loc-name]'),
     hours: $('[data-loc-hours]'), paint: $('[data-loc-paint]'), more: $('[data-loc-more]'), short: $('[data-loc-short]'),
     test: $('[data-loc-test]'), feature: $('[data-loc-feature]'),
     save: $('[data-loc-save]'), cancel: $('[data-loc-cancel]'), del: $('[data-loc-delete]'),
   };
   const cal = () => window.RCJCalendar;
-  const leagues = window.RCJLocLeagues;
-  const TYPED = ['soccer', 'rescue'];
+  const { setGroup, tickTypeLeagues } = window.RCJLocLeagues.wire(form, DATA);
   let shown = false; // the card shows a location
   let dirty = false; // something was typed or ticked in the card since it opened
   const digests = {}; // the times each location had when the page loaded
-
-  const off = (node, hidden) => { node.hidden = hidden; };
-
-  /* Tick ``ticked`` in a group's leagues drop-down and name them on its button. */
-  function setLeagues(fs, ticked) {
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set(ticked);
-    leagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
-  }
-
-  /* The Type pick list (one per group, [data-loc-type]; only the group's own is shown and sent)
-     and the leagues drop-down follow the group. */
-  const typeValue = () => (el.typeRow.querySelector('[data-loc-type]:not([hidden]) input[type="radio"]:checked') || {}).value || '';
-  function setGroup(group, type, picked, writable) {
-    const typed = TYPED.includes(group);
-    off(el.typeRow, !typed);
-    for (const box of $$('[data-loc-type]')) {
-      const mine = box.dataset.locType === group;
-      const radios = [...box.querySelectorAll('input[type="radio"]')];
-      box.hidden = !mine;
-      for (const r of radios) r.disabled = !mine || !writable;
-      if (!mine || !radios.length) continue;
-      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
-      for (const r of radios) r.checked = r.value === want;
-      const list = box.querySelector('[data-picklist]');
-      if (list && list.picklist) list.picklist.refresh();
-    }
-    for (const fs of $$('[data-loc-leagues]')) {
-      const mine = fs.dataset.locLeagues === group;
-      fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
-      if (!mine) continue;
-      const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !writable || !allowed.has(box.value);
-      setLeagues(fs, (picked || []).map(String));
-    }
-    $$('[data-loc-typed-only]').forEach((n) => off(n, !typed));
-    $$('[data-loc-soccer-only]').forEach((n) => off(n, group !== 'soccer'));
-  }
-
-  /* Reset: the leagues set to the chosen soccer type ("Other" ticks none). */
-  function tickTypeLeagues() {
-    if ((LOC[el.pk.value] || {}).group !== 'soccer') return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
-    const fs = form.querySelector('[data-loc-leagues="soccer"]');
-    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
-  }
 
   function showError(text) { el.error.textContent = text || ''; el.error.hidden = !text; }
 
@@ -94,7 +46,7 @@
     el.short.value = v.short_name || loc.short;
     el.test.checked = v.is_test != null ? !!v.is_test : loc.test;
     el.feature.checked = v.feature_table != null ? !!v.feature_table : loc.feature;
-    setGroup(loc.group, v.table_type || loc.type, v.leagues || loc.leagues, writable);
+    setGroup(loc.group, { type: v.table_type || loc.type, leagues: v.leagues || loc.leagues, writable });
     el.hours.textContent = loc.hours;
     el.paint.textContent = writable && hoursPaintable(loc.id)
       ? 'Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.'
@@ -132,7 +84,6 @@
   }
 
   /* --- wiring --- */
-  leagues.wire(form);
   /* The card is as wide as the grid above it (which ends at its last column, or where it was
      dragged to). */
   function fitWidth() {
@@ -165,7 +116,8 @@
     addLink.href = addLink.pathname + (keep.toString() ? '?' + keep : '');
   });
   el.cancel.addEventListener('click', close);
-  form.querySelector('[data-loc-reset]').addEventListener('click', tickTypeLeagues);
+  // Reset, on a soccer field only.
+  $('[data-loc-reset]').addEventListener('click', tickTypeLeagues);
   el.save.addEventListener('click', () => { el.action.value = 'save'; });
   el.del.addEventListener('click', () => { el.action.value = 'delete'; });
   form.addEventListener('submit', () => { // the page's filters as they are now (they change in place)

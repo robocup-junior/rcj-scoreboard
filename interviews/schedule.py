@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 from django.db import transaction
 
-from core.audience import Directory, people_reached
+from core.audience import Audience, Directory, effective, load_columns
 from core.calendar.busy import holds
 from core.calendar.component import plan_item
 from core.calendar.hours import TournamentHours
@@ -300,12 +300,11 @@ def _user_spans(tournament, user_ids) -> dict[int, list[Span]]:
     for hold in holds(tournament, user_ids=user_ids):
         for user in hold.user_ids & user_ids:
             spans[user].append((hold.start, hold.end))
-    events = _blocking(tournament, None, None).prefetch_related(
-        "teams", "leagues", "staff_referees", "staff_users"
-    )
+    events = list(_blocking(tournament, None, None))
+    load_columns(events)
     directory = Directory(tournament)
     for event in events:
-        for user in people_reached(event, directory).user_ids & user_ids:
+        for user in effective(event).people_reached(directory).user_ids & user_ids:
             spans[user].append((event.starts_at, event.ends_at))
     return spans
 
@@ -387,8 +386,10 @@ def _form(slot: Slot) -> tuple[dict, list[dict]]:
         "name": slot.name,
         "kind": "interview",
         "categories": ["interview"],
-        "teams": slot.teams,
-        "staff_users": slot.interviewers,
+        "audience": Audience.of_scope(
+            teams={team.pk: interview.league.league_type for interview, team in slot.pairs},
+            users=[user.pk for user in slot.interviewers],
+        ),
         "staff_roles": {f"user:{u.pk}": INTERVIEWER for u in slot.interviewers},
     }
     return data, [{"start": slot.start, "end": slot.end, "tables": [slot.room]}]

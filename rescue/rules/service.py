@@ -27,6 +27,7 @@ from rescue.maps import model as map_model
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
+from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
@@ -198,20 +199,27 @@ def compute(run, payload: dict, graph: dict, *, stored: bool = False, entry=None
 
 def compute_from_inputs(run, log: dict) -> dict:
     """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
-    under the stage's current rule version, which is returned as ``rule_version`` next to the fields.
-    Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like :func:`score_run`, and
-    ``InvalidJudgeLog`` for a log that does not fit the rules or the map. Writes nothing."""
+    under the stage's current rule version and its frozen layout, which is returned as
+    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
+    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
+    Writes nothing."""
     rule_set = rule_set_for(run.stage)
     if reason := unusable_reason(rule_set.definition):
         raise RulesCannotScore(run.stage, reason)
     version = rule_set.current_version()
+    try:
+        layout = layout_model.effective(version.definition, version.layout)
+    except layout_model.LayoutFormatError as error:
+        raise RulesCannotScore(run.stage, error) from error
     cleaned = judge_log.clean(log)
     definition = _normalized_map(run)
     values = build_values(
+        layout,
         version.definition,
         definition,
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
+        controls=cleaned["controls"],
         entry=wanted_variant(run.stage) == "entry",
     )
     return {**_scored(run, version.definition, values, cleaned), "rule_version": version}

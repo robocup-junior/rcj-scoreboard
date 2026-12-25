@@ -15,17 +15,6 @@
     return "id-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
-  /** A new element: `on…` attributes are listeners, `true` is a bare attribute, `false` leaves it out. */
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    Object.entries(attrs || {}).forEach(([key, value]) => {
-      if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-      else if (value !== false) node.setAttribute(key, value === true ? "" : value);
-    });
-    node.append(...children);
-    return node;
-  }
-
   /** Show `object[key]` in `input` and keep it up to date with what is typed (`parse(text)`) or ticked. */
   function bind(input, object, key, parse = (text) => text) {
     if (input.type === "checkbox") {
@@ -166,7 +155,7 @@
     }
 
     function render() {
-      list.replaceChildren(...(blocks.length ? blocks.map(blockCard) : [el("div", { class: "panel-empty" }, o.emptyText)]));
+      list.replaceChildren(...(blocks.length ? blocks.map(blockCard) : [rcj.el("div", { class: "panel-empty" }, o.emptyText)]));
     }
 
     function setMode(json) {
@@ -223,5 +212,5 @@
     if (builder.hasAttribute("data-start-json")) setMode(true);
   }
 
-  root.BuilderCommon = { mount, bind, wholeNumber, el, uid };
+  root.BuilderCommon = { mount, bind, wholeNumber, uid };
 })(window);

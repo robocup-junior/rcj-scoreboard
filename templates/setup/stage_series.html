@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load picklist_tags form_extras static %}
+{% load picklist_tags form_extras static ui %}
 {% comment %}
   The wizard's Stages step (soccer.views.stage_series.StageSeriesView), also where a soccer
   league's page sends "Add or change stages": each soccer league the caller configures plays a
@@ -12,8 +12,7 @@
 <p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
 
 {% if placement %}
-<section class="panel mb-3" aria-labelledby="place-title">
-  <div class="panel-head"><div class="panel-title" id="place-title">Schedule the fixtures on the calendar</div></div>
+{% card title="Schedule the fixtures on the calendar" id="place" flush=True %}
   <div class="p-3">
     <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Schedule automatically on the calendar or drag the matches onto fields and times. Matches of other stages are faded and ask before they move.</p>
     <ul class="list-unstyled mb-3">
@@ -26,7 +25,7 @@
     </ul>
     <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
   </div>
-</section>
+{% endcard %}
 {% endif %}
 {% for section in sections %}
   <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if section.unsaved %} data-wizard-unsaved{% endif %}>

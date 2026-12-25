@@ -28,6 +28,7 @@ from core.team_events.writes import (
 )
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import MatchFactory, RefereeFactory
+from tests.helpers import scope_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -40,17 +41,18 @@ def at(tournament, hour, minute=0, *, day=0):
     return datetime.datetime.combine(date, datetime.time(hour, minute), tzinfo=tz)
 
 
+SCOPE = ("leagues", "teams", "staff_referees", "staff_users")
+
+
 def data(tournament, **extra):
+    scope = {name: extra.pop(name) for name in SCOPE if name in extra}
     base = {
         "name": "Interview",
         "kind": "interview",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
         "fields": [room(tournament, "Room B")],
-        "leagues": [],
-        "teams": [],
-        "staff_referees": [],
-        "staff_users": [],
+        "audience": scope_audience(**scope),
         "staff": "",
     }
     return {**base, **extra}
@@ -159,15 +161,10 @@ def test_save_creates_audits_and_refuses_bad_input(tournament, league, team):
     # The links are logged too, and a team's link names the team in the entry's tags.
     assert entries.filter(action=LogEntry.Action.UPDATE).exists()
 
-    foreign_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
-    foreign_field = FieldFactory(tournament=foreign_team.league.tournament)
-    foreign_ref = RefereeFactory(tournament=foreign_team.league.tournament)
+    foreign_field = FieldFactory(tournament=TournamentFactory())
     for bad in (
         {"ends_at": at(tournament, 9)},
-        {"teams": [foreign_team]},
-        {"leagues": [foreign_team.league]},
         {"fields": [foreign_field]},
-        {"staff_referees": [foreign_ref]},
         {"kind": "blocked", "teams": [team], "grid_after": "restart"},  # a venue kind, one team
     ):
         with pytest.raises(TeamEventError):

@@ -10,7 +10,6 @@ from rescue.elements import embed, seeds
 from rescue.elements.schema import BUILTIN_TYPES, content_hash, validate_type
 from rescue.models import RescueElementType
 from rescue.rules import library as rule_library
-from rescue.rules.layout.model import inputs_of
 from rescue.stage_library import StageLibrary
 
 LEAGUES = tuple(RescueElementType.League.values)
@@ -89,18 +88,21 @@ def provision(stage) -> int:
 def link_choices(league: str, tournament=None) -> list[dict]:
     """The inputs a type of ``league`` may link to, in first seen order: ``{"id", "name", "fields"}``
     with the choice fields (key, label, options) the map fills in (a victim's type and state), read
-    from each library rule set of the league (and the tournament's own, when given). An input of a rule
-    set that adds one is a choice with no code."""
+    from each library rule set of the league (and the tournament's own, when given) through its
+    effective layout. An input of a rule set that adds one is a choice with no code."""
     rule_sets = list(rule_library.LIBRARY.rows().filter(league_type=league))
     if tournament is not None:
         rule_sets += rule_library.LIBRARY.rows(tournament).filter(league_type=league)
     found: dict[str, dict] = {}
     for rule_set in rule_sets:
-        inputs = inputs_of(rule_set.definition)
-        for node in rule_set.definition["nodes"]:
-            entry = inputs.get(node.get("id"), {})
-            elements = entry.get("rows") == "element"
-            if entry.get("enter") != "map" and not elements:
+        inputs = rule_set.effective_layout().get("inputs", {})
+        for node in rule_set.definition.get("nodes", []):
+            entry = inputs.get(node.get("id"))
+            if not entry:
+                continue
+            ticks = node.get("type") == "ticks" and entry.get("enter") == "map"
+            elements = node.get("type") == "list" and entry.get("rows") == "element"
+            if not (ticks or elements):
                 continue
             choice = found.setdefault(
                 node["id"],
@@ -114,7 +116,7 @@ def link_choices(league: str, tournament=None) -> list[dict]:
 def _merge_fields(choice: dict, node: dict, entry: dict) -> None:
     by_key = {f["key"]: f for f in choice["fields"]}
     for field in (node.get("settings") or {}).get("fields") or []:
-        if field.get("kind") != "choice" or entry["fields"].get(field["key"]) != "map":
+        if field.get("kind") != "choice" or (entry.get("fields") or {}).get(field["key"]) != "map":
             continue
         have = by_key.setdefault(
             field["key"], {"key": field["key"], "label": field.get("label") or field["key"]}

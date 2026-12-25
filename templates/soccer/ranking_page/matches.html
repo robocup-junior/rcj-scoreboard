@@ -9,36 +9,31 @@
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-matches-"|add:pk collapsible=True remember=True flush=True %}
   {% if forloop.first %}<p class="card-intro">The gameplay place of each team and its points.</p>{% endif %}
   {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no place and no gameplay points.</p>{% endif %}
-  <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-matches-{{ card.league.abbrev|slugify }}" aria-label="Gameplay of {{ card.league.abbrev }}">
-      <thead><tr><th scope="col" class="text-end">Place</th><th scope="col" data-sort-type="text">Team</th><th scope="col" class="text-end">Gameplay points</th></tr></thead>
-      <tbody>
-      {% for row in ranking.rows %}
-        <tr>
-          <td class="text-end" data-sort-value="{{ row.place|default:9999 }}">{{ row.place|default:"&mdash;" }}</td>
-          <th scope="row">{{ row.team.name }}</th>
-          <td class="text-end" data-sort-value="{{ row.gameplay|floatformat:'4u' }}">{{ row.gameplay|floatformat:"-2" }}
-            {% if row.place is None %}<span class="pill warn">incomplete</span>{% endif %}
-            {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}
-            {% if not tournament.is_archived %}
-              <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
-                <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
-                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
-                  <input type="hidden" name="token" value="{{ row.gameplay_token }}">
-                  <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2u' }}" required>
-                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
-                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
-                  {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
-                </form></details>
-            {% endif %}
-          </td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="3" class="muted">This league has no teams.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table end:"Place" text:"Team" end:"Gameplay points" label="Gameplay of {{ card.league.abbrev }}" sortable="rank-matches-{{ card.league.abbrev|slugify }}" wrap="table-responsive" %}
+    {% for row in ranking.rows %}
+      <tr>
+        <td class="text-end" data-sort-value="{{ row.place|default:9999 }}">{{ row.place|default:"&mdash;" }}</td>
+        <th scope="row">{{ row.team.name }}</th>
+        <td class="text-end" data-sort-value="{{ row.gameplay|floatformat:'4u' }}">{{ row.gameplay|floatformat:"-2" }}
+          {% if row.place is None %}<span class="pill warn">incomplete</span>{% endif %}
+          {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}
+          {% if not tournament.is_archived %}
+            <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
+              <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
+                {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="token" value="{{ row.gameplay_token }}">
+                <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2u' }}" required>
+                <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
+                <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
+                {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
+              </form></details>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="3" class="muted">This league has no teams.</td></tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% endwith %}
 {% endfor %}

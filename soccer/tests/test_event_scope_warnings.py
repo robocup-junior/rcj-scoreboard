@@ -17,6 +17,7 @@ from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25, with_referees
+from tests.helpers import scope_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -64,17 +65,14 @@ def world(tournament, league, stage):
 
 
 def data(tournament, **extra):
+    scope = {name: extra.pop(name) for name in ("disciplines", "leagues", "teams") if name in extra}
     base = {
         "name": "Briefing",
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
         "fields": [],
-        "disciplines": [],
-        "leagues": [],
-        "teams": [],
-        "staff_referees": [],
-        "staff_users": [],
+        "audience": scope_audience(**scope),
         "staff": "",
     }
     return {**base, **extra}

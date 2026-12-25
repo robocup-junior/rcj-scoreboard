@@ -19,6 +19,7 @@ from django.utils import dateformat
 from django.views.generic import View
 
 from core.activity.audit import log_change
+from core.archive import lock_tournament
 from core.calendar.hours import TournamentHours
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field, tournament_tz
@@ -36,7 +37,7 @@ from core.web.nav import append_next, safe_next_url
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import _lock_tournament_rows, autoplace_stage, predict_autoplace
+from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import ScheduleChangeError
 from soccer.schedule.report import UnplacedReason
 from soccer.schedule.slot_checks import short_notice_sentence
@@ -598,26 +599,12 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         return redirect(self.url("soccer:stage_progress"))
 
     def _check_under_lock(self) -> AutoplacePlan:
-        """The checks of a run, read under the locks the run takes.
-
-        A field window, referee or setting changed after the page loaded must not let a run
-        place with what is gone (or a reset clear a schedule it cannot rebuild). The referee
-        rows are locked with the schedule rows, so a referee deactivated meanwhile either
-        waits for the run or is seen by this check. The schedule settings are locked and read
-        again too: a save that turns auto-placement off either waits or is seen here.
-        """
-        _lock_tournament_rows(self.stage)
-        list(
-            Referee.objects.select_for_update(of=("self",))
-            .filter(tournament=self.stage.league.tournament)
-            .order_by("pk")
-        )
-        tournament = self.stage.league.tournament
-        template = (
-            ScheduleTemplate.objects.select_for_update().filter(tournament=tournament).first()
-        )
-        if template is not None:
-            tournament.schedule_template = template  # the plan and the reset both read this one
+        """The checks of a run, read under the lock the run takes: hours, referees and settings
+        changed since the page loaded are seen here."""
+        tournament = lock_tournament(self.tournament.pk)
+        self.stage.league.tournament = tournament  # its settings as they are now
+        # A sign-in writes a referee's past tournaments without the tournament lock.
+        list(tournament.referees.select_for_update(of=("self",)).order_by("pk"))
         return check_plan(self.stage, self.round_index)
 
     def _refuse(self, plan: AutoplacePlan, *, reset: bool):
@@ -640,13 +627,13 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         """Set (0) or clear (``None``) this stage's referees-per-match override.
 
         The tournament's schedule setting is untouched. The save is audit-logged, and runs
-        under the schedule locks so it cannot interleave with a reset or a placement.
+        under the tournament lock so it cannot interleave with a reset or a placement.
         """
         if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
             raise PermissionDenied("Only organizers can change referees per match.")
         with transaction.atomic():
-            _lock_tournament_rows(self.stage)
-            config = SoccerStageConfig.objects.select_for_update().filter(stage=self.stage).first()
+            lock_tournament(self.tournament.pk)
+            config = SoccerStageConfig.objects.filter(stage=self.stage).first()
             if config is None:
                 return self.render_error("This stage has no soccer configuration to change.")
             if config.referees_per_match != count:

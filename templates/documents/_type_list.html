@@ -37,38 +37,31 @@
 
 {% card title=type_scope|yesno:"This tournament's templates,Site library" count=types|length flush=True %}
   {% if not type_scope %}<p class="card-intro">The site library (superusers only). Hosts copy templates into their tournament and edit the copies; editing a template here never changes a copy or a document.</p>{% endif %}
-  {% if types %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Document templates">
-      <thead><tr><th>Name</th><th>Year</th><th>Requirement</th><th>For</th><th></th></tr></thead>
-      <tbody>
-        {% for row in types %}
-        {% with t=row.type %}
-        <tr>
-          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
-          <td>{{ t.year|default:"" }}</td>
-          <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
-          <td>{{ t.get_audience_display }}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
-            {% if row.update_url and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.update_url }}">Update from library</a>{% endif %}
-            {% if not type_scope %}{% post_button "Copy" "documents:type_copy" t.pk %}{% endif %}
-            {% if not archived %}
-            {% if row.in_use %}
-              <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ t.name }} ({{ row.in_use }})">Delete</button></span>
-              <span class="muted small">{{ row.in_use }}</span>
-            {% else %}
-              {% post_button "Delete" action="delete" type=t.pk confirm="Delete {{ t.name }}? {{ type_scope|yesno:',Tournament copies made from it are independent and stay as they are; they only lose their Update from library. ' }}This cannot be undone." confirm_label="Delete the template" danger=True %}
-            {% endif %}
-            {% endif %}
-          </td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}{% card_empty "No templates match." %}{% endif %}
+  {% table "Name" "Year" "Requirement" "For" "" label="Document templates" css="table-borderless" empty="No templates match." %}
+    {% for row in types %}
+    {% with t=row.type %}
+    <tr>
+      <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+      <td>{{ t.year|default:"" }}</td>
+      <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
+      <td>{{ t.get_audience_display }}</td>
+      <td class="d-flex flex-wrap gap-2 align-items-center">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+        {% if row.update_url and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.update_url }}">Update from library</a>{% endif %}
+        {% if not type_scope %}{% post_button "Copy" "documents:type_copy" t.pk %}{% endif %}
+        {% if not archived %}
+        {% if row.in_use %}
+          <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ t.name }} ({{ row.in_use }})">Delete</button></span>
+          <span class="muted small">{{ row.in_use }}</span>
+        {% else %}
+          {% post_button "Delete" action="delete" type=t.pk confirm="Delete {{ t.name }}? {{ type_scope|yesno:',Tournament copies made from it are independent and stay as they are; they only lose their Update from library. ' }}This cannot be undone." confirm_label="Delete the template" danger=True %}
+        {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endwith %}
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 
 {% if type_scope %}

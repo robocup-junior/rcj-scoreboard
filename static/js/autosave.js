@@ -1,7 +1,8 @@
 /**
  * Autosave shared by the team portal's document form and the review page: `createAutosave` keeps
  * one record per item (value, revision, timer), saves what changed after the delay, retries with
- * growing waits, and tells the page how it went. No DOM here, so documents/tests/js/*.cjs run it in node.
+ * growing waits, and tells the page how it went. `saveOnLeave` saves what is left when the page goes.
+ * Only `saveOnLeave` touches the page, so documents/tests/js/*.cjs run the rest in node.
  */
 (function (root) {
   "use strict";
@@ -167,7 +168,33 @@
     return api;
   }
 
-  const api = { createAutosave: createAutosave, sameValue: sameValue };
+  /**
+   * Save what is unsaved when the page is hidden or left, and ask before leaving while something is
+   * not saved. options.pending() -> more that leaving would lose; options.before() runs first when the
+   * page is left. Both are optional. Returns leaving(): whether a save made now has to outlive the page.
+   */
+  function saveOnLeave(saver, options) {
+    let leaving = false;
+    document.addEventListener("visibilitychange", function () {
+      // Hidden: any save from now on, also one chained after a running save.
+      leaving = document.visibilityState === "hidden";
+      if (leaving) saver.flushAll();
+    });
+    window.addEventListener("pagehide", function () {
+      if (options.before) options.before();
+      leaving = true;
+      saver.flushAll();
+    });
+    window.addEventListener("beforeunload", function (e) {
+      if (saver.pending() || (options.pending && options.pending())) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+    return function () { return leaving; };
+  }
+
+  const api = { createAutosave: createAutosave, sameValue: sameValue, saveOnLeave: saveOnLeave };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

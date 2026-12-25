@@ -98,21 +98,26 @@ def knockout_choices():
     ]
 
 
-def parse_knockout_choice(value, *, third_place_match):
-    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``.
+def parse_knockout_choice(value, *, third_place_match) -> dict:
+    """The ``SoccerStageConfig`` values of a form value from ``knockout_choices``.
 
     The Final ("2") with the third-place tick is a final and a small final: it takes four teams,
     the 2 winners and the 2 losers of the semi-finals before it (places 1-4 of that stage),
     seeds 1 v 2 for the title and 3 v 4 for third place."""
+    third = bool(third_place_match)
     if value == KNOCKOUT_PAGE_PLAYOFF:
-        return KNOCKOUT_PAGE_PLAYOFF, 3 + bool(third_place_match)
-    if str(value).startswith(_ROUND_PREFIX):
-        return KNOCKOUT_SINGLE_ROUND, int(value[len(_ROUND_PREFIX) :])
-    if value in (KNOCKOUT_FINAL_THIRD, "2") and (
-        third_place_match or value == KNOCKOUT_FINAL_THIRD
-    ):
-        return KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
-    return KNOCKOUT_BRACKET, int(value)
+        knockout_format, size = value, 3 + third
+    elif str(value).startswith(_ROUND_PREFIX):
+        knockout_format, size, third = (
+            KNOCKOUT_SINGLE_ROUND,
+            int(value[len(_ROUND_PREFIX) :]),
+            False,
+        )
+    elif value == "2" and third:
+        knockout_format, size = KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
+    else:
+        knockout_format, size = KNOCKOUT_BRACKET, int(value)
+    return {"knockout_format": knockout_format, "se_bracket_size": size, "third_place_match": third}
 
 
 def knockout_choice_for(config):

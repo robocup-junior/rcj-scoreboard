@@ -29,9 +29,7 @@ from rescue.maps import grid, line_route, line_zone
 from rescue.maps.elements import tile_label
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
-from rescue.rules.layout.model import inputs_of
-
-MUST, TODO, NOTE = "must", "todo", "note"
+from rescue.rules.layout.check import MUST, NOTE, TODO
 
 SHOWN = 4  # tiles named in a message; the problem's ``tiles`` has them all
 
@@ -327,19 +325,21 @@ def _open_edges(doc: dict) -> dict[tuple, list[tuple]]:
     return out
 
 
-def _exit_bonus(graph: dict | None) -> bool:
+def _exit_bonus(layout, graph) -> bool:
     """Whether the rules pay an exit bonus: a tick input the judge enters in the panel."""
-    if graph is None:
+    if not layout or not graph:
         return False
-    inputs = inputs_of(graph)
+    entered = layout.get("inputs") or {}
     return any(
-        n.get("type") == "tick" and inputs[n["id"]]["enter"] == "panel" for n in graph["nodes"]
+        n.get("type") == "tick" and (entered.get(n["id"]) or {}).get("enter") == "panel"
+        for n in graph["nodes"]
     )
 
 
-def maze_path_problems(doc: dict, graph: dict | None = None) -> list:
+def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
     """The problems of the path of a Maze map document, read with the types it embeds.
-    ``graph`` (the rule set's): without an exit bonus input the missing way back is only a To do. A map with no start tile has none (the Checks card says so)."""
+    ``rule_set_layout`` and ``graph`` (the rule set's): without an exit bonus input the missing way
+    back is only a To do. A map with no start tile has none (the Checks card says so)."""
     starts = role_tiles(doc, "start")
     if not starts:
         return []
@@ -376,7 +376,7 @@ def maze_path_problems(doc: dict, graph: dict | None = None) -> list:
     )
     if stuck:
         farthest = max(stuck, key=lambda s: (distance[s], s))
-        level = MUST if _exit_bonus(graph) else TODO
+        level = MUST if _exit_bonus(rule_set_layout, graph) else TODO
         found.append(
             _problem(
                 level,

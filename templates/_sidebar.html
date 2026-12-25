@@ -1,20 +1,12 @@
 {# Context comes from core.web.shell; `tournament` from the scoped view. #}
-{% load wizard_extras %}
+{% load wizard_extras nav_extras %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
-<a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
-  <span class="icon">⌂</span><span>Home</span>
-</a>
+{% side_item "Home" "⌂" "core:home" %}
 {% if not tournament and request.user.is_superuser %}
-  <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
-    <span class="icon">&#128279;</span><span>Short links</span>
-  </a>
-  <a class="side-item{% if view_name == 'core:backup_status' %} active{% endif %}" href="{% url 'core:backup_status' %}">
-    <span class="icon">&#128190;</span><span>Backups</span>
-  </a>
-  <a class="side-item{% if view_name == 'core:mail_sending' %} active{% endif %}" href="{% url 'core:mail_sending' %}">
-    <span class="icon">&#9993;</span><span>Sending messages</span>
-  </a>
+  {% side_item "Short links" "&#128279;" "core:shortlink_list" %}
+  {% side_item "Backups" "&#128190;" "core:backup_status" %}
+  {% side_item "Sending messages" "&#9993;" "core:mail_sending" %}
 {% endif %}
 
 {% if tournament %}
@@ -29,24 +21,16 @@
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">Quick access</button>
     <div id="nav-quick">
       {% if sees_tournament is not False %}
-      <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
-        <span class="icon">◈</span><span>Dashboard</span>
-      </a>
+      {% side_item "Dashboard" "◈" "tournament:dashboard" tournament.slug key="dashboard" %}
       {% endif %}
       {% if nav_quick_results %}
-        <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
-          <span class="icon">✎</span><span>Enter results</span>
-        </a>
+        {% side_item "Enter results" "✎" "soccer:results_entry" tournament.slug %}
       {% endif %}
       {% if nav_my_matches_url %}
-        <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
-          <span class="icon">◷</span><span>My schedule</span>
-        </a>
+        {% side_item "My schedule" "◷" url=nav_my_matches_url key="my_matches" %}
       {% endif %}
       {% if nav_my_reviews_url %}
-        <a class="side-item{% if nav_section_key == 'my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
-          <span class="icon">✓</span><span>My reviews</span>
-        </a>
+        {% side_item "My reviews" "✓" url=nav_my_reviews_url key="my_reviews" %}
       {% endif %}
       {% if nav_my_inspections_url %}
         <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}" data-pin-key="my-inspections">
@@ -54,36 +38,24 @@
         </a>
       {% endif %}
       {% if nav_my_interviews_url %}
-        <a class="side-item{% if nav_section_key == 'my_interviews' %} active{% endif %}" href="{{ nav_my_interviews_url }}">
-          <span class="icon">✎</span><span>My interviews</span>
-        </a>
+        {% side_item "My interviews" "✎" url=nav_my_interviews_url key="my_interviews" %}
       {% endif %}
       {% if nav_my_application_url %}
-        <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
-          <span class="icon">☺</span><span>Your application</span>
-        </a>
-        <a class="side-item{% if view_name == 'tournament:volunteer_checklist' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">
-          <span class="icon">☑</span><span>Your checklist</span>
-        </a>
+        {% side_item "Your application" "☺" url=nav_my_application_url key="volunteer_form" %}
+        {% side_item "Your checklist" "☑" "tournament:volunteer_checklist" tournament.slug key="tournament:volunteer_checklist tournament:volunteer_ask" %}
       {% endif %}
       {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
-        <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
-          <span class="icon">📡</span><span>Modules</span>
-        </a>
+        {% side_item "Modules" "📡" "soccer:modules" tournament.slug key="modules" %}
       {% endif %}
       {% if "schedule.view" in nav_caps %}
-        <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
-          <span class="icon">▤</span><span>Calendar</span>
-        </a>
+        {% side_item "Calendar" "▤" "tournament:calendar" tournament.slug key="calendar" %}
       {% endif %}
       {% if "mail.send" in nav_caps %}
         <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
           <div class="side-fold-head">
             <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
                     aria-label="Messages: show or hide its pages"></button>
-            <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
-              <span class="icon">&#9993;</span><span>Messages</span>
-            </a>
+            {% side_item "Messages" "&#9993;" "tournament:mail_outgoing" tournament.slug key="mail" %}
           </div>
           <div class="side-mail-group side-fold-body" id="side-mail-group">
             <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
@@ -176,9 +148,7 @@
         </form>
       {% endif %}
       {% if "tournament.settings" in nav_caps %}
-        <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
-          <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
-        </a>
+        {% side_item "Settings" "&#9881;&#xFE0E;" "tournament:edit" tournament.slug key="settings" %}
       {% endif %}
       {% if nav_is_staff and not nav_low_role %}
       <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
@@ -191,14 +161,10 @@
       {% endif %}
 
       {% if "schedule.view" in nav_caps %}
-      <a class="side-item{% if nav_section_key == 'fields' %} active{% endif %}" href="{% url 'tournament:locations' slug=tournament.slug %}">
-        <span class="icon">▦</span><span>Fields &amp; rooms</span>
-      </a>
+      {% side_item "Fields &amp; rooms" "▦" "tournament:locations" tournament.slug key="fields" %}
       {% endif %}
       {% if "screens.manage" in nav_caps %}
-        <a class="side-item{% if nav_section_key == 'displays' %} active{% endif %}" href="{% url 'tournament:screens' slug=tournament.slug %}">
-          <span class="icon">▭</span><span>Displays</span>
-        </a>
+        {% side_item "Displays" "▭" "tournament:screens" tournament.slug key="displays" %}
       {% endif %}
 
       {% endif %}
@@ -221,23 +187,13 @@
         </div>
       {% endif %}
       {% if "tournament.activity.view" in nav_caps %}
-        <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
-          <span class="icon">☰</span><span>Activity</span>
-        </a>
+        {% side_item "Activity" "☰" "tournament:activity" tournament.slug key="activity" %}
       {% endif %}
       {% if nav_is_host %}
-        <a class="side-item{% if nav_section_key == 'documents' %} active{% endif %}" href="{% url 'documents:hub' slug=tournament.slug %}">
-          <span class="icon">▤</span><span>Documents</span>
-        </a>
-        <a class="side-item{% if nav_section_key == 'cabinet' %} active{% endif %}" href="{% url 'cabinet:browse' slug=tournament.slug %}">
-          <span class="icon">▥</span><span>Cabinet</span>
-        </a>
-        <a class="side-item{% if nav_section_key == 'inspection' %} active{% endif %}" href="{% url 'inspection:hub' slug=tournament.slug %}">
-          <span class="icon">▢</span><span>Inspection</span>
-        </a>
-        <a class="side-item{% if nav_section_key == 'interviews' %} active{% endif %}" href="{% url 'interviews:hub' slug=tournament.slug %}">
-          <span class="icon">✎</span><span>Interviews</span>
-        </a>
+        {% side_item "Documents" "▤" "documents:hub" tournament.slug key="documents" %}
+        {% side_item "Cabinet" "▥" "cabinet:browse" tournament.slug key="cabinet" %}
+        {% side_item "Inspection" "▢" "inspection:hub" tournament.slug key="inspection" %}
+        {% side_item "Interviews" "✎" "interviews:hub" tournament.slug key="interviews" %}
       {% endif %}
     </div>
   </div>
@@ -261,30 +217,14 @@
 {% if not tournament and request.user.is_superuser %}
   <div class="side-sep"></div>
   <div class="side-section">Settings</div>
-  <a class="side-item{% if view_name == 'documents:types' or view_name == 'documents:type_edit' %} active{% endif %}" href="{% url 'documents:types' %}">
-    <span class="icon">▤</span><span>Document templates</span>
-  </a>
-  <a class="side-item{% if view_name == 'inspection:library' or view_name == 'inspection:library_edit' %} active{% endif %}" href="{% url 'inspection:library' %}">
-    <span class="icon">✓</span><span>Checklist templates</span>
-  </a>
-  <a class="side-item{% if view_name == 'interviews:library' or view_name == 'interviews:library_edit' %} active{% endif %}" href="{% url 'interviews:library' %}">
-    <span class="icon">🎤</span><span>Interview templates</span>
-  </a>
-  <a class="side-item{% if view_name == 'documents:scoring_library' or view_name == 'documents:scoring_library_edit' %} active{% endif %}" href="{% url 'documents:scoring_library' %}">
-    <span class="icon">∑</span><span>Scoring graphs</span>
-  </a>
-  <a class="side-item{% if view_name == 'rescue_rules:library' or view_name == 'rescue_rules:library_edit' %} active{% endif %}" href="{% url 'rescue_rules:library' %}">
-    <span class="icon">△</span><span>Rescue rule sets</span>
-  </a>
-  <a class="side-item{% if view_name == 'rescue_tiles:library' or view_name == 'rescue_tiles:library_edit' or view_name == 'rescue_tiles:library_new' %} active{% endif %}" href="{% url 'rescue_tiles:library' %}">
-    <span class="icon">▦</span><span>Line tiles</span>
-  </a>
-  <a class="side-item{% if view_name == 'rescue_elements:library' or view_name == 'rescue_elements:library_edit' or view_name == 'rescue_elements:library_new' %} active{% endif %}" href="{% url 'rescue_elements:library' %}">
-    <span class="icon">◆</span><span>Element types</span>
-  </a>
-  <a class="side-item{% if view_name == 'core:checkin_points' %} active{% endif %}" href="{% url 'core:checkin_points' %}">
-    <span class="icon">☑</span><span>Check-in points</span>
-  </a>
+  {% side_item "Document templates" "▤" "documents:types" key="documents:types documents:type_edit" %}
+  {% side_item "Checklist templates" "✓" "inspection:library" key="inspection:library inspection:library_edit" %}
+  {% side_item "Interview templates" "🎤" "interviews:library" key="interviews:library interviews:library_edit" %}
+  {% side_item "Scoring graphs" "∑" "documents:scoring_library" key="documents:scoring_library documents:scoring_library_edit" %}
+  {% side_item "Rescue rule sets" "△" "rescue_rules:library" key="rescue_rules:library rescue_rules:library_edit" %}
+  {% side_item "Line tiles" "▦" "rescue_tiles:library" key="rescue_tiles:library rescue_tiles:library_edit rescue_tiles:library_new" %}
+  {% side_item "Element types" "◆" "rescue_elements:library" key="rescue_elements:library rescue_elements:library_edit rescue_elements:library_new" %}
+  {% side_item "Check-in points" "☑" "core:checkin_points" %}
 {% endif %}
 {% endwith %}
 

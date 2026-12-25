@@ -305,12 +305,9 @@ def test_a_source_nobody_has_played_is_refused_and_so_is_a_selection():
 
 @pytest.mark.sweep
 @pytest.mark.django_db
-def test_a_rescue_stage_has_no_implied_source_but_a_soccer_stage_does():
+def test_a_stage_without_a_linked_source_takes_from_the_stage_before_it():
     from soccer.services.stage_source import default_source
 
-    rescue = LeagueFactory(league_type="rescue")
-    StageFactory(league=rescue, order=1)
-    assert default_source(StageFactory(league=rescue, order=2)) is None
     league = LeagueFactory()
     first = StageFactory(league=league, order=1)
     assert default_source(StageFactory(league=league, order=2)) == first

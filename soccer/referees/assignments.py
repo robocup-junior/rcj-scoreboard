@@ -57,14 +57,6 @@ class AssignmentError(Exception):
     pass
 
 
-def _lock_tournament(match):
-    """Lock the match's tournament; an archive that landed after the view's check refuses."""
-    try:
-        lock_tournament(match.stage.league.tournament_id)
-    except TournamentArchived as exc:
-        raise AssignmentError(str(exc)) from exc
-
-
 class ConflictNeedsConfirmation(AssignmentError):
     """A manual assignment hits a conflict of interest; a referee manager may confirm it."""
 
@@ -155,8 +147,8 @@ def assign_referee(
         raise AssignmentError("Cannot assign a referee to a bye match.")
     try:
         with transaction.atomic():
-            _lock_tournament(match)
-            current = Match.objects.select_for_update().get(pk=match.pk)
+            lock_tournament(match.stage.league.tournament_id)
+            current = Match.objects.get(pk=match.pk)
             _check_assignable(current, confirm_played)
             conflict = conflict_label(referee, current)
             if conflict and not confirm_conflict:
@@ -200,7 +192,7 @@ def ensure_user_assigned(match, user):
         return assign_referee(
             match, referee, role, actor=user, confirm_conflict=True, opened_in_app=True
         )
-    except AssignmentError:
+    except AssignmentError, TournamentArchived:
         return None
 
 
@@ -245,12 +237,8 @@ def assign_choices(match) -> list[dict]:
     return [{"referee": ref, "conflict": conflicts.get(ref.pk)} for ref in referees]
 
 
-def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Match]:
-    """Matches still to play where ``referee`` is assigned and a team in ``team_ids`` plays.
-
-    ``lock`` takes their rows (after the tournament lock, like ``assign_referee``), so a
-    result saved meanwhile drops the match from the list instead of losing its referee.
-    """
+def scheduled_assignments_against(referee, team_ids) -> list[Match]:
+    """Matches still to play where ``referee`` is assigned and a team in ``team_ids`` plays."""
     if referee.pk is None or not team_ids:
         return []
     matches = (
@@ -260,8 +248,6 @@ def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Matc
         .filter(Q(home_team_id__in=team_ids) | Q(away_team_id__in=team_ids))
         .order_by("scheduled_start", "code", "pk")
     )
-    if lock:
-        matches = matches.select_for_update(of=("self",))
     return list(matches)
 
 
@@ -277,17 +263,12 @@ def _of(target) -> Q:
     return Q(match__home_team__in=rows) | Q(match__away_team__in=rows)
 
 
-def conflicted_assignments(target, *, lock=False) -> dict:
+def conflicted_assignments(target) -> dict:
     """``{(match pk, referee pk): (row, match, {team id: kinds})}`` of the upcoming assignments
-    of ``target`` (:func:`_of`) that conflict now, by the stored organizations and regions.
-
-    ``lock`` takes the ``MatchReferee`` rows, after the tournament lock; the match rows are only
-    read (every writer takes the tournament lock first)."""
+    of ``target`` (:func:`_of`) that conflict now, by the stored organizations and regions."""
     rows = MatchReferee.objects.filter(
         _of(target), match__status=Match.Status.SCHEDULED, match__is_bye=False
     ).select_related("match__stage__league", "match__home_team", "match__away_team", "referee")
-    if lock:
-        rows = rows.select_for_update(of=("self",))
     rows = list(rows.order_by("match__scheduled_start", "match__code", "pk"))
     if not rows:
         return {}
@@ -326,9 +307,9 @@ class AffiliationEdit:
         self.target = target
         self._before = set(conflicted_assignments(target))
 
-    def new(self, *, lock=False) -> list:
+    def new(self) -> list:
         """The ``(row, match, {team id: kinds})`` that conflict now and did not before."""
-        now = conflicted_assignments(self.target, lock=lock)
+        now = conflicted_assignments(self.target)
         return [found for key, found in now.items() if key not in self._before]
 
     def settle(self, confirmed) -> None:
@@ -337,7 +318,7 @@ class AffiliationEdit:
         ``AffiliationNeedsConfirmation`` (a team's) or ``ImportNeedsConfirmation`` unless
         ``confirmed`` (the pks the host ticked, or :data:`ALL`) has every affected match; the
         caller's transaction then rolls the edit back."""
-        new, target = self.new(lock=True), self.target
+        new, target = self.new(), self.target
         matches = {match.pk: match for _row, match, _hit in new}
         if confirmed is not ALL and not matches.keys() <= set(confirmed):
             if isinstance(target, Referee):
@@ -437,8 +418,8 @@ def remove_referee(match, mr_pk, *, confirm_played=False) -> bool:
 
     A played match asks for the red confirmation first (``confirm_played``)."""
     with transaction.atomic():
-        _lock_tournament(match)
-        current = Match.objects.select_for_update().get(pk=match.pk)
+        lock_tournament(match.stage.league.tournament_id)
+        current = Match.objects.get(pk=match.pk)
         _check_assignable(current, confirm_played)
         deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
         if deleted:
@@ -452,8 +433,7 @@ def unassign_from(referee, match_ids) -> list[Match]:
     with transaction.atomic():
         lock_tournament(referee.tournament_id)
         rows = list(
-            MatchReferee.objects.select_for_update(of=("self",))
-            .filter(
+            MatchReferee.objects.filter(
                 referee=referee,
                 match_id__in=list(match_ids),
                 match__status=Match.Status.SCHEDULED,
@@ -477,8 +457,8 @@ def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
     tournament lock and is audit-logged.
     """
     with transaction.atomic():
-        _lock_tournament(match)
-        current = Match.objects.select_for_update().get(pk=match.pk)
+        lock_tournament(match.stage.league.tournament_id)
+        current = Match.objects.get(pk=match.pk)
         # A pin is the planner's flag, not who officiated: no confirmation, even when played.
         _check_assignable(current, confirm_played=True)
         row = MatchReferee.objects.filter(match=match, pk=mr_pk).first()
@@ -505,7 +485,7 @@ def update_conflicts(referee, *, add=(), remove=(), unassign=()) -> None:
     with transaction.atomic():
         lock_tournament(referee.tournament_id)
         add -= set(referee.conflicts.filter(team_id__in=add).values_list("team_id", flat=True))
-        matches = scheduled_assignments_against(referee, add, lock=True)
+        matches = scheduled_assignments_against(referee, add)
         if any(match.pk not in unassign for match in matches):
             raise UnassignNeedsConfirmation(referee, matches)
         for match in matches:

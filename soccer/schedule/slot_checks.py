@@ -24,11 +24,10 @@ from soccer.schedule.dependencies import feeder_breaks
 from soccer.schedule.occupancy import (
     _day_blocks,
     _grid_for,
-    _overlaps,
     _ref_eligible_for_slot,
+    blocks_at,
     lunch_overlaps,
     overlapping,
-    soft_overlaps,
     team_clash,
 )
 from soccer.schedule.timing import effective_match_duration, rest_gap, short_notice_gap
@@ -105,7 +104,7 @@ def check_slot(placement, state) -> list[Finding]:
         template = match.stage.league.tournament.schedule_template
         message = registry.sentence(TEAM_REST, who=who, minutes=template.rest_threshold_minutes)
         found.append(Finding(match, TEAM_REST, message, (sides,), who))
-    if retimed and (blocks := _named(_blocks_at(placement, state))):
+    if retimed and (blocks := _named(blocks_at(match, placement.start, state.blocks))):
         label = ", ".join(blocks)
         message = registry.sentence(BLOCKED_PERIOD, label=label)
         found.append(Finding(match, BLOCKED_PERIOD, message, blocks, label))
@@ -113,7 +112,7 @@ def check_slot(placement, state) -> list[Finding]:
         what = "; ".join(items)
         message = registry.sentence(TEAM_EVENT_OVERLAP, what=what)
         found.append(Finding(match, TEAM_EVENT_OVERLAP, message, tuple(items), what))
-    if moved and (soft := _named(soft_overlaps(match, placement.start, state))):
+    if moved and (soft := _named(blocks_at(match, placement.start, state.soft_blocks))):
         label = ", ".join(soft)
         message = registry.sentence(SOFT_BLOCK, label=label)
         found.append(Finding(match, SOFT_BLOCK, message, soft, label))
@@ -200,10 +199,10 @@ def _clashes(placement, state) -> list[tuple[str | None, str]]:
             zone=tournament.timezone,
         )
         problems.append((OUTSIDE_TOURNAMENT_DATES, message))
-    if _overlaps(start, end, state.field_occupancy.get(pitch.pk, [])):
+    if overlapping(start, end, state.field_occupancy.get(pitch.pk, [])):
         problems.append((FIELD_OVERLAP, registry.sentence(FIELD_OVERLAP)))
     for side, team_id in _sides(match):
-        if _overlaps(start, end, state.team_occupancy.get(team_id, [])):
+        if overlapping(start, end, state.team_occupancy.get(team_id, [])):
             problems.append((TEAM_OVERLAP, registry.sentence(TEAM_OVERLAP, side=side)))
     seen = set()
     # A conflicted referee already on the match was confirmed on the match page: keep them.
@@ -270,13 +269,6 @@ def _short_of_rest(placement, state) -> list[str]:
             for other in state.team_occupancy.get(team_id, [])
         )
     ]
-
-
-def _blocks_at(placement, state) -> list:
-    """The blocked periods that apply to the match's league and overlap its slot."""
-    start, end = _span(placement)
-    league_id = placement.match.stage.league_id
-    return [b for b in state.blocks if b.applies_to(league_id) and b.overlaps(start, end)]
 
 
 def _named(blocks) -> tuple[str, ...]:
@@ -362,7 +354,7 @@ def _off_grid_label(placement, state) -> str | None:
     tz = tournament_tz(league.tournament)
     local = placement.start.astimezone(tz)
     day_start = datetime.datetime.combine(local.date(), datetime.time(), tzinfo=tz)
-    grid = _grid_for(league, day_start, state, _day_blocks(league, local.date(), state))
+    grid = _grid_for(league, day_start, state, _day_blocks(league, local.date(), state.blocks))
     if grid is None or grid.snap_up(placement.start) == placement.start:
         return None
     return registry.sentence(

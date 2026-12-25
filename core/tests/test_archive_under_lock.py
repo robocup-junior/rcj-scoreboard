@@ -22,7 +22,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
+from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import token_for
 from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.people.csv_import import COLUMN_ORDER as VOLUNTEER_COLUMNS
@@ -50,7 +50,6 @@ from rescue.tests.factories import (
     RescueRoundFactory,
     RescueRunFactory,
 )
-from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -63,7 +62,6 @@ from soccer.models import (
     RefereeTeamConflict,
 )
 from soccer.referees.assignments import (
-    AssignmentError,
     assign_referee,
     remove_referee,
     update_conflicts,
@@ -72,11 +70,10 @@ from soccer.referees.csv_import import COLUMNS
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import (
     ScheduleChange,
-    ScheduleChangeError,
     change_schedule,
     resolve_match,
 )
-from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
+from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.match_writes import Propagation, propagate_result
 from soccer.tests.calendar_moves_helpers import resolve, set_importance
 from soccer.tests.factories import (
@@ -351,16 +348,14 @@ def _tournament_url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-# -- Schedule changes: ScheduleChangeError, shown by the calendar's match panel -----------
+# -- Schedule changes ---------------------------------------------------------------------
 
 
 @writer
 def schedule_automatically(w):
     match = pending_match(w.stage)
     yield w.tournament
-    response = resolve(w.client, match)
-    assert response.status_code == 400
-    assert ARCHIVED_MESSAGE in response.json()["error"]
+    _assert_locked_json(resolve(w.client, match))
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
 
@@ -392,7 +387,7 @@ def service_change_schedule(w):
     match = pending_match(stage)
     field = FieldFactory(tournament=tournament)
     yield tournament  # ``match`` still carries the live tournament the view saw
-    with pytest.raises(ScheduleChangeError, match="archived"):
+    with pytest.raises(TournamentArchived):
         change_schedule([ScheduleChange(match, 0, at(tournament, 10), field)])
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
@@ -403,7 +398,7 @@ def service_resolve_match(w):
     stage = _stage_with_open_field()
     match = pending_match(stage)
     yield stage.league.tournament
-    with pytest.raises(ScheduleChangeError, match="archived"):
+    with pytest.raises(TournamentArchived):
         resolve_match(match, version=0)
     match.refresh_from_db()
     assert (match.scheduled_start, match.version) == (None, 0)
@@ -414,8 +409,7 @@ def service_autoplace(w):
     stage = _stage_with_open_field()
     match = pending_match(stage)
     yield stage.league.tournament
-    # ValueError is the refusal autoplace's views already render.
-    with pytest.raises(ValueError, match="archived"):
+    with pytest.raises(TournamentArchived):
         autoplace_stage(stage)
     match.refresh_from_db()
     assert match.scheduled_start is None
@@ -430,8 +424,7 @@ def fixture_generation(w, name):
     }[name]
     stage, _ = make_soccer_stage(stage_type, entries=4, **config)
     yield stage.league.tournament
-    # FixtureGenerationError is the refusal the fixture and advance views already render.
-    with pytest.raises(FixtureGenerationError, match="archived"):
+    with pytest.raises(TournamentArchived):
         generate_fixtures(stage)
     assert not Match.objects.filter(stage=stage).exists()
     assert not stage.entries.filter(frozen_at__isnull=False).exists()
@@ -442,13 +435,12 @@ def service_auto_seed(w):
     stage = StageFactory()
     yield stage.league.tournament
     entries = _pks(StageEntry.objects.filter(stage=stage))
-    # AutoSeedError is what the seeding and advance views already render.
-    with pytest.raises(AutoSeedError, match="archived"):
+    with pytest.raises(TournamentArchived):
         auto_seed_from_source(stage)
     assert _pks(StageEntry.objects.filter(stage=stage)) == entries
 
 
-# -- Referee assignments: AssignmentError, flashed on the match edit page ---------------
+# -- Referee assignments ----------------------------------------------------------------
 
 
 def _scheduled(stage):
@@ -470,9 +462,8 @@ def referee_assign_view(w):
     response = w.client.post(
         _referee_url("match_referee_assign", scheduled),
         {"referee": referee.pk, "role": "main"},
-        follow=True,
     )
-    assert ARCHIVED_MESSAGE in [m.message for m in response.context["messages"]]
+    _assert_locked_page(response)
     assert _pks(MatchReferee.objects) == before
     assert Match.objects.get(pk=scheduled.pk).version == scheduled.version
 
@@ -485,9 +476,9 @@ def service_assign_and_remove_referee(w):
     referee = RefereeFactory(tournament=tournament)
     assigned = MatchRefereeFactory(match=scheduled, referee=RefereeFactory(tournament=tournament))
     yield tournament
-    with pytest.raises(AssignmentError, match="archived"):
+    with pytest.raises(TournamentArchived):
         assign_referee(scheduled, referee)
-    with pytest.raises(AssignmentError, match="archived"):
+    with pytest.raises(TournamentArchived):
         remove_referee(scheduled, assigned.pk)
     assert _pks(MatchReferee.objects.filter(match=scheduled)) == [assigned.pk]
 
@@ -506,7 +497,7 @@ def service_update_conflicts(w):
     assert not RefereeTeamConflict.objects.filter(referee=referee).exists()
 
 
-# -- Stage entries: ``lock_stage_for_write`` takes the tournament lock before the stage ---
+# -- Stage entries ------------------------------------------------------------------------
 
 
 def _stage_url(name, stage, **extra):
@@ -968,7 +959,6 @@ def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
 def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
     host_client, stage, dispatch_sees_live
 ):
-    # It used to reach ``TournamentArchived`` unhandled in its pre-run check: a 500.
     match = pending_match(stage)
     _archive(stage.league.tournament)
     _assert_locked_page(host_client.post(_stage_url("stage_autoplace_confirm", stage)))

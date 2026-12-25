@@ -7,6 +7,7 @@ team's or a referee's feed. Matches and runs come from the calendar's providers
 
 from __future__ import annotations
 
+from core.audience import load_columns
 from core.calendar import feed as calendar_feed
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
@@ -53,7 +54,7 @@ def _venue_events(request: ExportRequest) -> list[ExportItem]:
     (:func:`_team_visible`); the referee feed lists none."""
     if request.scope == "referee":
         return []
-    rows = TeamEvent.objects.filter(tournament=request.tournament).prefetch_related("leagues")
+    rows = TeamEvent.objects.filter(tournament=request.tournament)
     if request.scope == "team":
         rows = published_view(rows.filter(published_at__isnull=False))
     events = [e for e in rows if e.kind in VENUE_KINDS and not e.is_cancelled]
@@ -62,6 +63,7 @@ def _venue_events(request: ExportRequest) -> list[ExportItem]:
     if request.scope != "event":
         league_id = request.team.league_id if request.scope == "team" else request.leagues[0].pk
         leagues = list(request.tournament.leagues.all())
+        load_columns(events)
         scopes = [(e, scope_league_ids(e, leagues)) for e in events]
         events = [e for e, ids in scopes if ids is None or league_id in ids]
     return [

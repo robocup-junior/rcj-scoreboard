@@ -39,7 +39,8 @@ from core.people.role_tokens import (
     group_options,
     guarded_tokens,
 )
-from core.people.service import account_for_email, may_edit_roles, review_drop_warning, set_account
+from core.people.service import account_for_email, review_drop_warning, set_account
+from core.scopes import staff_snapshot
 from core.web.widgets import PickList, PickOne
 from documents.review_offers import (
     ReviewCountsMixin,
@@ -170,7 +171,7 @@ class PersonForm(
         # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
         # committee adding a person) offers only the roles it may give, never sees the notes,
         # and adds the person to its ``sport``.
-        self.organizer = actor is None or may_edit_roles(actor, tournament)
+        self.organizer = actor is None or staff_snapshot(actor, tournament).everything
         self.sport = "" if self.organizer else sport
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: the form reads each option's role by its token.

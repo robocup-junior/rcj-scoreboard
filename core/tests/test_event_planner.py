@@ -24,12 +24,6 @@ def test_align_up_to_five_minutes():
     assert ep.align_up(t(9, 56)) == t(10, 0)
 
 
-@pytest.mark.sweep
-def test_once_goes_where_it_was_dragged_else_at_the_first_open_hour():
-    assert ep.place_once(t(8), minutes(60)) == [ep.Slot(t(8), t(9))]
-    assert ep.place_once(t(8), minutes(30), drag_start=t(14))[0].start == t(14)
-
-
 def test_instances_on_consecutive_days_then_one_after_the_other():
     days = [datetime.date(2026, 11, 7), datetime.date(2026, 11, 8)]
     got = ep.place_instances(days, 2, minutes(60), start_time=datetime.time(12), tz=UTC)

@@ -20,7 +20,7 @@ from soccer.fixtures.common import (
 from soccer.fixtures.edits import EditReview, FixtureEdits, commit_review, review
 from soccer.fixtures.proposal import FixtureProposal, Generated, load_roster
 from soccer.fixtures.round_robin import plan_round_robin
-from soccer.fixtures.single_elim import lock_planned_rows, propose_single_elim
+from soccer.fixtures.single_elim import assert_only_planned_rows, propose_single_elim
 from soccer.fixtures.swiss import finish_round, plan_swiss_round
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 class Format(NamedTuple):
     plan: Callable[..., FixtureProposal]
-    #: Refuses a stage whose matches the plan does not expect, locking the ones it fills.
+    #: Refuses a stage whose matches the plan does not expect.
     check_existing: Callable = lambda stage: None
     finish: Callable = lambda proposal, round_: None
 
@@ -38,7 +38,7 @@ FORMATS = {
     STAGE_TYPE_ROUND_ROBIN: Format(plan_round_robin, assert_no_existing_matches),
     # Round by round: the planner itself refuses a round that cannot follow.
     STAGE_TYPE_SWISS: Format(plan_swiss_round, finish=finish_round),
-    STAGE_TYPE_SINGLE_ELIM: Format(propose_single_elim, lock_planned_rows),
+    STAGE_TYPE_SINGLE_ELIM: Format(propose_single_elim, assert_only_planned_rows),
 }
 
 
@@ -81,8 +81,7 @@ def generate_fixtures(
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, stage.stage_type)
         check_existing(stage)
-        # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
-        result = review(stage, config, plan, load_roster(stage, for_update=True), edits)
+        result = review(stage, config, plan, load_roster(stage), edits)
         written = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
         finish(result.proposal, written.round)
     logger.info(

@@ -1,4 +1,4 @@
-{% load tz %}
+{% load tz ui %}
 {% comment %}
   The committee's review of a result comment (inspection.team_notes.NoteReviewMixin).
   Context: occasion (the match or run), words, comment_title, cancel_url and marked_label
@@ -16,8 +16,7 @@
   </div>
   <h2 class="h4">Your unsaved decisions</h2>
   {% for draft in drafts %}
-    <section class="panel mb-3">
-      <div class="panel-head"><h3 class="panel-title">{{ draft.team }}</h3></div>
+    {% card title=draft.team heading=3 flush=True %}
       <div class="panel-body text-break">
         {% if draft.decision == "none" %}{{ words.nothing }}
         {% elif draft.decision == "note" %}{{ words.note }}
@@ -26,13 +25,12 @@
         {% if draft.note %}<p>{{ draft.note|linebreaksbr }}</p>{% endif %}
         {% if draft.saved.note %}<p>Last saved note: {{ draft.saved.note|linebreaksbr }}</p>{% endif %}
       </div>
-    </section>
+    {% endcard %}
   {% endfor %}
 {% else %}
-<section class="panel mb-3">
-  <div class="panel-head"><h2 class="panel-title">{{ comment_title }}</h2></div>
+{% card title=comment_title heading=2 flush=True %}
   <div class="panel-body text-break">{{ occasion.comment|linebreaksbr }}</div>
-</section>
+{% endcard %}
 <h2 class="h4">Review each team</h2>
 <p>{{ words.readers|capfirst }} see your note before every {{ words.noun }} until you change it or select “{{ words.nothing }}”.</p>
 {% if inspection_setup %}

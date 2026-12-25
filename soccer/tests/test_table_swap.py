@@ -5,6 +5,7 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 
+from core.archive import TournamentArchived
 from core.tests.factories import FieldFactory, make_event_block
 from soccer.models import FieldAvailability, Match
 from soccer.schedule.table_swap import (
@@ -236,7 +237,7 @@ def _an_archived_tournament_refuses(tournament, stage, tables):
     match = _on(stage, broken, 10)
     tournament.is_archived = True
     tournament.save()
-    with pytest.raises(TableSwapError):
+    with pytest.raises(TournamentArchived):
         _swap(tournament, broken, spare, apply=True)
     match.refresh_from_db()
     assert match.field == broken

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz ui %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -17,18 +17,7 @@
 {% if not tournament.is_archived %}
 {% include "documents/_conflict_dialog.html" %}
 {% endif %}
-{% if review.submitted_at %}
-  <div class="alert" data-submitted>
-    You submitted this score on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted score can no longer be changed.
-    {% if not tournament.is_archived %}
-      {% if review.reopen_requested_at %}
-        <span class="pill warn">Reopen requested</span> The organizers were told.
-      {% else %}
-        {% post_button "Need a change? Ask an organizer to reopen it" url=ask_reopen_url css="btn btn-sm" %}
-      {% endif %}
-    {% endif %}
-  </div>
-{% endif %}
+{% if review.submitted_at %}{% include "documents/_review_submitted.html" with what="score" %}{% endif %}
 {% include "documents/_review_scores.html" with empty_text="This interview has no rubric yet." submit_title="Submit this interview score?" no_longer_text="Not saved: you can no longer interview this team (reload)" %}
 {% include "documents/_review_bar.html" %}
 <script src="{% static 'js/autosave.js' %}"></script>

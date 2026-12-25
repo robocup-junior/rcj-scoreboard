@@ -151,3 +151,40 @@ def test_post_button_route_danger_and_what_the_button_sends():
 def test_post_button_refuses_arguments_it_cannot_follow(arguments):
     with pytest.raises(TemplateSyntaxError):
         render("{% post_button " + arguments + " %}")
+
+
+def test_table_columns_attributes_and_escaping():
+    html = render(
+        '{% table end:"Points" hidden:"Actions" text:name label="Teams of {{ name }}" css="stack"'
+        ' sortable="t-1" %}<tr></tr>{% endtable %}',
+        name="<b>",
+    )
+    assert html == (
+        '<div class="table-wrap"><table data-sortable class="table table-sm stack" id="t-1"'
+        ' aria-label="Teams of &lt;b&gt;"><thead><tr><th scope="col" class="text-end">Points</th>'
+        '<th scope="col"><span class="visually-hidden">Actions</span></th>'
+        '<th scope="col" data-sort-type="text">&lt;b&gt;</th></tr></thead>'
+        "<tbody><tr></tr></tbody></table></div>"
+    )
+
+
+def test_table_without_rows_shows_its_empty_text():
+    source = (
+        '{% table "Team" empty="No teams yet." wrap="" %}'
+        "{% for row in rows %}<tr></tr>{% endfor %}{% endtable %}"
+    )
+    assert render(source, rows=[]) == '<div class="panel-empty">No teams yet.</div>'
+    assert render(source, rows=[1]).startswith('<table class="table table-sm">')
+    with pytest.raises(TemplateSyntaxError):
+        render('{% table "Team" colour="red" %}{% endtable %}')
+
+
+def test_crumbs_link_every_label_but_the_page():
+    html = render('{% crumbs "Runs" url "Run {{ n }}" %}', url="/r/?a=1&b=2", n="<1>")
+    assert html == (
+        '<span class="sep">/</span><a href="/r/?a=1&amp;b=2">Runs</a>'
+        '<span class="sep">/</span><span class="cur">Run &lt;1&gt;</span>'
+    )
+    assert render("{% crumbs page_crumb %}") == ""
+    with pytest.raises(TemplateSyntaxError):
+        render('{% crumbs "Runs" url %}')

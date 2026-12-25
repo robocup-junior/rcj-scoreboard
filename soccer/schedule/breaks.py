@@ -16,6 +16,8 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 
+from core.calendar.availability import merge
+
 Interval = tuple[datetime.datetime, datetime.datetime]
 
 
@@ -30,22 +32,12 @@ class Lunch:
         return self.level == 1
 
 
-def _merged(busy: list[Interval]) -> list[Interval]:
-    merged: list[Interval] = []
-    for start, end in sorted(busy):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return merged
-
-
 def free_gaps(busy: list[Interval], within: Interval) -> list[Interval]:
     """The free intervals of ``within`` (clipped busy time removed), in time order."""
     lo, hi = within
     gaps = []
     cursor = lo
-    for start, end in _merged([(max(s, lo), min(e, hi)) for s, e in busy if e > lo and s < hi]):
+    for start, end in merge([(max(s, lo), min(e, hi)) for s, e in busy if e > lo and s < hi]):
         if start > cursor:
             gaps.append((cursor, start))
         cursor = max(cursor, end)
@@ -79,7 +71,7 @@ def assess(busy: list[Interval], window: Interval, slot: datetime.timedelta) -> 
     if has_lunch(busy, window, slot):
         gap = next(g for g in free_gaps(busy, window) if g[1] - g[0] >= slot)
         return Lunch(1, gap)
-    merged = _merged(busy)
+    merged = merge(busy)
     if merged:
         day = (merged[0][0], merged[-1][1])
         middle = day[0] + (day[1] - day[0]) / 2

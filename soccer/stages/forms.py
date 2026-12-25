@@ -10,8 +10,6 @@ from core.web.widgets import PickOne, team_league_group
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     KNOCKOUT_BRACKET,
-    KNOCKOUT_FINAL_THIRD,
-    KNOCKOUT_SINGLE_ROUND,
     MAX_RR_LEGS,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -220,14 +218,9 @@ class StageForm(ModelForm):
         elif field == "swiss_rounds":
             self._check_swiss_rounds_feasible(cleaned[field])
         elif field == "se_bracket_size":
-            knockout_format, size = parse_knockout_choice(
+            cleaned |= parse_knockout_choice(
                 cleaned[field], third_place_match=cleaned.get("third_place_match")
             )
-            cleaned["knockout_format"], cleaned[field] = knockout_format, size
-            if knockout_format == KNOCKOUT_FINAL_THIRD:
-                cleaned["third_place_match"] = True  # the format is a final plus a third place
-            elif knockout_format == KNOCKOUT_SINGLE_ROUND:
-                cleaned["third_place_match"] = False  # one round, nothing else
         return cleaned
 
     def _check_swiss_rounds_feasible(self, swiss_rounds):
@@ -332,7 +325,7 @@ class StageEntryBulkForm(TokenFormMixin, forms.ModelForm):
 
     Its token holds a digest per field as the page showed it, so the view can tell "the host
     changed this" (the posted value lost that digest) from "someone else changed it meanwhile"
-    (the stored value lost it). The view checks the edited fields under the stage lock
+    (the stored value lost it). The view checks the edited fields under the tournament lock
     (``stale_fields``): a row nobody edited on this page never blocks the others.
     """
 

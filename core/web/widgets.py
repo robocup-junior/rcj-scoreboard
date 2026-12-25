@@ -88,7 +88,7 @@ class PickList(forms.CheckboxSelectMultiple):
     ``select_all``   a "Select all" tick above the list that ticks or unticks every
                      row the search shows (one ``picklist:change``). Added by the script, so it
                      does not exist without it and is never posted.
-    ``label``        the accessible name of the field and its panel without ``popover`` (blank: the
+    ``label``        the accessible name of the field and its panel (blank: ``popover``, else the
                      .form-label just before the list, else the fieldset legend).
     """
 
@@ -136,7 +136,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.empty = empty or ("all" if popover else "None")
         self.submit = submit
         self.always_search = always_search
-        self.label = label
+        self.label = label or popover
         self.select_all = select_all and not self.single
 
     def __deepcopy__(self, memo):

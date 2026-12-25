@@ -168,15 +168,6 @@ UNLINKED: dict[str, str] = {
     ),
 }
 
-# (route name, sport) -> why that sport's variant of an otherwise linked page has no link.
-UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
-    ("tournament:stage_unfreeze", RESCUE): (
-        "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
-        "is nothing to unlock"
-    ),
-}
-
-
 # Callers below the committee with a staff role: the Dashboard's "Your tasks here" panel.
 _BELOW_COMMITTEE_STAFF = tuple(
     f"{caller}-{world}"
@@ -278,6 +269,7 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:referee_detail": _TASKS_LINE_REMOVED,
     "tournament:referee_matches": _TASKS_LINE_REMOVED,
     "rescue:stage": _STAGE_PAGES_UNLINKED,
+    "tournament:entry_list": _STAGE_PAGES_UNLINKED,
     "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
     "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
     "tournament:referee_list": (
@@ -399,109 +391,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
         " tournament shows only to the organizers (DBONLY #7)",
-    ),
-    "tournament:entry_create": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links (Rescue stages are on the backlog, DW7-L43)",
-    ),
-    "tournament:entry_delete": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
-    ),
-    "tournament:entry_list": (
-        (
-            "assigned_referee-private",
-            "assigned_referee-public",
-            "host-private",
-            "host-public",
-            "referee-private",
-            "referee-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "rescue.judge-private",
-            "rescue.judge-public",
-            "rescue.reviewer-private",
-            "rescue.reviewer-public",
-            "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
-            "rescue.inspector-private",
-            "rescue.inspector-public",
-            "soccer.inspector-private",
-            "soccer.inspector-public",
-            "rescue.interviewer-private",
-            "rescue.interviewer-public",
-            "soccer.interviewer-private",
-            "soccer.interviewer-public",
-            "soccer.reviewer-private",
-            "soccer.reviewer-public",
-            "superuser-private",
-            "superuser-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
-            "onstage.judge-private",
-            "onstage.judge-public",
-            "onstage.reviewer-private",
-            "onstage.reviewer-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "the League page lists a Fixtures/Teams button for Soccer stages only; a Rescue stage's team list has no link",
-    ),
-    "tournament:entry_populate_from_source": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
-    ),
-    "tournament:entry_withdraw": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_withdraw",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
     ),
     "tournament:person_edit": (
         (
@@ -806,7 +695,6 @@ def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, sett
 
     missing = {key: label for key, label in wanted.items() if key not in linked}
     missing = {k: v for k, v in missing.items() if k[0] not in UNLINKED}
-    missing = {k: v for k, v in missing.items() if k not in UNLINKED_FOR_SPORT}
     missing = {
         k: v
         for k, v in missing.items()

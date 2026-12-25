@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.activity.audit import audit_context, log_created
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.models import Stage, StageEntry, Team
 from core.setup import wizard
 from soccer.fixtures.common import actor_context
@@ -556,19 +556,12 @@ def auto_seed_from_source(
     ``discard_planned_rounds`` is off (the wizard's Teams step: they go when it generates).
     """
     with transaction.atomic(), actor_context(actor):
-        # The tournament row first, as every writer that locks it does; an archive that
-        # committed after the view's check refuses.
-        try:
-            lock_tournament(target_stage.league.tournament_id)
-        except TournamentArchived as exc:
-            raise AutoSeedError(str(exc)) from exc
-        target = Stage.objects.select_for_update().get(pk=target_stage.pk)
+        lock_tournament(target_stage.league.tournament_id)
+        target = Stage.objects.get(pk=target_stage.pk)
         config = getattr(target, "soccer_config", None)
         source = config and config.seed_source_stage
         if source is not None:
-            # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
-            source = Stage.objects.select_for_update().get(pk=source.pk)
-            _lock_standings(source)
+            source = Stage.objects.get(pk=source.pk)
         if refusal := gate(target, source):
             raise AutoSeedError(refusal.message)
         if discard_planned_rounds:
@@ -605,13 +598,6 @@ def _slot_in(resolved, kept_team_ids):
         if row.team.pk not in kept:
             slotted.insert(min(position, len(slotted)), row)
     return slotted
-
-
-def _lock_standings(source):
-    """Lock the rows the standings are computed from: entries, matches and (pk-ordered) teams."""
-    team_ids = [entry.team_id for entry in source.entries.select_for_update()]
-    list(Match.objects.select_for_update().filter(stage=source))
-    list(Team.objects.select_for_update().filter(pk__in=team_ids).order_by("pk"))
 
 
 def _replace_target_entries(target, teams):

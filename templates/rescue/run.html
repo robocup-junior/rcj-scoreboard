@@ -1,11 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz %}
+{% load static tz ui %}
 {% block title %}Run {{ run.reference }}{% if run.team %} · {{ run.team.name }}{% endif %} · {{ league.abbrev }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>
-  <span class="sep">/</span>
-  <span class="cur">Run {{ run.reference }}</span>
+  {% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as runs_url %}
+  {% crumbs "Runs" runs_url "Run {{ run.reference }}" %}
 {% endblock %}
 {% block tournament_heading %}<span class="run-kicker">{{ league.abbrev }} · {{ stage.name }}{% if run.round %} · Round {{ run.round.name }}{% endif %}</span>{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %} <span class="pill big {{ status_pill }} item-state">{{ run.get_status_display }}</span>{% if rescored %} <span class="pill big warn item-state" title="{{ rescored.reason }}">Re-scored after signing</span>{% endif %}{% endblock %}
 

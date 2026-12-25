@@ -5,40 +5,32 @@ New soccer stages are made on the Stages step (``soccer.views.stage_series``).""
 from functools import cached_property
 
 from django.contrib import messages
-from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import UpdateView
 
 from core.activity.audit import log_created
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import locks_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     SoccerStageMixin,
     StageScopedMixin,
-    archived_response,
 )
 from core.models import League, Stage, StageEntry
 from core.roles import Cap
 from core.views.league import format_suggestion_inputs
 from core.views.ordering import ReorderMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin
-from core.web.nav import NextUrlMixin
+from core.web.nav import NextUrlMixin, league_url
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SWISS, SoccerStageConfig
 from soccer.stages.format_suggestions import suggest_formats
 from soccer.stages.forms import StageForm
 from soccer.stages.intake import places_label
 from soccer.stages.series import create_suggested
-
-
-def _league_url(view) -> str:
-    kwargs = {"slug": view.tournament.slug, "abbrev": view.league.abbrev}
-    return reverse("tournament:league_detail", kwargs=kwargs)
 
 
 class StageUpdateView(
@@ -101,7 +93,7 @@ class StageUpdateView(
             )
 
     def get_success_url(self):
-        return self.get_next_url() or _league_url(self)
+        return self.get_next_url() or league_url(self.league, "tournament:league_detail")
 
 
 class StageDeleteView(
@@ -130,7 +122,7 @@ class StageDeleteView(
         return warning
 
     def check_deletable(self):
-        # Runs under the stage row lock, so an entry cannot be added between
+        # Runs under the tournament lock, so an entry cannot be added between
         # this check and the cascade.
         stage = self.object
         # Soccer stores no stage status: "has been played" is read from the matches.
@@ -151,7 +143,7 @@ class StageDeleteView(
         return None
 
     def get_success_url(self):
-        return _league_url(self)
+        return league_url(self.league, "tournament:league_detail")
 
 
 class StageReorderView(CapabilityRequiredMixin, LeagueScopedMixin, ReorderMixin, View):
@@ -204,38 +196,32 @@ class StageApplySuggestionView(CapabilityRequiredMixin, LeagueScopedMixin, View)
             raise Http404
         return league
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
-        with transaction.atomic():
-            # Serialises with stage create / reorder, which lock the league too.
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            League.objects.select_for_update().filter(pk=self.league.pk).get()
-            if self.league.stages.exists():
-                messages.error(
-                    request,
-                    "This league already has stages; suggested formats only apply to a "
-                    "league without any.",
-                )
-                return redirect(_league_url(self))
-            key = request.POST.get("key", "")
-            inputs = format_suggestion_inputs(self.league)
-            suggestion = next((s for s in suggest_formats(**inputs) if s.key == key), None)
-            if suggestion is None:
-                messages.error(
-                    request,
-                    "That format is no longer suggested for this league (its teams or "
-                    "fields changed). Pick one of the current suggestions.",
-                )
-                return redirect(_league_url(self))
-            stages = create_suggested(self.league, suggestion)
-            entries = StageEntry.objects.bulk_create(
-                StageEntry(stage=stages[0], team=team) for team in self.league.teams.all()
+        if self.league.stages.exists():
+            messages.error(
+                request,
+                "This league already has stages; suggested formats only apply to a "
+                "league without any.",
             )
-            log_created(entries, actor=request.user)
+            return redirect(league_url(self.league, "tournament:league_detail"))
+        key = request.POST.get("key", "")
+        inputs = format_suggestion_inputs(self.league)
+        suggestion = next((s for s in suggest_formats(**inputs) if s.key == key), None)
+        if suggestion is None:
+            messages.error(
+                request,
+                "That format is no longer suggested for this league (its teams or "
+                "fields changed). Pick one of the current suggestions.",
+            )
+            return redirect(league_url(self.league, "tournament:league_detail"))
+        stages = create_suggested(self.league, suggestion)
+        entries = StageEntry.objects.bulk_create(
+            StageEntry(stage=stages[0], team=team) for team in self.league.teams.all()
+        )
+        log_created(entries, actor=request.user)
         messages.success(request, _applied_message(stages[0], suggestion, len(entries)))
-        return redirect(_league_url(self))
+        return redirect(league_url(self.league, "tournament:league_detail"))
 
 
 def _applied_message(first, suggestion, teams: int) -> str:

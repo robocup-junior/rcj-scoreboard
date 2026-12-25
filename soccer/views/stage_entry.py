@@ -1,15 +1,10 @@
 """StageEntry list / inline group+seed / CRUD / withdraw / unfreeze views; the reset to source is
 ``soccer.views.stage_entry_reset``.
 
-Every mutation takes the per-stage write lock (``lock_stage_for_write``); one the freeze
-forbids re-checks it under the lock, so the pre-lock freeze redirects are UX only. That lock
-takes the tournament row first and re-checks the archive on it, so an archive
-that commits after dispatch's check still answers 423 (``refusing_late_archive``).
-Lock order is always Tournament -> Stage -> StageEntry.
+Every write runs under the tournament row lock, as every writer of stages, entries and matches.
 """
 
 from django.contrib import messages
-from django.db import connection, transaction
 from django.db.models import Q
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
@@ -22,16 +17,27 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
 
-from core.archive import lock_tournament
+from core.archive import locks_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
-from core.models import Stage, StageEntry, StageRound, tournament_tz
+from core.mixins import (
+    CapabilityRequiredMixin,
+    PublicOrMemberMixin,
+    SoccerStageMixin,
+    StageScopedMixin,
+)
+from core.models import StageEntry, StageRound, tournament_tz
 from core.publish.bar import match_changes
 from core.roles import Cap
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from soccer.models import Match
 from soccer.services.stage_source import source_status
-from soccer.stages.fixtures_page import build_page, continue_checks, next_destination
+from soccer.stages.fixtures_page import (
+    build_page,
+    continue_checks,
+    next_destination,
+    stage_matches,
+)
 from soccer.stages.forms import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from soccer.stages.withdrawals import open_matches_of
 from soccer.templatetags.clash_notices import notices_html
@@ -43,22 +49,7 @@ def has_frozen_entries(stage) -> bool:
     return stage.entries.filter(frozen_at__isnull=False).exists()
 
 
-def lock_stage_for_write(stage):
-    """Row-lock the tournament, then the stage; every StageEntry writer takes them.
-
-    Raises ``core.archive.TournamentArchived`` when the locked tournament is archived.
-    Fixture generation takes the same two locks in the same order (``lock_stage``).
-    """
-    if not connection.in_atomic_block:
-        raise RuntimeError(
-            "lock_stage_for_write() must be called inside transaction.atomic(); "
-            "callers depend on the lock serialising with the subsequent write."
-        )
-    lock_tournament(stage.league.tournament_id)
-    Stage.objects.select_for_update().filter(pk=stage.pk).get()
-
-
-class EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
+class EntryPageMixin(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin):
     required_caps = Cap.LEAGUE_CONFIGURE
     pk_url_kwarg = "eid"
 
@@ -80,11 +71,8 @@ class _FixturesPageMixin:
         )
 
     def fixtures_page(self):
-        """The interactive page of a soccer stage (``soccer.stages.fixtures_page``): None for
-        anyone who may not see the schedule, and for other sports, which keep the plain lists."""
+        """The interactive page (``soccer.stages.fixtures_page``), for whoever may see the schedule."""
         stage = self.stage
-        if stage.league_app != "soccer" or Cap.SCHEDULE_VIEW not in self.staff.caps(self.league):
-            return None
         params = self.request.GET if self.request.method == "GET" else QueryDict()
         plan = build_plan(stage, params)
         calendar = app_page_context(
@@ -112,20 +100,17 @@ class _FixturesPageMixin:
         entries = list(self.stage.entries.select_related("team").order_by("group", "seed", "id"))
         ctx["entries"] = entries
         ctx["is_frozen"] = has_frozen_entries(self.stage)
-        # Without schedule.edit the panel shows the published version only: a schedule
-        # viewer never sees internal matches.
-        public = Cap.SCHEDULE_EDIT not in self.staff.caps(self.league)
-        matches, ctx["fixture_sections"] = stage_match_sections(self.stage, public=public)
-        ctx["fixture_count"] = len(matches)
-        ctx["unplaced_count"] = unplaced_count(matches)
-        ctx["rerunnable_count"] = rerunnable_count(matches)
-        if self.can_edit_inline():
-            ctx["source_status"] = source_status(self.stage)
-        ctx["fx"] = self.fixtures_page()
-        if ctx["fx"] is not None and not public:
+        if Cap.SCHEDULE_VIEW in self.staff.caps(self.league):  # the committee and the hosts
+            ctx["fx"] = self.fixtures_page()
+            ctx["rerunnable_count"] = rerunnable_count(stage_matches(self.stage))
             by_stage, _waiting = match_changes(self.tournament, [self.league.pk])
             ctx["changes_count"] = by_stage.get(self.stage.pk, 0)
+        else:  # everyone else: the published version only
+            matches, ctx["fixture_sections"] = stage_match_sections(self.stage, public=True)
+            ctx["fixture_count"] = len(matches)
+            ctx["unplaced_count"] = unplaced_count(matches)
         if self.can_edit_inline():
+            ctx["source_status"] = source_status(self.stage)
             formset = bulk_formset or self.build_bulk_formset()
             by_pk = {form.instance.pk: form for form in formset}
             for entry in entries:
@@ -138,7 +123,9 @@ class _FixturesPageMixin:
         return ctx
 
 
-class StageEntryListView(_FixturesPageMixin, PublicOrMemberMixin, StageScopedMixin, ListView):
+class StageEntryListView(
+    _FixturesPageMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, ListView
+):
     context_object_name = "entries"
 
     def get_queryset(self):
@@ -150,6 +137,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, EntryPageMixin, TemplateView)
 
     http_method_names = ["post", "options"]
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         stage = self.stage
         formset = self.build_bulk_formset(request.POST)
@@ -172,32 +160,25 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, EntryPageMixin, TemplateView)
                 ),
                 status=409,
             )
-        with transaction.atomic():
-            lock_stage_for_write(stage)
-            if has_frozen_entries(stage):
-                return self.refuse_frozen()
-            locked = {
-                e.pk: e
-                for e in self.stage.entries.select_related("team").select_for_update(of=("self",))
-            }
-            edits, conflicts = [], []
-            for form in formset:
-                fields = form.changed_fields()
-                if not fields:
-                    continue
-                row = locked.get(form.instance.pk)
-                if row is None:
-                    conflicts.append((form.instance.pk, form.instance.team.name))
-                    continue
-                if form.stale_fields(row, fields):
-                    conflicts.append((row.pk, row.team.name))
-                    continue
-                edits.append((row, form, fields))
-            if not conflicts:
-                for row, form, fields in edits:
-                    for f in fields:
-                        setattr(row, f, form.cleaned_data[f])
-                    row.save(update_fields=fields)
+        locked = {e.pk: e for e in self.stage.entries.select_related("team")}
+        edits, conflicts = [], []
+        for form in formset:
+            fields = form.changed_fields()
+            if not fields:
+                continue
+            row = locked.get(form.instance.pk)
+            if row is None:
+                conflicts.append((form.instance.pk, form.instance.team.name))
+                continue
+            if form.stale_fields(row, fields):
+                conflicts.append((row.pk, row.team.name))
+                continue
+            edits.append((row, form, fields))
+        if not conflicts:
+            for row, form, fields in edits:
+                for f in fields:
+                    setattr(row, f, form.cleaned_data[f])
+                row.save(update_fields=fields)
         if conflicts:
             return self.render_to_response(
                 self.get_context_data(
@@ -290,7 +271,9 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, EntryPageMixin, TemplateView)
         )
 
 
-class StageEntryCreateView(EntryPageMixin, FormPageMixin, UniqueRaceMixin, CreateView):
+class StageEntryCreateView(
+    TournamentLockedPostMixin, EntryPageMixin, FormPageMixin, UniqueRaceMixin, CreateView
+):
     """Adds a team to the stage, also once its team list is locked.
 
     Fixtures already generated stay as they are; a late team in a Swiss stage joins the next
@@ -311,11 +294,6 @@ class StageEntryCreateView(EntryPageMixin, FormPageMixin, UniqueRaceMixin, Creat
     def get_form_title(self):
         return f"Add team to {self.stage.name}"
 
-    def form_valid(self, form):
-        with transaction.atomic():
-            lock_stage_for_write(self.stage)
-            return super().form_valid(form)
-
 
 class StageEntryDeleteView(EntryPageMixin, ConfirmDeleteView):
     """Hard delete, pre-freeze only; once frozen the host must Withdraw instead."""
@@ -324,11 +302,6 @@ class StageEntryDeleteView(EntryPageMixin, ConfirmDeleteView):
 
     def get_queryset(self):
         return self.stage.entries.select_related("team")
-
-    def post(self, request, *args, **kwargs):
-        with transaction.atomic():
-            lock_stage_for_write(self.stage)
-            return super().post(request, *args, **kwargs)
 
     def check_deletable(self):
         if has_frozen_entries(self.stage):
@@ -384,19 +357,15 @@ class _EntryStatusView(EntryPageMixin, View):
     http_method_names = ["post", "options"]
     target_status = None
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
-        with transaction.atomic():
-            lock_stage_for_write(self.stage)
-            entry = get_object_or_404(
-                self.stage.entries.select_for_update().select_related("team"),
-                pk=kwargs["eid"],
-            )
-            if entry.status == self.target_status:
-                status_label = entry.get_status_display().lower()
-                messages.info(request, f"{entry.team.name} is already {status_label}.")
-            else:
-                entry.status = self.target_status
-                entry.save(update_fields=["status"])
+        entry = get_object_or_404(self.stage.entries.select_related("team"), pk=kwargs["eid"])
+        if entry.status == self.target_status:
+            status_label = entry.get_status_display().lower()
+            messages.info(request, f"{entry.team.name} is already {status_label}.")
+        else:
+            entry.status = self.target_status
+            entry.save(update_fields=["status"])
         return redirect(self.list_url())
 
 
@@ -506,19 +475,18 @@ class StageUnfreezeView(EntryPageMixin, View):
             },
         )
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         stage = self.stage
-        with transaction.atomic():
-            lock_stage_for_write(stage)
-            match_count = Match.objects.filter(stage=stage).count()
-            # StageRound does not cascade from Match (the FK points the other way).
-            Match.objects.filter(stage=stage).delete()
-            StageRound.objects.filter(stage=stage).delete()
-            # Per-row save, not update(), so auditlog records who unfroze what.
-            entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))
-            for entry in entries:
-                entry.frozen_at = None
-                entry.save(update_fields=["frozen_at"])
+        match_count = Match.objects.filter(stage=stage).count()
+        # StageRound does not cascade from Match (the FK points the other way).
+        Match.objects.filter(stage=stage).delete()
+        StageRound.objects.filter(stage=stage).delete()
+        # Per-row save, not update(), so auditlog records who unfroze what.
+        entries = list(stage.entries.filter(frozen_at__isnull=False))
+        for entry in entries:
+            entry.frozen_at = None
+            entry.save(update_fields=["frozen_at"])
 
         if not entries and match_count == 0:
             messages.info(request, f"{stage.name} has no matches to delete.")
@@ -535,7 +503,7 @@ class StageUnfreezeView(EntryPageMixin, View):
         return redirect(self.list_url())
 
 
-class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
+class StageContinueChecksView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
     """What Continue lists before leaving the fixtures page, as of now (``schedule.view``): the
     page asks when the host presses Continue, after any number of moves it did not reload for,
     and after each calendar write, with ``?notices=1``: then the stage's clash notices above the
@@ -545,8 +513,6 @@ class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
     http_method_names = ["get", "head", "options"]
 
     def get(self, request, *args, **kwargs):
-        if self.stage.league_app != "soccer":  # other sports keep their plain pages
-            return JsonResponse({"checks": [], "next": {"label": "", "url": ""}})
         label, url = next_destination(self.stage)
         reply = {"checks": continue_checks(self.stage), "next": {"label": label, "url": url}}
         if request.GET.get("notices"):

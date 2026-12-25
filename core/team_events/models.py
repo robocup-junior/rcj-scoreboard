@@ -509,7 +509,7 @@ class TeamEvent(models.Model):
         its scope fields). Reads the prefetch cache when there is one."""
         if self.audience:
             return bool(self.audience.get("everyone"))
-        return not (self.disciplines or self.leagues.all() or self.teams.all())
+        return effective(self).everyone
 
     def clean(self):
         super().clean()

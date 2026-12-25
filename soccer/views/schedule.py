@@ -7,6 +7,7 @@ from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
+from core.web.nav import stage_url
 from soccer.views.match_edit import MatchCapabilityMixin
 
 
@@ -19,17 +20,7 @@ def schedule_url(match):
 
 def stage_schedule_url(stage):
     """Where a stage's schedule is worked on: the calendar on its fixtures page."""
-    return (
-        reverse(
-            "tournament:entry_list",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        )
-        + "#fx-calendar"
-    )
+    return stage_url(stage, "tournament:entry_list") + "#fx-calendar"
 
 
 class MatchScheduleView(MatchCapabilityMixin, View):

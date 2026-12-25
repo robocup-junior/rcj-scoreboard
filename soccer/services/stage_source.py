@@ -7,7 +7,7 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 
 from dataclasses import dataclass
 
-from core.models import League, Stage, StageEntry, StageRound
+from core.models import Stage, StageEntry, StageRound
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.auto_seed import AutoSeedError, selection_plan, source_played_matches
 
@@ -46,13 +46,10 @@ def previous_stage(stage: Stage) -> Stage | None:
 
 
 def default_source(stage: Stage) -> Stage | None:
-    """The stage seeding ``stage``: its linked source, else the stage before it. A Rescue
-    stage has no implied source: its teams come from the league."""
+    """The stage seeding ``stage``: its linked source, else the stage before it."""
     config = getattr(stage, "soccer_config", None)
     if config is not None and config.seed_source_stage_id is not None:
         return config.seed_source_stage
-    if stage.league.league_type == League.Type.RESCUE:
-        return None
     return previous_stage(stage)
 
 

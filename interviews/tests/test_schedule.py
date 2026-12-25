@@ -9,7 +9,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.audience import Directory, people_reached
+from core.audience import Directory, effective
 from core.models import Field, Person, TeamEvent, User, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
@@ -305,7 +305,7 @@ def test_saving_and_replacing_scheduled_interviews(world):
     }
     # The seated interviewers are in the item's audience, so it is on their own calendar.
     directory = Directory(event.tournament)
-    assert {u.pk for u in w["interviewers"]} <= people_reached(event, directory).user_ids
+    assert {u.pk for u in w["interviewers"]} <= effective(event).people_reached(directory).user_ids
 
     # Scheduled interviews are left alone unless replaced.
     published = TeamEvent.objects.get(name="Interview: Team 2")

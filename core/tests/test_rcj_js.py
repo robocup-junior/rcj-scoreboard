@@ -55,6 +55,14 @@ def test_status_mapping_never_throws(status, body, kind):
     assert out["status"] == status
 
 
+def test_the_message_of_an_answer_joins_a_list_of_errors():
+    out = run_js(
+        """__script.push([400, {error: 'One.', errors: ['One.', 'Two.']}], [400, {error: 'One.', errors: {field: 'Two.'}}]);
+        return [(await rcj.api.post('/x/', {})).message, (await rcj.api.post('/x/', {})).message];"""
+    )
+    assert out == ["One. Two.", "One."]
+
+
 def test_an_answer_without_json_is_an_error_not_an_exception():
     out = run_js(
         """const seen = [];

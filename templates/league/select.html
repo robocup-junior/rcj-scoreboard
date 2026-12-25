@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% comment %}
   Catalog league picker (core.views.league.LeagueSelectView). ``rows`` are
   core.setup.league_picker.PickerRow objects; disabled rows are never posted, so they never change.
@@ -6,7 +7,7 @@
   page showed and which of them the host could untick.
 {% endcomment %}
 
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Choose leagues</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Choose leagues" %}{% endblock %}
 
 {% block tournament_content %}
 

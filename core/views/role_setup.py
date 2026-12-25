@@ -35,7 +35,7 @@ from core.people.role_edit import (
 )
 from core.people.role_rules import requirements_prefetch
 from core.people.role_tokens import merge_into_builtin, role_names
-from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, may_edit_roles, permission_role
+from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, permission_role
 from core.people.wishes import rename_role_wishes
 from core.roles import CAP_LABELS, ROLES, Cap, Sport
 from core.text import listed
@@ -59,17 +59,17 @@ class RolesTabsMixin:
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        organizer = may_edit_roles(self.request.user, self.tournament)
+        organizer = self.staff.everything
         spec = [t for t in ROLES_TABS if organizer or t[0] != "qualifications"]
         ctx["tabs"] = tab_items(self.request, spec, self.active_tab, slug=self.tournament.slug)
         return ctx
 
 
 class RoleEditGate:
-    """Creating and deleting roles: organizers only (``core.people.service.may_edit_roles``)."""
+    """Creating and deleting roles: organizers only."""
 
     def has_required_role(self) -> bool:
-        return super().has_required_role() and may_edit_roles(self.request.user, self.tournament)
+        return super().has_required_role() and self.staff.everything
 
 
 class RolesPageGate(RoleRequiredMixin):
@@ -82,8 +82,8 @@ class RolesPageGate(RoleRequiredMixin):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["organizer"] = may_edit_roles(self.request.user, self.tournament)
-        ctx["editable_role_ids"] = editable_role_ids(self.request.user, self.tournament)
+        ctx["organizer"] = self.staff.everything
+        ctx["editable_role_ids"] = editable_role_ids(self.staff, self.request.user, self.tournament)
         return ctx
 
 
@@ -123,7 +123,7 @@ class RoleRequirementsMixin:
         ctx = super().get_context_data(**kwargs)
         ctx["requirements"] = self.requirements
         ctx["read_only"] = self.tournament.is_archived
-        ctx["organizer"] = may_edit_roles(self.request.user, self.tournament)
+        ctx["organizer"] = self.staff.everything
         return ctx
 
     def save_requirements(self, roles) -> None:
@@ -239,16 +239,16 @@ class RoleUpdateView(RoleRequirementsMixin, _PeopleManagerMixin, RowEditView):
             .first()
         )
         if role is None:  # no such role: organizers get the 404, anyone else is refused
-            return may_edit_roles(self.request.user, self.tournament)
-        return may_edit_role(self.request.user, self.tournament, role)
+            return self.staff.everything
+        return may_edit_role(self.staff, self.request.user, role)
 
     @cached_property
     def edits_requirements(self) -> bool:
         """Whether the caller changes the requirements too, not only the description."""
-        return may_edit_requirements(self.request.user, self.tournament, self.object)
+        return may_edit_requirements(self.staff, self.object)
 
     def get_form_class(self):
-        if may_edit_roles(self.request.user, self.tournament):
+        if self.staff.everything:
             return VolunteerRoleForm
         return RoleRulesForm if self.edits_requirements else RoleDescriptionForm
 

@@ -44,8 +44,7 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
 
     with actor_context(actor):
         deps = list(
-            Match.objects.select_for_update(of=("self",))
-            .filter(stage__league__tournament_id=match.stage.league.tournament_id)
+            Match.objects.filter(stage__league__tournament_id=match.stage.league.tournament_id)
             .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
             .order_by("stage__order", "sequence", "id")
         )

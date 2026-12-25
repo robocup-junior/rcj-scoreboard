@@ -279,6 +279,19 @@ def legacy_audience(data: dict) -> dict:
     return data
 
 
+def scope_audience(*, disciplines=(), leagues=(), teams=(), staff_referees=(), staff_users=()):
+    """The audience of a to-be-saved calendar item for these rows; none of them is every team."""
+    from core.audience import Audience
+
+    return Audience.of_scope(
+        disciplines=disciplines,
+        leagues={league.pk: league.league_type for league in leagues},
+        teams={team.pk: team.league.league_type for team in teams},
+        referees=[referee.pk for referee in staff_referees],
+        users=[user.pk for user in staff_users],
+    )
+
+
 def as_edit_event(data: dict) -> dict:
     """An old-shape event payload as the edit screen's POST: the event is its one placed item in
     ``items_json`` (there are no Day, Start or End fields, P-C16')."""

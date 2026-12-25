@@ -4,13 +4,12 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from django.contrib import messages
-from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
-from core.web.nav import append_next, safe_next_url
+from core.web.nav import append_next, safe_next_url, stage_url
 
 OK = "ok"
 WARN = "warn"
@@ -79,14 +78,6 @@ class ActionPlan:
     @property
     def summary(self) -> list[tuple[str, object]]:
         return []
-
-
-def stage_url(stage, name: str) -> str:
-    """``reverse(name)`` for a stage-scoped route, from a bare ``stage`` (no view needed)."""
-    league = stage.league
-    return reverse(
-        name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    )
 
 
 def fix_link(stage, name: str, label: str, *, back_to: str | None = None) -> dict:

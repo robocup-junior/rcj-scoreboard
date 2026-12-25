@@ -249,7 +249,8 @@ def _blank(match: re.Match[str]) -> str:
 
 
 _TAG_QUOTED = re.compile(
-    r"""\{%\s*(include|firstof|trans|translate|blocktrans|post_button)\b(.*?)%\}""", re.S
+    r"""\{%\s*(include|firstof|trans|translate|blocktrans|post_button|table|crumbs|side_item|filter_pick|filter_input)\b(.*?)%\}""",
+    re.S,
 )
 _STR_LIT = re.compile(r"""(["'])((?:\\.|(?!\1).)*)\1""", re.S)
 
@@ -262,13 +263,15 @@ def template_texts(path: Path) -> list[tuple[int, str]]:
     def at(pos: int) -> int:
         return src.count("\n", 0, pos) + 1
 
-    # String literals handed to includes and post buttons, or printed by variables, are shown to people.
+    # String literals handed to includes and to the tags that write text, or printed by variables, are shown to people.
     for m in _TAG_QUOTED.finditer(src):
         args = m.group(2)
         if m.group(1) == "include":
             args = args.split(" with ", 1)[1] if " with " in args else ""
-        elif m.group(1) == "post_button":
-            args = re.sub(r"""(["'])\w+:\w+\1""", "", args)  # the route
+        else:  # not the route, nor the options that hold names
+            args = re.sub(
+                r"""(["'])\w+:\w+\1|\b(?:key|id|css|sortable|wrap)=(["']).*?\2""", "", args
+            )
         for lit in _STR_LIT.finditer(args):
             texts.append((at(m.start()), lit.group(2)))
     for m in re.finditer(r"\{\{(.*?)\}\}", src, re.S):

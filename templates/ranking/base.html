@@ -7,7 +7,7 @@
 {% block tournament_content %}
 {% page_tabs tabs label="Ranking" %}
 
-{% include "_saved_filter_bar.html" with controls="ranking/_controls.html" live=1 %}
+{% include "_saved_filter_bar.html" with controls="_league_filter.html" filter_id="rank-league" live=1 %}
 
 {% block ranking_content %}{% endblock %}
 

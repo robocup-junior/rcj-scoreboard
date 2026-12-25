@@ -55,8 +55,9 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
         lock_tournament(draft.tournament_id)
         matches = {
             m.pk: m
-            for m in Match.objects.select_for_update(of=("self",))
-            .filter(pk__in=wanted, stage__league__tournament_id=draft.tournament_id)
+            for m in Match.objects.filter(
+                pk__in=wanted, stage__league__tournament_id=draft.tournament_id
+            )
             .with_timing()
             .order_by("pk")
         }

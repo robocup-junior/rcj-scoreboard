@@ -21,7 +21,7 @@ from soccer.tests.scheduling_helpers import (
     slot_25,
     with_referees,
 )
-from tests.helpers import race
+from tests.helpers import race, scope_audience
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -39,10 +39,7 @@ def _save_event(tournament, team):
                 "starts_at": at(tournament, 9),
                 "ends_at": at(tournament, 9, 25),
                 "fields": [],
-                "leagues": [],
-                "teams": [team],
-                "staff_referees": [],
-                "staff_users": [],
+                "audience": scope_audience(teams=[team]),
                 "staff": "",
             },
             confirm=True,

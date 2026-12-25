@@ -1,15 +1,6 @@
 {# The reviewer filters of Documents -> Status, inside templates/_saved_filter_bar.html. #}
 {% load picklist_tags form_extras %}
-<div>{% include "_league_filter.html" with field="r_league" selected=r_selected_leagues filter_id="rev-league" %}</div>
-<div>
-  <label>Document</label>
-  {% picklist "r_document" r_item_names|with_none:"All documents" selected=r_document single=True popover="Document" label="Document" id="r-document" %}
-</div>
-<div>
-  <label>Status</label>
-  {% picklist "r_status" review_states|with_none:"All" selected=r_state single=True popover="Status" label="Status" id="r-status" %}
-</div>
-<div>
-  <label for="r-q">Volunteer</label>
-  <input class="form-control form-control-sm{% if r_q %} set{% endif %}" id="r-q" type="search" name="r_q" value="{{ r_q }}" placeholder="Search by name or email" autocomplete="off">
-</div>
+{% filter_pick "League" "r_league" league_groups selected=r_selected_leagues popover="Leagues" noun="leagues selected" id="rev-league" %}
+{% filter_pick "Document" "r_document" r_item_names|with_none:"All documents" selected=r_document single=True id="r-document" %}
+{% filter_pick "Status" "r_status" review_states|with_none:"All" selected=r_state single=True id="r-status" %}
+{% filter_input "Volunteer" "r_q" r_q id="r-q" placeholder="Search by name or email" %}

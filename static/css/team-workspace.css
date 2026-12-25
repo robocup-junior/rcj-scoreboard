@@ -47,7 +47,6 @@
 .team-task h3 { color: var(--ink); overflow-wrap: anywhere; }
 .team-task p { margin-top: 5px; font-size: 12px; }
 .team-task-action { font-size: 12px; font-weight: 600; min-width: 88px; text-align: right; flex: 0 0 95px; }
-.team-task.is-unavailable { background: var(--bg); }
 .team-editor { max-width: 1120px; }
 .team-section-heading { margin-bottom: 20px; }
 .team-section-heading p { font-size: 13px; }

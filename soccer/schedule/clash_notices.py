@@ -16,9 +16,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-from django.urls import reverse
-
 from core.models import Stage, TodoDismissal
+from core.web.nav import stage_url
 from soccer.models import Match
 from soccer.schedule import problems
 from soccer.schedule import warnings as registry
@@ -81,18 +80,7 @@ class ClashNotice:
 
     @property
     def url(self) -> str:
-        league = self.stage.league
-        return (
-            reverse(
-                "soccer:stage_rest_clashes",
-                kwargs={
-                    "slug": league.tournament.slug,
-                    "abbrev": league.abbrev,
-                    "pk": self.stage.pk,
-                },
-            )
-            + "#schedule-problems"
-        )
+        return stage_url(self.stage, "soccer:stage_rest_clashes") + "#schedule-problems"
 
 
 def clash_notices(tournament) -> list[ClashNotice]:

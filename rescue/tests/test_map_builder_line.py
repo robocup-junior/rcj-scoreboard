@@ -243,8 +243,8 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
 # --- the checks ---------------------------------------------------------------------------------
 
 
-def codes(doc, graph=None):
-    return {p.code: p for p in check_line(doc, graph)}
+def codes(doc, layout=None, graph=None):
+    return {p.code: p for p in check_line(doc, layout, graph)}
 
 
 @pytest.mark.sweep

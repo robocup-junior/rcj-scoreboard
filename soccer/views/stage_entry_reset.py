@@ -26,7 +26,7 @@ from soccer.services.stage_source import (
     source_status,
     stage_reset_diff,
 )
-from soccer.views.stage_entry import EntryPageMixin, has_frozen_entries, lock_stage_for_write
+from soccer.views.stage_entry import EntryPageMixin, has_frozen_entries
 
 TIE_TEMPLATE = "stage_entry/populate_from_source_confirm.html"
 # The salt keeps tokens signed for other purposes (e.g. password reset) from replaying here.
@@ -125,23 +125,20 @@ class StageEntryResetToSourceView(TournamentLockedPostMixin, EntryPageMixin, Vie
 
     def reset_first_stage(self):
         stage, request = self.stage, self.request
-        lock_stage_for_write(stage)
         if message := self.refusal():
             return self.refuse(message)
         new_entries = [
             StageEntry(stage=stage, team=team)
             for team in stage.league.teams.exclude(stage_entries__stage=stage)
         ]
-        # ignore_conflicts covers an entry made in the admin, which takes no lock.
+        # ignore_conflicts covers an entry made without the tournament lock (a shell, a command).
         StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
         # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
         log_created(
             stage.entries.filter(team_id__in=[e.team_id for e in new_entries]), actor=request.user
         )
         # Per-row save, not update(), so auditlog records who re-activated what.
-        withdrawn = list(
-            stage.entries.select_for_update().filter(status=StageEntry.Status.WITHDRAWN)
-        )
+        withdrawn = list(stage.entries.filter(status=StageEntry.Status.WITHDRAWN))
         for entry in withdrawn:
             entry.status = StageEntry.Status.ACTIVE
             entry.save(update_fields=["status"])
@@ -162,7 +159,6 @@ class StageEntryResetToSourceView(TournamentLockedPostMixin, EntryPageMixin, Vie
 
     def reset_from_stage(self, source):
         stage, request = self.stage, self.request
-        lock_stage_for_write(stage)
         selected = None
         if request.POST.get("selection"):
             try:

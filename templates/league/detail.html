@@ -17,10 +17,9 @@
 
 {% block tournament_content %}
 {% if public_view %}
-<div class="panel" id="league-schedule" aria-labelledby="league-schedule-title">
-  <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
-  <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
-</div>
+{% card title="Schedule" id="league-schedule" %}
+  {% include "calendar/_readonly.html" with cal=public_calendar %}
+{% endcard %}
 {% include "league/_standings_panel.html" %}
 {% endif %}
 {% if tools %}{% include "sport/_tools.html" %}{% endif %}

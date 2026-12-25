@@ -19,7 +19,7 @@ from django.db import transaction
 
 from core.audience import Audience
 from core.calendar.availability import intersect_windows
-from core.calendar.hours import DEFAULT_DAY_START, TournamentHours, store_windows, tournament_days
+from core.calendar.hours import DEFAULT_DAY_START, TournamentHours, tournament_days
 from core.ids import parse_pk
 from core.models import Field, TeamEvent, tournament_tz
 from core.roles import Sport
@@ -277,7 +277,7 @@ def cut_hours(tournament, day, at: datetime.time, *, after: bool) -> bool:
         current = hours.windows(field, day)
         clipped = intersect_windows(current, keep)
         if clipped != current:
-            store_windows(field, day, clipped)
+            hours.store(field, day, clipped)
             changed = True
     return changed
 

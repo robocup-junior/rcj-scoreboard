@@ -1,4 +1,4 @@
-"""What the round-robin, Swiss and single-elim generators share: the refusal, the stage lock."""
+"""What the round-robin, Swiss and single-elim generators share: the refusal, the locked stage."""
 
 from contextlib import nullcontext
 
@@ -8,7 +8,7 @@ from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from core.activity.audit import audit_context, log_updated, updated_changes
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.models import Stage, StageEntry
 from soccer.models import (
     _SOCCER_TYPE_FIELD,
@@ -42,22 +42,9 @@ def actor_context(actor):
 
 
 def lock_stage(stage, stage_type):
-    """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
-
-    The tournament row is locked first, as every writer that locks it does, and an
-    archive that committed after the view's check refuses. The league row is locked
-    with the stage: its abbreviation is in the codes of the matches. Lock targets are explicit
-    via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable side of an outer join.
-    """
-    try:
-        lock_tournament(stage.league.tournament_id)
-    except TournamentArchived as exc:
-        raise FixtureGenerationError(str(exc)) from exc
-    locked = (
-        Stage.objects.select_for_update(of=("self", "league"))
-        .select_related("league__tournament")
-        .get(pk=stage.pk)
-    )
+    """Lock the tournament and re-read ``stage``: ``(stage, config)``, checked to be of the type."""
+    lock_tournament(stage.league.tournament_id)
+    locked = Stage.objects.select_related("league__tournament").get(pk=stage.pk)
     if locked.stage_type != stage_type:
         raise FixtureGenerationError(
             f"Stage {locked.name!r} is not a {_TYPE_LABEL[stage_type]} stage "

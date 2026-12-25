@@ -34,12 +34,14 @@ def test_reopened_draft_send_preserves_custom_plain_text(client):
     form = opened.context["form"]
     assert form["subject"].value() == draft.subject
     assert form["html_body"].value() == draft.html_body
-    assert list(form["teams"].value()) == [team.pk]
+    audience = form["audience"].value()
+    assert f"t:{team.pk}" in audience
     # Submit exactly what the reopened editor displays, without restoring the fixture by hand.
     submitted = client.post(
         url,
         {
-            "teams": form["teams"].value(),
+            "audience": audience,
+            "teams": [team.pk],
             "subject": form["subject"].value(),
             "html_body": form["html_body"].value(),
             "plain_body": form["plain_body"].value() or "",

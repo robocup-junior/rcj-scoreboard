@@ -42,29 +42,22 @@
   <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
     {% csrf_token %}{{ times_form.token }}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <div class="table-wrap">
-      <table class="table table-sm align-middle stack">
-        <thead>
-          <tr><th scope="col">To-do</th><th scope="col">Days after</th><th scope="col">Due by</th></tr>
-        </thead>
-        <tbody>
-          {% for kind, days, by in times_form.rows %}
-            <tr data-response-time="{{ kind.key }}">
-              <td class="stack-title">{{ kind.label }}</td>
-              <td data-label="Days after">
-                <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
-                <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
-                {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-              </td>
-              <td data-label="Due by">
-                <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
-                {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% table "To-do" "Days after" "Due by" css="align-middle stack" %}
+      {% for kind, days, by in times_form.rows %}
+        <tr data-response-time="{{ kind.key }}">
+          <td class="stack-title">{{ kind.label }}</td>
+          <td data-label="Days after">
+            <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
+            <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
+            {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </td>
+          <td data-label="Due by">
+            <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
+            {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
     <button class="btn btn-sm btn-primary" type="submit">Save</button>
   </form>
 {% endcard %}
@@ -153,26 +146,19 @@
 {% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}
   {% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:past_event_create' slug=tournament.slug %}">Create past tournament</a>{% endcard_actions %}
   <p class="card-intro">Earlier tournaments a volunteer can say they worked at.</p>
-  {% if volunteer_events %}
-    <table class="table table-sm table-borderless mb-0 align-middle stack">
-      <thead><tr><th scope="col">Past tournament</th><th scope="col">Year</th><th scope="col" class="text-end">Actions</th></tr></thead>
-      <tbody>
-        {% for event in volunteer_events %}
-          <tr>
-            <td data-label="Past tournament">{{ event.name }}</td>
-            <td data-label="Year">{{ event.year }}</td>
-            <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
-              </span>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    {% card_empty "No past tournaments yet." %}
-  {% endif %}
+  {% table "Past tournament" "Year" end:"Actions" css="table-borderless mb-0 align-middle stack" empty="No past tournaments yet." wrap="" %}
+    {% for event in volunteer_events %}
+      <tr>
+        <td data-label="Past tournament">{{ event.name }}</td>
+        <td data-label="Year">{{ event.year }}</td>
+        <td class="text-end stack-actions" data-label="">
+          <span class="row-actions">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
+            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
+          </span>
+        </td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% endblock %}

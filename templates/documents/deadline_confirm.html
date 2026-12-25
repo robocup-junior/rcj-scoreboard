@@ -1,10 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Replace deadlines</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Replace deadlines" %}{% endblock %}
 
 {% block tournament_heading %}Documents{% endblock %}
 

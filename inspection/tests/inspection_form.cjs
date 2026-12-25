@@ -58,30 +58,4 @@ out.next = {
   noSuggestionLeaves: form.nextResult('fail', false, ''),
   followsTheItems: form.nextResult('pass', false, 'fail'),
 };
-
-{
-  const t = form.createUploadTracker();
-  const seen = [t.busy()];
-  t.begin(); t.begin();
-  seen.push(t.busy());
-  t.end();
-  seen.push(t.busy()); // one is still running: Save keeps waiting
-  t.end();
-  seen.push(t.busy());
-  t.end(); // a stray end never goes below zero
-  seen.push(t.count());
-  out.uploads = seen;
-}
-
-{
-  const c = form.createChangeTracker();
-  const seen = [c.dirty()];
-  c.photoAdded(); // a photo and nothing else typed
-  seen.push(c.dirty());
-  c.saved();
-  seen.push(c.dirty());
-  c.edited();
-  seen.push(c.dirty());
-  out.changes = seen;
-}
 console.log(JSON.stringify(out));

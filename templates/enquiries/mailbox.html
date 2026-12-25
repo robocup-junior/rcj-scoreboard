@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {# The enquiry mailbox of a tournament (core.enquiries.views.EnquiryMailboxView). The page names a mailbox by its address only: the server, the user name and the password are in the deployment's settings and are never shown or stored here. #}
 
 {% block title %}Enquiry mailbox · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -64,14 +65,9 @@
   </ul>
 
   <h3 class="h5 mb-2">Who sees which enquiries</h3>
-  <div class="table-wrap">
-    <table class="table table-sm align-middle">
-      <thead><tr><th scope="col">Enquiry</th><th scope="col">Who sees it</th></tr></thead>
-      <tbody>
-        {% for what, who in who_sees %}<tr><td>{{ what }}</td><td>{{ who }}</td></tr>{% endfor %}
-        <tr><td>Every enquiry</td><td>The organizers</td></tr>
-      </tbody>
-    </table>
-  </div>
+  {% table "Enquiry" "Who sees it" css="align-middle" %}
+    {% for what, who in who_sees %}<tr><td>{{ what }}</td><td>{{ who }}</td></tr>{% endfor %}
+    <tr><td>Every enquiry</td><td>The organizers</td></tr>
+  {% endtable %}
 </div>
 {% endblock %}

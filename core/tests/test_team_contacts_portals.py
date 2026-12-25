@@ -339,13 +339,14 @@ def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
         assert contact_team.contacts.get(email="new@example.test").kind == "member"
 
 
-def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, contact_team):
+def test_mail_sends_once_per_address_and_to_mentors_only(host_client, tournament, contact_team):
     second = TeamFactory(league=contact_team.league)
     shared = contact_team.contacts.get().email
     second.contacts.create(email=shared, kind="mentor")
     contact_team.contacts.create(email="member@example.test", kind="member")
     url = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
     data = {
+        "audience": [f"t:{contact_team.pk}", f"t:{second.pk}"],
         "teams": [contact_team.pk, second.pk],
         "subject": "Hello",
         "html_body": "<p>${portal_url}</p>",
@@ -360,7 +361,7 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert all(
         f"/team/{row.team_id}/" in url for row in shared_emails for url in row.click_map.values()
     )
-    data["mentors_only"] = "on"
+    data["audience__contacts"] = [f"c:{contact_team.league.league_type}:mentor"]
     data["confirm_recipients"] = 2
     host_client.post(url, data)
     assert len(mail.outbox) == 5

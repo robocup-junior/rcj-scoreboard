@@ -1,4 +1,4 @@
-{% load picklist_tags %}{% comment %}
+{% load picklist_tags ui %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
   then Invite people (only for those who may hand the join links out), the finder, calendar and
@@ -69,8 +69,7 @@
   <div class="panel-head"><div class="panel-title" id="calendar-title">Calendar</div></div>
   <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
 </div>
-<div class="panel" aria-labelledby="leagues-title">
-  <div class="panel-head"><div class="panel-title" id="leagues-title">Leagues <span class="muted">· {{ league_cards|length }}</span></div></div>
+{% card title="Leagues" count=league_cards|length id="leagues" flush=True %}
   {% if league_cards %}
     <div class="pub-league-grid">
       {% for league in league_cards %}
@@ -84,12 +83,11 @@
   {% else %}
     <div class="panel-empty">No leagues yet.</div>
   {% endif %}
-</div>
+{% endcard %}
 
 {% if public_displays %}
   {# The displays organizers made public. Picking only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). Nothing picked: form_checks.js stops the click, and the server goes back to this page. #}
-  <div class="panel" aria-labelledby="displays-title">
-    <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
+  {% card title="Displays" id="displays" flush=True %}
     <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
       <p class="text-muted mb-2">See what the TVs at the venue show: pick a display and press Show.</p>
       <div class="form-label" id="display-label">Display</div>
@@ -100,7 +98,7 @@
         </div>
       </div>
     </form>
-  </div>
+  {% endcard %}
 {% endif %}
 
 {% if volunteer_link and show_help %}

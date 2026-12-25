@@ -154,7 +154,6 @@ def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, wo
         "html_body": page.context["form"].initial["html_body"],
         "audience": Audience.from_json(rule["audience"]).to_values(),
         "handin": "any",
-        "teams_shown": "1",
         "action": "send_now",
         "review_league": world["rl"].pk,
     }

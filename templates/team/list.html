@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras team_tags %}
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
@@ -14,57 +13,7 @@
 <h2 class="h4 mb-3">Teams — {{ league.name }} <span class="small text-muted">{{ league.abbrev }}</span></h2>
 
 {% if teams %}
-  <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
-      <tr>
-        <th scope="col">Name</th>
-        <th scope="col" class="text-end">Start #</th>
-        <th scope="col" class="text-end">Seed</th>
-        {% if "teams.affiliation.view" in caps %}<th scope="col">School / region</th>{% endif %}
-        {% if "teams.pii.view" in caps %}
-          <th scope="col">Contacts</th>
-          <th scope="col">Members</th>
-        {% endif %}
-        {% if can_view_as or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
-      </tr>
-    </thead>
-    <tbody>
-      {% for team in teams %}
-        <tr>
-          <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
-          <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
-          <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-          {% if "teams.affiliation.view" in caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
-          {% if "teams.pii.view" in caps %}
-            <td data-label="Contacts">
-              {% for contact in team.contacts.all %}
-                <div>{{ contact.get_kind_display }}: {{ contact.name }} {{ contact.email }}</div>
-              {% empty %}
-                {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
-                {% if team.mentor_email %}<br><small class="text-muted">{{ team.mentor_email }}</small>{% endif %}
-              {% endfor %}
-            </td>
-            <td data-label="Members">
-              {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
-            </td>
-          {% endif %}
-          {% if can_view_as or "league.configure" in caps %}
-          <td class="text-end stack-actions" data-label="">
-            <span class="row-actions row-actions-pair">
-              {% if "league.configure" in caps %}
-                <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
-              {% endif %}
-              {% team_portal_actions team %}
-            </span>
-          </td>
-          {% endif %}
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
+  {% include "team/_table.html" with roster=True %}
 {% else %}
   <p class="text-muted">
     No teams yet.

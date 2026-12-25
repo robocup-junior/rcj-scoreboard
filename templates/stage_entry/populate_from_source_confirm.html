@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Confirm tied cut line</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Confirm tied cut line" %}{% endblock %}
 
 {% block tournament_content %}
 
@@ -19,45 +20,29 @@
 {% endif %}
 
 <h3 class="h5">The tied cut</h3>
-<div class="table-wrap">
-<table class="table table-sm align-middle">
-  <thead>
+{% table "Start #" "Team" end:"Points" end:'<abbr title="Goal difference">GD</abbr>' end:"H2H Pts" end:'H2H <abbr title="Goal difference">GD</abbr>' end:"Rank" "Qualifies for target" css="align-middle" %}
+  {% for row in tied_rows %}
     <tr>
-      <th scope="col">Start #</th>
-      <th scope="col">Team</th>
-      <th scope="col" class="text-end">Points</th>
-      <th scope="col" class="text-end"><abbr title="Goal difference">GD</abbr></th>
-      <th scope="col" class="text-end">H2H Pts</th>
-      <th scope="col" class="text-end">H2H <abbr title="Goal difference">GD</abbr></th>
-      <th scope="col" class="text-end">Rank</th>
-      <th scope="col">Qualifies for target</th>
+      <td>{{ row.team.start_number|default:"—" }}</td>
+      <td>
+        {{ row.team.name }}
+        {% if row.is_withdrawn %}<span class="text-muted small">(withdrawn)</span>{% endif %}
+      </td>
+      <td class="text-end">{{ row.points }}</td>
+      <td class="text-end">{{ row.goal_diff }}</td>
+      <td class="text-end">{{ row.h2h_points }}</td>
+      <td class="text-end">{{ row.h2h_goal_diff }}</td>
+      <td class="text-end">{{ row.rank }}</td>
+      <td>
+        {% if row.qualifies_for_target %}
+          <span class="badge bg-success">Yes</span>
+        {% else %}
+          <span class="badge bg-secondary">No</span>
+        {% endif %}
+      </td>
     </tr>
-  </thead>
-  <tbody>
-    {% for row in tied_rows %}
-      <tr>
-        <td>{{ row.team.start_number|default:"—" }}</td>
-        <td>
-          {{ row.team.name }}
-          {% if row.is_withdrawn %}<span class="text-muted small">(withdrawn)</span>{% endif %}
-        </td>
-        <td class="text-end">{{ row.points }}</td>
-        <td class="text-end">{{ row.goal_diff }}</td>
-        <td class="text-end">{{ row.h2h_points }}</td>
-        <td class="text-end">{{ row.h2h_goal_diff }}</td>
-        <td class="text-end">{{ row.rank }}</td>
-        <td>
-          {% if row.qualifies_for_target %}
-            <span class="badge bg-success">Yes</span>
-          {% else %}
-            <span class="badge bg-secondary">No</span>
-          {% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
+  {% endfor %}
+{% endtable %}
 
 <form method="post" action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
   {% csrf_token %}

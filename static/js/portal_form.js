@@ -185,7 +185,6 @@
     const delaySelect = form.querySelector("[data-autosave-delay]");
     const submitButton = form.querySelector("[data-submit-button]");
     let delay = parseInt(form.dataset.delay, 10) || 5;
-    let leaving = false;
     let lastSaved = "";
 
     // ---- outline: ticks and counts
@@ -269,7 +268,7 @@
 
     const saver = Autosave.createAutosave({
       send: function (qid, value, base) {
-        return rcj.api.post(form.dataset.answerUrl, { question_id: qid, value: value, base_revision: base }, { keepalive: leaving });
+        return rcj.api.post(form.dataset.answerUrl, { question_id: qid, value: value, base_revision: base }, { keepalive: leaving() });
       },
       getDelay: function () { return delay; },
       setTimer: function (fn, ms) { return setTimeout(fn, ms); },
@@ -468,21 +467,7 @@
     function uploading() {
       return form.querySelector("[data-uploading]") !== null;
     }
-    document.addEventListener("visibilitychange", function () {
-      // Hidden: any save from now on, also one chained after a running save, may outlive the page.
-      leaving = document.visibilityState === "hidden";
-      if (leaving) saver.flushAll();
-    });
-    window.addEventListener("pagehide", function () {
-      leaving = true;
-      saver.flushAll();
-    });
-    window.addEventListener("beforeunload", function (e) {
-      if (saver.pending() || uploading()) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    });
+    const leaving = Autosave.saveOnLeave(saver, { pending: uploading });
 
     refreshAllBlocks();
     return { flushAll: saver.flushAll, pending: saver.pending, uploading: uploading, close: closePage };

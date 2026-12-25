@@ -21,33 +21,26 @@
 {% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
 
 {% card title="This tournament's templates" count=rows|length flush=True %}
-  {% if rows %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Interview templates">
-      <thead><tr><th>Name</th><th>For</th><th>Rubric</th><th>Interviewers per team</th><th>Used by</th><th></th></tr></thead>
-      <tbody>
-        {% for row in rows %}
-        {% with t=row.template %}
-        <tr>
-          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
-          <td>{{ t.get_audience_display }}</td>
-          <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">No rubric</span>{% endif %}</td>
-          <td>{{ t.interviewers_per_team }}</td>
-          <td>{% if row.in_use %}{{ row.in_use }} interview{{ row.in_use|pluralize }}{% else %}<span class="muted">None</span>{% endif %}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
-            {% if not tournament.is_archived %}
-            {% url 'interviews:template_delete' slug=tournament.slug pk=t.pk as delete_url %}
-            {% post_button "Delete" url="{{ delete_url }}{{ sport_query }}" confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." confirm_label="Delete the template" danger=True %}
-            {% endif %}
-          </td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}{% card_empty "No templates match." %}{% endif %}
+  {% table "Name" "For" "Rubric" "Interviewers per team" "Used by" "" label="Interview templates" css="table-borderless" empty="No templates match." %}
+    {% for row in rows %}
+    {% with t=row.template %}
+    <tr>
+      <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+      <td>{{ t.get_audience_display }}</td>
+      <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">No rubric</span>{% endif %}</td>
+      <td>{{ t.interviewers_per_team }}</td>
+      <td>{% if row.in_use %}{{ row.in_use }} interview{{ row.in_use|pluralize }}{% else %}<span class="muted">None</span>{% endif %}</td>
+      <td class="d-flex flex-wrap gap-2 align-items-center">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+        {% if not tournament.is_archived %}
+        {% url 'interviews:template_delete' slug=tournament.slug pk=t.pk as delete_url %}
+        {% post_button "Delete" url="{{ delete_url }}{{ sport_query }}" confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." confirm_label="Delete the template" danger=True %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endwith %}
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 
 {% url 'interviews:library' as site_url %}

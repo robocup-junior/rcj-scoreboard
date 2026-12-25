@@ -1,9 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Update {{ config.name }}</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Update {{ config.name }}" %}{% endblock %}
 
 {% block tournament_heading %}Update {{ config.name }} from its template &middot; {{ league.abbrev }}{% endblock %}
 

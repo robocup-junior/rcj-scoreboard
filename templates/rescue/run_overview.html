@@ -2,7 +2,7 @@
 {% load static tz ui picklist_tags %}
 {# The Rescue stage's Runs page (rescue.views.schedule.RescueRunsView): the stage's rounds, the schedule (Generate or Import CSV; the proposed runs on the small calendar, static/js/plan_preview.js lets the host drag them and checks them again, Save writes them) and the runs list with its saved filter bar and bulk actions. #}
 {% block page_title %}Runs · {{ stage.name }} · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Runs</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Runs" %}{% endblock %}
 {% block tournament_heading %}{{ stage.name }} &middot; Runs{% endblock %}
 
 {% block tournament_content %}

@@ -9,6 +9,7 @@ from core.models import TeamEvent
 from core.team_events.service import TeamEventNeedsConfirmation
 from core.team_events.writes import probe_items, save_team_events
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
+from tests.helpers import scope_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -23,11 +24,11 @@ def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
     for shared in ("team", "field", "staff"):
         team = TeamFactory(league=league)
         field = FieldFactory(tournament=tournament)
-        data = {"name": "Interview", "kind": "interview"}
-        if shared == "team":
-            data["audience"] = Audience.from_values([f"t:{team.pk}"], Directory(tournament))
-        if shared == "staff":
-            data["staff_users"] = [UserFactory()]
+        audience = Audience(
+            sections=scope_audience(teams=[team]).sections if shared == "team" else (),
+            people=(UserFactory().pk,) if shared == "staff" else (),
+        )
+        data = {"name": "Interview", "kind": "interview", "audience": audience}
         items = [
             {
                 "start": at(tournament, 10, minute),

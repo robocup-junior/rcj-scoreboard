@@ -47,6 +47,11 @@ def _compose_url(tournament):
     return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
 
 
+def _to(*teams):
+    """The posted who-fields of a message to these teams."""
+    return {"audience": [f"t:{t.pk}" for t in teams], "teams": [t.pk for t in teams]}
+
+
 def _post_confirmed(client, url, data, **kwargs):
     """POST a compose form, answering the mass-mail confirm page like a host clicking Send."""
     first = client.post(url, data)
@@ -130,7 +135,7 @@ def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
         host_client,
         _compose_url(tournament),
         {
-            "teams": [t1.pk, t2.pk, no_email.pk],
+            **_to(t1, t2, no_email),
             "subject": "Hi ${team_name} at ${tournament_name}",
             "html_body": "<p>${team_name} plays in ${league_name}, team id ${team_id}</p>",
             "plain_body": "Hi ${team_name} in ${league_name}",
@@ -172,7 +177,7 @@ def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
     host_client.post(
         _compose_url(tournament),
         {
-            "teams": [t2.pk],
+            **_to(t2),
             "subject": "Portal link",
             "html_body": '<p>Visit <a href="${portal_url}">your portal</a></p>',
         },
@@ -186,7 +191,7 @@ def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
     assert "/mail/click/" in mail.outbox[-1].alternatives[0][0]  # the sent HTML alternative too
     host_client.post(
         _compose_url(tournament),
-        {"teams": [t2.pk], "subject": "No links here", "html_body": "<p>Just text</p>"},
+        {**_to(t2), "subject": "No links here", "html_body": "<p>Just text</p>"},
     )
     assert OutboundEmail.objects.get(team=t2, subject="No links here").click_map == {}
 
@@ -194,7 +199,7 @@ def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
     host_client.post(
         _compose_url(tournament),
         {
-            "teams": [t2.pk],
+            **_to(t2),
             "subject": "Hello",
             "html_body": '<p>Hi ${team_name}</p><p><a href="https://portal.test/x">Open portal</a></p>',
             "plain_body": "",
@@ -261,7 +266,7 @@ def test_sending_survives_failures_and_stops_at_the_batch_deadline(
             host_client,
             _compose_url(tournament),
             {
-                "teams": [good_team.pk, bad_team.pk],
+                **_to(good_team, bad_team),
                 "subject": "Hi ${team_name}",
                 "html_body": "<p>Hi ${team_name}</p>",
             },
@@ -291,7 +296,7 @@ def test_sending_survives_failures_and_stops_at_the_batch_deadline(
         resp = _post_confirmed(
             host_client,
             _compose_url(tournament),
-            {"teams": [t.pk for t in teams], "subject": "Deadline", "html_body": "<p>Hi</p>"},
+            {**_to(*teams), "subject": "Deadline", "html_body": "<p>Hi</p>"},
             follow=True,
         )
     assert len(mail.outbox) == 1
@@ -328,7 +333,7 @@ def test_sending_survives_failures_and_stops_at_the_batch_deadline(
     _post_confirmed(
         host_client,
         _compose_url(tournament),
-        {"teams": [t.pk for t in teams], "subject": "Bulk", "html_body": "<p>Hi</p>"},
+        {**_to(*teams), "subject": "Bulk", "html_body": "<p>Hi</p>"},
     )
     statuses = list(OutboundEmail.objects.filter(subject="Bulk").values_list("status", flat=True))
     assert statuses.count(OutboundEmail.Status.ERROR) == 1
@@ -476,7 +481,7 @@ def _committee(tournament, role_key):
 
 
 def _compose_post(tournament, team):
-    return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
+    return {**_to(team), "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
 
 
 def test_a_committee_mails_only_its_own_sports_teams_and_keeps_mail_of_deleted_teams(
@@ -558,7 +563,7 @@ def _two_teams(tournament):
 
 
 def _body(*teams, **extra):
-    return {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>", **extra}
+    return {**_to(*teams), "subject": "Hi", "html_body": "<p>Hi</p>", **extra}
 
 
 @pytest.mark.sweep
@@ -581,11 +586,6 @@ def test_several_teams_need_a_confirmed_recipient_count(host_client, tournament)
         assert resp.status_code == 200, claimed
         assert resp.context["recipient_count"] == 3, claimed
         assert mail.outbox == [], claimed
-    # The confirm page does not hide the mentors-only choice.
-    resp = host_client.post(_compose_url(tournament), _body(one, two, mentors_only="on"))
-    assert resp.context["recipient_count"] == 2
-    assert b'name="mentors_only" value="on"' in resp.content
-
     resp = host_client.post(
         _compose_url(tournament), _body(one, two, confirm_recipients="3"), follow=True
     )

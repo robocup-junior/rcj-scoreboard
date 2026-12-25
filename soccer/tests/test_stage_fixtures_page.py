@@ -325,9 +325,6 @@ def facet_continue_lists_what_is_unfinished_and_open_clashes(host_client, placed
     )
     checks = host_client.get(checks_url(placed)).json()["checks"]
     assert any("scheduling clash" in c and "still open" in c for c in checks)
-    # Other sports have nothing to check here: an empty answer, no soccer data.
-    rescue = StageFactory(league=placed.league, league_app="rescue", stage_type="line", order=5)
-    assert host_client.get(checks_url(rescue)).json()["checks"] == []
 
 
 def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published(

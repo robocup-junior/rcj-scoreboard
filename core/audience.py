@@ -24,9 +24,9 @@ what it showed.
 
 ``TeamEvent.audience`` is the source of who an event is for. The scope columns (disciplines,
 leagues, teams, staff referees, staff users) are written from it when the event is saved and stay
-as the record of who it named. An event without an audience (written outside the services) reads
-the audience of its columns: ``effective`` and ``people_reached`` know that rule, ``seen`` gives
-the audience as last published.
+as the record of who it named. Every reader asks ``effective``, which also knows an event that
+stores no audience (the CatiGoal import writes columns only), or ``seen``, the audience as last
+published.
 
 The value encoding of the tree, a pick list where every heading is a value (``from_values`` /
 ``to_values``)::
@@ -743,19 +743,25 @@ class Directory:
 # --- The audience of an event ---------------------------------------------------------------
 
 
-def effective(event) -> Audience:
-    """The audience of an event: the stored one, else that of its scope columns (an event
-    written outside the services)."""
-    if event.audience:
-        return Audience.from_json(event.audience)
-    return of_columns(event) if event.pk else Audience()
-
-
-def of_columns(event) -> Audience:
-    """The audience of a saved event's scope columns, whatever audience it stores."""
+def load_columns(events) -> None:
+    """Read in one go what ``effective`` needs of the ``events`` that store no audience."""
     from django.db.models import prefetch_related_objects
 
-    prefetch_related_objects([event], "teams__league")
+    prefetch_related_objects(
+        [event for event in events if not event.audience],
+        "leagues",
+        "teams__league",
+        "staff_referees",
+        "staff_users",
+    )
+
+
+def effective(event) -> Audience:
+    """The audience of an event: the stored one, else that of its scope columns (for a list of
+    events call ``load_columns`` first)."""
+    if event.audience or not event.pk:
+        return Audience.from_json(event.audience)
+    load_columns([event])
     return Audience.of_scope(
         disciplines=event.discipline_list,
         leagues={league.pk: league.league_type for league in event.leagues.all()},
@@ -763,17 +769,6 @@ def of_columns(event) -> Audience:
         referees={referee.pk for referee in event.staff_referees.all()},
         users={user.pk for user in event.staff_users.all()},
     )
-
-
-def people_reached(event, directory: Directory) -> Recipients:
-    """The people an event keeps busy and tells, without its teams. Of an event with scope
-    columns only that is whom it names: reading them needs no team or league rows."""
-    if event.audience or not event.pk:
-        return Audience.from_json(event.audience).people_reached(directory)
-    return Audience.of_scope(
-        referees={referee.pk for referee in event.staff_referees.all()},
-        users={user.pk for user in event.staff_users.all()},
-    ).people_reached(directory)
 
 
 def seen(event, directory: Directory | None) -> Audience:

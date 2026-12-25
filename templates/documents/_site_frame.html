@@ -1,11 +1,18 @@
-{# The frame of a page outside any tournament that uses the tournament blocks (tournament_heading, tournament_content): the site template editor. #}
+{# The frame of a page outside any tournament. It has the tournament pages' blocks (page_title, tournament_heading, tournament_content), so a page can extend either. "eyebrow", "sub" and "site_actions" hold whole elements around the heading; "page_attrs" the attributes of the column under it. #}
 {% extends "base.html" %}
 
 {% block title %}{% block page_title %}{% endblock %}RCJ Scoreboard{% endblock %}
 
 {% block content %}
-{% block tournament_head %}<div class="main-head"><div><h1>{% block tournament_heading %}{% endblock %}</h1></div></div>{% endblock %}
-<div class="page">
+{% block tournament_head %}<div class="main-head">
+  <div>
+    {% block eyebrow %}{% endblock %}
+    <h1>{% block tournament_heading %}{% endblock %}</h1>
+    {% block sub %}{% endblock %}
+  </div>
+  {% block site_actions %}{% endblock %}
+</div>{% endblock %}
+<div {% block page_attrs %}class="page"{% endblock %}>
   {% block tournament_content %}{% endblock %}
 </div>
 {% endblock %}

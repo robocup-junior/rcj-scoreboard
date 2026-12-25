@@ -18,14 +18,6 @@
 
   const el = rcj.el;
 
-  function store() {
-    try {
-      return root.localStorage;
-    } catch (e) {
-      return null;
-    }
-  }
-
   function swatch(type) {
     const svg = S("svg", { viewBox: "-18 -18 36 36", class: "med-chip-glyph", "aria-hidden": "true" });
     if (type.placement === "fill") {
@@ -82,22 +74,15 @@
     const hiddenKey = `rcj-palette-hidden-groups-${ed.doc.league}`;
     const groupList = host.querySelector("[data-palette-groups] [data-picklist]");
     const known = groupList ? Array.from(groupList.querySelectorAll('input[name="palette_groups"]'), (b) => b.value) : [];
-    let hidden = new Set();
-    try {
-      const kept = store();
-      const saved = kept && JSON.parse(kept.getItem(hiddenKey));
-      if (Array.isArray(saved)) hidden = new Set(saved.filter((g) => typeof g === "string"));
-    } catch (e) { /* unreadable: show every group */ }
+    const saved = rcj.local.read(hiddenKey);
+    let hidden = new Set(Array.isArray(saved) ? saved.filter((g) => typeof g === "string") : []);
     if (groupList && groupList.picklist && hidden.size) groupList.picklist.set(known.filter((g) => !hidden.has(g)));
     if (groupList) {
       groupList.addEventListener("picklist:change", (ev) => {
         const ticked = new Set(ev.detail.values);
         // Names this map has no group for keep their stored choice.
         hidden = new Set([...hidden].filter((g) => !known.includes(g)).concat(known.filter((g) => !ticked.has(g))));
-        try {
-          const s = store();
-          if (s) s.setItem(hiddenKey, JSON.stringify([...hidden]));
-        } catch (e) { /* storage full or blocked: the choice lasts until the page closes */ }
+        rcj.local.write(hiddenKey, [...hidden]);
         render();
         sync();
       });

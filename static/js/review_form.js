@@ -177,7 +177,6 @@
   function init(form) {
     // The status line and Submit live in the page's bottom bar, outside the form.
     var status = document.querySelector("[data-autosave-status]");
-    var leaving = false;
     var closed = false;
 
     function say(text, bad) {
@@ -226,7 +225,7 @@
         url: form.dataset.saveUrl,
         revisions: revisions,
         version: function () { return form.dataset.version || null; },
-        keepalive: function () { return leaving; },
+        keepalive: function () { return leaving(); },
         noLonger: form.dataset.noLonger,
       }),
       getDelay: function () { return 1; },
@@ -359,24 +358,7 @@
       if (box) saver.flush("c:" + box.dataset.reviewComment);
     });
 
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden") {
-        leaving = true;
-        saver.flushAll();
-        leaving = false;
-      }
-    });
-    window.addEventListener("pagehide", function () {
-      held.release();
-      leaving = true;
-      saver.flushAll();
-    });
-    window.addEventListener("beforeunload", function (e) {
-      if (saver.pending()) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    });
+    var leaving = Autosave.saveOnLeave(saver, { before: held.release });
 
     // The required questions without a score, as the page shows them.
     function missingQuestions() {

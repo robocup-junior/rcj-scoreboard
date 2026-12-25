@@ -126,11 +126,6 @@ def team_busy(state, team_id) -> list[Interval]:
     ]
 
 
-def _overlaps(start, end, intervals):
-    """True if ``[start, end)`` collides with any interval."""
-    return any(not (end <= s or start >= e) for s, e in intervals)
-
-
 def overlapping(start, end, spans) -> list:
     """The ``spans`` (``(start, end, ...)``) that collide with ``[start, end)``."""
     return [span for span in spans if start < span[1] and span[0] < end]
@@ -187,18 +182,9 @@ def _ref_eligible_for_slot(
         conflicts=() if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ()),
     ):
         return False
-    if avoid_own_events and _overlaps(start, end, state.avoid.ref.get(ref.id, [])):
+    if avoid_own_events and overlapping(start, end, state.avoid.ref.get(ref.id, [])):
         return False
-    return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))
-
-
-def field_slot_blockers(start, end, occupancy):
-    """Return the end of every occupied span that overlaps ``[start, end)`` on the field."""
-    return [
-        other_end
-        for other_start, other_end in occupancy
-        if not (end <= other_start or start >= other_end)
-    ]
+    return not overlapping(start, end, state.ref_occupancy.get(ref.id, []))
 
 
 def _on_day(block: Block, day) -> bool:
@@ -208,17 +194,9 @@ def _on_day(block: Block, day) -> bool:
     return block.start.date() <= day <= last
 
 
-def _day_blocks(league, day, state) -> tuple[Block, ...]:
-    """The blocked periods that apply to ``league`` on the local ``day``."""
-    return tuple(
-        block for block in state.blocks if block.applies_to(league.pk) and _on_day(block, day)
-    )
-
-
-def _day_soft_blocks(league, day, state) -> tuple[Block, ...]:
-    return tuple(
-        block for block in state.soft_blocks if block.applies_to(league.pk) and _on_day(block, day)
-    )
+def _day_blocks(league, day, blocks) -> tuple[Block, ...]:
+    """The ``blocks`` that apply to ``league`` on the local ``day``."""
+    return tuple(b for b in blocks if b.applies_to(league.pk) and _on_day(b, day))
 
 
 def _day_lunch_windows(league, day, state) -> list[Interval]:
@@ -230,12 +208,12 @@ def _day_lunch_windows(league, day, state) -> list[Interval]:
     ]
 
 
-def soft_overlaps(match, start, state) -> list[Block]:
-    """The soft blocks that apply to the match's league and overlap its slot at ``start``."""
+def blocks_at(match, start, blocks) -> list[Block]:
+    """The ``blocks`` that apply to the match's league and overlap its slot at ``start``."""
     end = start + effective_match_duration(match)
     return [
         block
-        for block in state.soft_blocks
+        for block in blocks
         if block.applies_to(match.stage.league_id) and block.overlaps(start, end)
     ]
 
@@ -297,30 +275,16 @@ def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
     return dt.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
 
 
-def _earliest_valid_start(
-    *,
-    window_start: datetime.datetime,
-    window_end: datetime.datetime,
-    duration: datetime.timedelta,
-    field_occupancy_in_window: list[Interval],
-    team_occupancy_combined: list[Interval],
-    grid: Grid | None = None,
-    blocked: list[Interval] | None = None,
-) -> datetime.datetime | None:
-    """Earliest start in the window clear of field, team and blocked-period blockers.
-
-    On the ``grid`` when there is one, else on whole minutes.
-    """
+def _earliest_valid_start(opens, closes, duration, busy, grid=None) -> datetime.datetime | None:
+    """Earliest start of a match of ``duration`` in ``[opens, closes)`` clear of the ``busy``
+    intervals: on the ``grid`` when there is one, else on whole minutes."""
     snap = grid.snap_up if grid is not None else _round_up_to_minute
-    start = snap(window_start)
-    while start + duration <= window_end:
-        end = start + duration
-        blockers = field_slot_blockers(start, end, field_occupancy_in_window)
-        blockers.extend(te for ts, te in team_occupancy_combined if not (end <= ts or start >= te))
-        blockers.extend(be for bs, be in blocked or () if not (end <= bs or start >= be))
+    start = snap(opens)
+    while start + duration <= closes:
+        blockers = overlapping(start, start + duration, busy)
         if not blockers:
             return start
-        start = snap(max(blockers))
+        start = snap(max(end for _, end in blockers))
     return None
 
 

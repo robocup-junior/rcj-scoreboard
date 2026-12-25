@@ -658,7 +658,7 @@ def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
 
 def test_only_save_and_try_take_the_tournament_lock(client, world):
     _stage, _rule_set, url, graph = editor(client, world)
-    with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
+    with mock.patch("core.archive.lock_tournament", wraps=archive.lock_tournament) as lock:
         for action, extra in (
             ("check", {}),
             ("node_form", {"node": "final"}),

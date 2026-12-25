@@ -85,7 +85,6 @@ def _form(w, **extra):
         "audience": Audience.from_json(audience).to_values(),
         "handin": "missing",
         "items": ["Poster"],
-        "teams_shown": "1",
         "teams": [w.gap.pk],
         "action": "send_now",
     }
@@ -369,12 +368,10 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert Mailing.objects.get().status == "sent"
     assert len(mail.outbox) == 2  # Gap's member and mentor, once
 
-    # A post without who is refused, and the older team list still works.
+    # A post without who is refused.
     data = _form(world, audience=[], handin="any")
     data["teams"] = []
     assert world.c.post(_url(world), data).status_code == 400  # nobody
-    legacy = {"subject": "Hi", "html_body": "<p>x</p>", "teams": [world.gap.pk]}
-    assert world.c.post(_url(world), legacy).status_code in (200, 302)
     assert world.c.post(_url(world), {"subject": "Hi", "html_body": "<p>x</p>"}).status_code == 400
 
     # A localhost link asks in red before saving and sending.

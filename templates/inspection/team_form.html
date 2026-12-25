@@ -7,12 +7,7 @@
   limits, prefills the result and holds Save until every photo upload has ended.
 {% endcomment %}
 {% block page_title %}{{ team.name }} · Inspect · {% endblock %}
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{{ back_url }}">{{ team.name }}</a>
-  <span class="sep">/</span>
-  <span class="cur">New inspection</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs team.name back_url "New inspection" %}{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }} · {% if single %}the robot{% else %}Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}{% endif %}{% endblock %}
 
 {% block tournament_content %}

@@ -3,13 +3,13 @@ soccer stage's own table."""
 
 from django.db.models import Exists, Max, OuterRef
 from django.template.defaultfilters import floatformat
-from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
 from core.roles import Cap
 from core.standings_pdf.render import Table
+from core.web.nav import stage_url
 from soccer.models import AwardScore, Match
 from soccer.results import place_overrides
 from soccer.results.award_ranking import award_ranking
@@ -87,12 +87,7 @@ def _standings_context(league, stage, caps, page):
         context["overall_rows"], state.cut, caps, stage
     )
     context["qualify_url"] = (
-        reverse(
-            "soccer:qualify_override",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        if state.cut is not None
-        else ""
+        stage_url(stage, "soccer:qualify_override") if state.cut is not None else ""
     )
     # A knockout's ranking stays internal until the final ranking is published; the
     # hosts and staff who may publish it see it, marked internal (ranking_internal).
@@ -109,10 +104,7 @@ def _standings_context(league, stage, caps, page):
         context["qualify_tokens"] = {
             team.pk: place_overrides.QUALIFICATION.token(team, marks.get(team.pk)) for team in teams
         }
-    context["override_url"] = reverse(
-        "soccer:place_override",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    context["override_url"] = stage_url(stage, "soccer:place_override")
     context["unpublished_ranking_change"] = Cap.SCHEDULE_EDIT in caps and (
         place_overrides.unpublished_change(
             league, stage.pk if place_overrides.is_final_stage(stage) else None

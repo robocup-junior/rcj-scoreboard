@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.audience import Audience, Directory
 from core.calendar import hours as hours_module
@@ -19,7 +19,6 @@ from core.team_events.service import (
     RED_KINDS,
     _team_rows,
     event_spans,
-    scope_team_ids,
     team_event_intervals,
 )
 from core.team_events.writes import probe_items, transition_of
@@ -53,10 +52,7 @@ class Params:
     day: datetime.date | None = None
     start: datetime.time | None = None
     tables: tuple = ()
-    disciplines: tuple = ()
-    leagues: tuple = ()
-    teams: tuple = ()
-    audience: Audience | None = None
+    audience: Audience = field(default_factory=Audience)
     exclude_event: int | None = None
     kind: str = "interview"
     scheduling: str = ""
@@ -67,9 +63,6 @@ def parse(tournament, body: dict) -> Params:
     mode = body.get("mode", "once")
     if mode not in MODES:
         raise PlanError("Choose Once, Multiple times or One slot per team.")
-
-    def ints(name):
-        return tuple(parse_pks(body.get(name, [])))
 
     try:
         length = 60 if body.get("length") in (None, "") else int(body["length"])
@@ -91,13 +84,9 @@ def parse(tournament, body: dict) -> Params:
             start = datetime.time.fromisoformat(str(body["start"]))
         except ValueError as exc:
             raise PlanError("Send the start as 09:30.") from exc
-    audience = None
-    if "audience" in body:
-        raw = body.get("audience")
-        audience = Audience.from_values(
-            [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else [],
-            Directory(tournament),
-        )
+    # The page sends the ticks of "Who it is for", or the teams picked for one slot each.
+    ticks = body.get("audience", [f"t:{pk}" for pk in parse_pks(body.get("teams", []))])
+    ticks = [v for v in ticks if isinstance(v, str)] if isinstance(ticks, list) else []
     return Params(
         mode=mode,
         name=(body.get("name") or "Calendar item").strip()[:100] or "Calendar item",
@@ -105,11 +94,8 @@ def parse(tournament, body: dict) -> Params:
         instances=instances,
         day=day,
         start=start,
-        tables=ints("tables"),
-        disciplines=tuple(d for d in body.get("disciplines", []) if isinstance(d, str)),
-        leagues=ints("leagues"),
-        teams=ints("teams"),
-        audience=audience,
+        tables=tuple(parse_pks(body.get("tables", []))),
+        audience=Audience.from_values(ticks, Directory(tournament)),
         exclude_event=parse_pk(body.get("exclude_event")),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
@@ -119,19 +105,8 @@ def parse(tournament, body: dict) -> Params:
 
 
 def scope_teams(tournament, params: Params) -> list[Team]:
-    rows = _team_rows([tournament.pk])
-    if params.audience is not None:
-        ids = params.audience.team_ids(rows)
-    else:
-        ids = scope_team_ids(
-            rows,
-            disciplines=params.disciplines,
-            league_ids=params.leagues,
-            team_ids=params.teams,
-            tournament_id=tournament.pk,
-        )
     return list(
-        Team.objects.filter(pk__in=ids)
+        Team.objects.filter(pk__in=params.audience.team_ids(_team_rows([tournament.pk])))
         .select_related("league")
         .order_by("league__order", "league__abbrev", "name", "pk")
     )
@@ -174,18 +149,14 @@ def place(tournament, params: Params) -> list[dict]:
     opens = params.start or hours_module.first_open(tournament, tables, day) or FIRST_OPEN_HOUR
     first_open = datetime.datetime.combine(day, opens, tzinfo=tz)
     if params.mode == "once":
-        slots = event_planner.place_once(
-            first_open, length, drag_start=first_open if params.start else None
-        )
         return [
             {
-                "start": s.start,
-                "end": s.end,
+                "start": first_open,
+                "end": first_open + length,
                 "tables": tables,
                 "team": None,
                 "name": params.name,
             }
-            for s in slots
         ]
     if params.mode == "multiple":
         slots = event_planner.place_instances(
@@ -267,44 +238,21 @@ def items_from_json(tournament, raw: list) -> list[dict]:
     return out
 
 
-def form_scope(params: Params, tournament) -> dict:
-    """The shared part of the batch (the scope lists as the service wants them)."""
-    from core.models import League
-
-    if params.audience is not None:
-        return {
-            "audience": params.audience,
-            "kind": params.kind,
-            **({"scheduling": params.scheduling} if params.scheduling else {}),
-        }
-    return {
-        "disciplines": list(params.disciplines),
-        "leagues": list(League.objects.filter(tournament=tournament, pk__in=params.leagues)),
-        "teams": list(Team.objects.filter(league__tournament=tournament, pk__in=params.teams)),
-        "kind": params.kind,
-        **({"scheduling": params.scheduling} if params.scheduling else {}),
-    }
-
-
-def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[dict]:
-    """Per item: its warnings, ``level`` red or amber (``ok`` when none). ``exclude_pk`` is an
-    event being edited: its saved time does not clash with itself."""
-    found = probe_items(tournament, {"name": "x", **scope}, items, exclude_pk=exclude_pk)
-    out = []
-    for i in range(len(items)):
-        warnings = found.get(i, [])
-        level = (
-            "red" if any(w.kind in RED_KINDS for w in warnings) else "amber" if warnings else "ok"
-        )
-        out.append({"level": level, "reasons": [w.text for w in warnings]})
-    return out
-
-
-def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
-    """Items for the browser: local ISO times plus day and minutes for the calendar layer."""
+def as_json(tournament, params: Params, items: list[dict]) -> list[dict]:
+    """Items for the browser: local ISO times plus day and minutes for the calendar layer, and
+    each item's warnings (``reasons``) with their ``level``, red or amber (``ok`` when none). An
+    event being edited does not clash with its own saved time."""
+    if not items:
+        return []
     tz = tournament_tz(tournament)
+    shared = {"name": "x", "kind": params.kind, "audience": params.audience}
+    if params.scheduling:
+        shared["scheduling"] = params.scheduling
+    found = probe_items(tournament, shared, items, exclude_pk=params.exclude_event)
     out = []
-    for item, mark in zip(items, mark_rows, strict=True):
+    for i, item in enumerate(items):
+        warnings = found[i]
+        red = any(w.kind in RED_KINDS for w in warnings)
         s, e = item["start"].astimezone(tz), item["end"].astimezone(tz)
         out.append(
             {
@@ -316,7 +264,8 @@ def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
                 "e": min(1440, (e.hour * 60 + e.minute) if e.date() == s.date() else 1440),
                 "tables": [t.pk for t in item["tables"]],
                 "team": item["team"].pk if item["team"] else None,
-                **mark,
+                "level": "red" if red else "amber" if warnings else "ok",
+                "reasons": [w.text for w in warnings],
             }
         )
     return out

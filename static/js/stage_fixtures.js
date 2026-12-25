@@ -100,11 +100,10 @@
 
   /* ---- fixture cards and the embedded calendar ---- */
   const cardKey = (el) => el.closest('[data-key]').dataset.key;
-  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   function whereText(D, m) {
     const day = D.days.find((d) => d.date === m.day);
     const table = D.tables.find((t) => t.id === m.table);
-    return (day ? day.short.slice(0, 3) : '') + ' ' + hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
+    return (day ? day.short.slice(0, 3) : '') + ' ' + RCJLocalTime.hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
   }
   function syncCards() {
     const c = cal();

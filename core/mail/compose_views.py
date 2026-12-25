@@ -291,17 +291,14 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
     def _initial(self, request):
         draft = self._draft(request)
         if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
-            rule = dict(draft.recipient_rule or {})
-            team_ids = sorted({r["team_id"] for r in draft.fixed_recipients if r.get("team_id")})
-            if rule.get("audience") is None:
-                rule = {"audience": self._team_audience(team_ids), "handin": "any", "items": []}
+            rule = draft.recipient_rule or {}
+            if rule.get("audience") is None:  # an old draft stores its teams, not a rule
+                teams = {r["team_id"] for r in draft.fixed_recipients if r.get("team_id")}
+                rule = {"audience": self._team_audience(teams)}
             return {
                 "subject": draft.subject,
                 "html_body": draft.html_body,
                 "plain_body": draft.plain_body,
-                "teams": list(
-                    self.mail_teams().filter(pk__in=team_ids).values_list("pk", flat=True)
-                ),
                 "purpose": draft.purpose,
                 "audience": rule.get("audience") or {},
                 "handin": rule.get("handin") or "any",
@@ -408,7 +405,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             initial={
                 k: v
                 for k, v in initial.items()
-                if k in ("subject", "html_body", "plain_body", "teams", "purpose")
+                if k in ("subject", "html_body", "plain_body", "purpose")
             }
             | {"audience": Audience.from_json(initial["audience"])},
         )
@@ -453,41 +450,15 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         (``{"email", "team_id"}``, one per team and address), ``teams`` (the teams reached),
         ``others`` (how many addresses are not a team's) and ``skipped`` (teams without a
         matching contact)."""
-        mentors_only = form.cleaned_data["mentors_only"]
-        if "audience" not in request.POST and "teams_shown" not in request.POST:
-            rule, teams, others = None, list(form.cleaned_data["teams"]), []
-            contacts = {
-                team.pk: [
-                    c.email.lower()
-                    for c in team.contacts.all()
-                    if c.kind == "mentor" or not mentors_only
-                ]
-                for team in teams
-            }
-            skipped = sum(not emails for emails in contacts.values())
-        else:
-            rule = {**self._posted_rule(request), "scope": self._scope()}
-            if request.POST.get("teams_shown"):
-                ticked = {t.pk for t in form.cleaned_data["teams"]}
-                rule["excluded"] = self._unticked(rule, ticked)
-            found = self._evaluate(rule)
-            teams = [hit.team for hit in found.teams]
-            others = [row for row in found.addresses() if row["team_id"] is None]
-            contacts = {
-                hit.team.pk: [e for kind, e in hit.contacts if kind == "mentor" or not mentors_only]
-                for hit in found.teams
-            }
-            skipped = len(found.skipped_teams)
-        rows = [
-            {"email": email, "team_id": pk}
-            for pk, emails in contacts.items()
-            for email in dict.fromkeys(emails)
-        ]
+        rule = {**self._posted_rule(request), "scope": self._scope()}
+        rule["excluded"] = self._unticked(rule, {t.pk for t in form.cleaned_data["teams"]})
+        found = self._evaluate(rule)
+        rows = found.addresses()
         return rule, {
-            "rows": rows + others,
-            "teams": teams,
-            "others": len(others),
-            "skipped": skipped,
+            "rows": rows,
+            "teams": [hit.team for hit in found.teams],
+            "others": sum(row["team_id"] is None for row in rows),
+            "skipped": len(found.skipped_teams),
         }
 
     def _posted_rule(self, request) -> dict:
@@ -515,11 +486,8 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         return None
 
     def _rerender(self, request, form, status=400, **extra):
-        rule = self._posted_rule(request)
-        excluded = []
-        if request.POST.get("teams_shown"):
-            ticked = set(parse_pks(request.POST.getlist("teams")))
-            excluded = self._unticked(rule, ticked)
+        rule = rule_from_post(request.POST, self.tournament)
+        ticked = set(parse_pks(request.POST.getlist("teams")))
         return render(
             request,
             self.template_name,
@@ -530,8 +498,8 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                         "audience": rule["audience"],
                         "handin": request.POST.get("handin") or "any",
                         "items": request.POST.getlist("items"),
-                        "excluded": excluded,
-                        "reviews": rule_from_post(request.POST).get("reviews"),
+                        "excluded": self._unticked(rule, ticked),
+                        "reviews": rule.get("reviews"),
                         "send_at_fixed": request.POST.get("send_at_fixed", "").strip(),
                         "send_at_rule": request.POST.get("send_at_rule", "").strip(),
                     },
@@ -593,9 +561,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 return asked
             # A draft keeps the override as typed: blank stays blank, so the plain text is
             # derived again from whatever the HTML says when it is sent.
-            return self._save_draft(
-                request, rule, found, subject_raw, html_raw, plain_override, form
-            )
+            return self._save_draft(request, rule, subject_raw, html_raw, plain_override, form)
 
         if not found["rows"]:
             form.add_error(None, "Nobody would get this message: pick who it is for first.")
@@ -637,7 +603,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             html_body=html_raw,
             plain_body=plain_raw,
             purpose=form.cleaned_data.get("purpose") or "",
-            recipient_rule=rule or {},
+            recipient_rule=rule,
             fixed=fixed,
             fixed_recipients=found["rows"] if fixed else [],
             send_at=when,
@@ -673,16 +639,16 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             mailing.save()
         return mailing
 
-    def _save_draft(self, request, rule, found, subject_raw, html_raw, plain_raw, form):
+    def _save_draft(self, request, rule, subject_raw, html_raw, plain_raw, form):
         self._store(
             request,
             subject=subject_raw,
             html_body=html_raw,
             plain_body=plain_raw,
             purpose=form.cleaned_data.get("purpose") or "",
-            recipient_rule=rule or {},
-            fixed=rule is None,
-            fixed_recipients=found["rows"] if rule is None else [],
+            recipient_rule=rule,
+            fixed=False,
+            fixed_recipients=[],
             send_at=None,
             status=Mailing.Status.DRAFT,
         )
@@ -722,17 +688,15 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
         _limit_reviews(self, rule)
         excluded = set(parse_pks(request.POST.getlist("excluded")))
         found = evaluate({**rule, "scope": self._scope()}, self.tournament)
-        mentors_only = bool(request.POST.get("mentors_only"))
         rows = []
         for hit in found.teams:
-            kinds = [e for k, e in hit.contacts if k == "mentor" or not mentors_only]
             rows.append(
                 {
                     "team": hit.team,
                     "missing": hit.missing,
                     "members": sum(1 for k, _ in hit.contacts if k == "member"),
                     "mentors": sum(1 for k, _ in hit.contacts if k == "mentor"),
-                    "addresses": len(kinds),
+                    "addresses": len(hit.contacts),
                     "included": hit.team.pk not in excluded,
                 }
             )

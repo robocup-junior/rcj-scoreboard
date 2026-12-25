@@ -35,6 +35,15 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_next_round_confirm",
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
+        "tournament:stage_unfreeze",
+        "tournament:stage_continue_checks",
+        "tournament:entry_list",
+        "tournament:entry_create",
+        "tournament:entry_populate_from_source",
+        "tournament:entry_bulk_update",
+        "tournament:entry_delete",
+        "tournament:entry_withdraw",
+        "tournament:entry_activate",
         "documents:reset",  # only a document made from a template has something to reset
     }
 )

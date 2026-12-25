@@ -41,7 +41,7 @@
   const OFFLINE = 'The server could not be reached. Try again in a moment.';
   const cal = () => window.RCJCalendar;
   const mini = () => window.RCJMini;
-  const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const { hhmm, day } = RCJLocalTime;
   const minutes = (v) => (/^\d{2}:\d{2}/.test(v || '') ? +v.slice(0, 2) * 60 + +v.slice(3, 5) : null);
 
   /* ---- the items: the small calendar, the checks, the Day and From-to ---- */
@@ -61,15 +61,14 @@
     if (line && items[0]) line.textContent = editLine(items[0]);
     if (items.length === 1) fillWhen(items[0]);
   }
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function editLine(i) { // i: a placed item (s, e) or a proposed one (start, end)
-    const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
+    const names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end)
+    return day(new Date(i.day + 'T12:00:00')) + ' ' + hhmm(i.s ?? i.start) + '–' + hhmm(i.e ?? i.end)
       + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something
-    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, team: p.team || null }));
+    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hhmm(p.start), end: p.day + 'T' + hhmm(p.end), tables: p.tables, team: p.team || null }));
   }
   // A placement or a check the server could not answer says so in the Checks box.
   const checkError = $('[data-check-error]');
@@ -77,7 +76,7 @@
   async function place() {
     const my = ++seq, status = $('[data-place-status]');
     const payload = body();
-    if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan (no teams would mean every team)
+    if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan
       failed(''); countSlots(); show([]); status.textContent = 'Pick the teams that each get a slot.'; return;
     }
     status.textContent = 'Placing…';
@@ -122,7 +121,7 @@
   const whenError = $('[data-when-error]');
   let whenBad = false;
   const setIn = (el, v) => { if (el && el.value !== v) el.value = v; };
-  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hh(i.s)); setIn(toIn, hh(i.e)); whenProblem(''); }
+  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hhmm(i.s)); setIn(toIn, hhmm(i.e)); whenProblem(''); }
   function whenProblem(text) {
     whenBad = !!text;
     if (whenBad) { ++seq; clearTimeout(timer); } // no answer may overwrite what is being typed
@@ -138,9 +137,9 @@
     const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: checked('tables').map(Number), team: null };
     const item = Object.assign({}, p, { day: d, start: s, end: e });
     mini().show([item]);
-    out.value = JSON.stringify([{ start: d + 'T' + hh(s), end: d + 'T' + hh(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
+    out.value = JSON.stringify([{ start: d + 'T' + hhmm(s), end: d + 'T' + hhmm(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
     const line = $('[data-edit-line]'); if (line) line.textContent = editLine({ day: d, s, e, tables: item.tables });
-    if (!edit) { day0 = d; start0 = hh(s); useDrag = true; if (field('length')) field('length').value = String(e - s); }
+    if (!edit) { day0 = d; start0 = hhmm(s); useDrag = true; if (field('length')) field('length').value = String(e - s); }
     schedule();
   }
   for (const el of [dayIn, fromIn, toIn]) if (el) { el.addEventListener('input', typedWhen); el.addEventListener('change', typedWhen); }
@@ -188,7 +187,7 @@
     if (items.length === 1) {
       const p = items[0], want = (p.tables || []).map(String), list = $('[data-loc-pick] [data-picklist]');
       if (list && list.picklist && want.join() !== checked('tables').join()) { locSync = true; list.picklist.set(want); locSync = false; drawLocations(); }
-      if (!edit && mode() === 'once') { day0 = p.day; start0 = hh(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
+      if (!edit && mode() === 'once') { day0 = p.day; start0 = hhmm(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
     }
     reprobe();
   });

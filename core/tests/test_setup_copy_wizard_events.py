@@ -10,6 +10,7 @@ from core.setup import breaks as breaks_setup
 from core.setup.copy_tournament import copy_setup
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TournamentFactory
+from tests.helpers import scope_audience
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -39,6 +40,7 @@ def test_real_setup_event_kinds_keep_their_edited_times_and_lengths():
                 "kind": "ceremony",
                 "starts_at": starts,
                 "ends_at": starts + dt.timedelta(minutes=45),
+                "audience": scope_audience(),
             },
             confirm=True,
         )

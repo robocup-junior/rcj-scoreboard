@@ -170,6 +170,22 @@ class TournamentHours:
         limit = league_window(league)
         return windows if limit is None else intersect_windows(windows, limit)
 
+    def store(self, field, day, spans: list[Window] | None) -> None:
+        """Make the stored hours of ``field`` on ``day`` exactly ``spans`` (none: closed), or with
+        ``None`` let the day follow the default again. A day not decided yet gets the default
+        hours as rows first, so the log shows the change to what the table showed. What this
+        object has read stays as it was."""
+        from soccer.models import FieldAvailability, FieldHoursDay
+
+        if spans is None:
+            for model in (FieldHoursDay, FieldAvailability):
+                for row in model.objects.filter(field=field, date=day):
+                    row.delete()
+            return
+        if not self.decided(field, day):
+            _store_windows(field, day, self.default(field, day))
+        _store_windows(field, day, spans)
+
     def limits(self, field) -> bool:
         """Whether ``field`` has hours at all. One nobody gave hours to (no painted day, no league
         or tournament hours) is not set up yet and limits nothing placed on it by hand."""
@@ -222,9 +238,9 @@ class TournamentHours:
         )
 
 
-def store_windows(field, day: datetime.date, windows: list[Window]) -> None:
-    """Decide ``day`` for ``field``: its stored hours become exactly ``windows`` (none: closed).
-    Row by row, so the activity log gets every change; a row that already fits stays."""
+def _store_windows(field, day: datetime.date, windows: list[Window]) -> None:
+    """Decide ``day`` for ``field``, row by row, so the activity log gets every change; a row
+    that already fits stays."""
     from soccer.models import FieldAvailability, FieldHoursDay
 
     FieldHoursDay.objects.get_or_create(field=field, date=day)

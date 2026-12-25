@@ -27,7 +27,6 @@ from core.calendar.api_replies import (
 from core.calendar.feed import Mover
 from core.concurrency import check_token
 from core.ids import parse_pk, parse_pks
-from core.mixins import archived_response
 from core.models import Field, tournament_tz
 from core.roles import Cap
 from soccer import importance as match_importance
@@ -177,7 +176,7 @@ def set_importance(api, body, match):
     version = match.version
     with transaction.atomic():
         lock_tournament(api.tournament.pk)
-        match = Match.objects.select_for_update().get(pk=match.pk)
+        match = Match.objects.get(pk=match.pk)
         check_token(match, version)  # it changed between the first check and the lock
         value = match_importance.chosen_value(choice, match.importance_override)
         if value != match.importance_override:
@@ -552,8 +551,6 @@ def move_column(api, body):
                 allowed=allowed,
             )
     except TableSwapError as exc:
-        if "archived" in str(exc).lower():
-            return archived_response(api.request, tournament)
         raise BadRequest(str(exc)) from exc
     return json_reply(
         {

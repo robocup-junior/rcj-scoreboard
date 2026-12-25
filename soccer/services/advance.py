@@ -150,10 +150,10 @@ def discard_source_planned_rounds(target: Stage, *, actor=None) -> None:
             lock_tournament(target.league.tournament_id)
         except TournamentArchived:
             return
-        locked = Stage.objects.select_for_update().get(pk=target.pk)
+        locked = Stage.objects.get(pk=target.pk)
         config = getattr(locked, "soccer_config", None)
         if config is not None and config.seed_source_stage_id is not None:
-            source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
+            source = Stage.objects.get(pk=config.seed_source_stage_id)
             discard_unpaired_rounds(source)
 
 
@@ -175,11 +175,8 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
     fixtures or frozen entries (use Unfreeze for those). Returns how many seeds changed.
     """
     with transaction.atomic(), actor_context(actor):
-        try:
-            lock_tournament(target.league.tournament_id)
-        except TournamentArchived as exc:
-            raise AutoSeedError(str(exc)) from exc
-        locked = Stage.objects.select_for_update().get(pk=target.pk)
+        lock_tournament(target.league.tournament_id)
+        locked = Stage.objects.get(pk=target.pk)
         if (
             locked.entries.filter(frozen_at__isnull=False).exists()
             or drawn_matches(locked).exists()
@@ -188,10 +185,7 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
                 "This stage already has fixtures, so its seeds can no longer be changed here. "
                 "Delete all matches of this stage first if you want to generate them again."
             )
-        entries = {
-            e.team_id: e
-            for e in locked.entries.select_for_update().filter(status=StageEntry.Status.ACTIVE)
-        }
+        entries = {e.team_id: e for e in locked.entries.filter(status=StageEntry.Status.ACTIVE)}
         order = list(dict.fromkeys(int(i) for i in ordered_team_ids))
         if set(order) != set(entries):
             raise AutoSeedError("The team list changed meanwhile. Open the step again.")

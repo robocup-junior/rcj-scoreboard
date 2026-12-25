@@ -174,7 +174,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CK-CHOOSERS-15",
         "W3-B2",
         "Teams list: name box instead of the Teams pick list",
-        _P + "_filter_league_name.html:q",
+        _P + "team/_filter_controls.html:q",
         "route:tournament:team_list_all.q",
     ),
     "C-2": _gap(
@@ -182,7 +182,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CK-CHOOSERS-16",
         "W3-B2",
         "Referees list: name box instead of the Referees pick list",
-        _P + "_filter_league_name.html:q",
+        _P + "referee/_filter_controls.html:q",
         "route:tournament:referee_list.q",
     ),
     "C-3": _gap(
@@ -627,6 +627,7 @@ def single_list_problems(pool):
 
 
 _TAG = re.compile(r"<(select|datalist)\b[^>]*>|<input\b[^>]*>", re.I | re.S)
+_FILTER_INPUT = re.compile(r'\{%\s*filter_input\s+"[^"]*"\s+"([^"]+)".*?%\}')
 _ATTR = lambda tag, attr: (  # noqa: E731
     m.group(1) if (m := re.search(rf'\b{attr}="([^"]*)"', tag)) else ""
 )
@@ -654,6 +655,9 @@ def template_findings():
                     found[f"tpl:{rel}:{ident or 'combobox'}"] = "combobox"
             else:
                 found[f"tpl:{rel}:{ident or kind}"] = kind
+        for typed in _FILTER_INPUT.finditer(text):
+            if 'type="date"' not in typed.group(0):
+                found[f"tpl:{rel}:{typed.group(1)}"] = "search box"
         for role in re.finditer(r'<[a-z0-9]+\b[^>]*role="(combobox|listbox)"[^>]*>', text):
             if not role.group(0).startswith("<input"):
                 found[f"tpl:{rel}:{_ATTR(role.group(0), 'id') or role.group(1)}"] = role.group(1)

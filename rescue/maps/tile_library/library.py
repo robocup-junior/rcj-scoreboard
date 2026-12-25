@@ -28,7 +28,6 @@ from core.names import free_name
 from rescue.maps.tile_library import connections, drawing, sets
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
-from rescue.rules.layout.model import inputs_of
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.stage_library import StageLibrary
 
@@ -48,7 +47,7 @@ def rule_inputs(stage) -> dict | None:
     if link is None:
         return None
     try:
-        return inputs_of(link.rule_set.definition)
+        return link.rule_set.effective_layout()["inputs"]
     except Exception:  # rules of a shape nothing can read (an old format, forged settings)
         return None
 
@@ -130,12 +129,13 @@ def library_rule_sets():
 def link_choices(rule_sets=None) -> list[dict]:
     """The inputs a design may link to: the inputs a map enters (ticks, not lists) of ``rule_sets``
     (the library Line rule sets; a stage passes its own rule set), as ``{"id", "name"}`` in first
-    seen order. A rule set that adds a ticks input adds a choice with no code."""
+    seen order. Read from each rule set's effective layout, so a rule set that adds a ticks input
+    adds a choice with no code."""
     found: dict[str, dict] = {}
     for rule_set in library_rule_sets() if rule_sets is None else rule_sets:
         labels = {n["id"]: n.get("label") or n["id"] for n in rule_set.definition.get("nodes", [])}
-        for input_id, entry in inputs_of(rule_set.definition).items():
-            if entry.get("enter") == "map":
+        for input_id, entry in rule_set.effective_layout()["inputs"].items():
+            if entry.get("enter") == "map" and "rows" not in entry:
                 found.setdefault(input_id, {"id": input_id, "name": labels.get(input_id, input_id)})
     return list(found.values())
 

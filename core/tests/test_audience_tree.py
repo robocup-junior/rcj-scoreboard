@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.audience import Audience, Directory, people_reached
+from core.audience import Audience, Directory, effective
 from core.audience_choices import people_choices, tree_choices
 from core.forms.team_event import EditEventForm
 from core.models import NotificationSettings, TeamEvent
@@ -23,7 +23,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import legacy_audience
+from tests.helpers import legacy_audience, scope_audience
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -358,12 +358,16 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
     optins.record_optin(tournament, "late@a.test", source="host")
     assert (
         late.pk
-        not in people_reached(TeamEvent.objects.get(pk=saved.pk), directory(tournament)).referee_ids
+        not in effective(TeamEvent.objects.get(pk=saved.pk))
+        .people_reached(directory(tournament))
+        .referee_ids
     )
     RefereeLeagueEligibilityFactory(referee=late, league=world["se"])
     assert (
         late.pk
-        in people_reached(TeamEvent.objects.get(pk=saved.pk), directory(tournament)).referee_ids
+        in effective(TeamEvent.objects.get(pk=saved.pk))
+        .people_reached(directory(tournament))
+        .referee_ids
     )
     assert late.pk in event_spans(tournament, "referee")
     assert ("referee", late.pk) in {i.scope for i in team_event_items(tournament)}
@@ -411,28 +415,23 @@ def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, w
 
 @pytest.mark.sweep
 def test_the_audience_of_the_scope_fields_reaches_the_same_teams(tournament, world):
-    from core.team_events.service import _team_rows, scope_team_ids
+    from core.team_events.service import _team_rows
 
+    by_league = {key: {team.pk for team in teams} for key, teams in world["teams"].items()}
+    rl, sl = world["teams"]["rl"][0], world["teams"]["sl"][0]
     cases = [
-        {},
-        {"disciplines": ["soccer"]},
-        {"leagues": [world["se"]]},
-        {"teams": [world["teams"]["rl"][0], world["teams"]["sl"][0]]},
-        {"disciplines": ["rescue"], "leagues": [world["se"]], "teams": [world["teams"]["sl"][0]]},
+        ({}, set().union(*by_league.values())),
+        ({"disciplines": ["soccer"]}, by_league["se"] | by_league["sl"]),
+        ({"leagues": [world["se"]]}, by_league["se"]),
+        ({"teams": [rl, sl]}, {rl.pk, sl.pk}),
+        (
+            {"disciplines": ["rescue"], "leagues": [world["se"]], "teams": [sl]},
+            by_league["rl"] | by_league["se"] | {sl.pk},
+        ),
     ]
     rows = _team_rows([tournament.pk])
-    for case in cases:
-        old = scope_team_ids(
-            rows,
-            disciplines=case.get("disciplines", ()),
-            league_ids=[lg.pk for lg in case.get("leagues", ())],
-            team_ids=[t.pk for t in case.get("teams", ())],
-        )
-        a = Audience.of_scope(
-            disciplines=case.get("disciplines", ()),
-            leagues={lg.pk: lg.league_type for lg in case.get("leagues", ())},
-            teams={t.pk: t.league.league_type for t in case.get("teams", ())},
-        )
+    for case, old in cases:
+        a = scope_audience(**case)
         assert a.team_ids(rows) == old
         assert a.reached(Directory(tournament)).teams == old
         # And the tree's POST for it reaches the same people.

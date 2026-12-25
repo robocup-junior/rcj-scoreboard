@@ -4,10 +4,7 @@
 
 {% block title %}Your data · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Your data</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Your data" %}{% endblock %}
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">

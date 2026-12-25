@@ -1,8 +1,6 @@
 {# The filters of the dashboard's to-dos, inside templates/_saved_filter_bar.html. Needs todo_filter (core.setup.todo_panel.dashboard_todo). static/js/todo_filter.js ties "No league" to the switch. #}
 {% load picklist_tags static %}
-<div>
-  {% include "_league_filter.html" with field="league" league_groups=todo_filter.league_choices selected=todo_filter.league_selected filter_id="todo-league" %}
-</div>
+{% filter_pick "League" "league" todo_filter.league_choices selected=todo_filter.league_selected popover="Leagues" noun="leagues selected" id="todo-league" %}
 <div class="fbar-switch">
   <span class="fbar-label">Whole tournament</span>
   {# The hidden value makes an unticked switch "off", not a missing field. #}
@@ -13,9 +11,6 @@
   </div>
 </div>
 {% if todo_filter.categories %}
-<div>
-  <label>Show</label>
-  {% picklist "todo" todo_filter.choices selected=todo_filter.value single=True popover="Show" label="Show" id="todo-filter" %}
-</div>
+{% filter_pick "Show" "todo" todo_filter.choices selected=todo_filter.value single=True id="todo-filter" %}
 {% endif %}
 <script src="{% static 'js/todo_filter.js' %}" defer></script>

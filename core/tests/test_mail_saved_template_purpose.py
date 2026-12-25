@@ -44,6 +44,7 @@ def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
         assert initial.get("purpose", "") == purpose
         assert initial["subject"] == template.subject
         data = {
+            "audience": [f"t:{team.pk}"],
             "teams": [team.pk],
             "subject": initial["subject"],
             "html_body": initial["html_body"],

@@ -1,20 +1,8 @@
 {# The On site layout's filters, inside templates/_saved_filter_bar.html: the day (never saved: it opens on today), then the saved Volunteer, League and Show. Needs day_choices, day_value, person_choices, leagues, state, show and show_choices ((value, label) pairs). #}
 {% load picklist_tags %}
-<div>
-  <label>Day</label>
-  {% picklist "day" day_choices selected=day_value single=True popover="Day" label="Day" id="fbar-day" %}
-</div>
-<div>
-  <label>Volunteer</label>
-  {% picklist "person" person_choices selected=state.values.person popover="Volunteers" label="Volunteer" id="fbar-person" %}
-</div>
+{% filter_pick "Day" "day" day_choices selected=day_value single=True id="fbar-day" %}
+{% filter_pick "Volunteer" "person" person_choices selected=state.values.person popover="Volunteers" id="fbar-person" %}
 {% if leagues %}
-<div>
-  <label>League</label>
-  {% picklist "league" leagues|league_choices selected=state.values.league|pks popover="Leagues" label="League" id="fbar-league" %}
-</div>
+{% filter_pick "League" "league" leagues|league_choices selected=state.values.league|pks popover="Leagues" id="fbar-league" %}
 {% endif %}
-<div>
-  <label>Show</label>
-  {% picklist "show" show_choices selected=show single=True popover="Show" label="Show" id="fbar-show" %}
-</div>
+{% filter_pick "Show" "show" show_choices selected=show single=True id="fbar-show" %}

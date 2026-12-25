@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 
-{% block title %}Review {{ organizer_request.name }} · RCJ Scoreboard{% endblock %}
+{% block page_title %}Review {{ organizer_request.name }} · {% endblock %}
 
 {% block topbar_crumbs %}
   <a href="/">Home</a><span class="sep">/</span>
@@ -8,44 +8,41 @@
   <span class="cur">{{ organizer_request.name }}</span>
 {% endblock %}
 
-{% block content %}
-<div class="main-head">
-  <div>
-    <div class="eyebrow">review request</div>
-    <h1>{{ organizer_request.name }}</h1>
-    <div class="sub">
-      Requested by <span style="color:var(--ink-2)">{{ organizer_request.requester.email }}</span>
-      on {{ organizer_request.created_at|date:"j M Y" }}
-    </div>
-  </div>
-</div>
+{% block eyebrow %}<div class="eyebrow">review request</div>{% endblock %}
+{% block tournament_heading %}{{ organizer_request.name }}{% endblock %}
+{% block sub %}<div class="sub">
+  Requested by <span style="color:var(--ink-2)">{{ organizer_request.requester.email }}</span>
+  on {{ organizer_request.created_at|date:"j M Y" }}
+</div>{% endblock %}
+{% block page_attrs %}class="page" style="max-width:720px"{% endblock %}
 
+{% block tournament_head %}{{ block.super }}
 {% if organizer_request.message %}
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Message</div></div>
     <div class="panel-body">{{ organizer_request.message|linebreaksbr }}</div>
   </div>
 {% endif %}
+{% endblock %}
 
-<div class="page" style="max-width:720px">
-  <p class="text-muted">
-    Adjust anything that needs fixing, then approve: the tournament is created
-    and {{ organizer_request.requester.email }} becomes one of its organizers.
-  </p>
-  <form method="post" novalidate>
-    {% csrf_token %}
+{% block tournament_content %}
+<p class="text-muted">
+  Adjust anything that needs fixing, then approve: the tournament is created
+  and {{ organizer_request.requester.email }} becomes one of its organizers.
+</p>
+<form method="post" novalidate>
+  {% csrf_token %}
 
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-    {% endif %}
+  {% if form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+  {% endif %}
 
-    {% include "tournament/_settings_fields.html" %}
+  {% include "tournament/_settings_fields.html" %}
 
-    <div class="d-flex gap-2">
-      <button type="submit" name="approve" class="btn btn-primary">Approve and create</button>
-      <button type="submit" name="decline" class="btn btn-outline-danger" formnovalidate>Decline</button>
-      <a href="{% url 'core:organizer_request_list' %}" class="btn btn-outline-secondary">Cancel</a>
-    </div>
-  </form>
-</div>
+  <div class="d-flex gap-2">
+    <button type="submit" name="approve" class="btn btn-primary">Approve and create</button>
+    <button type="submit" name="decline" class="btn btn-outline-danger" formnovalidate>Decline</button>
+    <a href="{% url 'core:organizer_request_list' %}" class="btn btn-outline-secondary">Cancel</a>
+  </div>
+</form>
 {% endblock %}

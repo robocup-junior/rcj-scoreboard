@@ -198,18 +198,13 @@ class FixtureProposal:
         return hashlib.sha256(blob).hexdigest()[:24]
 
 
-def load_roster(stage, *, for_update=False) -> list[RosterRow]:
-    """Active entries by group, then seed (nulls last), then id.
-
-    ``for_update`` row-locks the entries only (not their teams).
-    """
+def load_roster(stage) -> list[RosterRow]:
+    """Active entries by group, then seed (nulls last), then id."""
     entries = (
         stage.entries.filter(status=StageEntry.Status.ACTIVE)
         .order_by("group", F("seed").asc(nulls_last=True), "id")
         .select_related("team")
     )
-    if for_update:
-        entries = entries.select_for_update(of=("self",))
     return [RosterRow(team=e.team, group=e.group, seed=e.seed, entry_id=e.pk) for e in entries]
 
 
@@ -274,11 +269,7 @@ def write_matches(stage, proposal: FixtureProposal) -> Generated:
     """
     stage_round = None
     if proposal.round_index is not None:
-        stage_round = (
-            StageRound.objects.select_for_update()
-            .filter(stage=stage, index=proposal.round_index)
-            .first()
-        )
+        stage_round = StageRound.objects.filter(stage=stage, index=proposal.round_index).first()
         if stage_round is None:
             stage_round = StageRound.objects.create(
                 stage=stage, index=proposal.round_index, paired_at=timezone.now()
@@ -286,15 +277,7 @@ def write_matches(stage, proposal: FixtureProposal) -> Generated:
     result = Generated(stage_round)
     locked = {}
     if proposal.planned or proposal.dropped or proposal.kept:
-        # The tournament lock is held; take the stage's match rows in pk order, the order
-        # every schedule writer uses.
-        locked = {
-            m.pk: m
-            for m in Match.objects.select_for_update(of=("self",))
-            .filter(stage=stage)
-            .select_related("field")
-            .order_by("pk")
-        }
+        locked = {m.pk: m for m in Match.objects.filter(stage=stage).select_related("field")}
     # One at a time, so each deletion is its own audit entry.
     for row in proposal.dropped:
         if row.pk in locked:

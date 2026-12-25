@@ -119,10 +119,9 @@ def propose_single_elim(stage, config, roster) -> FixtureProposal:
     )
 
 
-def lock_planned_rows(stage) -> None:
-    """Lock the rows a generated bracket fills; refuse a stage that has other matches."""
-    rows = Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk")
-    if not all(is_planned_row(m) for m in rows):
+def assert_only_planned_rows(stage) -> None:
+    """Refuse a stage with matches a generated bracket does not fill."""
+    if not all(is_planned_row(m) for m in Match.objects.filter(stage=stage)):
         assert_no_existing_matches(stage)
 
 

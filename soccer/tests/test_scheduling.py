@@ -41,18 +41,8 @@ def _earliest_valid_start():
         (_dt(10, 29), [(_dt(10), _dt(10, 25))], _dt(10, 29)),  # after it
     ]:
         for busy in (field_busy, list(reversed(field_busy))):
-            got = _earliest_valid_start_of(window_start, busy)
+            got = _earliest_valid_start_fn(window_start, _dt(12), MIN25, busy)
             assert got == expected, (window_start, busy)
-
-
-def _earliest_valid_start_of(window_start, busy):
-    return _earliest_valid_start_fn(
-        window_start=window_start,
-        window_end=_dt(12),
-        duration=MIN25,
-        field_occupancy_in_window=busy,
-        team_occupancy_combined=[],
-    )
 
 
 def _inactive(ref, match):

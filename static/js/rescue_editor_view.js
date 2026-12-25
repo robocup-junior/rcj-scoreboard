@@ -211,7 +211,7 @@
           ic.setAttribute("transform", "translate(" + (e.tile[0] * T + 50) + " " + (e.tile[1] * T + 50) + ")");
           g.appendChild(ic);
         } else if (!covers) {
-          S("text", { x: e.tile[0] * T + 50, y: e.tile[1] * T + 56, "text-anchor": "middle", "font-size": 18, "font-weight": 700, fill: "#fff", stroke: t.colour, "stroke-width": 0.5 }, g, E.draw.initials(t.name));
+          S("text", { x: e.tile[0] * T + 50, y: e.tile[1] * T + 56, "text-anchor": "middle", "font-size": 18, "font-weight": 700, fill: "#fff", stroke: t.colour, "stroke-width": 0.5 }, g, rcj.initials(t.name));
         }
       });
     }

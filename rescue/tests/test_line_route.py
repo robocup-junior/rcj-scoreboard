@@ -12,7 +12,7 @@ from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
 from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
-from rescue.rules.layout.model import inputs_of
+from rescue.rules.models import RescueRuleSet
 from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import (
     ZONE_MARKS,
@@ -31,7 +31,7 @@ LINE = next(
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
     if e["name"] == "Rescue Line 2026"
 )
-INPUTS = inputs_of(LINE)
+LAYOUT = RescueRuleSet(definition=LINE, layout={}).effective_layout()
 
 
 def end(doc):
@@ -175,14 +175,14 @@ OBSTACLE = {(1, 0): {"obstacle": 1}}
 
 def obstacle_rows(doc):
     """The obstacle rows of ``doc`` (``Placed`` is what the judge screen builds its rows with)."""
-    return Placed("line", doc, INPUTS).of_input("in_obstacle")
+    return Placed("line", doc, LAYOUT["inputs"]).of_input("in_obstacle")
 
 
 def tick_all(doc):
     """The values a judge ticking every obstacle row enters, and the score the bundled Line graph
     gives them."""
     inputs = {"in_obstacle": {row["id"]: True for row in obstacle_rows(doc)}}
-    values = build_values(LINE, doc, inputs)
+    values = build_values(LAYOUT, LINE, doc, inputs)
     return values, evaluate(LINE, values).score
 
 
@@ -260,7 +260,7 @@ LOOP_ROWS = [". es ws", "h* x dead_link_n", ". goal ."]
 
 
 def input_rows(doc, input_id):
-    return [r["id"] for r in Placed("line", doc, INPUTS).of_input(input_id)]
+    return [r["id"] for r in Placed("line", doc, LAYOUT["inputs"]).of_input(input_id)]
 
 
 def test_a_branch_is_walked_back_along_after_a_dead_end_and_scores_in_the_new_direction():

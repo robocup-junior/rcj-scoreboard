@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load picklist_tags %}
+{% load picklist_tags ui %}
 
 {% block page_title %}Outgoing messages · {% endblock %}
 {% block tournament_heading %}Outgoing messages{% endblock %}
@@ -46,18 +46,11 @@
       <span class="muted">&middot; {{ future|length }} to come &middot; {{ past|length }} gone{% if truncated %} (latest {{ limit }}, narrow the filter){% endif %} &middot; times in {{ tz_name }}</span></div>
   </div>
   {% if future or past %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Outgoing messages">
-      <thead><tr>
-        <th>Time</th><th>To</th><th>Team</th><th>About</th><th>Subject</th><th>Status</th><th style="text-align:right">Actions</th>
-      </tr></thead>
-      <tbody>
-      {% for r in future %}{% include "mail/_outgoing_row.html" %}{% endfor %}
-      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D j M H:i T" }}</td></tr>
-      {% for r in past %}{% include "mail/_outgoing_row.html" %}{% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table "Time" "To" "Team" "About" "Subject" "Status" end:"Actions" label="Outgoing messages" css="table-borderless stack" %}
+    {% for r in future %}{% include "mail/_outgoing_row.html" %}{% endfor %}
+    <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D j M H:i T" }}</td></tr>
+    {% for r in past %}{% include "mail/_outgoing_row.html" %}{% endfor %}
+  {% endtable %}
   {% else %}
     <div class="panel-empty">Nothing queued or sent{% if f.active %} for these filters{% endif %}.</div>
   {% endif %}

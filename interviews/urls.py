@@ -2,6 +2,7 @@
 
 from django.urls import include, path
 
+from core.web.routes import route
 from interviews import (
     assignment_views,
     editor_views,
@@ -17,68 +18,46 @@ _SCORE = "interviews/<int:pk>/teams/<int:team_pk>/score/"
 #: Under ``/t/<slug:slug>/``, for every sport (``?sport=``).
 tournament_urls = [
     # The organizer pages (``Cap.INTERVIEWS_CONFIGURE``).
-    path("interviews/", hub.HubView.as_view(), name="hub"),
-    path(
-        "interviews/interviewers/", assignment_views.AssignmentsView.as_view(), name="assignments"
+    route("interviews/", hub.HubView, "hub"),
+    route("interviews/interviewers/", assignment_views.AssignmentsView, "assignments"),
+    route("interviews/status/", hub.StatusView, "status"),
+    route("interviews/schedule/", schedule_views.ScheduleView, "schedule"),
+    route("interviews/templates/", editor_views.TemplatesView, "templates"),
+    route("interviews/templates/new/", editor_views.TemplateNewView, "template_new"),
+    route("interviews/templates/<int:pk>/", editor_views.TemplateEditView, "template_edit"),
+    route(
+        "interviews/templates/<int:pk>/delete/", editor_views.TemplateDeleteView, "template_delete"
     ),
-    path("interviews/status/", hub.StatusView.as_view(), name="status"),
-    path("interviews/schedule/", schedule_views.ScheduleView.as_view(), name="schedule"),
-    path("interviews/templates/", editor_views.TemplatesView.as_view(), name="templates"),
-    path("interviews/templates/new/", editor_views.TemplateNewView.as_view(), name="template_new"),
-    path(
-        "interviews/templates/<int:pk>/",
-        editor_views.TemplateEditView.as_view(),
-        name="template_edit",
-    ),
-    path(
-        "interviews/templates/<int:pk>/delete/",
-        editor_views.TemplateDeleteView.as_view(),
-        name="template_delete",
-    ),
-    path("interviews/add/", editor_views.InterviewAddView.as_view(), name="interview_add"),
-    path("interviews/<int:pk>/", editor_views.InterviewEditView.as_view(), name="interview_edit"),
-    path("interviews/<int:pk>/delete/", hub.InterviewDeleteView.as_view(), name="interview_delete"),
-    path("interviews/<int:pk>/teams/<int:team_pk>/", team_views.TeamView.as_view(), name="team"),
-    path(
+    route("interviews/add/", editor_views.InterviewAddView, "interview_add"),
+    route("interviews/<int:pk>/", editor_views.InterviewEditView, "interview_edit"),
+    route("interviews/<int:pk>/delete/", hub.InterviewDeleteView, "interview_delete"),
+    route("interviews/<int:pk>/teams/<int:team_pk>/", team_views.TeamView, "team"),
+    route(
         "interviews/<int:pk>/teams/<int:team_pk>/reopen/",
-        team_views.ScoreReopenView.as_view(),
-        name="score_reopen",
+        team_views.ScoreReopenView,
+        "score_reopen",
     ),
-    path(
+    route(
         "interviews/<int:pk>/teams/<int:team_pk>/clear-conflict/",
-        team_views.ConflictClearView.as_view(),
-        name="conflict_clear",
+        team_views.ConflictClearView,
+        "conflict_clear",
     ),
     # The interviewer pages (``Cap.INTERVIEW_SCORE``).
-    path("interviews/my/", score_views.MyInterviewsView.as_view(), name="my_interviews"),
-    path(_SCORE, score_views.ScoreFormView.as_view(), name="score"),
-    path(_SCORE + "save/", score_views.ScoreSaveView.as_view(), name="score_save"),
-    path(_SCORE + "submit/", score_views.ScoreSubmitView.as_view(), name="score_submit"),
-    path(_SCORE + "conflict/", score_views.ScoreConflictView.as_view(), name="score_conflict"),
-    path(
-        _SCORE + "ask-reopen/",
-        score_views.ScoreAskReopenView.as_view(),
-        name="score_ask_reopen",
-    ),
+    route("interviews/my/", score_views.MyInterviewsView, "my_interviews"),
+    route(_SCORE, score_views.ScoreFormView, "score"),
+    route(_SCORE + "save/", score_views.ScoreSaveView, "score_save"),
+    route(_SCORE + "submit/", score_views.ScoreSubmitView, "score_submit"),
+    route(_SCORE + "conflict/", score_views.ScoreConflictView, "score_conflict"),
+    route(_SCORE + "ask-reopen/", score_views.ScoreAskReopenView, "score_ask_reopen"),
 ]
 
 #: The site template library: no tournament in the URL, site admins only.
 site_urls = [
-    path("interview-templates/", site_views.LibraryView.as_view(), name="library"),
-    path("interview-templates/new/", site_views.LibraryNewView.as_view(), name="library_new"),
-    path(
-        "interview-templates/<int:pk>/", site_views.LibraryEditView.as_view(), name="library_edit"
-    ),
-    path(
-        "interview-templates/<int:pk>/copy/",
-        site_views.LibraryCopyRowView.as_view(),
-        name="library_copy",
-    ),
-    path(
-        "interview-templates/<int:pk>/delete/",
-        site_views.LibraryDeleteView.as_view(),
-        name="library_delete",
-    ),
+    route("interview-templates/", site_views.LibraryView, "library"),
+    route("interview-templates/new/", site_views.LibraryNewView, "library_new"),
+    route("interview-templates/<int:pk>/", site_views.LibraryEditView, "library_edit"),
+    route("interview-templates/<int:pk>/copy/", site_views.LibraryCopyRowView, "library_copy"),
+    route("interview-templates/<int:pk>/delete/", site_views.LibraryDeleteView, "library_delete"),
 ]
 
 NAMESPACES = {"interviews": [path("t/<slug:slug>/", include(tournament_urls)), *site_urls]}

@@ -23,7 +23,6 @@ from core.rule_graph import model as graph_model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.editor_views import EditorMixin
 from core.rule_graph.library_views import GraphLibraryView
-from core.rule_graph.model import content_hash
 from core.web.library_views import LibraryCopyView, library_card
 from core.web.nav import append_next
 from core.web.post_actions import PostActions
@@ -31,7 +30,7 @@ from rescue.elements import embed
 from rescue.models import RUN_STAGE_TYPES, RescueRun
 from rescue.rules import library, preview, rescore
 from rescue.rules.library import LIBRARY
-from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.base import RescueStagePage, stage_url
 
@@ -211,7 +210,7 @@ class StageRulesView(
             stale = rescore.stale_count(stage)
             ctx.update(
                 version=current.versions.filter(
-                    content_hash=content_hash(current.definition)
+                    content_hash=version_hash(current.definition, current.layout)
                 ).first(),
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
@@ -397,14 +396,14 @@ class StageRescoreView(StageRulesView):
         ctx["reason_max"] = rescore.REASON_MAX
         if ctx["active_rule_set"]:
             rule_set = ctx["active_rule_set"]
-            ctx["rules_hash"] = content_hash(rule_set.definition)
+            ctx["rules_hash"] = version_hash(rule_set.definition, rule_set.layout)
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self.stage
         try:
             current = rule_set_for(stage)
-            if request.POST.get("rules_hash") != content_hash(current.definition):
+            if request.POST.get("rules_hash") != version_hash(current.definition, current.layout):
                 messages.error(
                     request,
                     "The rules changed since this page was opened; check the list again.",

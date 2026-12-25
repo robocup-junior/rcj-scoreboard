@@ -1,10 +1,10 @@
 {% extends "soccer/advance/_base.html" %}
+{% load ui %}
 
 {% block advance_crumb %} · scheduling{% endblock %}
 
 {% block tournament_content %}
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">Scheduling · {{ stage.name }}</div></div>
+  {% card title="Scheduling · {{ stage.name }}" flush=True %}
     {% include "soccer/advance/_steps.html" %}
 
     {% if not summary.total %}
@@ -56,7 +56,7 @@
         </ul>
       {% endif %}
     {% endif %}
-  </div>
+  {% endcard %}
 {% endblock %}
 
 {% block page_actions %}

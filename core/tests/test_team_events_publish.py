@@ -11,7 +11,7 @@ from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.team_events_publish_helpers import at, make
 from core.tests.team_events_publish_helpers import team as team
-from tests.helpers import publish_keys
+from tests.helpers import publish_keys, scope_audience
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -65,7 +65,7 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
         "starts_at": at(tournament, 13),
         "ends_at": at(tournament, 13, 30),
         "fields": list(row.fields.all()),
-        "teams": [team],
+        "audience": scope_audience(teams=[team]),
     }
     save_team_event(tournament, data, event=row, confirm=True)
     row.refresh_from_db()

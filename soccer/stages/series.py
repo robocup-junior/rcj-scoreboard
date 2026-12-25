@@ -339,12 +339,6 @@ def third_for(row: Row) -> bool:
     return row.third if row.third is not None else row.size != "2"
 
 
-def _knockout_teams(size: str, third: bool) -> int:
-    """How many teams a knockout of this ``knockout_choices`` value takes. The Final with the
-    third-place tick takes four: the 2 winners and the 2 losers of the semi-finals before it."""
-    return parse_knockout_choice(size, third_place_match=third)[1]
-
-
 def takes(row: Row, previous: Row | None) -> int | None:
     """How many teams ``row`` takes from the stage before it (``takes_to_place``); ``None``:
     every team. A knockout takes exactly its size; "top K per group" is K times the groups."""
@@ -353,7 +347,7 @@ def takes(row: Row, previous: Row | None) -> int | None:
     if row.kind == KNOCKOUT:
         # What a knockout of this size takes: the one capacity rule, no places stored yet.
         return intake_capacity(
-            STAGE_TYPE_SINGLE_ELIM, _knockout_teams(row.size, third_for(row)), None, ()
+            STAGE_TYPE_SINGLE_ELIM, _config_values(row)["se_bracket_size"], None, ()
         )
     if row.intake == GROUP_TOP and previous.kind == GROUPS and row.n:
         return row.n * previous.groups
@@ -466,23 +460,8 @@ def _config_values(row: Row) -> dict:
     if row.kind == SWISS:
         return {"swiss_rounds": row.rounds}
     if row.kind == KNOCKOUT:
-        fmt, size = parse_knockout_choice(row.size, third_place_match=third_for(row))
-        return {
-            "se_bracket_size": size,
-            "knockout_format": fmt,
-            "third_place_match": plays_third(fmt, size, third_for(row)),
-        }
+        return parse_knockout_choice(row.size, third_place_match=third_for(row))
     return {"rr_legs": row.legs}
-
-
-def plays_third(fmt: str, size: int, third: bool) -> bool:
-    """The stored ``third_place_match`` of a knockout: a page playoff plays for third with four
-    teams, a final and a small final always does, a bracket as ticked."""
-    if fmt == "single_round":
-        return False
-    if fmt == "page_playoff":
-        return size == 4
-    return True if fmt == "final_third" else third
 
 
 def _stage_type(row: Row) -> str:
@@ -765,7 +744,7 @@ def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
         return new_row(KNOCKOUT, size=size, third=third)
     if not rows or rows[-1].kind != KNOCKOUT:
         return new_row(KNOCKOUT if rows else SWISS)
-    teams = _knockout_teams(rows[-1].size, False)
+    teams = _config_values(rows[-1])["se_bracket_size"]
     if teams <= 4:
         return new_row(KNOCKOUT, size="2", third=True)
     return new_row(KNOCKOUT, size=f"round:{teams // 2}")

@@ -20,7 +20,7 @@ from django.views import View
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.availability import AVAILABLE, UNAVAILABLE, Window, paint
 from core.calendar.busy import holds
-from core.calendar.hours import TournamentHours, store_windows, tournament_days
+from core.calendar.hours import TournamentHours, tournament_days
 from core.concurrency import snapshot_token, token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
@@ -107,18 +107,7 @@ class TableColumns(Columns):
         return self.windows(field, day) if self.hours.decided(field, day) else None
 
     def write(self, field, day, spans):
-        """``None`` lets the day follow the default again. A day not decided yet gets the default
-        hours as rows first, so the log shows the change to what the table showed."""
-        from soccer.models import FieldAvailability, FieldHoursDay
-
-        if spans is None:
-            for model in (FieldHoursDay, FieldAvailability):
-                for row in model.objects.filter(field=field, date=day):
-                    row.delete()
-            return
-        if not self.hours.decided(field, day):
-            store_windows(field, day, self.hours.default(field, day))
-        store_windows(field, day, spans)
+        self.hours.store(field, day, spans)
 
     def on_days(self, dates):
         if len(dates) > 1 and set(dates) >= set(tournament_days(self.tournament)):

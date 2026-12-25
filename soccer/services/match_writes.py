@@ -21,7 +21,7 @@ from prometheus_client import Counter
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.models import Stage, StageRound
+from core.models import StageRound
 from soccer.fixtures.common import DependentAlreadyPlayed
 from soccer.fixtures.resolve import refill_from_feeders, resolve_downstream_placeholders
 from soccer.models import Match
@@ -143,7 +143,7 @@ def propagate_result(match, *, actor) -> Propagation:
                     match.code,
                 )
                 return Propagation(False, [])
-            fresh = Match.objects.select_for_update().get(pk=match.pk)
+            fresh = Match.objects.get(pk=match.pk)
             # A newer write already owns the downstream state; skipping is not a failure.
             if fresh.version != match.version:
                 logger.info(
@@ -210,9 +210,6 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, audit_e
         rows = rows.filter(home_team__isnull=False, away_team__isnull=False)
     with transaction.atomic():
         lock_tournament(match.stage.league.tournament_id)
-        # Same lock as stage-level destructive operations (unfreeze, fixture generation),
-        # so they cannot wipe the row between the CAS and the "Saved" response.
-        Stage.objects.select_for_update().filter(pk=match.stage_id).get()
         if rows.update(**payload) != 1:
             return False
         match.refresh_from_db()

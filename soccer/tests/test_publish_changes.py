@@ -502,7 +502,7 @@ def facet_a_swap_is_one_audited_operation_and_refuses_what_it_cannot_do(world):
     # The archive lock holds.
     world.t.is_archived = True
     world.t.save()
-    with pytest.raises(ScheduleChangeError):
+    with pytest.raises(TournamentArchived):
         change_schedule(
             swap_changes(a, b), confirmed_kinds={"team_rest", "off_grid", "blocked_period"}
         )

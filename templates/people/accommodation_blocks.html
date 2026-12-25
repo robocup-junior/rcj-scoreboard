@@ -34,34 +34,20 @@
   {% card title="Blocks" id="accommodation-blocks" flush=True %}
     {% card_actions %}<a class="btn btn-sm btn-outline-primary" href="#new-block">Add block</a>{% endcard_actions %}
     {{ formset.management_form }}
-    <div class="table-wrap">
-      <table class="table table-sm align-middle stack mb-0">
-        <thead>
-          <tr>
-            <th scope="col">Block</th>
-            <th scope="col">Beds per night</th>
-            <th scope="col">Inside</th>
-            <th scope="col">Roles</th>
-            <th scope="col">Default</th>
-            <th scope="col" class="text-end">Delete</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for form in formset.rows %}
-          <tr data-block-row data-prefix="{{ form.prefix }}"{% if not form.instance.pk %} id="new-block"{% endif %}>
-            <td class="stack-title"><div class="block-depth" style="--depth:{{ form.depth }}">{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}{% if form.depth %}<span class="tree-mark">↳</span>{% endif %}{{ form.name }}{% include "people/_field_errors.html" with field=form.name %}
-              {% if form.instance.pk %}<small class="text-muted">{% if form.inner is not None and form.instance.beds is not None %}Its blocks add up to {{ form.inner }} of its {{ form.instance.beds }} beds. {% endif %}{% if form.instance.is_default %}Default: every role without a block. {% endif %}<a href="?inside={{ form.instance.pk }}#new-block">Add a block inside</a></small>{% else %}<small class="text-muted">A new block: give it a name.</small>{% endif %}</div></td>
-            <td data-label="Beds per night"><div style="max-width: 6rem">{{ form.beds }}</div>{% include "people/_field_errors.html" with field=form.beds %}<div class="form-check small mt-1 mb-0">{{ form.nights_differ }}<label class="form-check-label" for="{{ form.nights_differ.id_for_label }}">{{ form.nights_differ.label }}</label></div></td>
-            <td data-label="Inside">{{ form.parent }}{% include "people/_field_errors.html" with field=form.parent %}</td>
-            <td data-label="Roles">{{ form.roles }}{% include "people/_field_errors.html" with field=form.roles %}</td>
-            <td data-label="Default">{{ form.is_default }}</td>
-            <td class="text-end" data-label="Delete">{% if form.instance.pk %}<div class="form-check d-inline-block">{{ form.DELETE }}<label class="form-check-label" for="{{ form.DELETE.id_for_label }}">Delete</label></div>{% endif %}</td>
-          </tr>
-          <tr class="night-beds-row"><td colspan="6">{% include "people/_night_beds.html" with form=form name=form.instance.name|default:"The new block" %}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% table "Block" "Beds per night" "Inside" "Roles" "Default" end:"Delete" css="align-middle stack mb-0" %}
+      {% for form in formset.rows %}
+      <tr data-block-row data-prefix="{{ form.prefix }}"{% if not form.instance.pk %} id="new-block"{% endif %}>
+        <td class="stack-title"><div class="block-depth" style="--depth:{{ form.depth }}">{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}{% if form.depth %}<span class="tree-mark">↳</span>{% endif %}{{ form.name }}{% include "people/_field_errors.html" with field=form.name %}
+          {% if form.instance.pk %}<small class="text-muted">{% if form.inner is not None and form.instance.beds is not None %}Its blocks add up to {{ form.inner }} of its {{ form.instance.beds }} beds. {% endif %}{% if form.instance.is_default %}Default: every role without a block. {% endif %}<a href="?inside={{ form.instance.pk }}#new-block">Add a block inside</a></small>{% else %}<small class="text-muted">A new block: give it a name.</small>{% endif %}</div></td>
+        <td data-label="Beds per night"><div style="max-width: 6rem">{{ form.beds }}</div>{% include "people/_field_errors.html" with field=form.beds %}<div class="form-check small mt-1 mb-0">{{ form.nights_differ }}<label class="form-check-label" for="{{ form.nights_differ.id_for_label }}">{{ form.nights_differ.label }}</label></div></td>
+        <td data-label="Inside">{{ form.parent }}{% include "people/_field_errors.html" with field=form.parent %}</td>
+        <td data-label="Roles">{{ form.roles }}{% include "people/_field_errors.html" with field=form.roles %}</td>
+        <td data-label="Default">{{ form.is_default }}</td>
+        <td class="text-end" data-label="Delete">{% if form.instance.pk %}<div class="form-check d-inline-block">{{ form.DELETE }}<label class="form-check-label" for="{{ form.DELETE.id_for_label }}">Delete</label></div>{% endif %}</td>
+      </tr>
+      <tr class="night-beds-row"><td colspan="6">{% include "people/_night_beds.html" with form=form name=form.instance.name|default:"The new block" %}</td></tr>
+      {% endfor %}
+    {% endtable %}
     <div class="alert alert-warning small mx-3 mt-2 mb-0" id="accommodation-unblocked" role="status" hidden></div>
     <p class="small text-muted px-3 pt-2 mb-2">A block inside another counts toward it too: the beds of the outer block cap the blocks inside it together, so their own beds may add up to more. A block inside another with no beds of its own shares the beds around it. "Nights differ" gives a night beds of its own; the others keep the number per night. A role names one block. A volunteer with several roles sleeps in the block of their first role, and in the default block when none of their roles names one. Deleting a block moves its confirmed beds to the block around it, else to the default block.</p>
   {% endcard %}

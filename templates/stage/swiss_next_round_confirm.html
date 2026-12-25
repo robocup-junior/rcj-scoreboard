@@ -1,4 +1,5 @@
 {% extends "stage/action_confirm.html" %}
+{% load ui %}
 
 {% block before_preconditions %}
   {% if plan.bye_recipient_name %}
@@ -9,8 +10,7 @@
   {% endif %}
 
   {% if plan.top_standings_has_results %}
-    <div class="panel">
-      <div class="panel-head"><div class="panel-title">Top of standings</div></div>
+    {% card title="Top of standings" flush=True %}
       <ol class="standings-preview">
         {% for row in plan.top_standings %}
           <li>
@@ -20,7 +20,7 @@
           </li>
         {% endfor %}
       </ol>
-    </div>
+    {% endcard %}
   {% endif %}
 {% endblock %}
 

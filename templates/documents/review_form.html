@@ -1,5 +1,5 @@
-{% extends "tournament/_base_tournament.html" %}
-{% load static tz ui %}
+{% extends "documents/_review_page.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -12,58 +12,22 @@
 
 {% block tournament_actions %}{% if not tournament.is_archived %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">I have a conflict with this team</button>{% endif %}{% endblock %}
 
-{% block tournament_content %}
+{% block review_top %}
 {% if not tournament.is_archived %}
 {% include "documents/_conflict_dialog.html" %}
 {% endif %}
-{% if review.submitted_at %}
-  {# Plain .alert (neutral): this is information, and the theme's #}
-  {# .alert-info reads like an error under the green "Review submitted." #}
-  <div class="alert">
-    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted review can no longer be changed.
-    {% if not tournament.is_archived %}
-      {% if review.reopen_requested_at %}
-        <span class="pill warn">Reopen requested</span> The organizers were told.
-      {% else %}
-        {% post_button "Need a change? Ask an organizer to reopen it" url=ask_reopen_url css="btn btn-sm" %}
-      {% endif %}
-    {% endif %}
-  </div>
-{% endif %}
+{% if review.submitted_at %}{% include "documents/_review_submitted.html" with what="review" %}{% endif %}
 {% if changed %}
   <div class="alert" role="status">
     The team handed in a newer version{% if newest_late %} (<span class="pill mute">submitted late</span>){% endif %}.{% if changed_count %} The sections marked <span class="pill accent">Changed</span> have different answers than the version you reviewed.{% endif %} Your scores and comments are kept: check them, then submit again.
   </div>
 {% endif %}
+{% endblock %}
 
-<div class="review-panes has-doc" data-review-panes>
-<div class="review-tabs" role="tablist" aria-label="Review sections">
-  <button type="button" role="tab" class="review-tab" data-tab="document" id="review-tab-document" aria-controls="review-pane-document" aria-selected="true">Document</button>
-  <button type="button" role="tab" class="review-tab" data-tab="scores" id="review-tab-scores" aria-controls="review-pane-scores" aria-selected="false" tabindex="-1">Scores</button>
-</div>
-<div class="review-pane" data-pane="document" id="review-pane-document" role="tabpanel" aria-labelledby="review-tab-document">
-<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
-{% if outline %}
-<nav class="review-outline" data-outline aria-label="Sections of the document">
-  {% for item in outline %}<a href="#block-{{ item.id }}"{% if item.changed %} class="is-changed"{% endif %}>{{ item.title|default:"Untitled section" }}{% if item.changed %} <span class="visually-hidden">(changed)</span>{% endif %}</a>{% endfor %}
-</nav>
-{% endif %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
-  </div>
-  <div class="panel-body">
-    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks %}
-  </div>
-</div>
-</div>
-<div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
-<div class="review-pane" data-pane="scores" id="review-pane-scores" role="tabpanel" aria-labelledby="review-tab-scores">
-{% include "documents/_review_scores.html" %}
-</div>
-</div>
+{% block scores %}{% include "documents/_review_scores.html" %}{% endblock %}
+
+{% block review_end %}
 {% include "documents/_review_bar.html" %}
 <script src="{% static 'js/autosave.js' %}"></script>
 <script src="{% static 'js/review_form.js' %}"></script>
-<script src="{% static 'js/review_layout.js' %}"></script>
 {% endblock %}

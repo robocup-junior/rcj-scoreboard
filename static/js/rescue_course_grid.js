@@ -67,7 +67,7 @@
         if (!t || D.effect(t, "no_entry")) return;
         const mark = el("span", { class: "maze-mark is-badge" });
         mark.style.setProperty("--swatch", t.colour);
-        mark.textContent = E.draw.initials(t.name) + (D.whereOf(e) ? " " + D.whereOf(e)[0].toUpperCase() : "");
+        mark.textContent = rcj.initials(t.name) + (D.whereOf(e) ? " " + D.whereOf(e)[0].toUpperCase() : "");
         mark.title = t.name;
         badges.appendChild(mark);
       });

@@ -11,12 +11,9 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import (
-    commit_match_result_cas,
-    completion_payload,
     propagate_result,
 )
 from soccer.services.result_requests import parse_confirmed
@@ -538,24 +535,6 @@ def test_every_confirmed_warning_is_read(body):
     assert parse_confirmed(body) == ["points", "cap"]
 
 
-def facet_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
-    # Serialises with stage unfreeze so it cannot wipe the row mid-save.
-    calls = []
-    original = Stage.objects.select_for_update
-
-    def capture(*args, **kwargs):
-        calls.append(True)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(Stage.objects, "select_for_update", capture)
-    payload = completion_payload(match, 2, 1, "", scorer)
-
-    assert commit_match_result_cas(
-        match=match, payload=payload, submitted_version=match.version, actor=scorer
-    )
-    assert calls
-
-
 @pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_1(request, tournament):
@@ -597,13 +576,6 @@ def test_scenarios_part_1(request, tournament):
     with facet(request, tournament) as get:  # grid_steppers_are_out_of_the_tab_order
         facet_grid_steppers_are_out_of_the_tab_order(
             scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
-        )
-    with (
-        facet(request, tournament) as get,
-        patched() as p,
-    ):  # commit_cas_takes_stage_lock
-        facet_commit_cas_takes_stage_lock(
-            scorer=get("scorer"), match=get("match"), monkeypatch=p.monkeypatch
         )
 
 

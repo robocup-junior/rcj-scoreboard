@@ -6,7 +6,8 @@
 (function () {
   "use strict";
 
-  const { mount, bind, wholeNumber, el, uid } = window.BuilderCommon;
+  const { mount, bind, wholeNumber, uid } = window.BuilderCommon;
+  const el = rcj.el;
   const T = window.TeamImport;
 
   // Only a document can import teams; a template (no url) can only say "the teams are the options".
@@ -46,15 +47,11 @@
   // ---- The choice question and its "Import teams..." dialog ---------------------------------
   let teams = null; // the tournament's teams, asked for once; a failed request is made again
   function loadTeams() {
-    teams = teams || fetch(importUrl, { headers: { Accept: "application/json" } })
-      .then((r) => {
-        if (!r.ok) throw new Error("The team list could not be loaded.");
-        return r.json();
-      })
-      .catch((e) => {
-        teams = null;
-        throw e;
-      });
+    teams = teams || rcj.api.get(importUrl).then((answer) => {
+      if (answer.ok) return answer.body;
+      teams = null;
+      throw new Error("The team list could not be loaded.");
+    });
     return teams;
   }
 
@@ -98,18 +95,14 @@
 
     // A single pick list (its blank row is "Any region"); a pick redraws the dialog.
     function regionPick() {
-      const rows = [["", "Any region"], ...T.regionList(data.teams).map((r) => [r, r])].map(([value, label], i) =>
-        el("div", { class: "form-check pl-row", "data-pl-row": true },
-          el("input", { type: "radio", class: "form-check-input", name: "im-region", value, id: "im-region-" + i, checked: value === filter.region }),
-          el("label", { class: "form-check-label", for: "im-region-" + i }, label)));
-      return el("div", {
-        class: "picklist", "data-picklist": true, role: "radiogroup", "aria-label": "Region", style: "--pl-rows:6",
-        onchange: (event) => {
-          if (event.target.type !== "radio") return;
-          filter.region = event.target.value;
-          draw();
-        },
-      }, el("div", { class: "pl-scroll", "data-pl-scroll": true }, ...rows));
+      const list = window.RCJPickList.build("im-region", "Region", [["", "Any region"], ...T.regionList(data.teams).map((r) => [r, r])], 6);
+      list.querySelectorAll("input").forEach((radio) => { radio.checked = radio.value === filter.region; });
+      list.addEventListener("change", (event) => {
+        if (event.target.type !== "radio") return;
+        filter.region = event.target.value;
+        draw();
+      });
+      return list;
     }
 
     const textFilter = (key, label, width) => el("label", { class: "small" }, label + " ",
@@ -157,7 +150,7 @@
         el("div", { class: "muted my-2" }, el("b", {}, String(matched.filter(isOn).length)), " of " + matched.length + " matching teams will be imported."),
         modeRow("replace", "Replace the current " + current + " option" + (current === 1 ? "" : "s") + " with these teams"),
         modeRow("add", "Add these teams to the current list (teams already in it are skipped)"));
-      if (window.RCJPickList) window.RCJPickList.init(region);
+      window.RCJPickList.init(region);
       if (typing) {
         const again = body.querySelector('[data-im="' + typing + '"]');
         again.focus();

@@ -1,23 +1,19 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 
-{% block title %}Request Sent · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block page_title %}Request Sent · {{ join_tournament.name }} · {% endblock %}
 
 {% block topbar_crumbs %}
   <a href="/">Home</a><span class="sep">/</span><span class="cur">Join {{ join_tournament.name }}</span>
 {% endblock %}
 
-{% block content %}
-<div class="main-head">
-  <div>
-    <div class="eyebrow">join request</div>
-    <h1>{{ join_tournament.name }}</h1>
-  </div>
-</div>
-<div class="page" style="max-width:720px">
-  <p>
-    Your request{% if link.label %} through the link <strong>{{ link.label }}</strong>{% endif %}
-    is on the wait list. You get an email as soon as it is decided.
-  </p>
-  <a href="/" class="btn btn-outline-secondary">Back to the start page</a>
-</div>
+{% block eyebrow %}<div class="eyebrow">join request</div>{% endblock %}
+{% block tournament_heading %}{{ join_tournament.name }}{% endblock %}
+{% block page_attrs %}class="page" style="max-width:720px"{% endblock %}
+
+{% block tournament_content %}
+<p>
+  Your request{% if link.label %} through the link <strong>{{ link.label }}</strong>{% endif %}
+  is on the wait list. You get an email as soon as it is decided.
+</p>
+<a href="/" class="btn btn-outline-secondary">Back to the start page</a>
 {% endblock %}

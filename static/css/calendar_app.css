@@ -144,7 +144,7 @@
 .cal2 .cal2-card .cal2-q, .cal2 .cal2-card .role-mark { display: inline; }
 .cal2 .cal2-card .role-mark { margin: 0 .25em 0 0; }
 /* The selection bar: every button the same size, one badge style for every count. */
-.cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+.cal2-selbar > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
 /* Publish sits in the tools beside Select all, always there; its count says how many are selected. */
 .cal2-pub { position: relative; display: inline-flex; }
 .cal2-pub > .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: .35rem; }
@@ -250,8 +250,6 @@
 .cal2-banner { border-radius: 6px; padding: .5rem .8rem; margin: .5rem 0; font-size: .9rem; }
 .cal2-banner ul { margin: 0; padding-left: 1.1rem; }
 .cal2-banner.warn { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); }
-.cal2-banner.bad { background: #fbe4e2; color: #8a1c14; border: 1px solid #b3261e; }
-.cal2-banner.info { background: rgba(45,111,224,.12); border: 1px solid #2d6fe0; }
 .cal2-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-start; margin-top: .8rem; }
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
@@ -264,7 +262,6 @@
 .cal2-ghost-one { position: absolute; font-size: .62rem; pointer-events: none; }
 .cal2-undo { margin-left: .2rem; background: #fff; color: var(--ink); }
 .cal2-note { padding: .4rem .7rem; background: var(--warn-soft); border-left: 3px solid var(--warn); border-radius: 4px; }
-.cal2-bulk { display: inline-flex; gap: .3rem; }
 
 /* The embed on a stage's fixtures page (compact), and its drop targets */
 .cal2-embed .cal2-host { max-height: 60vh; }
@@ -295,7 +292,6 @@
 @media (max-width: 800px) { .cal2-rem-cols { grid-template-columns: 1fr; } }
 .cal2-rem-level { display: block; margin: .3rem 0; }
 .cal2-rem-editor { margin-top: .6rem; padding: .5rem; background: var(--bs-light, #f6f6f8); border-radius: 6px; }
-.cal2-rem-n { width: 5rem; }
 .cal2-rem-sel ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
 .cal2-error { color: var(--bs-danger, #b00020); }
 

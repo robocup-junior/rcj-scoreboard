@@ -36,21 +36,11 @@ const category = new Element(); category.nodes = {'input[type="radio"]:checked':
 const box = new Element(); box.value = cfg.level || 'everyone'; box.checked = true;
 box.matches = () => true;
 const tree = new Element(); tree.lists = {'input[name="level"]:checked': [box]};
-const list = new Element(), times = new Element();
-function reminderRow() {
-  const li = new Element(), number = new Element(), unit = new Element();
-  li.nodes = {'input[type="number"]': number, select: unit}; return li;
-}
-const rows = new Element();
-rows.nodes = {'[data-reminder-list]': list, '[data-reminder-template]': {content: {cloneNode: reminderRow}}};
-rows.querySelectorAll = () => list.children;
-const at = new Element(); at.nodes = {'[data-once-list]': times};
-at.querySelectorAll = () => times.children.map(li => li.nodes.input);
+let reminders = []; // the rows shown, in minutes
 const summary = new Element(); summary.nodes = {ul: new Element()};
 const root = new Element(cfg.unsaved ? {'data-wizard-unsaved': ''} : {});
 root.dataset.api = '/t/old/setup/reminders/';
-root.nodes = {'[data-rem-category]': category, '[data-rem-tree]': tree, '[data-reminder-rows]': rows,
-  '[data-reminder-at-rows]': at, '[data-rem-summary]': summary};
+root.nodes = {'[data-rem-category]': category, '[data-rem-tree]': tree, '[data-rem-summary]': summary};
 for (const k of ['line', 'now', 'error', 'toast']) root.nodes[`[data-rem-${k}]`] = new Element();
 const explicitSave = new Element(); explicitSave.dataset.remDo = 'replace';
 root.lists = {'[data-rem-do]': [explicitSave]};
@@ -59,7 +49,7 @@ global.document = {
   querySelectorAll: k => k === 'form' ? [form] : k === '[data-wizard-editor]' ? [root] : [],
   addEventListener() {}, createElement: () => new Element(), open() {}, write(html) { result.html = html; }, close() {},
 };
-global.window = {RCJReminderRows: {append: () => { const li = reminderRow(); list.children.push(li); return li; }, unit: () => 'minutes'},
+global.window = {RCJReminderRows: {fill: (root, minutes) => { reminders = minutes; }, read: () => reminders.map(before => ({before}))},
   addEventListener() {}, location: {href: '/t/old/edit/', assign: u => result.assigned.push(u)}, confirm: () => true};
 global.FormData = class extends Array { constructor(f) { super(...f.fields); } };
 global.setTimeout = (fn, ms) => { if (!ms) fn(); return 1; };
@@ -85,7 +75,7 @@ function load(name) { vm.runInThisContext(fs.readFileSync(path.join(process.cwd(
   if (cfg.level) { tree.emit('change', {target: box}); await flush(); }
   load('wizard.js');
   if (cfg.formDirty) form.fields = cfg.confirmation ? [...form.fields, ['enabled', 'on']] : [['name', 'After']];
-  if (cfg.reminderDirty) { list.children[0].nodes['input[type="number"]'].value = '23'; root.emit('input'); }
+  if (cfg.reminderDirty) { reminders = [23]; root.emit('input'); }
   if (cfg.explicit) { explicitSave.emit('click'); await flush(); }
   let prevented = false;
   bar.emit('submit', {target: move, preventDefault() { prevented = true; }});

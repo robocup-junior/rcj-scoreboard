@@ -45,7 +45,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     """Validation only: the view writes ``cleaned_data`` via a version-checked ``update()``.
 
     The shared edit token is the match version (``version``): a stale page is refused in
-    ``clean`` and again by the conditional update, which holds no row lock. ``_post_clean`` is
+    ``clean`` and again by the conditional update. ``_post_clean`` is
     skipped so the instance stays unmutated; model invariants run against the full CAS payload
     (``match_writes.commit_result``) instead.
     """

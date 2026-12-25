@@ -1,5 +1,5 @@
 /**
- * The review page's layout (templates/documents/review_form.html): the team's document and the
+ * The review page's layout (templates/documents/_review_page.html): the team's document and the
  * rubric as two panes with a draggable divider (from 992 px), tabs "Document | Scores" below it,
  * the section outline, and links from a rubric section to the document section of the same name.
  *

@@ -1,13 +1,10 @@
 {% extends "soccer/advance/_base.html" %}
+{% load ui %}
 
 {% block advance_crumb %} · report{% endblock %}
 
 {% block tournament_content %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Advance report · {{ stage.name }}</div>
-    </div>
-
+  {% card title="Advance report · {{ stage.name }}" flush=True %}
     {% if not report %}
       <div class="panel-empty">
         No report yet. <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the advance preview</a> to start the flow.
@@ -56,5 +53,5 @@
            href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open fixtures</a>
       </div>
     {% endif %}
-  </div>
+  {% endcard %}
 {% endblock %}

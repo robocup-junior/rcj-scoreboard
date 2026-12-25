@@ -13,6 +13,7 @@ from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
 
+from core.archive import lock_tournament
 from core.tests.autoplace_views_helpers import (
     _drop_fields,
     _no_fit_match,
@@ -312,20 +313,18 @@ class TestNothingLeftToPlace:
 
         _place_all(ready_stage)
         before = Match.objects.get(stage=ready_stage).scheduled_start
-        lock = scheduling._lock_tournament_rows
+        lock = scheduling.lock_tournament
         removed = []
 
-        def lock_after_a_concurrent_delete(stage):
+        def lock_after_a_concurrent_delete(tournament_id):
             if not removed:  # the other request commits just before this one gets the lock
                 removed.append(
-                    FieldAvailability.objects.filter(
-                        field__tournament=stage.league.tournament
-                    ).delete()
+                    FieldAvailability.objects.filter(field__tournament=tournament_id).delete()
                 )
-            lock(stage)
+            return lock(tournament_id)
 
         for module in (scheduling, autoplace):
-            monkeypatch.setattr(module, "_lock_tournament_rows", lock_after_a_concurrent_delete)
+            monkeypatch.setattr(module, "lock_tournament", lock_after_a_concurrent_delete)
         resp = host_client.post(_url(ready_stage), {"action": "reset"})
         assert removed
         assert resp.status_code == 200
@@ -343,18 +342,16 @@ class TestNothingLeftToPlace:
 
         _place_all(ready_stage)
         before = Match.objects.get(stage=ready_stage).scheduled_start
-        lock = autoplace._lock_tournament_rows
+        lock = autoplace.lock_tournament
 
-        def lock_after_settings_change(stage):
-            tournament = stage.league.tournament
-            assert tournament.schedule_template.autoplace_enabled  # read (and cached) before
+        def lock_after_settings_change(tournament_id):
             with unlogged_writes("test data: another request changes the schedule settings"):
-                ScheduleTemplate.objects.filter(tournament=tournament).update(
+                ScheduleTemplate.objects.filter(tournament=tournament_id).update(
                     autoplace_enabled=False
                 )
-            lock(stage)
+            return lock(tournament_id)
 
-        monkeypatch.setattr(autoplace, "_lock_tournament_rows", lock_after_settings_change)
+        monkeypatch.setattr(autoplace, "lock_tournament", lock_after_settings_change)
         resp = host_client.post(_url(ready_stage), {"action": "reset"})
         assert resp.status_code == 200
         assert b"Nothing was cleared" in resp.content
@@ -375,6 +372,7 @@ class TestNothingLeftToPlace:
         def settings_save():
             try:
                 with transaction.atomic():
+                    lock_tournament(ready_stage.league.tournament_id)
                     ScheduleTemplate.objects.filter(
                         tournament=ready_stage.league.tournament
                     ).update(autoplace_enabled=False)
@@ -426,6 +424,7 @@ class TestNothingLeftToPlace:
         def remove_windows():
             try:
                 with transaction.atomic():
+                    lock_tournament(ready_stage.league.tournament_id)
                     FieldAvailability.objects.all().delete()
                     deleting.set()
                     waited.append(_another_transaction_waits_on_this_one())

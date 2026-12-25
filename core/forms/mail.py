@@ -12,7 +12,6 @@ from core.mail.models import MailTemplate
 from core.mail.texts import DEFAULTS
 from core.models import Team
 from core.richtext import sanitize_host_html
-from core.web.widgets import PickList, team_league_group
 
 
 class MailDirectory(Directory):
@@ -72,14 +71,12 @@ class MailComposeForm(forms.Form):
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(group_by=team_league_group, noun="teams selected"),
+        widget=forms.MultipleHiddenInput,
         label="Recipients",
-        help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )
     #: The shared "who is it for" tree (P-M15b). Optional: a mail to nobody is refused when it
     #: is sent ("Nobody would get this mail"), the live list shows it before.
     audience = AudienceField(required=False, label="Who gets it")
-    mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     #: Set when the text came from a saved text (the document reminder): the sent rows then
     #: carry that mail type, and the Documents hub derives "sent" from them. Only the purposes
     #: composed by hand: the volunteer texts are sent by the application flow.
@@ -116,11 +113,7 @@ class MailComposeForm(forms.Form):
             tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
         )
         field.directory = field.widget.directory = MailDirectory(tournament, scope)
-        self.fields["teams"].queryset = (
-            teams.select_related("league")
-            .prefetch_related("contacts")
-            .order_by("league__abbrev", "name")
-        )
+        self.fields["teams"].queryset = teams
 
 
 class MailTemplateForm(ModelForm):

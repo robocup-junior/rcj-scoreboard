@@ -53,11 +53,6 @@
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(icon.value.replace(/currentColor/g, ink));
   }
 
-  function initials(name) {
-    var words = String(name || "?").trim().split(/\s+/);
-    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
-  }
-
   // Where the marker of each placement sits on the example tile (the map's own places): x, y, radius.
   var AT = { icon: [50, 50, 18], fill: [50, 50, 18], wall: [50, 19, 15], corner: [78, 22, 13] };
 
@@ -91,7 +86,7 @@
       image.style.display = "";
     } else if (icon || framed || !covers) {
       var plain = !framed && !icon; // initials on a fill: white, edged in the colour
-      text.textContent = icon ? icon.value : initials(nameInput && nameInput.value);
+      text.textContent = icon ? icon.value : rcj.initials(nameInput && nameInput.value);
       text.setAttribute("font-size", r * (icon ? 1.5 : 1.15));
       text.setAttribute("fill", plain ? "#fff" : ink);
       text.setAttribute("stroke", plain ? colour : "none");

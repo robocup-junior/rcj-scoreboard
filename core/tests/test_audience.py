@@ -14,6 +14,7 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
 )
+from tests.helpers import scope_audience
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -185,9 +186,7 @@ def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "leagues": [world["se"]],
-            "staff_referees": [world["anna"]],
-            "teams": [],
+            "audience": scope_audience(leagues=[world["se"]], staff_referees=[world["anna"]]),
         },
         confirm=True,
     )

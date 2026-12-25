@@ -54,7 +54,13 @@ def _mail_to_a_mentor(world):
     # Mail goes to the team's contacts (#359), not to its legacy mentor_email.
     team = world.team["soccer"]
     team.contacts.get_or_create(email="mentor@example.test", defaults={"kind": "mentor"})
-    return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
+    return {
+        "audience": [f"t:{team.pk}"],
+        "teams": [team.pk],
+        "subject": "Hello",
+        "html_body": "<p>Hi</p>",
+        "plain_body": "",
+    }
 
 
 def _host_is_a_contact(world):

@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime
 from dataclasses import replace
 
-from core.audience import Audience
+from core.audience import effective
 from core.models import tournament_tz
 from core.team_events.models import TeamEvent
 from core.team_events.overlaps import overlap_warnings, summarise
@@ -36,12 +36,7 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "scheduling": event.scheduling,
         "grid_after": event.grid_after,
         "custom_start": custom,
-        "disciplines": event.discipline_list,
-        "leagues": list(event.leagues.all()),
-        "teams": list(event.teams.all()),
-        "staff_referees": list(event.staff_referees.all()),
-        "staff_users": list(event.staff_users.all()),
-        **({"audience": Audience.from_json(event.audience)} if event.audience else {}),
+        "audience": effective(event),
     }
 
 

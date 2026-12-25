@@ -561,15 +561,15 @@ def facet_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tour
 
 
 def facet_the_inline_save_takes_the_tournament_lock(host_client, tournament, monkeypatch):
-    import core.archive_views as archive_views
+    from core import archive
 
     locked = []
-    real = archive_views.lock_tournament
+    real = archive.lock_tournament
     person = PersonFactory(tournament=tournament)
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            archive_views, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
+            archive, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
         )
         host_client.post(_url("people_inline_assign", tournament), {"row": [person.pk]})
 

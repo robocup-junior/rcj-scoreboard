@@ -303,7 +303,17 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 
 ### Filter bar
 
-`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template of `<div><label for=…>…</label><control></div>` cells) and `live=1`. A control that is not a `<label>`able input (the League pick list, `_league_filter.html`) takes `<span class="fbar-label">`, which looks the same as the labels and is as tall as the other controls.
+`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template with one tag per control, from `{% load picklist_tags %}`) and `live=1`. The League pick list alone is `controls="_league_filter.html" filter_id="…"`.
+
+```django
+{% include "_league_filter.html" with filter_id="f-league" %}
+{% filter_pick "Status" "status" status_choices|with_none:"All" selected=status single=True id="f-status" %}
+{% filter_input "Team" "q" q id="f-q" placeholder="Search by name" %}
+{% filter_input "Day" "day" day|date:"Y-m-d" id="f-day" type="date" %}
+```
+
+- `filter_pick` takes the options of `{% picklist %}`; `popover` names the button when that is not the label.
+- A control with more to it is written by hand as `<div><label for=…>…</label><control></div>`; one that is not a `<label>`able input takes `<span class="fbar-label">`, which looks the same as the labels.
 
 ### `{% card %}`
 
@@ -322,7 +332,7 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 
 | Argument | Meaning |
 |---|---|
-| `title`, `subtitle`, `count` | Head: title, a muted second text, `· count` |
+| `title`, `subtitle`, `count` | Head: title (may hold `{{ … }}`), a muted second text, `· count` |
 | `id` | `id` of the card; its title gets `{id}-title` (`aria-labelledby`) |
 | `collapsible`, `collapsed` | A `<details>` with the chevron; open unless `collapsed` |
 | `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/page_behaviours.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
@@ -334,6 +344,31 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 - `{% card_empty "text" %}` is the empty state inside a card; a variable is escaped like anywhere else.
 - A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
 - Do not nest a `{% card %}` in another.
+
+### `{% table %}`
+
+A table with a plain head. The tag writes the scrolling wrapper, the head and the empty state; the body is the rows. Write the table by hand only when a column is conditional or its heading holds a control.
+
+```django
+{% table "Name" "Sport" end:"Versions" hidden:"Actions" label="Checklists" css="table-borderless stack" empty="No checklists match." %}
+  {% for row in rows %}<tr>…</tr>{% endfor %}
+{% endtable %}
+```
+
+- One argument per column, so each can be translated on its own (`end:_("Versions")`). Quoted texts may hold `{{ … }}`.
+- Before a column's name: `end:` aligns it right, `hidden:` leaves the name to screen readers. In a sortable table `text:` sorts by name and `nosort:` not at all.
+
+| Argument | Meaning |
+|---|---|
+| `label` | The table's name for screen readers |
+| `empty` | What shows instead of the table when no row is rendered |
+| `css` | Classes besides `table table-sm` |
+| `id`, `sortable` | The table's `id`; `sortable="…"` gives it that `id` and makes it sortable (§ Filters and tables) |
+| `wrap` | The classes of the element around it (`table-wrap`), blank for none |
+
+### `{% crumbs %}`
+
+What a page adds to the breadcrumb, in `{% block topbar_crumbs_extra %}`: a label and its address in turn, then the page itself, `{% crumbs "Runs" runs_url "Edit" %}`. A blank page adds nothing.
 
 ### `{% post_button %}`
 
@@ -392,7 +427,7 @@ The graph editor (`templates/rule_graph/editor.html`, extended by `rescue/rule_s
 
 ### Two-pane review layout (`.review-panes`)
 
-The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/review_form.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
+The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/_review_page.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
 
 ### Calendar
 

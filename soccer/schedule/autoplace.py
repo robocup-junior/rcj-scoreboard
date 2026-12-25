@@ -12,14 +12,12 @@ from django.utils import timezone
 from prometheus_client import Histogram
 
 from core.activity.audit import log_created, log_updated, updated_changes
-from core.archive import TournamentArchived, lock_tournament
-from core.models import PersonAvailability, Stage, User
+from core.archive import lock_tournament
+from core.models import Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     SOCCER_LEAGUE_APP,
-    FieldAvailability,
-    FieldHoursDay,
     Match,
     MatchReferee,
     ScheduleTemplate,
@@ -40,15 +38,15 @@ from soccer.schedule.occupancy import (
     _build_preload,
     _day_blocks,
     _day_lunch_windows,
-    _day_soft_blocks,
     _earliest_valid_start,
     _grid_for,
     _keeps_lunch,
     _ref_eligible_for_slot,
+    blocks_at,
     lunch_need,
     lunch_overlaps,
     lunch_window,
-    soft_overlaps,
+    overlapping,
     team_busy,
 )
 from soccer.schedule.report import AutoplaceReport, PlannedPlacement, Unplaced, UnplacedReason
@@ -130,29 +128,27 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
                 if max(ws, rs) < min(we, re)
             ]
         for ws, we in windows:
-            day_blocks = _day_blocks(match.stage.league, ws.date(), state)
+            day_blocks = _day_blocks(match.stage.league, ws.date(), state.blocks)
             # Soft blocks keep matches out like blocked ones in the first pass but never reach
             # the grid: they do not restart it.
             avoided = [(block.start, block.end) for block in day_blocks]
             if state.avoid.soft:
                 avoided += [
                     (block.start, block.end)
-                    for block in _day_soft_blocks(match.stage.league, ws.date(), state)
+                    for block in _day_blocks(match.stage.league, ws.date(), state.soft_blocks)
                 ]
                 # Lunch is a warning event too: matches stay out of it until the second
                 # pass, which may use it with the amber note.
                 avoided += _day_lunch_windows(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
-                window_start=max(ws, not_before) if not_before is not None else ws,
-                window_end=min(we, ceiling - gap) if ceiling is not None else we,
-                duration=duration,
-                field_occupancy_in_window=state.field_occupancy.get(pitch.id, [])
-                + state.avoid.field.get(pitch.id, []),
-                team_occupancy_combined=[
-                    (ts, te) for ts, te in team_combined if te > ws and ts < we
-                ],
-                grid=_grid_for(match.stage.league, ws, state, day_blocks),
-                blocked=avoided,
+                max(ws, not_before) if not_before is not None else ws,
+                min(we, ceiling - gap) if ceiling is not None else we,
+                duration,
+                state.field_occupancy.get(pitch.id, [])
+                + state.avoid.field.get(pitch.id, [])
+                + team_combined
+                + avoided,
+                _grid_for(match.stage.league, ws, state, day_blocks),
             )
             if start is not None:
                 candidates.append((start, rank, pitch))
@@ -237,11 +233,12 @@ def _place_match(placement: PlannedPlacement) -> None:
 
 def _event_names_at(match, state, start, pitch) -> list[str]:
     end = start + effective_match_duration(match)
-    names = []
-    for tid in (match.home_team_id, match.away_team_id):
-        names += [n for s, e, n in state.team_events.get(tid, []) if start < e and s < end]
-    names += [n for s, e, n in state.field_events.get(pitch.pk, []) if start < e and s < end]
-    return list(dict.fromkeys(names))
+    spans = [
+        *state.team_events.get(match.home_team_id, ()),
+        *state.team_events.get(match.away_team_id, ()),
+        *state.field_events.get(pitch.pk, ()),
+    ]
+    return list(dict.fromkeys(name for _s, _e, name in overlapping(start, end, spans)))
 
 
 def _only_fits(match, reason, slot, message, **extra) -> Unplaced:
@@ -346,13 +343,13 @@ def _attempt_match(
             start, field, assignments = later_start, later_field, later_assignments
     # The show must go on: with too few free referees the match is still placed with the ones
     # available (``PlannedPlacement.understaffed``), not left unplaced.
-    warning_names = [block.name for block in soft_overlaps(match, start, state)]
+    end = start + effective_match_duration(match)
+    warning_names = [block.name for block in blocks_at(match, start, state.soft_blocks)]
     warning_names += _event_names_at(match, state, start, field)
     warning_names += [
         name
         for ref, _role in assignments
-        for s, e, name in state.ref_events.get(ref.pk, ())
-        if start < e and s < start + effective_match_duration(match)
+        for _s, _e, name in overlapping(start, end, state.ref_events.get(ref.pk, ()))
     ]
     return PlannedPlacement(
         match=match,
@@ -552,23 +549,6 @@ def _lunch_missed(report, state) -> list[str]:
     return missed
 
 
-def _lock_tournament_rows(stage) -> None:
-    """Lock the tournament and its schedule rows; ``TournamentArchived`` if archived."""
-    tournament = stage.league.tournament
-    # Every schedule mutation shares the tournament lock, including different stages.
-    # The archive toggle takes it too: is_archived is re-read on the locked row.
-    lock_tournament(tournament.pk)
-    for rows in (
-        Match.objects.filter(stage__league__tournament=tournament),
-        FieldAvailability.objects.filter(field__tournament=tournament),
-        FieldHoursDay.objects.filter(field__tournament=tournament),
-        PersonAvailability.objects.filter(person__tournament=tournament),
-    ):
-        # Joined filters must not lock Stage/League ancestors: fixture writers
-        # already hold those rows before reading the tournament configuration.
-        list(rows.select_for_update(of=("self",)).order_by("pk"))
-
-
 def _run(stage, mode, persist, actor=None, round_index=None):
     n_referees_per_match = referees_needed(stage)
     log = logger.info if persist else logger.debug
@@ -582,13 +562,9 @@ def _run(stage, mode, persist, actor=None, round_index=None):
         persist,
     )
     if persist:
-        try:
-            with transaction.atomic(), actor_context(actor):
-                _lock_tournament_rows(stage)
-                report = _fill(stage, n_referees_per_match, mode, persist, round_index)
-        except TournamentArchived as exc:
-            # ValueError is what autoplace's callers already show as a refusal.
-            raise ValueError(str(exc)) from exc
+        with transaction.atomic(), actor_context(actor):
+            lock_tournament(stage.league.tournament_id)
+            report = _fill(stage, n_referees_per_match, mode, persist, round_index)
     else:
         report = _fill(stage, n_referees_per_match, mode, persist, round_index)
     log(

@@ -28,7 +28,6 @@ from core.mixins import (
     LeagueScopedMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
-    archived_response,
 )
 from core.models import (
     NotificationOptIn,
@@ -377,7 +376,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             messages.info(request, FOLLOW_NEUTRAL)
             return redirect(back)
         if request.user.is_authenticated and "email" not in request.POST:
-            return self._account_follow(team, request) or redirect(back)
+            self._account_follow(team, request)
+            return redirect(back)
         email = (request.POST.get("email") or "").strip().lower()
         try:
             validate_email(email)
@@ -402,17 +402,13 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         """A signed-in person follows (or stops following) with their account address.
 
         Signing in proved the address, so the click is the consent: no confirmation mail.
-        Returns the archived answer when an archive landed first, else None.
         """
         email = (request.user.email or "").strip().lower()
         if not email:
             messages.error(request, "Your account has no email address.")
             return
         with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
+            lock_tournament(self.tournament.pk)
             row = follow.follow_of(team, email)
             if request.POST.get("action") == "stop":
                 follow.stop(row, "unsubscribed by signed-in account")

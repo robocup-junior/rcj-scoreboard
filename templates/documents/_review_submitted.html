@@ -1,0 +1,13 @@
+{% load tz ui %}{# Says that the review is submitted, with the way to ask for it back. Needs review, tournament, ask_reopen_url and what ("review", "score"). #}
+{# Plain .alert (neutral): this is information, and the theme's #}
+{# .alert-info reads like an error under the green "Review submitted." #}
+<div class="alert">
+  You submitted this {{ what }} on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted {{ what }} can no longer be changed.
+  {% if not tournament.is_archived %}
+    {% if review.reopen_requested_at %}
+      <span class="pill warn">Reopen requested</span> The organizers were told.
+    {% else %}
+      {% post_button "Need a change? Ask an organizer to reopen it" url=ask_reopen_url css="btn btn-sm" %}
+    {% endif %}
+  {% endif %}
+</div>

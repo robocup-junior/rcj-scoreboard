@@ -7,10 +7,7 @@
   gated by this page.
 {% endcomment %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Publish</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Publish" %}{% endblock %}
 
 {% block page_title %}{{ league.abbrev }} Publish · {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}
@@ -58,9 +55,7 @@
       <button type="button" class="btn" id="publish-clear" title="Untick every match">Clear</button>
     </div>
     {% for title, rows in sections %}
-      <div class="panel mb-3">
-        <div class="panel-head"><div class="panel-title">{{ title }}</div>
-        </div>
+      {% card title=title flush=True %}
         <div class="table-responsive">
         <table class="table align-middle mb-0">
           <thead>
@@ -91,7 +86,7 @@
           </tbody>
         </table>
         </div>
-      </div>
+      {% endcard %}
     {% endfor %}
   </form>
   {% load static %}

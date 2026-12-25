@@ -38,11 +38,11 @@ from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
+    audience_league_ids,
     can_edit_event,
     editable_leagues,
     event_league_ids,
     is_host,
-    scope_league_ids_of_data,
     unschedulable_leagues,
 )
 from core.team_events.writes import (
@@ -265,17 +265,11 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
         return self.save(form) if form.is_valid() else self.render(form, status=400)
 
     def touched(self, form) -> set[int]:
-        data = form.batch_data()
+        audience = form.batch_data()["audience"]
         touched = set()
         for item in form.items:
-            one = data
-            if item["team"]:
-                one = {
-                    **data,
-                    "teams": [item["team"]],
-                    "audience": data["audience"].narrowed_to(item["team"]),
-                }
-            touched |= scope_league_ids_of_data(self.tournament, one)
+            one = audience.narrowed_to(item["team"]) if item["team"] else audience
+            touched |= audience_league_ids(self.tournament, one)
         return touched
 
     def write(self, form, confirm) -> str:
@@ -477,9 +471,8 @@ class TeamEventUpdateView(
 
     def touched(self, form) -> set[int]:
         """The leagues the event had as well as those it gets."""
-        return scope_league_ids_of_data(self.tournament, form.service_data()) | event_league_ids(
-            self.event
-        )
+        audience = form.service_data()["audience"]
+        return audience_league_ids(self.tournament, audience) | event_league_ids(self.event)
 
     def write(self, form, confirm) -> str:
         event = save_team_event(

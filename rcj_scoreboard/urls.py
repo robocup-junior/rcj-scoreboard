@@ -7,6 +7,7 @@ from django.utils.functional import lazy
 from django.views.generic import RedirectView
 
 from core.health import healthz, metrics
+from core.web.routes import route
 from documents import urls as documents_urls
 from inspection import urls as inspection_urls
 from interviews import urls as interviews_urls
@@ -19,11 +20,7 @@ from soccer.views.referee_app import (
 
 urlpatterns = [
     # Browsers ask for /favicon.ico when a response has no icon link (PDFs, images).
-    path(
-        "favicon.ico",
-        RedirectView.as_view(url=lazy(static_url, str)("favicon.ico")),
-        name="favicon",
-    ),
+    route("favicon.ico", RedirectView, "favicon", url=lazy(static_url, str)("favicon.ico")),
     path("healthz/", healthz, name="healthz"),
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
@@ -43,7 +40,7 @@ urlpatterns = [
         )
     ),
     path("", include("core.urls")),
-    path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
+    route("r/<str:token>/", RefereeAppLandingView, "referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),
     path(
         ".well-known/apple-app-site-association",

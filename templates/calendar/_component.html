@@ -1,7 +1,7 @@
 {% load static picklist_tags ui %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; embed_league the league of a league page's embed (core.views.league: that league's items only); venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
-<div class="cal2{% if embed_stage or embed_league %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if embed_league %} data-league-page="{{ embed_league }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if embed_stage %} data-slice-toggle="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
+<div class="cal2{% if embed_stage or embed_league %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if embed_league %} data-league-page="{{ embed_league }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if embed_stage %} data-slice-toggle="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
@@ -21,7 +21,7 @@
     </div>
     {% if not embed_stage and not embed_league and not venue %}
     <div class="cal2-show" data-calendar-only{% if embed_stage %} data-slice-hide{% endif %} data-by-select title="One column per location, per person running something, or per team">
-      {% picklist "by" by_choices selected=by single=True popover="Show by" label="Show by" id="cal2-by" %}
+      {% picklist "by" by_choices selected=by single=True popover="Show by" id="cal2-by" %}
     </div>
     {% endif %}
     {# A league page's embed shows its one league: the drop stays (its Clear filters too) but hidden. #}
@@ -161,9 +161,7 @@
 
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
-    <span class="cal2-bulk" data-bulk-actions>
-      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
-    </span>
+    <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
   </div>

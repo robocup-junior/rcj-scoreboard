@@ -1,0 +1,5 @@
+{# {% filter_input %}: a typed filter with its label in a filter bar (core.templatetags.picklist_tags). #}
+<div>
+  <label for="{{ id }}">{{ label }}</label>
+  <input class="form-control form-control-sm{% if value %} set{% endif %}" id="{{ id }}" type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if type == "search" %} autocomplete="off"{% endif %}{% if autofocus %} autofocus{% endif %}>
+</div>

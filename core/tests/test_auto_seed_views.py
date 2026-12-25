@@ -87,7 +87,7 @@ def test_a_short_supply_seeds_the_teams_there_are(host_client, league):
     assert target.entries.count() == 2
 
 
-def test_the_first_stage_resets_to_the_league_teams_and_rescue_does_too(host_client, league):
+def test_the_first_stage_resets_to_the_league_teams(host_client, league):
     first = StageFactory(league=league, order=1)
     quit_entry = StageEntryFactory(
         stage=first,
@@ -111,16 +111,6 @@ def test_the_first_stage_resets_to_the_league_teams_and_rescue_does_too(host_cli
     MatchFactory(stage=first)
     resp = host_client.get(_url(first), follow=True)
     assert any("no longer be reset" in m for m in _flashes(resp))
-
-    rescue = LeagueFactory(tournament=league.tournament, league_type="rescue", abbrev="RSC")
-    StageFactory(league=rescue, name="Main", order=1)
-    challenge = StageFactory(league=rescue, name="Technical Challenge", order=2)
-    TeamFactory(league=rescue, name="Robo")
-    resp = host_client.get(_url(challenge))
-    assert resp.status_code == 200
-    assert "Robo" in resp.content.decode() and "team list" in resp.content.decode()
-    host_client.post(_url(challenge))
-    assert list(challenge.entries.values_list("team__name", flat=True)) == ["Robo"]
 
 
 def _six_teams(league, *, tie, withdraw_leader=False):

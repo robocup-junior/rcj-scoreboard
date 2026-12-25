@@ -1,19 +1,10 @@
 {# The filters of the Inspections tab, inside templates/_saved_filter_bar.html, in this order: League pick list, Team search, Status, Match (the day's matches and runs), the module MAC (soccer), Day, the Due today toggle and, rightmost, the Scan QR button (static/js/mac_scanner.js fills the slot). #}
 {% load picklist_tags form_extras %}
-<div>{% include "_league_filter.html" with filter_id="inspections-league" %}</div>
-<div>
-  <label for="f-insp-q">Team</label>
-  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-insp-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search a team" autocomplete="off">
-</div>
-<div>
-  <label>Status</label>
-  {% picklist "status" status_choices|with_none:"All" selected=state.values.status single=True popover="Status" label="Status" id="f-insp-status" %}
-</div>
+{% include "_league_filter.html" with filter_id="inspections-league" %}
+{% filter_input "Team" "q" state.values.q id="f-insp-q" placeholder="Search a team" %}
+{% filter_pick "Status" "status" status_choices|with_none:"All" selected=state.values.status single=True id="f-insp-status" %}
 {% if occasion_choices %}
-<div>
-  <label>{{ occasion_label }}</label>
-  {% picklist "occasion" occasion_choices|with_none:"All" selected=state.values.occasion single=True popover=occasion_label label=occasion_label id="f-insp-occasion" %}
-</div>
+{% filter_pick occasion_label "occasion" occasion_choices|with_none:"All" selected=state.values.occasion single=True id="f-insp-occasion" %}
 {% endif %}
 {% if can_scan %}
 <div>

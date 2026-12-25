@@ -715,8 +715,8 @@ def _archived_meanwhile(match) -> bool:
 def _lock_league_for_tokens(match):
     """Serialise mint against the revoke sweep so a mint cannot land between its SELECT and UPDATE.
 
-    The league row is the shared lock, not the match or stage: the result API locks
-    tournament -> token -> stage -> match, so taking a match or stage lock before token
+    The league row is the shared lock, not the match: the result API locks
+    tournament -> token -> match, so taking a match lock before token
     rows would invert that order and risk deadlock. The tournament row comes first, as
     there, and is re-checked for an archive that landed after dispatch.
     """

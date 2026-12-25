@@ -1,7 +1,6 @@
 """PostgreSQL: Swiss pairing fills planned rows while auto-place runs on the same stage (#378).
 
-Pairing locks tournament > stage > round > matches; auto-place locks tournament > matches.
-Both start at the tournament row, so one waits for the other and nothing deadlocks.
+Both take the tournament lock first, so one waits for the other and nothing deadlocks.
 """
 
 import datetime
@@ -42,14 +41,14 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
     generate_fixtures(stage)
     autoplace_stage(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
-    pairing_holds_locks = threading.Event()
+    pairing_holds_lock = threading.Event()
     order = []
     real_fill = edits.write_matches
 
     def slow_fill(*args, **kwargs):
-        # Pairing holds the tournament, stage and round locks here; give auto-place time
+        # Pairing holds the tournament lock here; give auto-place time
         # to start and block on the tournament row before pairing commits.
-        pairing_holds_locks.set()
+        pairing_holds_lock.set()
         time.sleep(1)
         return real_fill(*args, **kwargs)
 
@@ -64,7 +63,7 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
 
     def placing():
         try:
-            assert pairing_holds_locks.wait(timeout=10)
+            assert pairing_holds_lock.wait(timeout=10)
             _short_lock_timeout()
             with transaction.atomic():
                 autoplace_stage(stage)

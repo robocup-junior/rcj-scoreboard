@@ -1,36 +1,22 @@
-{% load tz %}
-<div class="table-responsive">
-<table class="table table-sm align-middle">
-  <thead>
+{% load tz ui %}
+{% table "When" "Match" "League" "Field" "Role" "Status" css="align-middle" wrap="table-responsive" %}
+  {% timezone tournament.timezone %}
+  {% for a in assignments %}
     <tr>
-      <th scope="col">When</th>
-      <th scope="col">Match</th>
-      <th scope="col">League</th>
-      <th scope="col">Field</th>
-      <th scope="col">Role</th>
-      <th scope="col">Status</th>
+      <td class="mono">
+        {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}
+      </td>
+      <td>
+        {{ a.match.home_label }}
+        vs
+        {{ a.match.away_label }}
+        <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
+      </td>
+      <td><code>{{ a.match.stage.league.abbrev }}</code></td>
+      <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}—{% endif %}</td>
+      <td>{{ a.get_role_display }}</td>
+      <td>{{ a.match.status_label }}</td>
     </tr>
-  </thead>
-  <tbody>
-    {% timezone tournament.timezone %}
-    {% for a in assignments %}
-      <tr>
-        <td class="mono">
-          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}
-        </td>
-        <td>
-          {{ a.match.home_label }}
-          vs
-          {{ a.match.away_label }}
-          <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
-        </td>
-        <td><code>{{ a.match.stage.league.abbrev }}</code></td>
-        <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}—{% endif %}</td>
-        <td>{{ a.get_role_display }}</td>
-        <td>{{ a.match.status_label }}</td>
-      </tr>
-    {% endfor %}
-    {% endtimezone %}
-  </tbody>
-</table>
-</div>
+  {% endfor %}
+  {% endtimezone %}
+{% endtable %}

@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.db import models, transaction
 from django.http import QueryDict
 
-from core.admin import FrozenOneToOneMixin, PickListAdminMixin
+from core.admin import FrozenOneToOneMixin, PickListAdminMixin, TournamentLockMixin
 from core.archive import lock_tournament
 from core.models import Stage, TournamentMembership
 from core.web.widgets import PickOne, league_group
@@ -31,7 +31,7 @@ class UncheckedEditForm(forms.ModelForm):
 
 class UncheckedEditMixin:
     """Red banner and a required tick on the add, change and delete pages (AD-01): these
-    writes skip the app's services (tournament lock, clash checks, Publish). No bulk delete."""
+    writes skip the app's services (clash checks, Publish). No bulk delete."""
 
     form = UncheckedEditForm
     change_form_template = "admin/soccer/unchecked_change_form.html"
@@ -63,7 +63,7 @@ class MatchRefereeInline(admin.TabularInline):
 
 
 @admin.register(SoccerStageConfig)
-class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
+class SoccerStageConfigAdmin(TournamentLockMixin, FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "stage"
     list_display = (
         "stage",
@@ -87,7 +87,7 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 
 
 @admin.register(FieldAvailability)
-class FieldAvailabilityAdmin(admin.ModelAdmin):
+class FieldAvailabilityAdmin(TournamentLockMixin, admin.ModelAdmin):
     list_display = ("field", "date", "starts_at", "ends_at")
     list_filter = ("field__tournament", "field")
     list_select_related = ("field__tournament",)
@@ -120,7 +120,7 @@ def _posted_stage_tournament(request):
 
 
 @admin.register(Match)
-class MatchAdmin(UncheckedEditMixin, admin.ModelAdmin):
+class MatchAdmin(TournamentLockMixin, UncheckedEditMixin, admin.ModelAdmin):
     form = MatchAdminForm
     list_display = (
         "code",
@@ -164,7 +164,7 @@ class MatchAdmin(UncheckedEditMixin, admin.ModelAdmin):
 
 
 @admin.register(Referee)
-class RefereeAdmin(admin.ModelAdmin):
+class RefereeAdmin(TournamentLockMixin, admin.ModelAdmin):
     list_display = ("__str__", "tournament", "experience_level", "active")
     list_filter = ("tournament", "active")
     list_select_related = ("tournament", "person")
@@ -181,7 +181,7 @@ class RefereeAdmin(admin.ModelAdmin):
 
 
 @admin.register(RefereeLeagueEligibility)
-class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
+class RefereeLeagueEligibilityAdmin(TournamentLockMixin, admin.ModelAdmin):
     list_display = ("referee", "league")
     list_filter = ("league__tournament", "league")
     list_select_related = ("referee", "league__tournament")
@@ -242,7 +242,7 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
 
 
 @admin.register(RefereeTeamConflict)
-class RefereeTeamConflictAdmin(PickListAdminMixin, admin.ModelAdmin):
+class RefereeTeamConflictAdmin(TournamentLockMixin, PickListAdminMixin, admin.ModelAdmin):
     """``reason`` may carry relationship PII: it is never listed or searched, and shows only to
     superusers and hosts of the row's tournament.
 
@@ -282,7 +282,7 @@ class RefereeTeamConflictAdmin(PickListAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(MatchReferee)
-class MatchRefereeAdmin(UncheckedEditMixin, admin.ModelAdmin):
+class MatchRefereeAdmin(TournamentLockMixin, UncheckedEditMixin, admin.ModelAdmin):
     list_display = ("match", "referee", "role", "pinned", "assigned_at")
     list_filter = ("role", "match__stage__league__tournament", "match__stage")
     list_select_related = ("match__stage__league__tournament", "referee")
@@ -292,7 +292,7 @@ class MatchRefereeAdmin(UncheckedEditMixin, admin.ModelAdmin):
 
 
 @admin.register(ScheduleTemplate)
-class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
+class ScheduleTemplateAdmin(TournamentLockMixin, FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "tournament"
     list_display = (
         "tournament",
@@ -313,7 +313,7 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 
 
 @admin.register(LeagueScheduleOverrides)
-class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
+class LeagueScheduleOverridesAdmin(TournamentLockMixin, FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "league"
     list_display = ("league", "match_duration")
     list_select_related = ("league__tournament",)
@@ -330,7 +330,7 @@ class ModuleAdmin(admin.ModelAdmin):
 
 
 @admin.register(AwardScore)
-class AwardScoreAdmin(admin.ModelAdmin):
+class AwardScoreAdmin(TournamentLockMixin, admin.ModelAdmin):
     """Hand-entered interview, sportsmanship and community scores (the award scores page is the
     normal way in; this is for site admins)."""
 

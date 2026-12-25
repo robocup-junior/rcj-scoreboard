@@ -8,7 +8,7 @@
   </div>
   <span class="cal2-small">Referees:</span>
   {% picklist "league" league_choices|league_choices selected=params.league_ids popover="Leagues" noun="leagues" id="ref-league" %}
-  {% picklist "experience" experience_choices selected=params.experience single=True popover="Experience" label="Experience" id="ref-experience" %}
+  {% picklist "experience" experience_choices selected=params.experience single=True popover="Experience" id="ref-experience" %}
   {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
   {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
   <button class="btn btn-sm" type="submit">Show</button>
