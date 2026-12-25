@@ -525,6 +525,7 @@ msgstr ""
 
 # same-as-parent
 #: static/js/portal_submit.js
+msgctxt "consent"
 msgid "Share this hand-in with the other teams of the tournament"
 msgstr ""
 

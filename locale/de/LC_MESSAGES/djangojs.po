@@ -523,6 +523,7 @@ msgstr "Die Wartezeit bis zum automatischen Speichern konnte nicht übernommen w
 
 # agent-translated
 #: static/js/portal_submit.js
+msgctxt "consent"
 msgid "Share this hand-in with the other teams of the tournament"
 msgstr "Diese Abgabe mit den anderen Teams des Turniers teilen"
 

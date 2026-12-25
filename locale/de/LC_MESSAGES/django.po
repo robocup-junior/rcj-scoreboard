@@ -5044,6 +5044,7 @@ msgstr "Reisenachweis"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
+msgctxt "consent"
 msgid ""
 "Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
 "give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
@@ -5071,6 +5072,7 @@ msgstr "Löschen"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
+msgctxt "consent"
 msgid ""
 "Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
 "it."
@@ -5422,6 +5424,7 @@ msgstr "Bewerbung zurückziehen"
 
 # agent-translated
 #: templates/people/volunteer_retract.html
+msgctxt "consent"
 msgid ""
 "This asks the organizers of %(tournament)s to delete your application: its wishes, answers, days"
 " and notes, your roles and your referee record with its leagues and conflicts. The matches, "
@@ -5626,11 +5629,13 @@ msgstr "<span data-chars>%(written_total)s</span> von %(max)s Zeichen"
 
 # agent-translated
 #: templates/portal/document.html
+msgctxt "consent"
 msgid "Share this hand-in with the other teams of the tournament"
 msgstr "Diese Abgabe mit den anderen Teams des Turniers teilen"
 
 # agent-translated
 #: templates/portal/document.html
+msgctxt "consent"
 msgid "Share with other teams"
 msgstr "Mit anderen Teams teilen"
 

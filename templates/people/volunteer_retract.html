@@ -8,7 +8,7 @@
 <div class="page" style="max-width:720px">
   <h2 class="h4 mb-3">{% translate "Retract your application" %}</h2>
   <p>
-    {% blocktranslate trimmed with tournament=tournament.name %}
+    {% blocktranslate trimmed context "consent" with tournament=tournament.name %}
     This asks the organizers of {{ tournament }} to delete your application: its wishes, answers, days and notes, your roles and your referee record with its leagues and conflicts. The matches, runs, reviews, interviews and calendar items you were still to do are freed. Your account stays.
     Until they delete it, your application stays as it is and you can cancel the request.
     {% endblocktranslate %}

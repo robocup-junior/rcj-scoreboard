@@ -87,7 +87,7 @@ def _line(when, team, document, day, tz) -> str:
     return f"{team} · {document} · {shown}"
 
 
-def _texts(tournament, changed, day, tz) -> dict:
+def _texts(tournament, changed, day, until, tz) -> dict:
     subject = ngettext(
         "%(count)s document you review changed: %(tournament)s",
         "%(count)s documents you review changed: %(tournament)s",
@@ -96,7 +96,7 @@ def _texts(tournament, changed, day, tz) -> dict:
     return {
         "subject": subject % {"count": len(changed), "tournament": tournament.name},
         "heading": gettext("Newer versions handed in up to %(when)s")
-        % {"when": fmt_when(_window_end(day, tz), tz)},
+        % {"when": fmt_when(until, tz)},
         "lines": [_line(when, team, document, day, tz) for when, team, document in changed],
         "link_label": gettext("Open My reviews"),
         "why": gettext("you review documents in this tournament"),
@@ -134,7 +134,7 @@ def _digests(tournament, now) -> list[OutboundEmail]:
             continue
         language = reader_language(tournament, user)
         with translation.override(language):
-            texts = _texts(tournament, changed, day, tz)
+            texts = _texts(tournament, changed, day, until, tz)
         digests.append(
             OutboundEmail(
                 tournament=tournament,

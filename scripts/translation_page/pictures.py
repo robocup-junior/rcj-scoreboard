@@ -7,7 +7,6 @@ from mimetypes import guess_type
 from pathlib import Path
 
 from django.contrib.staticfiles import finders
-from django.template.defaultfilters import escapejs
 from marking import BITS, END, START, tagged
 from PIL import Image
 
@@ -80,12 +79,11 @@ def _tagging_script(keys):
         if domain == "djangojs":
             script[f"{context or ''}|{english}"] = tagged("|", number).split("|")
     plain = finders.find("js/i18n.js")
-    texts = escapejs(json.dumps(script))
     return (
         Path(plain).read_text(encoding="utf-8")
         + f"""
 (function () {{
-  const tags = JSON.parse("{texts}");
+  const tags = {json.dumps(script)};
   const tag = (context, english, text) => {{
     const around = tags[context + "|" + english];
     return around ? around[0] + text + around[1] : text;
