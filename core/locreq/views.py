@@ -24,6 +24,8 @@ from core.locreq.forms import ReqLineForm, ReqNodeForm, ReqTeamEstimateForm
 from core.locreq.models import (
     ReqDifference,
     ReqEditor,
+    ReqItem,
+    ReqItemType,
     ReqLine,
     ReqNode,
     ReqOrderStatus,
@@ -150,6 +152,8 @@ class NodeView(NodeMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         tree, node = self.tree, self.node
         league = tree.league_of(node)
+        holder = tree.holder(node)  # the copy is kept per league or level
+        kept = ReqSnapshot.objects.filter(node=holder, kind=ReqSnapshot.Kind.LAST_YEAR)
         can_change = ctx["open_for_changes"] and self.can_change(node)
         below = [
             {"node": child, "depth": depth, "areas": tree.fields(child), "teams": tree.teams(child)}
@@ -175,14 +179,13 @@ class NodeView(NodeMixin, TemplateView):
             can_change=can_change,
             can_build=ctx["open_for_changes"] and self.can_build(node),
             can_add_levels=ctx["open_for_changes"] and self.organizer,
-            has_last_year=league is not None
-            and ReqSnapshot.objects.filter(node=league, kind=ReqSnapshot.Kind.LAST_YEAR).exists(),
+            last_year_of=holder if kept.exists() else None,
         )
         return ctx
 
 
 class LastYearView(NodeMixin, TemplateView):
-    """What a league asked for last year, as it was loaded: it never changes."""
+    """What a league or level asked for last year, as it was loaded: it never changes."""
 
     template_name = "locreq/last_year.html"
 
@@ -245,6 +248,13 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
                 check_token(current, post.get("token"))
             except Stale as exc:
                 return self.refuse(str(exc), status=409)
+        elif post.get("token"):
+            # The page showed a number of its own that someone took away since.
+            return self.refuse(
+                f"Someone took the own number of {node.name} for {line.item.name} away since "
+                "you opened this page. Check the line and enter the number again.",
+                status=409,
+            )
         if action == "clear":
             if current is not None:
                 current.delete()
@@ -465,10 +475,21 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
         lines = sum(len(self.tree.lines_of(n)) for n, _ in self.tree.walk(self.node))
         if not below and not lines:
             return ""
-        return f"{lines} lines and {below} entries below it are deleted with it."
+        return f"{lines} lines and {below} entries below it are deleted with it." + (
+            "" if self.node.parent_id else " So are the items and item types of this list."
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if not self.node.parent_id:
+            # The whole list went: a list file loaded next brings its own items and types.
+            ReqItem.objects.filter(tournament=self.tournament).delete()
+            ReqItemType.objects.filter(tournament=self.tournament).delete()
+        return response
 
     def get_success_url(self):
-        return self.node_url(self.tree.parent(self.node))
+        parent = self.tree.parent(self.node)
+        return self.node_url(parent) if parent else self.url("tournament:locreq_setup")
 
 
 # --- team numbers ----------------------------------------------------------------------------

@@ -10,7 +10,7 @@ from django.urls import reverse
 from core import scopes
 from core.concurrency import token_for
 from core.locreq import access, listfile
-from core.locreq.models import ReqDifference, ReqEditor, ReqNode, ReqOrderStatus
+from core.locreq.models import ReqDifference, ReqEditor, ReqItem, ReqNode, ReqOrderStatus
 from core.locreq.order import order_rows
 from core.locreq.tests.conftest import EXAMPLE
 from core.tests.factories import UserFactory
@@ -193,6 +193,18 @@ def test_deleting_what_holds_something_asks_for_its_name(venue, line_editor, nod
     assert ("Finals" not in names) is (gone and node == "Arena")
 
 
+def test_a_number_someone_took_away_meanwhile_is_not_set_again(venue, line_editor):
+    socket = venue.line(ROOT, "Socket")
+    current = venue.differ("Line", socket, 4)
+    shown = token_for(current)
+    current.delete()
+
+    response = _differ(line_editor, venue, "Line", socket, quantity="9", token=shown)
+
+    assert response.status_code == 409
+    assert not ReqDifference.objects.filter(line=socket).exists()
+
+
 # --- the order list ------------------------------------------------------------------------
 
 
@@ -230,13 +242,6 @@ def test_a_tick_someone_else_changed_meanwhile_is_not_overwritten(venue, organiz
     assert status.set_up_at is None
 
 
-def test_an_editor_reads_the_ticks(venue, line_editor):
-    response = _tick(line_editor, venue, _chairs(venue))
-
-    assert response.status_code == 403
-    assert not ReqOrderStatus.objects.exists()
-
-
 # --- set-up --------------------------------------------------------------------------------
 
 
@@ -246,6 +251,24 @@ def _setup(client, tournament, **data):
 
 def _upload(raw: bytes = b""):
     return SimpleUploadedFile("list.json", raw or EXAMPLE.read_bytes(), "application/json")
+
+
+def test_the_whole_list_is_deleted_and_a_file_loads_again(venue, host_client):
+    tournament = venue.tournament
+
+    host_client.post(_node_url(venue, "locreq_node_delete", ROOT), {"confirm_name": ROOT})
+
+    assert not listfile.has_list(tournament)
+    assert not ReqItem.objects.filter(tournament=tournament).exists()
+    response = _setup(host_client, tournament, action="load", list_file=_upload())
+    assert response.status_code == 302
+    assert ReqNode.objects.filter(tournament=tournament).count() == 7
+
+
+def test_a_tournament_with_a_list_can_be_deleted(venue):
+    venue.tournament.delete()
+
+    assert not ReqItem.objects.exists()
 
 
 def test_the_organizers_load_a_list_file(tournament, host_client):

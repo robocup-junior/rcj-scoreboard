@@ -168,6 +168,17 @@ def test_a_tick_stays_with_its_row_of_the_order_list(venue):
     assert rows["Chair"].status is None
 
 
+def test_a_league_specific_line_from_above_is_each_leagues_own_row(venue):
+    root, lamp = venue.node(ROOT), venue.line("Arena", "Lamp").item
+    ReqLine.objects.create(
+        node=root, item=lamp, reach="leagues", place="team_area", league_specific=True
+    )
+
+    rows = {row.name: row.total for row in order.order_rows(venue.reload())}
+
+    assert (rows["LN lamp"], rows["SO lamp"]) == (11, 1)
+
+
 # --- last year's list ----------------------------------------------------------------------
 
 
@@ -189,6 +200,18 @@ def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
     assert (arena["name"], arena["count"], arena["divisions"]) == ("Arena", 4, ["Entry"])
     assert [a["name"] for a in arena["areas"]] == ["Finals"]
     assert copies["Soccer"].data["areas"][0]["size"] == "2.43 x 1.82 m"
+
+
+def test_the_copy_holds_what_came_from_above(venue):
+    line = ReqSnapshot.objects.get(node=venue.node("Line")).data
+
+    assert [(r["item"], r["from"], r["total"], r["part"]) for r in line["received"]] == [
+        ("Socket", ROOT, "6", False),  # 1 per 2 of 11 teams
+        ("Extension lead", ROOT, "6", True),
+    ]
+    arena = line["areas"][0]
+    assert [(r["item"], r["total"]) for r in arena["received"]] == [("Chair", "8")]
+    assert arena["areas"][0]["received"] == []
 
 
 # --- what the tree allows ------------------------------------------------------------------

@@ -88,7 +88,10 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
         if upload is None:
             return self.refuse("Choose a list file.")
         if listfile.has_list(self.tournament):
-            return self.refuse("This tournament already has a list. Delete it to load a file.")
+            return self.refuse(
+                "This tournament already has a list. To load a file, delete the whole list "
+                "first: open its top level and choose Delete the whole list."
+            )
         try:
             # One byte past the limit is enough for parse() to refuse the file.
             data = listfile.parse(upload.read(listfile.MAX_BYTES + 1))

@@ -5,10 +5,10 @@
 {% block topbar_crumbs_extra %}{% for above in path|slice:"1:" %}<span class="sep">/</span><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=above.pk %}">{{ above.short_name|default:above.name }}</a>{% endfor %}<span class="sep">/</span><span class="cur">{{ node.short_name|default:node.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ node.name }}{% endblock %}
 {% block tournament_actions %}
-  {% if has_last_year and league %}<a class="btn" href="{% url 'tournament:locreq_last_year' slug=tournament.slug pk=league.pk %}">Last year's list</a>{% endif %}
+  {% if last_year_of %}<a class="btn" href="{% url 'tournament:locreq_last_year' slug=tournament.slug pk=last_year_of.pk %}">Last year's list</a>{% endif %}
   {% if can_build %}
     <a class="btn" href="{% url 'tournament:locreq_node_edit' slug=tournament.slug pk=node.pk %}">Edit</a>
-    {% if path %}<a class="btn btn-outline-danger" href="{% url 'tournament:locreq_node_delete' slug=tournament.slug pk=node.pk %}">Delete</a>{% endif %}
+    <a class="btn btn-outline-danger" href="{% url 'tournament:locreq_node_delete' slug=tournament.slug pk=node.pk %}">{% if path %}Delete{% else %}Delete the whole list{% endif %}</a>
   {% endif %}
 {% endblock %}
 
