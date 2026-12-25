@@ -675,6 +675,10 @@ EXPECTED_GATES = {
         "android_assetlinks",
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
+        "app_api:session",  # the RefMate app: signed-in user or device token, checked in the view
+        "app_api:devices",
+        "app_api:device",
+        "app_api:calendar",
         "core:home",
         "core:join",
         "core:join_code",

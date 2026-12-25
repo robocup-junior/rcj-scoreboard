@@ -64,6 +64,18 @@ NO_LOG_NEEDED = {
         "clears the 'sending is switched off' reason from queued outbox rows once sending is on "
         "again; the outbox row is itself the record and is not audit-registered"
     ),
+    "core/notifications/push/drain.py::_requeue_stale": (
+        "puts push rows of an unfinished attempt back in the queue or ends them; the push row is "
+        "itself the record and is not audit-registered"
+    ),
+    "core/notifications/push/drain.py::drain_push": (
+        "sets and clears the 'sending is switched off' reason on queued push rows; the push row "
+        "is itself the record and is not audit-registered"
+    ),
+    "core/app_api/devices.py::_signed_in": (
+        "moves a person's own devices to the new key of their browser session; signing a device "
+        "in and out is logged, the hash of its session never is"
+    ),
     "rescue/maps/tile_library/stage_tiles.py::_add": (
         "copies library tiles into a stage; the caller (load, apply) writes the one summary "
         "entry (summarize), by design: loading tiles is one entry, not one per tile (Shape 40)"
