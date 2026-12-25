@@ -11,7 +11,7 @@ from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.forms.translations import TranslationsMixin
 from core.i18n import content
-from core.mail.language import standard_text
+from core.mail.language import main_texts, standard_text
 from core.mail.models import MailTemplate
 from core.mail.texts import DEFAULTS
 from core.models import Team
@@ -133,14 +133,13 @@ class MailComposeForm(TranslationsMixin, forms.Form):
             and not cleaned.get("teams")
         ):
             self.add_error("teams", "Pick at least one team.")
+        self.clean_translated_html(cleaned, "html_body")
         for language in self._languages:
-            self._clean_translation(cleaned, language)
+            self._check_translation(cleaned, language)
         return cleaned
 
-    def _clean_translation(self, cleaned, language):
+    def _check_translation(self, cleaned, language):
         subject, body = f"tr_{language}_subject", f"tr_{language}_html_body"
-        if body in cleaned:
-            cleaned[body] = sanitize_host_html(cleaned[body])
         if self.data.get("action") == "save_draft" or not {subject, body} <= cleaned.keys():
             return
         if bool(cleaned[subject]) != bool(cleaned[body]):
@@ -211,9 +210,8 @@ class MailTemplateForm(TranslationsMixin, ModelForm):
         # A standard text saved before the tournament changed its main language is sent in the new
         # one, so it is shown in it.
         main = content.main_language(template.tournament)
-        for field in self.translated_fields:
-            if text := standard_text(template, field, main):
-                self.initial[field] = text
+        texts = main_texts(template, main)
+        self.initial.update(zip(self.translated_fields, texts, strict=True))
         self.add_translations(template.tournament)
         for (field, language), text in self._standard.items():
             shown = self.fields[f"tr_{language}_{field}"]
@@ -233,11 +231,9 @@ class MailTemplateForm(TranslationsMixin, ModelForm):
         return sanitize_host_html(self.cleaned_data.get("html_body", ""))
 
     def clean(self):
-        cleaned = super().clean() or self.cleaned_data
+        cleaned = super().clean()
+        self.clean_translated_html(cleaned, "html_body")
         for language in self._languages:
-            name = f"tr_{language}_html_body"
-            if name in cleaned:
-                cleaned[name] = sanitize_host_html(cleaned[name])
             for field in self.translated_fields:
                 name, text = f"tr_{language}_{field}", self._standard[field, language]
                 unsaved = not content.entry(self.instance, language, field)

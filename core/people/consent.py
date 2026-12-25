@@ -32,7 +32,7 @@ import hashlib
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
-from django.utils.translation import get_language, pgettext, pgettext_lazy
+from django.utils.translation import pgettext, pgettext_lazy
 
 from core.i18n import content
 from core.i18n.marks import pgettext_noop
@@ -122,9 +122,7 @@ class PrivacyNotice(models.Model):
 
 def read_language(notice: PrivacyNotice) -> str:
     """The language whose translation of ``notice`` the reader sees now, or "" for its main text."""
-    if notice.tournament_id is None or not content.translated(notice, "body"):
-        return ""
-    return get_language()
+    return content.shown_language(notice, "body") if notice.tournament_id else ""
 
 
 def words(notice: PrivacyNotice, language: str = "") -> str:
@@ -139,9 +137,10 @@ def shown_text(notice: PrivacyNotice) -> str:
     """``notice`` in the reader's language: a text the staff wrote with their translation, the
     built-in one translated once a person approved its translation (docs/TRANSLATING.md); what is
     recorded and compared of the built-in one stays its English ``body``."""
-    if notice.body == BUILT_IN_NOTICE:
+    language = read_language(notice)
+    if not language and notice.body == BUILT_IN_NOTICE:
         return pgettext("consent", BUILT_IN_NOTICE)
-    return words(notice, read_language(notice))
+    return words(notice, language)
 
 
 def _latest(tournament) -> PrivacyNotice | None:
@@ -192,22 +191,31 @@ def save_notice(tournament, body: str, *, by, translations=None) -> PrivacyNotic
     )
 
 
-def notice_token(notice, language: str = "") -> str:
+def text_token(text: str) -> str:
     """A short token of a notice's words. The page that asks for the tick posts it back, so a
     tick confirms the words the page showed (a notice that changed meanwhile is refused)."""
-    return hashlib.sha256(words(notice, language).encode()).hexdigest()[:16]
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def notice_token(notice, language: str = "") -> str:
+    return text_token(words(notice, language))
+
+
+def language_for(person, notice) -> str:
+    """The language ``person`` gets ``notice`` in: the one they confirmed a notice in, or "" (the
+    main text) where the tournament no longer writes in it."""
+    read = person.privacy_notice_language
+    offered = read and notice.tournament_id and read in content.other_languages(notice.tournament)
+    return read if offered else ""
 
 
 def confirmed_current(person, notice) -> bool:
-    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: that row, or
-    another with the same words in the language they read it in (a text saved again, or the
-    site's shown again)."""
+    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: its words are
+    the ones they read, in the language they read them in."""
     if notice is None or person.privacy_notice_id is None:
         return False
-    language = person.privacy_notice_language
-    return person.privacy_notice_id == notice.pk or (
-        words(person.privacy_notice, language) == words(notice, language)
-    )
+    read = words(person.privacy_notice, person.privacy_notice_language)
+    return read == words(notice, language_for(person, notice))
 
 
 def earlier_answers(user, tournament) -> dict:

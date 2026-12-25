@@ -12,19 +12,18 @@ from django.utils.translation import gettext
 
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
-from core.notifications.wording import KINDS
+from core.team_events.categories import shown_label
 from core.team_events.display import events_for_staff, events_for_team
 
 
 def _item(event: TeamEvent, *categories: str) -> ExportItem:
-    kind = event.get_kind_display()
     return ExportItem(
         key=f"teamevent-{event.pk}",
         summary=event.name,
         starts_at=event.starts_at,
         ends_at=event.ends_at,
         location=event.place_label,
-        categories=(gettext(kind) if kind in KINDS else kind, *categories),
+        categories=(str(shown_label(event)), *categories),
     )
 
 

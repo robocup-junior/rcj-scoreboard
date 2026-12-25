@@ -68,7 +68,7 @@ const UNSEEN = {
   title: "This text appears when the mouse rests on the outlined part.",
   alt: "You cannot see this text on the page: screen readers read it out for the outlined picture.",
 };
-const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", changed: "the English changed"};
+const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", same: "", changed: "the English changed"};
 const make = (tag, className, text) => {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -80,7 +80,14 @@ const make = (tag, className, text) => {
 const STORE = "rcj-translations";
 let kept = {};
 try { kept = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* no storage: this visit only */ }
-const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* as above */ } };
+const keep = () => {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(kept));
+  } catch {
+    $(".hint").textContent = "This browser cannot keep your work. Download the file before you close this page.";
+    $(".hint").classList.add("warn");
+  }
+};
 for (const text of DATA.texts) {
   text.key = JSON.stringify([text.domain, text.context, ...text.english]);
   for (const [code, translation] of Object.entries(text.translations)) {
@@ -90,7 +97,7 @@ for (const text of DATA.texts) {
     const saved = kept[code + text.key];
     if (saved && saved.from === JSON.stringify(translation.original)) {
       translation.forms = saved.forms;
-      translation.done = saved.done;
+      translation.done = saved.done && saved.state === translation.state;
     }
   }
 }
@@ -147,12 +154,25 @@ function shot([number, boxes]) {
 }
 dialog.querySelector("button").onclick = () => dialog.close();
 
+// A second form of a language (formal German) takes a text from the first until it has its own.
+const follows = (translation) => translation.state === "same" && translation.forms.every((form) => !form);
+
 function field(text, code) {
   const translation = text.translations[code], language = DATA.languages[code];
   const cell = make("div", "cell"), head = make("div", "head"), state = make("span");
   const warning = make("p", "warn"), button = make("button", "main");
   head.append(make("span", "", language.name), state);
   cell.append(head);
+  if (follows(translation)) {
+    const parent = Object.keys(DATA.languages).find((one) => DATA.languages[one].name === language.parent);
+    const own = make("button", "", "Write a different text");
+    own.onclick = () => {
+      translation.forms = [...text.translations[parent].forms];
+      cell.replaceWith(field(text, code));
+    };
+    cell.append(make("p", "note", `Same as ${language.parent}`), own);
+    return cell;
+  }
   if (translation.before) cell.append(make("p", "before", `Translated from: “${translation.before}”`));
   const update = () => {
     const now = translation.done ? "reviewed" : translation.state;
@@ -166,12 +186,12 @@ function field(text, code) {
     button.hidden = translation.done || (now === "reviewed" && !edited);
     button.disabled = !filled || !!needed;
     button.textContent = edited ? "Use my text" : "Looks right";
-    count();
   };
   const save = () => {
-    kept[code + text.key] = {from: JSON.stringify(translation.original), forms: translation.forms, done: translation.done};
+    kept[code + text.key] = {from: JSON.stringify(translation.original), state: translation.state, forms: translation.forms, done: translation.done};
     keep();
     update();
+    count();
   };
   translation.forms.forEach((form, n) => {
     const area = make("textarea");
@@ -195,13 +215,14 @@ function field(text, code) {
 }
 
 const chosen = () => [...document.querySelectorAll("#languages input:checked")].map((box) => box.value);
-const reviewed = (translation) => translation.done || (translation.state === "reviewed" && same(translation.forms, translation.original));
+const reviewed = (translation) => follows(translation) || translation.done || (translation.state === "reviewed" && same(translation.forms, translation.original));
 function count() {
   $("#count").textContent = chosen().map((code) => {
-    const done = DATA.texts.filter((text) => reviewed(text.translations[code])).length;
-    return `${DATA.languages[code].name}: ${done} of ${DATA.texts.length} reviewed`;
+    const own = DATA.texts.filter((text) => !follows(text.translations[code]));
+    const done = own.filter((text) => reviewed(text.translations[code])).length;
+    return `${DATA.languages[code].name}: ${done} of ${own.length} reviewed`;
   }).join(" · ");
-  $("#download").disabled = !chosen().some((code) => DATA.texts.some((text) => text.translations[code].done));
+  $("#download").disabled = !Object.keys(DATA.languages).some((code) => DATA.texts.some((text) => text.translations[code].done));
 }
 function render() {
   const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
@@ -225,7 +246,7 @@ function render() {
     if (text.note) right.append(make("p", "note", text.note));
     fields.append(...codes.map((code) => field(text, code)));
     right.append(fields);
-    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file above says where it is used."));
+    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file below says where it is used."));
     const show = (places) => left.append(...places.flatMap((place) => {
       const times = place[1].length;
       const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
@@ -263,9 +284,11 @@ $("#filter").onchange = render;
 $("#search").oninput = render;
 $("#download").onclick = () => {
   const languages = {};
-  for (const code of chosen()) {
+  for (const code of Object.keys(DATA.languages)) {
     languages[code] = DATA.texts.filter((text) => text.translations[code].done).map((text) => ({
-      domain: text.domain, context: text.context, english: text.english, forms: text.translations[code].forms,
+      domain: text.domain, context: text.context, english: text.english,
+      was: text.translations[code].original, state: text.translations[code].state,
+      forms: text.translations[code].forms,
     }));
   }
   const link = make("a");

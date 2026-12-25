@@ -626,7 +626,15 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
         if builtin is not None:
             if role.description:
                 builtin.description = role.description
-            builtin.translations = deepcopy(role.translations)
+            # The name stays the target's, so a translation of another name does not fit it.
+            builtin.translations = {
+                language: {
+                    field: deepcopy(entry)
+                    for field, entry in texts.items()
+                    if field != "name" or builtin.name == role.name
+                }
+                for language, texts in role.translations.items()
+            }
             builtin.beds_loc_only = role.beds_loc_only
             builtin.save(update_fields=["description", "translations", "beds_loc_only"])
             roles[role.pk] = builtin

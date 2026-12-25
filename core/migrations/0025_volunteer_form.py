@@ -71,7 +71,7 @@ def to_request(apps, editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0027_calendar_link_language"),
+        ("core", "0024_message_languages"),
     ]
 
     operations = [

@@ -31,7 +31,6 @@ from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.utils.translation import gettext
 
 from core import sending_switch
 from core.activity.audit import log_change, updated_changes
@@ -367,7 +366,7 @@ def _keep_current_content(delivery, conf, recipient, item) -> bool:
         payload["follow_stops"], payload["manage_path"] = stops, stops[0]["path"]
     else:
         if payload.pop("follow_stops", None) is not None:
-            payload["why"] = gettext("your address is opted in to schedule emails")
+            payload["why"] = wording.why(follower=False)
     delivery.payload = payload
     return True
 
