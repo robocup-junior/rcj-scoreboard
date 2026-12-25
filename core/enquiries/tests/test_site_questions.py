@@ -188,7 +188,8 @@ def test_a_tournament_archived_meanwhile_takes_no_question(admin_client, monkeyp
     question = _ask()
 
     def archive_first(pk):
-        type(tournament).objects.filter(pk=pk).update(is_archived=True)
+        tournament.is_archived = True
+        tournament.save()
         return lock_tournament(pk)
 
     monkeypatch.setattr("core.enquiries.public_views.lock_tournament", archive_first)
@@ -199,7 +200,8 @@ def test_a_tournament_archived_meanwhile_takes_no_question(admin_client, monkeyp
     assert refused.status_code == 423
     assert "Is there parking?" in refused.content.decode()
 
-    type(tournament).objects.update(is_archived=False)
+    tournament.is_archived = False
+    tournament.save()
     token = admin_client.get(_url(question)).context["token"]
     handed = {"action": "hand_over", "hand-tournament": tournament.pk, "token": token}
     assert admin_client.post(_url(question), handed).status_code == 423
