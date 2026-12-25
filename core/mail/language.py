@@ -56,12 +56,12 @@ def standard_text(template: MailTemplate, field: str, language: str) -> str:
     if template.purpose not in VOLUNTEER_DEFAULTS:
         return ""
     # Cleaned, as saving a text on the page does.
-    written = sanitize_host_html(getattr(template, field)) if field == "html_body" else ""
-    for code, _name in settings.LANGUAGES:
-        text = standard(template.purpose, code)[field]
-        same = sanitize_host_html(text) == written if written else text == getattr(template, field)
-        if same:
-            return standard(template.purpose, language)[field]
+    clean = sanitize_host_html if field == "html_body" else str
+    written = clean(getattr(template, field))
+    if any(
+        clean(standard(template.purpose, code)[field]) == written for code, _ in settings.LANGUAGES
+    ):
+        return standard(template.purpose, language)[field]
     return ""
 
 
