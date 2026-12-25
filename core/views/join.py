@@ -261,10 +261,12 @@ class JoinView(FormView):
             initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
             # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # So do the note about the days and the team. The Cvent boxes start as stored, so an
-            # untouched box keeps its answer: an accepted volunteer's unticked box is saved as no.
+            # So do the note about the days and the team, and the past tournaments. The Cvent
+            # boxes start as stored, so an untouched box keeps its answer: an accepted
+            # volunteer's unticked box is saved as no.
             stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS, *TRAVEL_FIELDS, *TRAVEL_TIMES)
             initial.update({name: getattr(person, name) for name in stored})
+            initial["past_tournaments"] = person.past_tournaments
         return initial
 
     def get_form_kwargs(self):
