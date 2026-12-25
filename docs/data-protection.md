@@ -162,8 +162,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
   tracked like all notification mail.
 - **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
-  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages and
-  T-shirt size, so that a new application starts with them. All of it is optional.
+  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages,
+  the RoboCup tournaments they have been to and what they were there, and T-shirt size, so that a
+  new application starts with them. All of it is optional.
   - *When it is written:* when the volunteer saves the profile page, or sends a new application
     with "Retain my data" ticked or with a profile already there. The application says so.
     Changing a sent application leaves the profile alone, and the other way round.
@@ -243,6 +244,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     never records message text. Entries show the subject as their label. Deleting an enquiry
     replaces that label with "[redacted]" on all its entries, whatever the site switch says.
     With it off, archiving deletes no enquiry, so their labels stay as they were.
+    A question without a tournament writes no entry: not when it is sent, answered or deleted.
+    Its entries start when a site admin hands it to a tournament.
   - *Mailbox access:* the server operator names the tournaments that may use each address in
     `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
     stays in the deployment settings. It is not in the database, the audit log or any page.
@@ -370,7 +373,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     to 500 characters: mobility, hearing, vision and the like, so health data) are asked on the volunteer and join-link forms only while the tournament asks
     for them. Only organizers and those who manage all volunteers see them, on the person's
     edit form; no other page lists them with a name. The On site catering page gives the counts
-    per choice and per own entry, without names, for the caterer; it never shows the other
+    per choice and per own text, without names, for the caterer; it never shows the other
     limitations. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application. The built-in privacy notice says who sees them; a site that kept the earlier
@@ -382,7 +385,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   until ticked.
   - *Who sees them:* the international side on the Cvent registration page: the junior execs
     and the members of an international approvers group (`core.people.registration`). The LOC,
-    organizers included, does not open it.
+    organizers included, does not open it. The visa letter answer also shows on the application,
+    to those who can see it (see "The days and the team").
   - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
     added and are not registered yet: last and first name, e-mail, the league or sport they
     work in, country, when they applied, and the case's state. Someone on the international
@@ -426,7 +430,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     when the application is retracted or deleted, and at the archive for everyone, "Retain my
     data" or not (with the site switch on, see 2026-12-17). The archive also blanks the
     free note, and the arrival and departure times on the person, for those without
-    "Retain my data"; the nights and the decision stay as a record of the tournament.
+    "Retain my data"; the nights and the decision stay as a record of the tournament. Declining
+    an application keeps its bed request, because an approver can take the decline back; the
+    confirmers do not see it meanwhile.
   - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
     or decided and which nights were asked and confirmed (the beds are counted by night), never
     which ticket.

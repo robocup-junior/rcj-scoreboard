@@ -3,12 +3,13 @@ my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.ret
 Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-region, English level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, the notes,
+region, English level, languages, T-shirt size, dietary requirements, other limitations, the
+symposium and visa letter answers, when they arrive and leave, the team they travel with, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
 copies a decider last saw), the past tournaments they have been to, when they can help, their custom
 qualifications, the warnings recorded with their decisions (they quote those values), and the
-note and times of their request for a bed. What stays: the name, the
-sign-in account, the status and roles they had, the referee record and the matches it is on,
+note of their request for a bed. What stays: the name, the sign-in account, the status and roles
+they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
 collected, their Cvent registration (asked for, sent, registered), the nights and decision of
 their request for a bed, and the two answers themselves. So the tournament's records (who

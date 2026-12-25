@@ -6,8 +6,10 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
+from core.concurrency import FORM_STALE, Stale
 from core.enquiries import access, site
 from core.enquiries.forms import HandOverForm, MessageForm
+from core.enquiries.models import EnquiryMessage
 from core.shorturl import SiteAdminRequiredMixin
 
 #: The most questions the list shows.
@@ -29,7 +31,7 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
     template_name = "enquiries/site_detail.html"
     denied_message = "Only site admins can read these questions."
 
-    def _page(self, **forms):
+    def _page(self, status=200, **forms):
         question = (
             access.without_tournament().select_related("asker").filter(pk=self.kwargs["pk"]).first()
         )
@@ -40,8 +42,24 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
             "thread": question.messages.select_related("author"),
             "reply_form": MessageForm(prefix="reply"),
             "hand_over_form": HandOverForm(prefix="hand"),
+            # A refused page keeps its first token: only the newest version can go on.
+            "token": self.request.POST.get("token") or site.page_token(question),
         }
-        return self.render_to_response(self.get_context_data(**(context | forms)))
+        return self.render_to_response(self.get_context_data(**(context | forms)), status=status)
+
+    def _stale_text(self) -> str:
+        """Who answered meanwhile. The audit log has no entry of a question without a
+        tournament, so ``Stale`` cannot say it."""
+        reply = (
+            EnquiryMessage.objects.filter(enquiry=self.kwargs["pk"], kind=EnquiryMessage.Kind.REPLY)
+            .select_related("author")
+            .last()
+        )
+        if reply is None:
+            return FORM_STALE
+        author = reply.author
+        name = author.get_full_name() or author.email if author else "Another site admin"
+        return f"{name} answered this question since you opened the page."
 
     def get(self, request, *args, **kwargs):
         return self._page()
@@ -68,7 +86,12 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         if not form.is_valid():
             return self._page(reply_form=form)
         try:
-            done = site.answer(self.kwargs["pk"], self.request.user, form.cleaned_data["body"])
+            done = site.answer(
+                self.kwargs["pk"], self.request.user, form.cleaned_data["body"], self.request.POST
+            )
+        except Stale:
+            form.add_error(None, self._stale_text())
+            return self._page(status=409, stale=True, reply_form=form)
         except site.SEND_ERRORS:
             form.add_error(None, "The e-mail could not be sent. Try again later.")
             return self._page(reply_form=form)
@@ -79,10 +102,22 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         if not form.is_valid():
             return self._page(hand_over_form=form)
         tournament = form.cleaned_data["tournament"]
-        done = site.hand_over(
-            self.kwargs["pk"], tournament, self.request.user, form.cleaned_data["note"]
-        )
+        try:
+            done = site.hand_over(
+                self.kwargs["pk"],
+                tournament,
+                self.request.user,
+                form.cleaned_data["note"],
+                self.request.POST,
+            )
+        except Stale:
+            form.add_error(None, self._stale_text())
+            return self._page(status=409, stale=True, hand_over_form=form)
         return self._back(done, f"Handed to {tournament.name}.")
 
     def _delete(self):
-        return self._back(site.delete(self.kwargs["pk"]), "Deleted the question.")
+        try:
+            done = site.delete(self.kwargs["pk"], self.request.POST)
+        except Stale:
+            return self._page(status=409, delete_error=self._stale_text())
+        return self._back(done, "Deleted the question.")

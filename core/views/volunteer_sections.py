@@ -9,6 +9,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.travel import TRAVEL_TIMES
 from core.people.accommodation import has_proof, may_ask, request_of, save_request, withdraw
+from core.people.updates import application_parts, record_change
 from core.views.volunteer_form import VolunteerFormView
 
 
@@ -62,15 +63,21 @@ class VolunteerAccommodationView(TournamentLockedPostMixin, VolunteerSectionView
         form = VolunteerAccommodationForm(
             request.POST, request.FILES, tournament=self.tournament, request=bed
         )
+        if not form.check_bed(person):
+            self.bed_form = form
+            return self.show(409)
         if not form.is_valid():
             self.bed_form = form
             return self.show()
+        before = application_parts(person)
         data = form.cleaned_data
         for name in TRAVEL_TIMES:
             setattr(person, name, data[name])
         person.save(update_fields=TRAVEL_TIMES)
         if not data["need_bed"]:
-            if withdraw(person):
+            withdrawn = withdraw(person)
+            record_change(person, before)
+            if withdrawn:
                 messages.success(
                     request, _("You need no bed: your request and its proof are deleted.")
                 )
@@ -86,6 +93,7 @@ class VolunteerAccommodationView(TournamentLockedPostMixin, VolunteerSectionView
             uploads=data["files"],
             remove=data["remove"],
         )
+        record_change(person, before)
         messages.success(
             request,
             _("Saved. It goes to the organizers again.") if reopened else _("Saved your request."),

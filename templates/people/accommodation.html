@@ -1,12 +1,14 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui tz role_marks %}
-{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), waiting, side, max_files, max_file_mb. #}
+{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), waiting, side, max_files, max_file_mb; stale when a post was refused because its request changed. #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">Accommodation</h2>
 {% page_tabs tabs label="Accommodation" %}
+
+{% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
 
 {% if not tournament.accommodation_enabled %}
 <div class="alert alert-info small" role="status">Volunteers cannot ask for a bed yet. {% if "tournament.volunteers.manage" in nav_caps %}Turn it on under the Blocks tab.{% else %}Those who manage all volunteers turn it on.{% endif %}</div>
@@ -80,6 +82,7 @@
             <form method="post" class="d-inline" data-confirm-label="Put on the list" data-confirm="Put {{ bed.person.full_name }}'s request on the waiting list for a bed? They get the e-mail &ldquo;Your bed request is on the waiting list&rdquo;. It does not change their application. You can still confirm or decline the bed later.">
               {% csrf_token %}
               <input type="hidden" name="request" value="{{ bed.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               <input type="hidden" name="action" value="waitlist">
               <button class="btn btn-sm btn-outline-secondary" type="submit">Waiting list</button>
@@ -89,6 +92,7 @@
             <form method="post" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="request" value="{{ bed.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
               {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
@@ -133,13 +137,16 @@
           <td data-label="Missing beds">{% if row.full %}<span class="pill warn">full on {{ row.full }}</span>{% else %}<span class="pill ok">none, a bed is free</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
+            {% if row.can_decline or row.can_undo %}
             <form method="post" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="request" value="{{ bed.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>
-              <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>
+              {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
+              {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
             </form>
+            {% endif %}
           </td>
         </tr>
         {% endwith %}{% endfor %}

@@ -22,14 +22,16 @@
     {% translate "Not saved" as not_saved %}
     {% translate "Fix the problems below and save again." as fix_it %}
     {% include "_error_summary.html" with title=not_saved intro=fix_it %}
+    {{ form.token }}
+    {% if form.stale %}<fieldset disabled>{% endif %}
     {% translate "Account" as account_title %}
     {% card title=account_title id="account" heading=2 %}
       <dl class="kv mb-0"><dt>{% translate "E-mail address" %}</dt><dd>{{ user.email }}</dd></dl>
     {% endcard %}
     {% translate "About you" as about_title %}
     {% card title=about_title id="about-you" heading=2 %}
-      {% for field in form %}{% include "tournament/_form_field.html" %}{% endfor %}
-      <p class="form-text">{% translate "Applications you already sent keep their own answers." %} {% translate "A new application with “Retain my data” ticked saves its answers here." %}</p>
+      {% for field in form.visible_fields %}{% include "tournament/_form_field.html" %}{% endfor %}
+      <p class="form-text">{% translate "Applications you already sent keep their own answers." %} {% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>
       <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
         {% if has_profile %}<button type="submit" name="delete" value="1" class="btn btn-outline-danger"
@@ -37,6 +39,7 @@
           data-confirm-label="{% translate "Delete these answers" %}" data-confirm-danger>{% translate "Delete these answers" %}</button>{% endif %}
       </div>
     {% endcard %}
+    {% if form.stale %}</fieldset>{% endif %}
   </form>
 
   <h2 class="h5 mt-4 mb-1" id="your-data">{% translate "Your data" %}</h2>

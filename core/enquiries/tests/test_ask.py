@@ -149,7 +149,7 @@ def test_the_old_addresses_lead_to_the_contact_page(public_tournament):
     assert page.context["form"]["category"].value() == Enquiry.Category.REGISTRATION
 
 
-def test_a_question_by_someone_with_roles_in_one_league_goes_to_that_league(public_tournament):
+def test_a_question_by_someone_with_roles_in_one_league_is_filed_there(public_tournament):
     person = make_applicant(tournament=public_tournament)
     RefereeFactory(tournament=public_tournament, person=person)
     client = Client()

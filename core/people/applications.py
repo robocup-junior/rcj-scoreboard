@@ -30,7 +30,7 @@ from core.mail.volunteer_texts import link_draft_reminders
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation import block_choices
-from core.people.approval import Rejected, hold_roles, hold_steps
+from core.people.approval import Rejected, hold_roles, hold_steps, listed_since
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
@@ -46,7 +46,7 @@ from core.people.default_roles import (
     in_role_order,
     is_committee,
 )
-from core.people.models import REFEREE_WISH, Person, Role, share_leagues
+from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, Role, share_leagues
 from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
@@ -257,11 +257,23 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
     )
 
 
+def listed_requests(user, tournament, staff) -> list[Person]:
+    """The applications on the tournament's waiting list ``user`` may decide, longest wait
+    first."""
+    return decidable_applications(
+        user,
+        tournament,
+        staff,
+        tournament.people.filter(status=Person.Status.WAITLISTED).order_by("decided_at", "id"),
+    )
+
+
 def liftable_vetoes(user, tournament, staff) -> list[Person]:
     """The rejected applications whose veto ``user`` may lift as a member of an approval group,
     oldest first: in the international mode those their group's side vetoed, in the regular mode
     every one. The dashboard lists them; a group member opens no applications list. Each gets
-    ``can_lift`` for ``templates/people/_approval_actions.html``."""
+    ``can_lift`` for ``templates/people/_approval_actions.html``, and ``back_on_list`` when the
+    lift puts it back on the waiting list."""
     groups = group_sides(user, tournament)
     if not groups:
         return []
@@ -280,8 +292,9 @@ def liftable_vetoes(user, tournament, staff) -> list[Person]:
             groups=lambda: groups,
         )
     ]
+    listed = listed_since(liftable)
     for person in liftable:
-        person.can_lift = True
+        person.can_lift, person.back_on_list = True, person.pk in listed
     return liftable
 
 
@@ -350,6 +363,34 @@ def role_wish(role) -> dict:
         "role_name": REFEREE_WISH if role.is_referee else role.name,
         "league": role.league.name if role.league_id else None,
     }
+
+
+def _with_league_picks(person, picks, answers) -> list[dict]:
+    """``picks`` with the leagues ``person`` picked through a join link, which the volunteer page
+    does not show: it sends one Referee pick without a league for all of them, and nothing for a
+    Volunteer wish. The Referee leagues take the place of that pick (none when it was unticked),
+    without those a filled-in referee card (``answers``) no longer names; the others come last."""
+    roles = list(person.tournament.roles.select_related("league"))
+    leagues = person.leagues_by_name
+    on_card = {*answers["can"], *answers["want"]} if answers else set()
+    in_place: dict[str, list[dict]] = {}
+    last = []
+    for wish in _ranked(person):
+        if wish["role_name"] not in (REFEREE_WISH, VOLUNTEER_WISH) or not wish["league"]:
+            continue
+        if on_card and wish["role_name"] == REFEREE_WISH:
+            league = leagues.get(wish["league"].strip().casefold())
+            if league is None or league.pk not in on_card:
+                continue
+        role = wish_role(wish, roles)
+        if role is None:
+            last.append(wish)
+        elif not role.league_id:  # a league role is a pick of its own on the page
+            in_place.setdefault(role_wish(role)["role_name"], []).append(wish)
+    kept = []
+    for pick in picks:
+        kept.extend((not pick["league"] and in_place.get(pick["role_name"])) or [pick])
+    return kept + last
 
 
 def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) -> None:
@@ -599,8 +640,9 @@ def record_application(
 
     A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
     lifts the veto. An application that is still waiting is replaced by this one and keeps the
-    day it was first sent (``applied_at``, ``applied_late``) and its join link when none is
-    passed; a held one stays held, with its hold and approval. An approved person stays
+    day it was first sent (``applied_at``, ``applied_late``) and, when no join link is passed, its
+    own with the leagues picked there (:func:`_with_league_picks`); a held one stays held, with
+    its hold and approval. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
     review numbers and qualification values they filled in (a blank one keeps the stored value,
@@ -662,6 +704,7 @@ def record_application(
         waits = person.pk is not None and person.applied_at is not None
         if waits and join_link is None:
             join_link = person.join_link
+            picks = _with_league_picks(person, picks, referee_answers)
         person.first_name, person.last_name = first_name, last_name
         if person.status not in (Person.Status.HELD, Person.Status.WAITLISTED):
             # A held one keeps its hold and approval, one on the waiting list its place.

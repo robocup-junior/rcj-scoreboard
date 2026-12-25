@@ -5,10 +5,11 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
+from core.concurrency import posted_token_matches, snapshot_token
 from core.forms.past_tournaments import PastTournamentsField
 from core.forms.spoken import SpokenLanguagesField
 from core.people.models import EnglishLevel, Person
-from core.people.profile import ANSWERS, NAMES
+from core.people.profile import ANSWERS, NAMES, profile_answers
 from core.web.widgets import PickList
 
 #: The English levels in the volunteer's words; staff read the short names (``EnglishLevel``).
@@ -64,6 +65,7 @@ class AboutYouFields(forms.Form):
 
 class ProfileForm(AboutYouFields):
     field_order = (*NAMES, *ANSWERS)
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -71,3 +73,20 @@ class ProfileForm(AboutYouFields):
             "Each application asks you to check it for the first day of that tournament."
         )
         self.fields["languages"].offer_stored(self.initial.get("languages", ""))
+
+    @staticmethod
+    def initial_for(user) -> dict:
+        """What the profile page starts with, and the token of exactly these answers."""
+        names = {name: getattr(user, name) for name in NAMES}
+        answers = {**names, **profile_answers(user)}
+        return {**answers, "token": snapshot_token(user, answers)}
+
+    def check_profile(self, user) -> bool:
+        """With ``user`` just locked (``lock_account``), before writing or deleting the profile."""
+        self.stale = not posted_token_matches(self.initial_for(user)["token"], self.data)
+        if self.stale:
+            self.add_error(
+                None,
+                _("Your profile changed since you opened this page. Nothing was saved."),
+            )
+        return not self.stale

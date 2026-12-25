@@ -174,19 +174,16 @@ class ContactView(TemplateView):
                 "from_email": data["email"],
             }
         if tournament is None:
-            enquiry = service.open_enquiry(None, category=data["category"], **asked)
+            with transaction.atomic():
+                enquiry = service.open_enquiry(None, category=data["category"], **asked)
             site.tell_site_admins(enquiry)
             return
         with transaction.atomic():
             lock_tournament(tournament.pk)
-            if signed_in:
-                person = tournament.people.filter(user=user).first()
-                filed = service.league_of(person, data["category"])
-            else:
-                # The address proves nothing, so it does not choose who reads the message.
-                person = service.person_with_address([tournament], data["email"])
-                filed = {"category": data["category"]}
-            service.open_enquiry(tournament, person=person, **filed, **asked)
+            filed = service.filed(
+                tournament, asked.get("asker"), asked["from_email"], data["category"]
+            )
+            service.open_enquiry(tournament, **filed, **asked)
 
 
 class _ToContactPage(View):
