@@ -11,7 +11,11 @@ from django.utils import timezone
 
 from core.models import JoinLink
 from core.people import retention
-from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApplicationDraft,
+    UnconfirmedApplication,
+)
 from core.people.consent import record_answers
 from core.people.models import Person
 from core.people.qualifications import PersonQualification, Qualification
@@ -151,12 +155,17 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     other = PersonFactory(dietary=["kosher"])
     _draft(tournament)
     elsewhere = _draft(TournamentFactory())
+    for place, token_hash in ((tournament, "a"), (elsewhere.tournament, "b")):
+        UnconfirmedApplication.objects.create(
+            tournament=place, email="ada@lovelace.test", token_hash=token_hash, data={}
+        )
     url = _archive_url(tournament)
     page = host_client.get(url)
-    assert (page.context["blank_count"], page.context["draft_count"]) == (2, 1)
+    assert (page.context["blank_count"], page.context["draft_count"]) == (2, 2)
 
     host_client.post(url, {"archive": "1"})
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
+    assert UnconfirmedApplication.objects.get().tournament == elsewhere.tournament
     _assert_blanked(plain)
     entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
     assert entry.actor == host

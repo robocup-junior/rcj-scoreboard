@@ -178,6 +178,21 @@ class TestHoldExpiry:
         )
         assert record.exc_info
 
+    def test_unconfirmed_applications_that_fail_to_go_do_not_stop_the_timed_work(
+        self, international, monkeypatch
+    ):
+        expired = _held(international, hours_left=-1, roles=[RoleFactory(tournament=international)])
+
+        def fail(now):
+            raise RuntimeError("broken data")
+
+        monkeypatch.setattr(command, "delete_expired", fail)
+        err = StringIO()
+        call_command("generate_regular_notifications", stderr=err)
+        expired.refresh_from_db()
+        assert expired.status == S.APPROVED
+        assert "unconfirmed applications" in err.getvalue()
+
     def test_a_step_that_fails_keeps_the_expiries_and_the_next_step_runs(
         self, international, monkeypatch
     ):
