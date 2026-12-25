@@ -14,7 +14,7 @@
       {% include "people/_consent_fields.html" %}
       <div class="d-flex flex-wrap gap-2 my-3">
         <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
-        {% if not tournament.is_archived %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">{% translate "Your application" %}</a>{% endif %}
+        {% if section.opens_application %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">{% translate "Your application" %}</a>{% endif %}
       </div>
     </form>
     <h4 class="h6">{% translate "What is recorded" context "consent" %}</h4>

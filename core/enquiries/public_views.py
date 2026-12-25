@@ -19,7 +19,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView, View
 from django_ratelimit.core import is_ratelimited
 
-from core.archive import lock_tournament
+from core.archive import TournamentArchived, lock_tournament
 from core.enquiries import service, site
 from core.enquiries.forms import ContactForm
 from core.enquiries.models import Enquiry
@@ -139,7 +139,10 @@ class ContactView(TemplateView):
         if not form.is_trapped:
             if not form.is_valid():
                 return self._page(bound=True, form=form, closed=closed)
-            self._open(form.cleaned_data)
+            try:
+                self._open(form.cleaned_data)
+            except TournamentArchived:  # archived since the form was read: it is no choice now
+                return self._page(bound=True, status=423)
         messages.success(
             request,
             gettext("Sent. The answer comes by e-mail to %(email)s and shows on this page.")

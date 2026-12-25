@@ -13,6 +13,7 @@ from core.forms.profile import ProfileForm
 from core.people.consent import consent_record
 from core.people.profile import VolunteerProfile, lock_account, save_profile
 from core.people.retract import retraction_refusal
+from core.scopes import tournaments_visible_to
 
 
 def data_sections(request, posted=None) -> list[dict]:
@@ -22,6 +23,11 @@ def data_sections(request, posted=None) -> list[dict]:
         request.user.person_records.select_related("tournament", "privacy_notice").order_by(
             "-tournament__start_date", "tournament__name"
         )
+    )
+    visible = set(
+        tournaments_visible_to(request.user, request)
+        .filter(pk__in=[person.tournament_id for person in people])
+        .values_list("pk", flat=True)
     )
     sections = []
     for person in people:
@@ -41,6 +47,8 @@ def data_sections(request, posted=None) -> list[dict]:
                 "anchor": f"data-{tournament.slug}",
                 "form": form,
                 "folded": not failed,
+                # A declined applicant of a private tournament no longer sees its pages.
+                "opens_application": not tournament.is_archived and tournament.pk in visible,
                 "consent": consent_record(person),
                 "can_retract": not tournament.is_archived
                 and person.retraction_requested_at is None

@@ -6,6 +6,7 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
+from core.archive import TournamentArchived
 from core.concurrency import FORM_STALE, Stale
 from core.enquiries import access, site
 from core.enquiries.forms import HandOverForm, MessageForm
@@ -113,6 +114,9 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         except Stale:
             form.add_error(None, self._stale_text())
             return self._page(status=409, stale=True, hand_over_form=form)
+        except TournamentArchived as archived:
+            form.add_error("tournament", str(archived))
+            return self._page(status=423, hand_over_form=form)
         return self._back(done, f"Handed to {tournament.name}.")
 
     def _delete(self):
