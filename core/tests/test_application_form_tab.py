@@ -194,8 +194,9 @@ def test_a_join_link_introduces_the_tournament_only_to_someone_new(tour, client,
     )
     url = reverse("core:join_code", args=[link.code])
     assert "Welcome all" in client.get(url).content.decode()
-    make_applicant(tournament=tour, user=volunteer)
-    assert "Welcome all" not in client.get(url).content.decode()
+    make_applicant(tournament=tour, user=volunteer, status="approved")
+    page = client.get(url)
+    assert "form" in page.context and "Welcome all" not in page.content.decode()
 
 
 def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organizer, tour):
