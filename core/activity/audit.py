@@ -434,7 +434,8 @@ def _find_set_null(sender, instance, **kwargs):
         rows = field.model._base_manager.filter(**{field.name: instance})
         if hops:
             rows = rows.select_related("__".join(hops))  # tournament_id_for without queries
-        found += [(field, row) for row in rows]
+        unscoped = field.model in _UNSCOPED_ROWS
+        found += [(field, row) for row in rows if not (unscoped and _scope_is_missing(row))]
     instance._audit_set_null = found
 
 
