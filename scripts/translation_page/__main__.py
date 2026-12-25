@@ -23,8 +23,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 WORK = ROOT / ".translation-page"
 PAGE = "translations.html"
-# The sweeps open every page for every role: slow, and nothing on them is new.
-SWEEPS = re.compile(r"test_(?:access_matrix|archive_lock|reachability|role_link_crawl)")
 
 
 def test_files():
@@ -48,7 +46,7 @@ def test_files():
     names = re.compile("|".join(sorted(wanted)))
     for file in sorted(Path(settings.BASE_DIR).glob("**/tests/**/test_*.py")):
         path = file.relative_to(settings.BASE_DIR)
-        if path.parts[0].startswith(".") or "browser" in path.parts or SWEEPS.match(file.name):
+        if path.parts[0].startswith(".") or "browser" in path.parts:
             continue
         if names.search(file.read_text(encoding="utf-8")):
             yield path.as_posix()
@@ -61,16 +59,17 @@ def save_pages(workers):
     files = list(test_files())
     print(f"Running {len(files)} test files that open the translated pages.", flush=True)
     command = [sys.executable, "-m", "pytest", "-p", "marking", "-p", "no:cacheprovider", "-q"]
-    # The last lines say which tests failed: a failure only costs the pages after it.
-    command += ["-o", "addopts=", "--create-db", "--no-migrations", "--tb=no", "-n", str(workers)]
+    command += ["--tb=no", "-n", str(workers)]
     environment = {
         **os.environ,
         "TRANSLATION_PAGES": str(pages),
         "PYTHONPATH": os.pathsep.join([str(HERE), str(ROOT)]),
     }
-    subprocess.run([*command, *files], cwd=ROOT, env=environment, check=False)
+    failed = subprocess.run([*command, *files], cwd=ROOT, env=environment, check=False).returncode
     if not any(pages.iterdir()):
         sys.exit("The tests saved no pages, see above.")
+    if failed:
+        print("Warning: tests failed (see above), so pages they open may be missing.", flush=True)
     return pages
 
 
@@ -96,11 +95,15 @@ def picture_index(pages):
     (folder / "index.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), "utf-8")
 
 
-def numbers_per_form(rule):
+def numbers_per_form(catalog):
     """Which counts use each plural form of a language, as examples: ``["1", "0, 2, 3, …"]``."""
-    count = int(re.search(r"nplurals\s*=\s*(\d+)", rule)[1])
-    form = gettext.c2py(re.search(r"plural\s*=\s*([^;]+)", rule)[1])
-    counts = [[n for n in range(200) if form(n) == which] for which in range(count)]
+    from core.i18n import catalogs
+
+    form = gettext.c2py(re.search(r"\bplural\s*=\s*([^;]+)", catalog.metadata["Plural-Forms"])[1])
+    counts = [
+        [n for n in range(200) if form(n) == which]
+        for which in range(catalogs.plural_count(catalog))
+    ]
     return [", ".join(map(str, uses[:4])) + (", …" if len(uses) > 4 else "") for uses in counts]
 
 
@@ -119,7 +122,10 @@ def rows():
     languages = {
         language: {
             "name": names[language],
-            "forms": numbers_per_form(files[language, "django"].metadata["Plural-Forms"]),
+            "parent": names.get(catalogs.VARIANTS[language].parent)
+            if language in catalogs.VARIANTS
+            else None,
+            "forms": numbers_per_form(files[language, "django"]),
         }
         for language in catalogs.languages()
     }
@@ -142,11 +148,16 @@ def rows():
     texts = []
     for domain, messages in catalogs.source_messages().items():
         for key, source in messages.items():
+            if any(key not in known[language, domain] for language in languages):
+                sys.exit(
+                    "The catalogs lack texts of the code, and their translations could not be "
+                    "saved. Run `manage.py translations update` first."
+                )
             texts.append(
                 {
                     "domain": domain,
                     "context": source.msgctxt,
-                    "english": [source.msgid] + ([source.msgid_plural] * bool(source.msgid_plural)),
+                    "english": catalogs.english_of(source),
                     "note": source.comment,
                     "at": [where for where, _ in source.occurrences],
                     "places": places.get((domain, *key), []),
@@ -174,12 +185,10 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
-    if entry is None or not (entry.msgstr or any(entry.msgstr_plural.values())):
+    if entry is None:
         return {"forms": [], "state": "missing"}
-    forms = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
-    if entry.fuzzy:
-        return {"forms": forms, "state": "changed", "before": entry.previous_msgid or ""}
-    return {"forms": forms, "state": "agent" if catalogs.is_agent_made(entry) else "reviewed"}
+    found = {"forms": catalogs.forms_of(entry), "state": catalogs.review_state(entry)}
+    return found | ({"before": entry.previous_msgid or ""} if entry.fuzzy else {})
 
 
 def main():
@@ -197,12 +206,14 @@ def main():
     import django
 
     django.setup()
+    from core.i18n import catalogs
+
+    if not catalogs.languages():
+        sys.exit("English is the only language: add one first (docs/TRANSLATING.md).")
     if not chosen.same_pictures:
         picture_index(save_pages(chosen.workers))
     elif not (WORK / "pictures/index.json").exists():
         sys.exit("There are no pictures yet: run it without --same-pictures.")
-
-    from core.i18n import catalogs
 
     languages, pictures, texts = rows()
     data = {

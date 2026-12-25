@@ -108,7 +108,7 @@ def move_ticks(apps, editor):
                 "Past tournaments are one list for the whole site now. "
                 f"People who keep the ones they had ticked: {len(ticks.get(tournament, {}))}."
             ),
-            migration="core.0031_profile_and_past_tournaments",
+            migration="core.0028_profile_and_past_tournaments",
         )
 
 
@@ -119,7 +119,7 @@ def install_delete_actions(apps, editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0030_enquiry_without_tournament"),
+        ("core", "0027_enquiry_without_tournament"),
     ]
 
     operations = [

@@ -26,7 +26,7 @@ from documents.models import (
 )
 
 #: The least a person wishing a Document reviewer role offers to review, over all documents
-#: (:data:`TOO_FEW` says the number too).
+#: (:data:`TOO_FEW` tells them).
 MIN_TOTAL = 5
 
 #: A role name holding this (case aside) is a Document reviewer role of its league.
@@ -34,7 +34,8 @@ REVIEWER_WISH = "document reviewer"
 
 #: The error when the numbers add up to less than :data:`MIN_TOTAL`.
 TOO_FEW = gettext_noop(
-    "As a Document reviewer, enter how many documents you can review: at least 5 in total."
+    "As a Document reviewer, enter how many documents you can review: "
+    "at least %(minimum)s in total."
 )
 
 

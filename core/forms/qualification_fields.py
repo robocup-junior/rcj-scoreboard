@@ -79,7 +79,8 @@ class QualificationFieldsMixin:
     qualification_names: list[str]
 
     def add_qualification_fields(self, tournament, person=None, *, changes_only=False) -> None:
-        """Applications post the values shown when the page opened alongside the edits."""
+        """``changes_only``: the application form. It posts the values shown when the page opened
+        alongside the edits, and names the qualifications in the reader's language."""
         self.custom_qualifications = list(tournament.qualifications.filter(person_field=""))
         stored = initial_values(person) if person is not None and person.pk else {}
         self.qualification_names = []
