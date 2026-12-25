@@ -248,9 +248,11 @@ def _referee_side(match, side: str) -> str:
 
 def _side_name(side: str) -> str:
     """``_referee_side`` in the reader's language; the fingerprint keeps the English."""
+    from soccer.fixtures.labels import humanize_placeholder
+
     if side == "Opponent to be decided":  # not translated
         return gettext("Opponent to be decided")
-    return gettext("TBD") if side == "TBD" else side
+    return humanize_placeholder("" if side == "TBD" else side)
 
 
 _shown_side = lazy(_side_name, str)
