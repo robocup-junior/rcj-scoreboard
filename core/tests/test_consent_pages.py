@@ -165,7 +165,7 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
         assert page.status_code == 200
         if not archived:
             assert [client.get(link).status_code for link in closed] == [404, 404, 404]
-            ask = client.get(_url("volunteer_ask", tournament))
+            ask = client.get(_url("volunteer_ask", tournament), follow=True)
             assert ask.status_code == 200
             for html in (page.content.decode(), ask.content.decode()):
                 assert not any(f'href="{link}"' in html for link in closed)

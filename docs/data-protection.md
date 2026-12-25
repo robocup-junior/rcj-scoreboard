@@ -199,7 +199,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
   - *Audit log:* the marker's e-mail and reason are masked like a person's.
 
-- **Enquiries: volunteer questions, the contact form and e-mails to the tournament** (#690,
+- **Enquiries: the contact page and e-mails to the tournament** (#690,
   proposed 2026-12-13, to be confirmed by the owner):
   - *What is kept:* the sender's name and e-mail address as they typed them or as the e-mail
     said, the subject, the text of each message, the staff's replies and notes, the status
@@ -208,18 +208,24 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Who sees it:* organizers see every enquiry. A volunteer's question is seen by everyone
     who manages volunteers; an enquiry about a league by those who manage that league's
     volunteers. The person who asked sees their own questions and the replies, never the
-    staff notes. Not other tournaments.
+    staff notes. Not other tournaments. A question sent with "None / other" has no tournament:
+    the site admins read it (#847). When they hand it to a tournament, it is seen there like any
+    other enquiry and leaves their page. The e-mail that tells them of a new one names only its
+    topic.
   - *A sender's address proves nothing.* An e-mail or a form entry whose address belongs to
     a volunteer is shown with that volunteer, with the note that a sender's address can be
     forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
     enquiry.
   - *How long:* deleting an application deletes its enquiries. With the site switch on (see
     2026-12-17), archiving also deletes enquiries from volunteers who did not tick "Retain my
-    data". Other enquiries stay until the tournament is deleted.
+    data". Other enquiries stay until the tournament is deleted. Questions without a tournament are not deleted
+    automatically; a site admin deletes them.
   - *Audit log:* the log masks the sender's name, address and subject in field changes. It
     never records message text. Entries show the subject as their label. Deleting an enquiry
     replaces that label with "[redacted]" on all its entries, whatever the site switch says.
     With it off, archiving deletes no enquiry, so their labels stay as they were.
+    A question without a tournament writes no entry: not when it is sent, answered or deleted.
+    Its entries start when a site admin hands it to a tournament.
   - *Mailbox access:* the server operator names the tournaments that may use each address in
     `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
     stays in the deployment settings. It is not in the database, the audit log or any page.

@@ -55,7 +55,7 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
             assert page.context["done"] == done
             html = page.content.decode()
             for key in expected:  # every step has its own way to ask
-                assert f"volunteer/ask/?step={key}" in html
+                assert f"/contact/?tournament={public_tournament.slug}&amp;step={key}" in html
 
 
 def facet_checklist_uses_the_tournament_day_at_midnight(public_tournament, volunteer):
@@ -86,7 +86,7 @@ def facet_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, p
     page = _checklist(client, public_tournament)
     assert _states(page) == {"application": "done", "privacy": "todo", "accepted": "done"}
     assert page.context["done"] == 2
-    assert "volunteer/ask/?step=tshirt" not in page.content.decode()
+    assert "step=tshirt" not in page.content.decode()
 
 
 def facet_another_tournaments_application_does_not_count(client, volunteer, public_tournament):

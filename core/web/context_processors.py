@@ -14,7 +14,7 @@ from django.db.models import Count, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
-from core.enquiries.access import waiting_count
+from core.enquiries.access import site_waiting_count, waiting_count
 from core.models import (
     League,
     PendingToast,
@@ -60,6 +60,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # Called by the sidebar, for a site admin outside a tournament only.
+    "nav_question_count": site_waiting_count,
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.

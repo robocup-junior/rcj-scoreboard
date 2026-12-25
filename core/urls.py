@@ -4,6 +4,8 @@ from django.urls import path
 
 from core import shorturl
 from core.backups import views as backup_views
+from core.enquiries import site_views as enquiry_site_views
+from core.enquiries.public_views import ContactView
 from core.i18n import views as language_views
 from core.ical import views as ical_views
 from core.mail import views as mail_views
@@ -102,6 +104,14 @@ urlpatterns = [
     path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
+    path("contact/", ContactView.as_view(), name="contact"),
+    # Questions sent there without a tournament (site admins).
+    path("questions/", enquiry_site_views.QuestionListView.as_view(), name="question_list"),
+    path(
+        "questions/<int:pk>/",
+        enquiry_site_views.QuestionDetailView.as_view(),
+        name="question_detail",
+    ),
     # The scheduler's last run, the sending switch and "Run now" (site admins).
     path("mail-sending/", MailSendingView.as_view(), name="mail_sending"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---

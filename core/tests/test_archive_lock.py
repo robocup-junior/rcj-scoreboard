@@ -62,6 +62,8 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:contact",  # redirects to the contact page
+        "tournament:volunteer_ask",
         "tournament:registration_export",
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
@@ -211,10 +213,8 @@ LOCKED = frozenset(
         "tournament:volunteer_retract",
         "tournament:onsite",  # check-ins and vouchers on the desk
         "tournament:onsite_points",
-        "tournament:volunteer_ask",
         "tournament:applications_notice",
         "tournament:applications_notice_mail",
-        "tournament:contact",
         "tournament:mail_enquiry_detail",
         "tournament:mail_enquiry_mailbox",
         "portal:calendar",
@@ -528,6 +528,11 @@ ROOT = {
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    # An archived tournament is not among the choices, and writing to one takes its lock
+    # (core/enquiries/tests).
+    "core:contact": R_NONE,
+    "core:question_list": R_NONE,
+    "core:question_detail": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,

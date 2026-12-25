@@ -667,6 +667,15 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
 
+## Notes for the contact page release (#847, migration core 0027_enquiry_without_tournament)
+
+- **Going back:** the old code shows questions without a tournament nowhere, and leaves them
+  alone. The migration that reverts this one makes `Enquiry.tournament` required again and fails
+  while such questions exist: hand them to a tournament or delete them on Questions first, while
+  this release still runs, because the old code has no Questions page. It also sets enquiries of
+  the category `visa` to `general`, and ends with the `set_delete_actions` step of 0027, because
+  altering the foreign key drops its cascade in the database.
+
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
 - **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and

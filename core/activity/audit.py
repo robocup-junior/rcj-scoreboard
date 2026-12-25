@@ -74,9 +74,9 @@ SITE_MODELS = frozenset(
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
-#: Tournament-scoped models that may still hold a few rows without a tournament (the built-in
-#: mail templates, until W3-M2-fu copies them into every tournament). Those rows write no
-#: entry; every row with a tournament is audited as usual.
+#: Tournament-scoped models that may also hold rows without a tournament: the built-in mail
+#: templates (until W3-M2-fu copies them into every tournament) and the contact page's questions
+#: to the site admins. Those rows write no entry; every row with a tournament is audited as usual.
 _UNSCOPED_ROWS: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"
@@ -277,13 +277,16 @@ def _cache_tournament_id(sender, instance, **kwargs):
 
 
 def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
-    """A row keeps its tournament for life, so its audit trail never splits."""
+    """A row keeps its tournament for life, so its audit trail never splits. A row that had none
+    may be given one: nothing was logged about it before."""
     path = _SCOPES[sender]
     if raw or instance.pk is None or path == "self":
         return
     attname = sender._meta.get_field(path.split("__")[0]).attname
     stored = sender._base_manager.filter(pk=instance.pk).values_list(attname, path).first()
     if stored is None or stored[0] == getattr(instance, attname):
+        return
+    if stored[1] is None and sender in _UNSCOPED_ROWS:
         return
     if stored[1] != tournament_id_for(instance):
         raise AuditScopeError(f"{sender.__name__} {instance.pk} cannot move tournaments")
@@ -431,7 +434,8 @@ def _find_set_null(sender, instance, **kwargs):
         rows = field.model._base_manager.filter(**{field.name: instance})
         if hops:
             rows = rows.select_related("__".join(hops))  # tournament_id_for without queries
-        found += [(field, row) for row in rows]
+        unscoped = field.model in _UNSCOPED_ROWS
+        found += [(field, row) for row in rows if not (unscoped and _scope_is_missing(row))]
     instance._audit_set_null = found
 
 

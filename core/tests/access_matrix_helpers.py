@@ -328,6 +328,7 @@ class World:
     qualification: object
     volunteer_request: object
     enquiry: object
+    site_question: object  # sent without a tournament
     volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
@@ -492,6 +493,9 @@ def build_world(public: bool) -> World:
         # A general enquiry from the public form: everyone who manages volunteers reads it.
         enquiry=Enquiry.objects.create(
             tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
+        ),
+        site_question=Enquiry.objects.create(
+            source=Enquiry.Source.FORM, from_email="asker@example.org"
         ),
         volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
             tournament=tournament,

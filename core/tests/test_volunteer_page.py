@@ -129,12 +129,15 @@ def test_a_section_with_something_to_do_or_an_error_starts_open(client, voluntee
 
 def test_your_questions_say_whether_they_were_answered(client, volunteer, tour):
     make_applicant(tournament=tour, user=volunteer, status="applied")
-    client.post(_url(tour, "volunteer_ask"), {"message": "Is there parking?"})
+    client.post(
+        reverse("core:contact"),
+        {"tournament": tour.slug, "category": "general", "message": "Is there parking?"},
+    )
     enquiry = Enquiry.objects.get()
     page = client.get(volunteer_url(tour))
     assert "Is there parking?" in page.content.decode()
     assert "Waiting for an answer" in page.content.decode()
-    assert f'id="question-{enquiry.pk}"' in client.get(_url(tour, "volunteer_ask")).content.decode()
+    assert f'id="question-{enquiry.pk}"' in client.get(reverse("core:contact")).content.decode()
 
 
 def test_the_accommodation_section_records_its_changes_and_refuses_a_stale_page(
