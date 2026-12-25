@@ -125,6 +125,18 @@ def test_a_number_someone_else_changed_meanwhile_is_not_overwritten(venue, line_
     assert 'name="quantity" min="0" step="any" value="9"' in response.content.decode()
 
 
+def test_a_number_that_is_refused_leaves_the_page_as_stored(venue, line_editor):
+    socket = venue.line(ROOT, "Socket")
+    current = venue.differ("Line", socket, 4)
+
+    response = _differ(
+        line_editor, venue, "Line", socket, quantity="a few", token=token_for(current)
+    )
+
+    assert response.status_code == 400
+    assert response.context["view"].tree.quantity_at(socket, venue.node("Line")) == 4
+
+
 @pytest.mark.parametrize(
     "node, owner, item, data, status",
     [

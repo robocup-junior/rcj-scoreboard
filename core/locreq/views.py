@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
@@ -222,6 +223,7 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
 
     def refuse(self, line: ReqLine, message: str, status: int = 400):
         """The node's page again, with what was typed in the form it was typed in."""
+        self.reload()  # the page shows what is stored, not the number that was refused
         post = self.request.POST
         pick = bool(post.get("pick"))
         draft = {
@@ -496,10 +498,17 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         below = sum(1 for _ in self.tree.walk(self.node)) - 1
-        lines = sum(len(self.tree.lines_of(n)) for n, _ in self.tree.walk(self.node))
+        lines = sum(
+            not line.parent_id
+            for n, _ in self.tree.walk(self.node)
+            for line in self.tree.lines_of(n)
+        )
         if not below and not lines:
             return ""
-        return f"{lines} lines and {below} entries below it are deleted with it." + (
+        gone = (
+            f"{lines} line{pluralize(lines)} and {below} entr{pluralize(below, 'y,ies')} below it"
+        )
+        return f"{gone} are deleted with it." + (
             "" if self.node.parent_id else " So are the items and item types of this list."
         )
 

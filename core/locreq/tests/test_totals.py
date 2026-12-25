@@ -84,15 +84,17 @@ def test_a_line_nothing_needs_adds_no_spare(venue, taken_out):
     assert venue.tree.total_at(chair, venue.node("Field")) == 0
 
 
-def test_an_area_used_another_way_gets_no_parts_from_above(venue):
+def test_an_area_used_another_way_gets_no_parts_or_numbers_from_above(venue):
     chair = venue.line(ROOT, "Chair")
     ReqLine.objects.create(
         node=chair.node, parent=chair, item=chair.item, reach=chair.reach, basis="parent"
     )
+    venue.differ("Line", chair, 2)
 
     received = venue.reload().received(venue.node("Finals"))
 
     assert [r.line.parent_id for r in received] == [None, None, None]
+    assert next(r for r in received if r.line == chair).set_by is None
 
 
 def test_the_nearest_difference_wins(venue):

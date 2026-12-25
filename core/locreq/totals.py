@@ -296,11 +296,14 @@ class Tree:
         return out
 
     def _received(self, line: ReqLine, node: ReqNode, receiver: ReqNode) -> Received:
-        found = self.difference_at(line, node)
+        own = self.differences.get((line.pk, node.pk, 0))
         if node is receiver:
+            found = self.difference_at(line, node)
+            set_by = found[1] if found else None
             quantity = self.quantity_at(line, node)
             total = self.total_at(line, node)
         else:  # the same area used another way: what it adds to the area's total
+            set_by = node if own else None  # a number from above does not hold here
             quantity = self.variant_quantity(line, node)
             total = Decimal(self.counted(line, quantity, node, receiver))
         return Received(
@@ -309,8 +312,8 @@ class Tree:
             node=node,
             quantity=quantity,
             total=total,
-            own=self.differences.get((line.pk, node.pk, 0)),
-            set_by=found[1] if found else None,
+            own=own,
+            set_by=set_by,
             singles=self.singles(line, node),
         )
 
