@@ -148,7 +148,9 @@ def rows():
     texts = []
     for domain, messages in catalogs.source_messages().items():
         for key, source in messages.items():
-            if any(key not in known[language, domain] for language in languages):
+            english = catalogs.english_of(source)
+            entries = {language: known[language, domain].get(key) for language in languages}
+            if any(e is None or catalogs.english_of(e) != english for e in entries.values()):
                 sys.exit(
                     "The catalogs lack texts of the code, and their translations could not be "
                     "saved. Run `manage.py translations update` first."
@@ -157,14 +159,13 @@ def rows():
                 {
                     "domain": domain,
                     "context": source.msgctxt,
-                    "english": catalogs.english_of(source),
+                    "english": english,
                     "note": source.comment,
                     "at": [where for where, _ in source.occurrences],
                     "places": places.get((domain, *key), []),
                     "hidden": hidden.get((domain, *key)),
                     "translations": {
-                        language: _translation(known[language, domain].get(key))
-                        for language in languages
+                        language: _translation(entry) for language, entry in entries.items()
                     },
                 }
             )
@@ -185,8 +186,6 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
-    if entry is None:
-        return {"forms": [], "state": "missing"}
     found = {"forms": catalogs.forms_of(entry), "state": catalogs.review_state(entry)}
     return found | ({"before": entry.previous_msgid or ""} if entry.fuzzy else {})
 
