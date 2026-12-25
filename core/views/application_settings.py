@@ -119,7 +119,8 @@ class ApplicationNoticeView(_SettingsWrite):
         if form.stale:
             return self._conflict(request, form)
         if not form.is_valid():
-            messages.error(request, NOTICE_TOO_LONG)
+            errors = [NOTICE_TOO_LONG] if "body" in form.errors else []
+            messages.error(request, " ".join(errors + form.translation_errors()))
         elif not form.save(by=request.user):
             messages.info(request, "The privacy notice is unchanged.")
         elif form.cleaned_data["body"]:

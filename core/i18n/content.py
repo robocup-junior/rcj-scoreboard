@@ -67,6 +67,13 @@ def shown_language(obj, field: str, tournament=None) -> str:
     return next((code for code in others if is_current(obj, code, field)), "")
 
 
+def for_reader(obj, field: str, tournament=None) -> dict:
+    """The first :func:`entry` in a language of the reader, out of date or not; empty where the
+    tournament wrote none."""
+    *others, _main = readable(tournament or obj.tournament, get_language())
+    return next((found for code in others if (found := entry(obj, code, field))), {})
+
+
 def translated(obj, field: str, tournament=None) -> str:
     """The up-to-date translation for the reader, or "" when they get the main text."""
     language = shown_language(obj, field, tournament)

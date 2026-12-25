@@ -280,7 +280,8 @@ $("#download").onclick = () => {
   for (const code of chosen()) {
     languages[code] = DATA.texts.filter((text) => text.translations[code].done).map((text) => ({
       domain: text.domain, context: text.context, english: text.english,
-      was: text.translations[code].original, forms: text.translations[code].forms,
+      was: text.translations[code].original, state: text.translations[code].state,
+      forms: text.translations[code].forms,
     }));
   }
   const link = make("a");
