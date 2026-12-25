@@ -213,6 +213,7 @@ _LEFT_OUT = {
     "core.ContactKind": "labels of team contact records, which the copy leaves out",
     "core.EventCategory": SETUP,
     "core.JoinLink": TOKEN,
+    "core.FormText": SETUP,
     "core.MailTemplate": MAIL,
     "core.Mailing": MAIL,
     "core.NotificationOptIn": "subscriber e-mail address and manage token",

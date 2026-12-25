@@ -841,3 +841,11 @@ tr:not(:has([data-nights-differ]:checked)) + .night-beds-row { display: none; }
   text-decoration: none;
 }
 .changelog-all:hover { color: var(--accent); text-decoration: none; }
+
+/* The volunteer form in a frame next to its settings (Volunteer applications, Form). */
+.form-preview-frame { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 8px; }
+@media (min-width: 992px) { #form-preview { position: sticky; top: 72px; } }
+.app.form-preview .topbar, .app.form-preview .site-footer { display: none; }
+.app.form-preview { grid-template-rows: 0 1fr auto; }
+.form-preview .page { padding: 14px 14px 24px; }
+.form-preview .card-block, .form-preview-columns .card-block { margin-inline: 0; }

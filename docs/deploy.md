@@ -681,6 +681,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for the volunteer form settings release (#853, migration core 0039)
+
+- Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
+  every role. After a rollback leave the schema in place: the previous image ignores both, offers
+  every role again and shows the built-in texts.
+
 ## Notes for the other limitations release (#852, migration core 0038)
 
 - Adds `other_limitations` to `core_person`; the archive trigger clears it too. After a rollback

@@ -31,6 +31,7 @@
 - **People** Volunteers can add their own dietary requirements to the ones in the list, and the Catering page counts them. A new box, "Other limitations", asks about mobility, hearing, vision and the like. Only the organizers and those who manage all volunteers see it.
 - **Site admins** The list of past RoboCup tournaments is on Past tournaments.
 - **Site admins** General questions from the contact page are on Questions. Answer them there, or hand them to a tournament.
+- **People** Volunteer applications have a tab "Form". It shows the form as a new volunteer sees it, with its settings next to it. Choose the roles volunteers can pick, write an introduction above the form, and change the form's texts in each of the tournament's languages. The closing date, the days, T-shirts, dietary requirements and the privacy notice moved there from "Settings".
 
 ### Changed
 - **People** Past tournaments are no longer set up in each tournament's application settings. What volunteers had ticked is kept as "Volunteer". The people import takes any tournament name with its year.

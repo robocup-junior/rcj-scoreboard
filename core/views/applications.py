@@ -27,7 +27,6 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import availability_days, day_label
 from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
-from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
 from core.i18n.content import other_languages
 from core.mail.volunteer_texts import (
@@ -75,11 +74,9 @@ from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import approver_move, notice_handlers, notify_hold
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
-from core.people.consent import current_notice
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.notice_mail import notice_mail_recipients
 from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.rejection_notice import (
     NoticeNotSent,
@@ -388,8 +385,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
 def application_tabs(view, active, *, updated=0) -> list[dict]:
     """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
-    while the tournament decides in international mode or someone is held, Settings to
-    organizers. Every tab but Settings carries how many it lists, and Accepted also how many of
+    while the tournament decides in international mode or someone is held, Form and
+    Settings to organizers. Every other tab carries how many it lists, and Accepted also how many of
     them are ``updated`` ("Accepted (5, 2 updated)")."""
     tournament = view.tournament
     count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
@@ -407,6 +404,8 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
         hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
         hidden.add("settings")
+    if not view.holds(Cap.TOURNAMENT_SETTINGS):
+        hidden.add("form")
     if not shows_held(view, counts["held"]):
         hidden.add("held")
     spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
@@ -435,7 +434,7 @@ def shows_held(view, held: int) -> bool:
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     """The Settings tab of Volunteer applications (organizers): who may decide applications
-    (saved by ``core.views.staff.JoinSettingsView``) and the tournament's own privacy notice."""
+    (saved by ``core.views.staff.JoinSettingsView``), the rules, the response times and the groups."""
 
     template_name = "people/applications_settings.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
@@ -450,9 +449,6 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            notice_form=NoticeForm(tournament=self.tournament) if organizer else None,
-            notice_shown=current_notice(self.tournament) if organizer else None,
-            notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             group_purposes=group_purposes(),

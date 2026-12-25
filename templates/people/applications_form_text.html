@@ -1,0 +1,22 @@
+{% extends "tournament/_base_tournament.html" %}
+{# One text of the volunteer form and its translations (core.views.application_form.FormTextView). #}
+
+{% block tournament_content %}
+<div style="max-width:720px">
+  <p class="small"><a href="{{ back_url }}">← Volunteer form</a></p>
+  <h2 class="h4 mb-3">{{ heading }}</h2>
+  {% if built_in %}
+    <p class="form-label mb-1">Built-in text</p>
+    <div class="border rounded p-2 mb-3 text-break" data-built-in>{{ built_in|linebreaksbr }}</div>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}{{ form.token }}
+    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% include "tournament/_form_field.html" with field=form.text %}
+    {% if introduction %}<p class="form-text">Someone who has not applied yet reads this above the form. Web addresses become links.</p>{% endif %}
+    {% include "_translations.html" %}
+    <button class="btn btn-primary" type="submit">Save</button>
+    {% if changed %}<button class="btn btn-outline-secondary" type="submit" name="reset" value="1" formnovalidate>{% if introduction %}Remove the introduction{% else %}Use the built-in text{% endif %}</button>{% endif %}
+  </form>
+</div>
+{% endblock %}

@@ -324,7 +324,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     draft at the same moment. The admin counts a line break once, as the Settings page does,
     and refuses the text the site already shows, so the same words never get a second row.
     A tournament's organizers may replace it with their own text
-    (Volunteer applications, Settings). A blank site text with no tournament text means no
+    (Volunteer applications, Form). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
     The tournament's own text can have translations. The record says which language the person
     read, and "Your data" shows the text in it. A corrected translation is asked again only of
@@ -332,7 +332,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
     under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new
-    one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
+    one there. An organizer can send one e-mail about it (Volunteer applications, Form,
     with the number of recipients shown before sending; the owner decided this 2026-12-15): to
     every volunteer of the tournament who confirmed an older text and has an address. It is the
     saved text "Privacy notice changed" and links their page "Your data". A volunteer gets it

@@ -139,7 +139,12 @@ ALLOWED_TEXT: dict[str, str] = {
 # #850: about sixty past tournaments, each with what the volunteer was there; a pick list has one
 # answer for all of them. The search box shortens the rows, like team_access_filter.js.
 _PAST = "a role per row of the past tournaments list, with a search over the rows (the approved mockup of #850)"
-_PAST_ROUTES = ("tournament:person_create", "tournament:person_edit", "tournament:volunteer_form")
+_PAST_ROUTES = (
+    "tournament:applications_form_preview",
+    "tournament:person_create",
+    "tournament:person_edit",
+    "tournament:volunteer_form",
+)
 ALLOWED_TEXT.update(
     {
         "tpl:templates/widgets/past_tournaments.html:{{ id }}_search": _PAST,

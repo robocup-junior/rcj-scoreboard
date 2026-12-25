@@ -196,6 +196,7 @@ def test_the_setup_is_copied_and_remapped(source):
         grid_after="keep",
         leagues=both,
     )
+    source.form_texts.create(key="introduction", text="Read this first.")
     MailTemplate.objects.create(
         tournament=source,
         name="Reminder",
@@ -312,6 +313,7 @@ def test_the_setup_is_copied_and_remapped(source):
     copied_mail = MailTemplate.objects.filter(tournament=target)
     assert {t.purpose: t.subject for t in copied_mail} == {"handin_reminder": "Reminder"}
     assert "1 message text" in report.summary()
+    assert target.form_texts.get().text == "Read this first."
     notice = current_notice(target)
     assert (notice.tournament, notice.body) == (target, "Latest words.")
     assert "1 privacy notice" in report.summary()

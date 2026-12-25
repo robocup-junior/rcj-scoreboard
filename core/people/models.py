@@ -125,6 +125,9 @@ class Role(models.Model):
         "the LOC and the international side, in either order. On: the LOC's confirmation alone "
         "is final.",
     )
+    on_volunteer_form = models.BooleanField(
+        "Offered on the volunteer form", default=True, db_default=True
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general

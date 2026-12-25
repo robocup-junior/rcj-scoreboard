@@ -98,7 +98,7 @@ msgid "Your name"
 msgstr "Dein Name"
 
 # agent-translated
-#: core/enquiries/forms.py core/forms/join.py templates/people/_application_cards.html
+#: core/enquiries/forms.py core/forms/form_texts.py core/forms/join.py
 msgid "Your e-mail address"
 msgstr "Deine E-Mail-Adresse"
 
@@ -143,9 +143,8 @@ msgid "Waiting for an answer"
 msgstr "Wartet auf eine Antwort"
 
 # agent-translated
-#: core/enquiries/questions.py core/people/checklist.py
-#: templates/people/_accommodation_section.html templates/people/_application_cards.html
-#: templates/people/volunteer_form.html
+#: core/enquiries/questions.py core/forms/form_texts.py core/people/checklist.py
+#: templates/people/_accommodation_section.html templates/people/volunteer_form.html
 msgid "Accommodation"
 msgstr "Unterkunft"
 
@@ -351,6 +350,56 @@ msgid "Your own entries may have at most %(limit)d characters."
 msgstr "Deine eigenen Einträge dürfen höchstens %(limit)d Zeichen lang sein."
 
 # agent-translated
+#: core/forms/form_texts.py
+msgid "When you can help"
+msgstr "Wann Du helfen kannst"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "T-shirt"
+msgstr "T-Shirt"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/profile.html
+msgid "About you"
+msgstr "Über Dich"
+
+# agent-translated
+#: core/forms/form_texts.py core/forms/join.py
+msgid "Roles you would like"
+msgstr "Rollen, die Du gern übernehmen würdest"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Refereeing"
+msgstr "Pfeifen"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Documents you can review"
+msgstr "Dokumente, die Du prüfen kannst"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/_accommodation_section.html
+msgid "Arrival and departure"
+msgstr "Ankunft und Abreise"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Registration and visa"
+msgstr "Registrierung und Visum"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Anything else"
+msgstr "Sonst noch etwas"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/profile.html templates/people/volunteer_form.html
+msgid "Your data"
+msgstr "Deine Daten"
+
+# agent-translated
 #: core/forms/join.py
 msgid "I need help with RoboCup registration"
 msgstr "Ich brauche Hilfe bei der RoboCup-Registrierung"
@@ -393,11 +442,6 @@ msgstr "Rollen"
 #: core/forms/join.py
 msgid "Your wishes"
 msgstr "Deine Wünsche"
-
-# agent-translated
-#: core/forms/join.py templates/people/_application_cards.html
-msgid "Roles you would like"
-msgstr "Rollen, die Du gern übernehmen würdest"
 
 # agent-translated
 #: core/forms/join.py
@@ -2857,7 +2901,8 @@ msgid "Join"
 msgstr "Beitreten"
 
 # agent-translated
-#: templates/join/form.html templates/people/volunteer_form.html
+#: templates/join/form.html templates/people/applications_form_preview.html
+#: templates/people/volunteer_form.html
 msgid "Send request"
 msgstr "Anfrage abschicken"
 
@@ -3100,11 +3145,6 @@ msgstr ""
 "eines bestätigten Betts änderst, fragst Du es neu an."
 
 # agent-translated
-#: templates/people/_accommodation_section.html templates/people/_application_cards.html
-msgid "Arrival and departure"
-msgstr "Ankunft und Abreise"
-
-# agent-translated
 #: templates/people/_accommodation_section.html
 msgid "Proof of travel"
 msgstr "Reisenachweis"
@@ -3159,21 +3199,6 @@ msgstr "Hast Du schon ein Konto?"
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "When you can help"
-msgstr "Wann Du helfen kannst"
-
-# agent-translated
-#: templates/people/_application_cards.html
-msgid "T-shirt"
-msgstr "T-Shirt"
-
-# agent-translated
-#: templates/people/_application_cards.html templates/people/profile.html
-msgid "About you"
-msgstr "Über Dich"
-
-# agent-translated
-#: templates/people/_application_cards.html
 msgid ""
 "Filled in from your profile. Check your age. What you change here also changes your profile."
 msgstr ""
@@ -3183,22 +3208,6 @@ msgstr ""
 #: templates/people/_application_cards.html
 msgid "Request or change your bed on your volunteer page"
 msgstr "Bett auf Deiner Volunteer-Seite anfragen oder ändern"
-
-# agent-translated
-#: templates/people/_application_cards.html
-msgid "Registration and visa"
-msgstr "Registrierung und Visum"
-
-# agent-translated
-#: templates/people/_application_cards.html
-msgid "Anything else"
-msgstr "Sonst noch etwas"
-
-# agent-translated
-#: templates/people/_application_cards.html templates/people/profile.html
-#: templates/people/volunteer_form.html
-msgid "Your data"
-msgstr "Deine Daten"
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -3462,6 +3471,11 @@ msgstr ""
 "Organisationsteam</a>."
 
 # agent-translated
+#: templates/people/_introduction.html
+msgid "Registration form below"
+msgstr "Anmeldeformular weiter unten"
+
+# agent-translated
 #: templates/people/_marker_notice.txt
 msgctxt "consent"
 msgid ""
@@ -3480,11 +3494,6 @@ msgstr "Deine Fragen"
 #: templates/people/_questions.html
 msgid "Ask the organizers a question"
 msgstr "Dem Organisationsteam eine Frage stellen"
-
-# agent-translated
-#: templates/people/_referee_card.html
-msgid "Refereeing"
-msgstr "Pfeifen"
 
 # agent-translated
 #: templates/people/_referee_card.html
@@ -3549,11 +3558,6 @@ msgstr ""
 #: templates/people/_retract.html
 msgid "Retract application"
 msgstr "Bewerbung zurückziehen"
-
-# agent-translated
-#: templates/people/_review_counts.html
-msgid "Documents you can review"
-msgstr "Dokumente, die Du prüfen kannst"
 
 # agent-translated
 #: templates/people/_review_counts.html

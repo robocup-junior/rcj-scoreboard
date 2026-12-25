@@ -75,6 +75,7 @@ __all__ = [
     "EventCategory",
     "Field",
     "FieldType",
+    "FormText",
     "HiddenReadyDisplay",
     "JoinLink",
     "League",
@@ -210,6 +211,7 @@ from core.people.approval_models import (  # noqa: E402
     UnconfirmedApplication,
 )
 from core.people.consent import PrivacyNotice  # noqa: E402
+from core.people.form_text_models import FormText  # noqa: E402
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -345,6 +347,7 @@ audit_register(
 )
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
+audit_register(FormText, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
 audit_register(

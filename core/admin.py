@@ -474,7 +474,7 @@ class _PrivacyNoticeAdminForm(forms.ModelForm):
 class PrivacyNoticeModelAdmin(admin.ModelAdmin):
     """The site's privacy notice, shown by every tournament without its own text. "Add" saves a
     new text; a saved one is never changed or deleted here, because volunteers confirmed it.
-    A tournament's own text is saved on its Volunteer applications settings."""
+    A tournament's own text is saved on the Form tab of its Volunteer applications."""
 
     form = _PrivacyNoticeAdminForm
     list_display = ("__str__", "created_by")
