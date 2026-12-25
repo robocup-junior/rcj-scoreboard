@@ -29,6 +29,8 @@
               <span class="muted">{{ t.start_date|date:"DATE_FORMAT" }}{% if t.end_date != t.start_date %} – {{ t.end_date|date:"DATE_FORMAT" }}{% endif %}{% if t.region %} · {{ t.get_region_display }}{% endif %}</span>
               <span class="muted">
                 {% if row.badge %}{{ row.state }}
+                {% elif row.declined %}{% translate "Your application was not accepted." %}
+                {% elif row.organizes %}{% translate "You already have a role in this tournament." %}
                 {% elif not row.open %}{% translate "Ask your organizers personally to be added to this tournament" %}
                 {% elif row.close_on and row.late %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications were open until {{ day }}. You can still send one, it is marked as late.{% endblocktranslate %}
                 {% elif row.close_on %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications open until {{ day }}{% endblocktranslate %}

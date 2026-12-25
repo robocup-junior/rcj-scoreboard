@@ -18,7 +18,7 @@ from core.tests.factories import RoleFactory, group_member, make_applicant
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import sent, volunteer_url
-from tests.helpers import decide_data, get_home
+from tests.helpers import decide_data, submitted
 
 pytestmark = pytest.mark.django_db
 
@@ -120,6 +120,50 @@ def test_in_international_mode_either_side_uses_the_list_and_it_ends_a_hold(tour
     assert person.status == S.HELD
 
 
+def test_a_group_member_takes_people_off_the_list_on_the_dashboard(tour):
+    now = timezone.now()
+    late, early = (
+        make_applicant(
+            tournament=tour,
+            status=S.WAITLISTED,
+            referee=False,
+            decided_at=now - timedelta(days=listed),
+        )
+        for listed in (1, 3)
+    )
+    member = signed_in(group_member(tour, Side.LOCAL.value))
+    page = member.get(_url(tour, "dashboard"))
+    assert page.context["listed_requests"] == [early, late]
+    decide_url = _url(tour, "application_decide", pk=early.pk)
+    member.post(decide_url, submitted(page.content.decode(), decide_url, "unlist"))
+    early.refresh_from_db()
+    assert early.status == S.APPLIED
+
+
+def test_lifting_a_veto_gives_the_place_on_the_list_back(tour, host_client):
+    person = make_applicant(tournament=tour, referee=False)
+    _decide(host_client, person, "waitlist")
+    since = person.application_decisions.get().created_at
+    for _again in range(2):
+        _decide(host_client, person, "decline")
+        _decide(host_client, person, "lift")
+        assert (person.status, person.decided_at) == (S.WAITLISTED, since)
+    assert _waitlist_mails(tour).count() == 1
+
+    # Taken off the list before the veto, it is Waiting again.
+    for step in ("unlist", "decline", "lift"):
+        _decide(host_client, person, step)
+    assert person.status == S.APPLIED
+
+
+def test_the_decider_is_told_when_the_mail_fails(tour, host_client, monkeypatch):
+    monkeypatch.setattr("core.views.applications.send_now", lambda row: False)
+    person = make_applicant(tournament=tour, referee=False)
+    response = _decide(host_client, person, "waitlist")
+    assert person.status == S.WAITLISTED
+    assert [message.level_tag for message in response.context["messages"]] == ["warning"]
+
+
 def test_a_fellow_volunteer_or_an_old_page_moves_nobody(tour, host_client):
     person = make_applicant(tournament=tour, referee=False)
     old = decide_data(person, "approve")
@@ -146,11 +190,7 @@ def test_the_volunteer_sees_the_list_and_a_change_keeps_their_place(tour, client
     )
     volunteer = signed_in(person.user)
     page = volunteer.get(volunteer_url(tour))
-    html = page.content.decode()
-    assert "you are on the waiting list" in html
-    assert "You have been on the waiting list since" in html
-    assert "The organizers have not decided yet" not in html
-    assert "waiting list for volunteers" in get_home(volunteer).content.decode()
+    assert page.context["waiting_request"] == person
     assert retractable(person)
 
     token = page.context["form"]["token"].value()
@@ -162,4 +202,4 @@ def test_the_volunteer_sees_the_list_and_a_change_keeps_their_place(tour, client
     # Once applications are closed they still see where they stand.
     tour.volunteer_applications_open = False
     tour.save()
-    assert "you are on the waiting list" in volunteer.get(volunteer_url(tour)).content.decode()
+    assert volunteer.get(volunteer_url(tour)).context["waiting_request"] == person

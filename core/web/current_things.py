@@ -1,6 +1,5 @@
 """What a person has going on: their volunteer applications in tournaments that are not over."""
 
-from dataclasses import dataclass
 from datetime import datetime
 
 from django.urls import reverse
@@ -11,19 +10,7 @@ from core.people.applications import UNDECIDED
 from core.people.checklist import TODO, checklist
 from core.people.models import Person
 from core.people.names import shown_role_label
-from core.teams.contacts import linked_teams
 from core.web.landing import tournament_status
-
-
-@dataclass(frozen=True)
-class CurrentThing:
-    """One thing of a person: the tournament, its page, and the page's state for this person."""
-
-    tournament: object
-    url: str
-    #: "application" or "team".
-    kind: str
-    person: Person | None = None
 
 
 def is_over(tournament) -> bool:
@@ -32,7 +19,7 @@ def is_over(tournament) -> bool:
     return tournament.is_archived or tournament_status(tournament, today)[0] == "past"
 
 
-def current_applications(user) -> list[CurrentThing]:
+def current_applications(user) -> list[Person]:
     """The applications of ``user`` that wait or were accepted, in tournaments that are not
     over, soonest first. Someone an organizer added by hand did not apply."""
     if not user.is_authenticated:
@@ -46,43 +33,25 @@ def current_applications(user) -> list[CurrentThing]:
         .select_related("tournament")
         .order_by("tournament__start_date", "tournament__name")
     )
-    return [
-        CurrentThing(p.tournament, volunteer_page_url(p.tournament), "application", p)
-        for p in people
-        if not is_over(p.tournament)
-    ]
-
-
-def current_things(user) -> list[CurrentThing]:
-    """Everything ``user`` has going on: their applications, then their teams."""
-    from documents.portal import portal_url
-
-    if not user.is_authenticated:
-        return []
-    teams = linked_teams(user).order_by("league__tournament__start_date", "name")
-    return current_applications(user) + [
-        CurrentThing(tournament, portal_url(team, tournament), "team")
-        for team in teams
-        if not is_over(tournament := team.league.tournament)
-    ]
+    return [person for person in people if not is_over(person.tournament)]
 
 
 def volunteer_page_url(tournament) -> str:
     return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
 
 
-def todo_badge(thing, user) -> dict:
-    """The badge of an application: how many steps of its checklist are left to do. A step that
-    is not required (a bed) does not count."""
-    count = sum(
-        row["state"] == TODO and row["step"].required for row in checklist(thing.tournament, user)
-    )
+def todo_badge(person) -> dict:
+    """The badge of ``person``, who has an account: how many steps of their checklist are left to
+    do. A step that is not required (a bed nobody asked for) does not count."""
+    rows = checklist(person.tournament, person.user)
+    count = sum(row["state"] == TODO and row["required"] for row in rows)
     label = (
         ngettext("%(count)s thing to do", "%(count)s things to do", count) % {"count": count}
         if count
         else gettext("Nothing to do")
     )
-    return {"url": thing.url, "label": label, "tone": "warn" if count else "ok"}
+    url = volunteer_page_url(person.tournament)
+    return {"url": url, "label": label, "tone": "warn" if count else "ok"}
 
 
 def application_state(person) -> str:

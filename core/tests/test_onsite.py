@@ -319,7 +319,7 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     # the caterer gets counts and notes without names (accepted people only)
     approved = Person.objects.filter(tournament=tour, status=Person.Status.APPROVED).count()
     for name, diet, note in [
-        ("Ada", ["vegan"], ""),
+        ("Ada", ["vegan"], "No nuts"),
         ("Bea", ["vegan", "halal"], "No nuts, no Mushrooms"),
         ("Dee", [], "no nuts"),
     ]:
@@ -337,9 +337,16 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     response = host.get(reverse("tournament:onsite_catering", kwargs={"slug": tour.slug}))
     html = response.content.decode()
     assert response.context["counts"] == [("Vegan", 2), ("Halal", 1)]
-    assert response.context["own"] == [("No nuts", 2), ("no Mushrooms", 1)]
+    assert response.context["own"] == [("No nuts", 2), ("No nuts, no Mushrooms", 1)]
     assert (response.context["stated"], response.context["total"]) == (3, approved + 3)
     assert not any(word in html for word in ("Ada", "Bea", "Kosher", "ramp"))
+
+
+def test_a_saved_own_entry_that_names_an_unticked_requirement_stays_in_the_text_box(tour):
+    person = make_applicant(tournament=tour, dietary=["halal"], dietary_note="Vegan, no nuts")
+    initial = {"dietary": person.dietary, "dietary_note": person.dietary_note}
+    form = JoinForm(tournament=tour, join_link=JoinLink.create_for(tour), initial=initial)
+    assert form.initial["dietary_note"] == "Halal, Vegan, no nuts"
 
 
 @pytest.mark.parametrize(
