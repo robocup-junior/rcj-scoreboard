@@ -12,12 +12,13 @@ from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.application_rules import ApplicationRulesForm
+from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
-from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice
+from core.people.consent import NOTICE_TOO_LONG
 from core.people.drafts import remind_drafts
 from core.people.notice_mail import mail_notice_change
 from core.roles import Cap
@@ -55,6 +56,12 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
             return response
         return redirect(safe_next_url(request) or self.url(self.done))
 
+    def _conflict(self, request, form):
+        """The page for a ``form`` somebody else saved meanwhile."""
+        latest_url = safe_next_url(request) or self.url(self.done)
+        context = {"form": form, "latest_url": latest_url}
+        return render(request, "crud/conflict.html", context, status=409)
+
 
 class ApplicationRulesView(_SettingsWrite):
     """The volunteer application rules: approval mode, hold, dates and the draft reminder."""
@@ -74,12 +81,7 @@ class ApplicationRulesView(_SettingsWrite):
                     "You can turn it on again under Peer approval.",
                 )
         elif form.stale:
-            return render(
-                request,
-                "crud/conflict.html",
-                {"form": form, "latest_url": safe_next_url(request) or self.url(self.done)},
-                status=409,
-            )
+            return self._conflict(request, form)
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))
@@ -113,14 +115,15 @@ class ApplicationNoticeView(_SettingsWrite):
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
-        # Measured as it is stored: the browser counts a line break as one character (the
-        # field's maxlength) but sends two.
-        body = clean_text(request.POST.get("body") or "")
-        if len(body) > NOTICE_MAX:
-            messages.error(request, NOTICE_TOO_LONG)
-        elif not save_notice(tournament, body, by=request.user):
+        form = NoticeForm(request.POST, tournament=tournament)
+        if form.stale:
+            return self._conflict(request, form)
+        if not form.is_valid():
+            errors = [NOTICE_TOO_LONG] if "body" in form.errors else []
+            messages.error(request, " ".join(errors + form.translation_errors()))
+        elif not form.save(by=request.user):
             messages.info(request, "The privacy notice is unchanged.")
-        elif body:
+        elif form.cleaned_data["body"]:
             messages.success(request, "Saved the privacy notice.")
         else:
             messages.success(request, "This tournament shows the site's privacy notice again.")

@@ -108,6 +108,8 @@ _LEFT_OUT = {
     "core.Tournament.volunteer_applications_close_on": "volunteer sign-up setting",
     "core.Tournament.draft_reminder_days": "volunteer sign-up setting",
     "core.Tournament.tshirts_enabled": "volunteer sign-up setting",
+    "core.Tournament.main_language": "language of the volunteer texts, not a competition record",
+    "core.Tournament.other_languages": "language of the volunteer texts, not a competition record",
     "core.Tournament.asks_dietary": "volunteer sign-up setting",
     "core.Tournament.availability_days_before": "volunteer sign-up setting",
     "core.Tournament.availability_days_after": "volunteer sign-up setting",

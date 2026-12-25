@@ -12,7 +12,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import TodoDismissal
+from core.models import JoinLink, TodoDismissal
 from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
 from core.people.join_links import ensure_default_join_links
 from core.people.slot_manager import NoJoinLinksMixin
@@ -107,8 +107,9 @@ class JoinLinkEditView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
             ctx["entry"] = join_link_context(self.request, link)
         ctx["link"] = link
         ctx["role_groups"] = link_role_groups(tournament, user, link)
-        if link:
-            ctx["link_form"] = JoinLinkForm(instance=link, role_groups=ctx["role_groups"])
+        ctx["link_form"] = JoinLinkForm(
+            instance=link or JoinLink(tournament=tournament), role_groups=ctx["role_groups"]
+        )
         return ctx
 
 

@@ -12,10 +12,12 @@ from core.forms.dietary import dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.forms.spoken import SpokenLanguagesField
+from core.forms.translations import TranslationsMixin
+from core.i18n import content
 from core.models import Tournament
 from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
-from core.people.names import shown_role_label, shown_role_name
+from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
 from core.people.service import REFEREE_ROLE
 from core.roles import ROLES, SPORTS_ORDERED, Sport
@@ -34,9 +36,8 @@ def wish_choices(tournament):
     """The roles someone can wish for: the tournament's roles except the committee seats."""
     committees = [key for key, role in ROLES.items() if role.committee]
     return (
-        Role.objects.filter(tournament=tournament)
-        .exclude(permission__in=committees)
-        .select_related("league")
+        # Through the tournament, so each role has it at hand for its translations.
+        tournament.roles.exclude(permission__in=committees).select_related("league")
     )
 
 
@@ -47,7 +48,7 @@ def wish_label(role) -> str:
     sport = Sport(role.sport).label if role.sport else ""
     if role.league_id or not sport:
         return shown_role_label(role)
-    name = shown_role_name(role.name)
+    name = shown_role(role)
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"
@@ -101,12 +102,13 @@ class JoinSettingsForm(ModelForm):
         }
 
 
-class JoinLinkForm(TokenFormMixin, forms.Form):
+class JoinLinkForm(TranslationsMixin, TokenFormMixin, forms.Form):
     """The host edits permissions by key. The snapshot uses the saved role IDs."""
 
     token_required = False
     use_version = False
-    token_extra_fields = ("code", "revoked_at")
+    token_extra_fields = ("code", "revoked_at", "translations")
+    translated_fields = ("label",)
     label = forms.CharField(max_length=100)
     roles = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
     active = forms.BooleanField(required=False)
@@ -118,6 +120,7 @@ class JoinLinkForm(TokenFormMixin, forms.Form):
         self.fields["roles"].choices = [
             (tick.key, tick.label) for _, group in role_groups for _, tick in group
         ]
+        self.add_translations(instance.tournament)
 
 
 class VolunteerForm(
@@ -249,8 +252,9 @@ class VolunteerForm(
         else:
             self.fields["wish_roles"].required = join_link is None
             self.fields["wish_roles"].widget.hints = {
-                str(pk): text
-                for pk, text in wishable.exclude(description="").values_list("pk", "description")
+                str(role.pk): text
+                for role in wishable
+                if (text := content.shown(role, "description"))
             }
         self.fields["languages"].offer_stored(self.initial.get("languages"))
         self.add_availability_fields(tournament)

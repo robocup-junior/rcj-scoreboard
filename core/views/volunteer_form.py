@@ -24,6 +24,7 @@ from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
+from core.i18n import content
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
@@ -33,6 +34,7 @@ from core.people.applications import (
     applicant_person,
     applications_closed,
     record_application,
+    wish_role,
     wished_roles,
 )
 from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
@@ -40,8 +42,8 @@ from core.people.availability import day_picks
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
-from core.people.models import Person
-from core.people.names import shown_role_name
+from core.people.models import REFEREE_WISH, Person
+from core.people.names import shown_role, shown_role_name
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
@@ -338,10 +340,19 @@ def _draft_data(form) -> dict:
 def _wishes(person) -> list[dict]:
     """``person``'s wishes, best first, for the status page: the role name and the league."""
     wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
-    leagues = person.leagues_by_name
+    leagues, tournament = person.leagues_by_name, person.tournament
+    roles = []
+    if content.other_languages(tournament):
+        roles = list(tournament.roles.select_related("league"))
+
+    def name(wish):
+        # The wish to referee names no role: which one they get follows from the league.
+        role = None if wish["role_name"] == REFEREE_WISH else wish_role(wish, roles)
+        return shown_role(role, tournament) if role else shown_role_name(wish["role_name"])
+
     return [
         {
-            "role_name": shown_role_name(wish["role_name"]),
+            "role_name": name(wish),
             "league": leagues.get((wish["league"] or "").strip().casefold()),
         }
         for wish in wishes

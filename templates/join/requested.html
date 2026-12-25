@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load content i18n %}
 
 {% block title %}{% translate "Request Sent" %} · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -17,7 +17,7 @@
 <div class="page" style="max-width:720px">
   <p>
     {% if link.label %}
-      {% blocktranslate trimmed with link=link.label %}
+      {% blocktranslate trimmed with link=link|shown:"label" %}
       Your request through the link <strong>{{ link }}</strong> is on the wait list.
       You get an email as soon as it is decided.
       {% endblocktranslate %}

@@ -96,6 +96,8 @@ class Role(models.Model):
         default="",
         help_text="Shown with the role wherever people choose or are given it.",
     )
+    #: The texts in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     acceptance_template = models.ForeignKey(
         "core.MailTemplate",
@@ -464,6 +466,8 @@ class Person(models.Model):
             "were not asked, or confirmed none."
         ),
     )
+    #: Which translation of the notice they read; empty: its main text.
+    privacy_notice_language = models.CharField(max_length=10, blank=True, default="", db_default="")
     privacy_notice_at = models.DateTimeField(null=True, blank=True)
     retain_data_at = models.DateTimeField(
         null=True,

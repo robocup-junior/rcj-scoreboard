@@ -7,17 +7,26 @@ fields, which those forms have already; only the custom qualifications get a fie
 from django import forms
 from django.utils.translation import gettext
 
+from core.i18n import content
 from core.people.qualifications import MAX_NUMBER, YES, Qualification
 from core.web.widgets import PickList
 
 
-def value_field(qualification: Qualification) -> forms.Field:
+def value_field(qualification: Qualification, *, reader_of=None) -> forms.Field:
     """The form field for a person's value of ``qualification``; empty means not given.
+    ``reader_of``: the tournament, on a page that shows its texts in the reader's language; the
+    values stay the stored level names.
 
     ``core.forms.role_requirements.RequirementForm`` builds a role's minimum from the same kinds,
     but the stored text differs: a person's yes is stored as ``"yes"`` (see :func:`_stored`), a
     yes/no requirement as ``""``. A change to one kind's field belongs in both."""
-    name = qualification.name
+
+    def shown(field):
+        if reader_of is None:
+            return content.main_text(qualification, field)
+        return content.shown(qualification, field, reader_of)
+
+    name = shown("name")
     if qualification.kind == Qualification.Kind.YES_NO:
         return forms.BooleanField(required=False, label=name)
     if qualification.kind == Qualification.Kind.NUMBER:
@@ -33,7 +42,7 @@ def value_field(qualification: Qualification) -> forms.Field:
         label=name,
         choices=[
             ("", gettext("Not given")),
-            *((level, level) for level in qualification.levels),
+            *((level, shown(content.LEVEL + level)) for level in qualification.levels),
         ],
         widget=PickList(single=True, label=name),
     )
@@ -70,13 +79,16 @@ class QualificationFieldsMixin:
     qualification_names: list[str]
 
     def add_qualification_fields(self, tournament, person=None, *, changes_only=False) -> None:
-        """Applications post the values shown when the page opened alongside the edits."""
+        """``changes_only``: the application form. It posts the values shown when the page opened
+        alongside the edits, and names the qualifications in the reader's language."""
         self.custom_qualifications = list(tournament.qualifications.filter(person_field=""))
         stored = initial_values(person) if person is not None and person.pk else {}
         self.qualification_names = []
         for qualification in self.custom_qualifications:
             name = f"qualification_{qualification.pk}"
-            self.fields[name] = value_field(qualification)
+            self.fields[name] = value_field(
+                qualification, reader_of=tournament if changes_only else None
+            )
             self.fields[name].show_hidden_initial = changes_only
             if name not in self.initial and name in stored:
                 self.initial[name] = stored[name]

@@ -4,7 +4,9 @@ A role is stored under its English name, which an organizer may change. Only a n
 the built-in one is translated; a changed name shows as the organizer wrote it.
 """
 
-from django.utils.translation import pgettext_lazy
+from django.utils.translation import override, pgettext_lazy
+
+from core.i18n import content
 
 _BUILT_IN = {
     "Rescue committee": pgettext_lazy("role", "Rescue committee"),
@@ -26,12 +28,26 @@ _BUILT_IN = {
 }
 
 
+def built_in_role_name(name: str, language: str) -> str:
+    """The app's own translation of a stored role ``name``, or "" for an organizer's name."""
+    with override(language):
+        return str(_BUILT_IN.get(name, ""))
+
+
 def shown_role_name(name: str) -> str:
-    """A role's stored ``name`` as the reader sees it."""
+    """A role's stored ``name`` as the reader sees it, where only the name is known."""
     return str(_BUILT_IN.get(name, name))
 
 
-def shown_role_label(role) -> str:
+def shown_role(role, tournament=None) -> str:
+    """``role``'s name as the reader sees it: the organizers' translation, else the app's. Where
+    the organizers' one is out of date it is the main text, as for every other text."""
+    if content.for_reader(role, "name", tournament):
+        return content.shown(role, "name", tournament)
+    return shown_role_name(role.name)
+
+
+def shown_role_label(role, tournament=None) -> str:
     """``role.label`` as the reader sees it: the league's short name in front, if any."""
-    name = shown_role_name(role.name)
+    name = shown_role(role, tournament)
     return f"{role.league.abbrev} {name}" if role.league_id else name

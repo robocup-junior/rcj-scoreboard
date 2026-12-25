@@ -55,7 +55,7 @@ from core.models import (
     TeamEvent,
 )
 from core.people.accommodation_models import AccommodationBlock
-from core.people.consent import own_text, save_notice
+from core.people.consent import own_notice, save_notice
 from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
@@ -133,11 +133,20 @@ def copy_setup(source, target) -> CopyReport:
 
     # The tournament's own settings.
     target.day_starts_at, target.day_ends_at = source.day_starts_at, source.day_ends_at
+    # The copied texts are written in the source's main language, whatever the form chose.
+    target.other_languages = [
+        code
+        for code in dict.fromkeys([*source.other_languages, *target.other_languages])
+        if code != source.main_language
+    ]
+    target.main_language = source.main_language
     target.setup_template = f"copy:{source.slug}"
     target.save(
         update_fields=[
             "day_starts_at",
             "day_ends_at",
+            "main_language",
+            "other_languages",
             "setup_template",
             "updated_at",
         ]
@@ -495,8 +504,8 @@ def _copy_privacy_notice(source, target, report) -> None:
     """The source's own privacy notice text (its latest), saved as the target's own text, which
     its organizers can change. None while the source shows the site's notice: then so does the
     target. Earlier texts and who confirmed them stay with the source."""
-    text = own_text(source)
-    if text and save_notice(target, text, by=None):
+    own = own_notice(source)
+    if own.body and save_notice(target, own.body, by=None, translations=own.translations):
         report.add("privacy notice")
 
 
@@ -617,8 +626,17 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
         if builtin is not None:
             if role.description:
                 builtin.description = role.description
+            # The name stays the target's, so a translation of another name does not fit it.
+            builtin.translations = {
+                language: {
+                    field: deepcopy(entry)
+                    for field, entry in texts.items()
+                    if field != "name" or builtin.name == role.name
+                }
+                for language, texts in role.translations.items()
+            }
             builtin.beds_loc_only = role.beds_loc_only
-            builtin.save(update_fields=["description", "beds_loc_only"])
+            builtin.save(update_fields=["description", "translations", "beds_loc_only"])
             roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
@@ -631,6 +649,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "permission": role.permission,
                 "is_referee": role.is_referee,
                 "description": role.description,
+                "translations": deepcopy(role.translations),
                 "beds_loc_only": role.beds_loc_only,
             },
         )
@@ -649,7 +668,11 @@ def _copy_accommodation(source, target, roles, report) -> None:
     source_blocks = list(AccommodationBlock.objects.filter(tournament=source).order_by("pk"))
     for block in source_blocks:
         blocks[block.pk] = AccommodationBlock.objects.create(
-            tournament=target, name=block.name, beds=block.beds, is_default=block.is_default
+            tournament=target,
+            name=block.name,
+            translations=deepcopy(block.translations),
+            beds=block.beds,
+            is_default=block.is_default,
         )
     if not blocks:
         return
@@ -683,6 +706,7 @@ def _copy_qualifications(source, target, roles, report) -> None:
             tournament=target,
             name=qualification.name,
             defaults={
+                "translations": deepcopy(qualification.translations),
                 "kind": qualification.kind,
                 "levels": list(qualification.levels),
                 "position": qualification.position,

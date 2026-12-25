@@ -4,6 +4,7 @@ from django.conf import settings
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
+from core.i18n import choice
 from core.models import OrganizerRequest, Tournament
 from core.people.role_tokens import role_names
 from core.people.service import permission_role
@@ -37,7 +38,7 @@ _DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end
 # The settings every tournament has, in the order they are shown (P-S3). Create and edit show
 # the same ones: edit leaves out "Start from" and the region, which only make sense at creation.
 _SETTINGS_SECTIONS = (
-    ("Basics", ("name", "slug", "region", "description")),
+    ("Basics", ("name", "slug", "region", "description", "main_language", "other_languages")),
     (
         "Dates and hours",
         ("start_date", "end_date", "day_starts_at", "day_ends_at", "timezone", "goes_live_on"),
@@ -56,6 +57,8 @@ _SETTINGS_FIELDS = [
     "day_ends_at",
     "timezone",
     "description",
+    "main_language",
+    "other_languages",
     "is_public",
     "default_roles_for_self_added",
     "people_source",
@@ -129,6 +132,26 @@ class TournamentSettingsForm(ModelForm):
         }
 
     timezone = TimezoneField()
+    main_language = forms.ChoiceField(
+        label="Main language",
+        required=False,
+        choices=choice.options,
+        widget=PickList(single=True, label="Main language"),
+        help_text=(
+            "The language you write role names, descriptions and the other texts for volunteers "
+            "in. Changing it changes no text: what is written now counts as the new language."
+        ),
+    )
+    other_languages = forms.MultipleChoiceField(
+        label="Other languages",
+        required=False,
+        choices=choice.options,
+        widget=PickList(noun="languages selected", empty="No other language", codes=False),
+        help_text=(
+            "Each of those texts can be translated into these. Texts in a language you remove "
+            "are kept, and come back when you add it again."
+        ),
+    )
     # Only read when people come from the slot manager (``clean``); the settings page shows it
     # only then (static/js/reveal_when.js).
     slot_manager_season = forms.IntegerField(
@@ -159,6 +182,8 @@ class TournamentSettingsForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not choice.options():
+            del self.fields["main_language"], self.fields["other_languages"]
         # Only the roles offered: an older default list may still hold a committee role.
         self.initial["default_roles"] = (
             [
@@ -178,6 +203,13 @@ class TournamentSettingsForm(ModelForm):
                 # Older posts keep the stored source in the picker as well as when saving.
                 self.data = self.data.copy()
                 self.data[source.html_name] = self.instance.people_source
+
+    def clean_main_language(self):
+        return self.cleaned_data["main_language"] or self.instance.main_language
+
+    def clean_other_languages(self):
+        main = self.cleaned_data.get("main_language")
+        return [code for code in self.cleaned_data["other_languages"] if code != main]
 
     def clean(self):
         cleaned = super().clean()
@@ -267,7 +299,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         help_text=(
             "Leagues, fields, Avoid calendar items, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
-            "copied. This replaces the template above."
+            "copied. The languages come from that tournament too. This replaces the template above."
         ),
         widget=PickList(single=True, label="Copy the setup of"),
     )

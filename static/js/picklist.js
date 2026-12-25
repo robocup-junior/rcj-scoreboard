@@ -421,7 +421,7 @@
     } else if (picked.length <= 2) {
       // A league names itself by its code: "Soccer Entry (SE)" -> "SE".
       what = picked.map(function (text) {
-        var code = /\(([A-Z][A-Za-z0-9]{0,4})\)$/.exec(text);
+        var code = !pop.hasAttribute("data-no-codes") && /\(([A-Z][A-Za-z0-9]{0,4})\)$/.exec(text);
         return code ? code[1] : text;
       }).join(", ");
     } else {

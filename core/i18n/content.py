@@ -1,0 +1,79 @@
+"""The texts organizers write in several languages: role names, descriptions, notices and so on.
+
+A model's own field holds the text in the tournament's main language, which is also the one
+everything else uses (imports, unique names, exports). Its ``translations`` hold the other
+languages::
+
+    {"de": {"name": {"text": "Aufbau", "source": "Setup crew"}}}
+
+``source`` is the main text the translation was made from. Once the main text differs from it the
+translation is out of date, and readers get the main text until someone updates the translation or
+confirms that it still fits.
+"""
+
+from django.conf import settings
+from django.utils.translation import get_language
+
+#: A qualification's level has no field of its own: ``level:<its name>``.
+LEVEL = "level:"
+
+
+def main_language(tournament) -> str:
+    code = tournament.main_language
+    return code if code in dict(settings.LANGUAGES) else settings.LANGUAGE_CODE
+
+
+def other_languages(tournament) -> list[str]:
+    """The languages ``tournament`` writes in besides its main one, in the order of the settings."""
+    main, written = main_language(tournament), tournament.other_languages
+    return [code for code, _name in settings.LANGUAGES if code in written and code != main]
+
+
+def main_text(obj, field: str) -> str:
+    return field.removeprefix(LEVEL) if field.startswith(LEVEL) else getattr(obj, field)
+
+
+def entry(obj, language: str, field: str) -> dict:
+    """``{"text", "source"}`` as stored, or an empty dict."""
+    return obj.translations.get(language, {}).get(field, {})
+
+
+def same_text(one: str, other: str) -> bool:
+    """Browsers post line breaks their own way, which is no change to the text."""
+    return one.replace("\r\n", "\n") == other.replace("\r\n", "\n")
+
+
+def is_current(obj, language: str, field: str) -> bool:
+    found = entry(obj, language, field)
+    return bool(found) and same_text(found["source"], main_text(obj, field))
+
+
+def for_reader(obj, field: str, tournament=None) -> dict:
+    """The :func:`entry` in the reader's language, out of date or not; empty where the tournament
+    does not write in it. Pass the ``tournament`` where ``obj`` came without it, which would cost
+    a query for each object."""
+    language = get_language()
+    offered = language in other_languages(tournament or obj.tournament)
+    return entry(obj, language, field) if offered else {}
+
+
+def translated(obj, field: str, tournament=None) -> str:
+    """The up-to-date translation for the reader, or "" when they get the main text."""
+    found = for_reader(obj, field, tournament)
+    return found["text"] if found and is_current(obj, get_language(), field) else ""
+
+
+def shown(obj, field: str, tournament=None) -> str:
+    """What the reader sees for ``field``: their language, else the main text."""
+    return translated(obj, field, tournament) or main_text(obj, field)
+
+
+def put(translations: dict, language: str, field: str, text: str, source: str) -> None:
+    """Store one translation in ``translations``; an empty ``text`` removes it."""
+    texts = translations.get(language, {})
+    if text:
+        translations[language] = {**texts, field: {"text": text, "source": source}}
+        return
+    texts.pop(field, None)
+    if not texts:
+        translations.pop(language, None)

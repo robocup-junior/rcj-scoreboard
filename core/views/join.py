@@ -77,10 +77,10 @@ def qr_svg(url, *, title) -> SafeString:
 def link_role_labels(link) -> list[str]:
     """The labels of the roles ``link`` names, in role order. A link that approves at once never
     gives a committee role (``approve_without_decider``), so it does not name one either."""
-    roles = link.roles.all()
+    roles, tournament = link.roles.all(), link.tournament
     if link.approves_at_once:
         roles = [role for role in roles if not is_committee(role)]
-    return [shown_role_label(role) for role in in_role_order(roles)]
+    return [shown_role_label(role, tournament) for role in in_role_order(roles)]
 
 
 def join_link_context(request, link) -> dict:
@@ -491,6 +491,13 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             fields["roles"] = roles
         return fields
 
+    def _translations_refused(self, request, form) -> bool:
+        """Say what is wrong with the posted translations, if anything."""
+        errors = form.translation_errors()
+        if errors:
+            messages.error(request, " ".join(errors))
+        return bool(errors)
+
     def _apply(self, request):
         tournament = self.tournament
         action = request.POST.get("action")
@@ -498,6 +505,11 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             if action == "create":
                 fields = self._fields(request)
                 if fields is not None:
+                    new = JoinLink(tournament=tournament, label=fields["label"])
+                    form = JoinLinkForm(request.POST, instance=new, role_groups=[])
+                    if self._translations_refused(request, form):
+                        return self._back(request)
+                    fields["translations"] = form.merged_translations()
                     link = JoinLink.create_for(tournament, created_by=request.user, **fields)
                     messages.success(request, f"Join link {link.label!r} created.")
                     if request.POST.get("then") == "edit":
@@ -525,13 +537,14 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                     status=409,
                 )
             fields = self._fields(request)
-            if fields is not None:
+            if fields is not None and not self._translations_refused(request, form):
                 roles = fields.pop("roles", None)
                 if link.is_revoked:
                     fields.pop("active", None)  # only a new code turns it on again
                 for key, value in fields.items():
                     setattr(link, key, value)
-                link.save(update_fields=list(fields))
+                link.translations = form.merged_translations()
+                link.save(update_fields=[*fields, "translations"])
                 if roles is not None:
                     # The tick list shows the permission roles and the referee role; a custom
                     # role stays.
