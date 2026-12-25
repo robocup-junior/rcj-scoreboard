@@ -12,6 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.urls import reverse
 
+from core.mail.models import OutboundEmail
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
@@ -145,7 +146,8 @@ def test_an_uploaded_letter_is_announced_and_on_the_volunteers_checklist(organiz
     assert reverse("tournament:volunteer_form", kwargs={"slug": tour.slug}) in sent.body
     assert not sent.attachments
     letter = VisaLetter.objects.get(person=person)
-    assert letter.sent_at
+    (row,) = visa_letters.letter_rows(tour)
+    assert row.mail.sent_at and not row.mail_failed
     step = _step(person)
     assert step["state"] == "done"
     assert step["action"][0] == _url(tour, "visa_letter_file", file_pk=letter.pk)
@@ -181,17 +183,61 @@ def test_a_file_that_is_no_letter_is_refused(tour, post, monkeypatch, file, erro
 
 
 def test_a_failed_email_can_be_sent_again(organizer, tour, post, monkeypatch):
-    person = _asking(tour)
-    monkeypatch.setattr(visa_letters, "send_claimed", lambda row: False)
-    (message,) = post("upload", person, letter=_pdf())
-    assert "could not be sent" in message
-    assert "E-mail not sent" in organizer.get(_url(tour)).content.decode()
+    def down(self, messages):
+        raise OSError("server down")
 
-    monkeypatch.undo()
-    post("resend", person)
-    assert len(mail.outbox) == 1 and VisaLetter.objects.get().sent_at
+    person = _asking(tour)
+    with monkeypatch.context() as broken:
+        broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
+        (message,) = post("upload", person, letter=_pdf())
+    assert "could not be sent" in message
+    page = organizer.get(_url(tour)).content.decode()
+    assert "E-mail not sent" in page and 'value="resend"' in page
+
+    # A second click while the first one's e-mail is on its way sends nothing.
+    sends = []
+    assert visa_letters.resend(person, sends.append)
+    assert not visa_letters.resend(person, sends.append)
+    page = organizer.get(_url(tour)).content.decode()
+    assert "Sending e-mail" in page and 'value="resend"' not in page
+
+    # The notifier finishes an e-mail whose first send was cut off: the page says so.
+    sending = OutboundEmail.objects.get(status=OutboundEmail.Status.SENDING)
+    visa_letters.send_claimed(sending)
+    assert len(mail.outbox) == 1
+    assert '<span class="pill ok">Sent ' in organizer.get(_url(tour)).content.decode()
     post("resend", person)
     assert len(mail.outbox) == 1
+
+
+def test_a_stale_page_changes_no_letter(organizer, tour, post):
+    """A page opened before another organizer uploaded, replaced or removed the letter."""
+    person = _asking(tour)
+
+    def token():
+        return visa_letters.letter_token(Person.objects.get(pk=person.pk))
+
+    def refused(action, seen, **data):
+        data = {"action": action, "person": person.pk, "token": seen, **data}
+        response = organizer.post(_url(tour), data)
+        assert response.status_code == 409
+        assert person.full_name in response.content.decode()
+
+    none = token()
+    assert none in organizer.get(_url(tour)).content.decode()
+    post("upload", person, letter=_pdf(), token=none)
+    refused("upload", none, letter=_pdf())
+
+    first = token()
+    post("upload", person, letter=_pdf(), token=first)
+    for action in ("upload", "resend", "remove"):
+        refused(action, first, letter=_pdf())
+    assert VisaLetter.objects.count() == 1 and len(mail.outbox) == 2
+
+    second = token()
+    post("remove", person, token=second)
+    refused("upload", second, letter=_pdf())
+    assert not VisaLetter.objects.exists()
 
 
 def test_after_a_change_to_cvent_a_letter_can_only_be_removed(cvent, organizer, post):
@@ -257,16 +303,12 @@ def test_letters_go_with_the_application_and_at_the_archive(
 
 @pytest.mark.sweep  # a migration test: it replays the schema before visa letters
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
-def test_previous_release_deletes_volunteers_and_organizers_with_letters(tour):
+def test_previous_release_deletes_volunteers_with_letters(tour):
     old = earlier_release("0029_unconfirmed_application")
-    staff, leaving, staying = UserFactory(), _asking(tour), _asking(tour)
+    leaving, staying = _asking(tour), _asking(tour)
     for person in (leaving, staying):
-        VisaLetter.objects.create(
-            person=person, file=_pdf(), original_name="l.pdf", uploaded_by=staff
-        )
+        VisaLetter.objects.create(person=person, file=_pdf(), original_name="l.pdf")
 
     old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
-    old.get_model(staff._meta.label).objects.filter(pk=staff.pk).delete()
 
-    letter = VisaLetter.objects.get()
-    assert (letter.person, letter.uploaded_by) == (staying, None)
+    assert VisaLetter.objects.get().person == staying

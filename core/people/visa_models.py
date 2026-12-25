@@ -10,7 +10,6 @@ Lives beside ``core.models`` (which imports it, so Django registers the model un
 
 import uuid
 
-from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -40,13 +39,6 @@ class VisaLetter(models.Model):
     )
     file = models.FileField(upload_to=visa_letter_path, max_length=255)
     original_name = models.CharField(max_length=255)
-    size = models.PositiveBigIntegerField(default=0)
-    uploaded_at = models.DateTimeField(auto_now_add=True)
-    uploaded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    #: When the e-mail that it is ready went out; None: it did not.
-    sent_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         # The audit entry's name: never the file's, which may name the volunteer.
