@@ -279,7 +279,7 @@ def has_list(tournament) -> bool:
 def start_empty(tournament) -> ReqNode:
     """The root level alone, named after the tournament."""
     return ReqNode.objects.create(
-        tournament=tournament, kind=ReqNode.Kind.LEVEL, name=tournament.name
+        tournament=tournament, kind=ReqNode.Kind.LEVEL, name=tournament.name[:120]
     )
 
 
