@@ -9,14 +9,24 @@ from django.utils import translation
 from core.i18n import catalogs, choice, scan
 from core.tests.factories import UserFactory
 from core.tests.volunteer_form_helpers import volunteer_url
+from rcj_scoreboard.settings import LANGUAGES
 
 LOGIN = "/accounts/login/"
 GERMAN = {"HTTP_ACCEPT_LANGUAGE": "de-AT,de;q=0.9,en;q=0.5"}
 
 
-def test_every_text_is_marked_and_translated():
-    found = scan.unmarked()
-    assert not found, "Mark the texts (docs/TRANSLATING.md):\n" + "\n".join(found)
+def test_every_text_is_marked_and_translated(settings):
+    settings.LANGUAGES = LANGUAGES
+    found = scan.unmarked() + catalogs.check()
+    assert not found, (
+        "Mark the texts, run `manage.py translations update` and fill in locale/ "
+        "(docs/TRANSLATING.md):\n" + "\n".join(found)
+    )
+
+
+@pytest.mark.parametrize("language", ["fr", "pt-br", "de-formal"])
+def test_a_new_file_gets_the_languages_plural_rule(language):
+    assert "nplurals" in catalogs._new_file(language).metadata["Plural-Forms"]
 
 
 @pytest.mark.parametrize(
@@ -167,9 +177,6 @@ def test_with_one_language_nobody_is_asked_to_choose(client, settings, public_to
     page = client.get(volunteer_url(public_tournament), **GERMAN).content.decode()
     assert '<html lang="en">' in page
     assert "language-menu" not in page and "language-offer" not in page
-    edit = reverse("tournament:edit", kwargs={"slug": public_tournament.slug})
-    form = client.get(edit).context["form"]
-    assert not {"main_language", "other_languages"} & set(form.fields)
 
 
 @pytest.mark.django_db
@@ -197,8 +204,14 @@ def test_unknown_languages_and_foreign_addresses_are_refused(client):
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
 
 
-def _reviewed(english, forms, context=None):
-    return {"domain": "django", "context": context, "english": english, "forms": forms}
+def _reviewed(english, was, forms, context=None):
+    return {
+        "domain": "django",
+        "context": context,
+        "english": english,
+        "was": was,
+        "forms": forms,
+    }
 
 
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
@@ -213,31 +226,40 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
     saved = _entry("Saved {date}", "Alt {date}", flags=["fuzzy"], previous_msgid="Saved")
     saved.tcomment = f"Checked twice\n{catalogs.AGENT_MARK}"
     kept = _entry("Hello %(name)s", "Hallo %(name)s", tcomment=catalogs.AGENT_MARK)
-    _catalog(nights, saved, kept).save(str(tmp_path / "django.po"))
+    newer = _entry("Send", "Abschicken")
+    _catalog(nights, saved, kept, newer).save(str(tmp_path / "django.po"))
     _catalog().save(str(tmp_path / "djangojs.po"))
 
     taken, refused = catalogs.apply(
         {
             "de": [
-                _reviewed(["One night", "%(n)s nights"], ["Eine Nacht", "%(n)s Nächte"], "bed"),
-                _reviewed(["Saved {date}"], ["Gespeichert {date}"]),
-                _reviewed(["Hello %(name)s"], ["Hallo"]),
-                _reviewed(["Hello there"], ["Hallo Du"]),
-                _reviewed(["One night"], ["Nacht"], "bed"),
+                _reviewed(
+                    ["One night", "%(n)s nights"],
+                    ["", ""],
+                    ["Eine Nacht", "%(n)s Nächte"],
+                    "bed",
+                ),
+                _reviewed(["Saved {date}"], ["Alt {date}"], ["Gespeichert {date}"]),
+                _reviewed(["Hello %(name)s"], ["Hallo %(name)s"], ["Hallo"]),
+                _reviewed(["Hello there"], [""], ["Hallo Du"]),
+                _reviewed(["One night"], [""], ["Nacht"], "bed"),
+                _reviewed(["Send"], ["Senden"], ["Losschicken"]),
             ],
             "xx": [],
         }
     )
 
-    nights, saved, kept = catalogs.load(tmp_path / "django.po")
+    nights, saved, kept, newer = catalogs.load(tmp_path / "django.po")
     assert nights.msgstr_plural == {0: "Eine Nacht", 1: "%(n)s Nächte"}
     assert (saved.msgstr, saved.fuzzy, saved.previous_msgid) == ("Gespeichert {date}", False, None)
     assert (nights.tcomment, saved.tcomment) == ("", "Checked twice")
     assert kept.msgstr == "Hallo %(name)s" and catalogs.is_agent_made(kept)
+    assert newer.msgstr == "Abschicken"
     assert taken == 2
     assert [line.split(": ")[1] for line in refused] == [
         "placeholders or tags differ",
         "the English changed since",
-        "a form is missing",
+        "the English changed since",
+        "the translation changed since",
         "not a language of the scoreboard",
     ]

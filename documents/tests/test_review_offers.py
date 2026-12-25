@@ -18,7 +18,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_form_helpers import TICK
 from documents.models import ReviewOffer
-from documents.review_offers import TOO_FEW
+from documents.review_offers import MIN_TOTAL, TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
 from tests.helpers import give_permission
 from tests.world import module_world
@@ -129,9 +129,8 @@ def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
     volunteer = _volunteer(client)
     response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, tdp=2, maze_tdp=2)
     assert response.status_code == 200
-    assert TOO_FEW in response.content.decode()
+    assert TOO_FEW % {"minimum": MIN_TOTAL} in response.content.decode()
     assert not Person.objects.filter(user=volunteer).exists()
-    assert "at least 5 in total" in TOO_FEW
 
     response = _post(client, world, world["rescue_reviewer"], tdp=51)
     assert response.status_code == 200
