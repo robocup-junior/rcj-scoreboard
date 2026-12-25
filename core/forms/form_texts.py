@@ -147,8 +147,9 @@ def _apply_field(field, name, row) -> list[Row]:
 
 class FormTextForm(TranslationsMixin, ModelForm):
     """One text and its translations. ``built_in`` has the app's own translations of the text by
-    language: each starts in its language's box, so that changing the main text alone leaves the
-    others as they are."""
+    language: until the text is changed here for the first time each starts in its language's box,
+    so that changing the main text alone leaves the others as they are. After that an empty box
+    is one the organizer emptied, and stays empty."""
 
     # A text someone else changed first exists by now, and this page posts no token for it.
     token_required = True
@@ -170,9 +171,9 @@ class FormTextForm(TranslationsMixin, ModelForm):
             max_length=SHORT.get(kind, FORM_TEXT_MAX), widget=widget
         )
         self.add_translations(self.instance.tournament)
-        for language in self._languages:
-            box = self.fields[f"tr_{language}_text"]
-            box.initial = box.initial or built_in.get(language, "")
+        if self.instance.pk is None:
+            for language in self._languages:
+                self.fields[f"tr_{language}_text"].initial = built_in.get(language, "")
 
     def clean(self):
         cleaned = super().clean()

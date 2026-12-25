@@ -129,6 +129,8 @@ def test_changing_only_the_main_text_keeps_the_built_in_translation(organizer, t
         assert "Über dich" in german_preview()
     _save_text(organizer, tour, "card.about_you", tr_de_text="")
     assert "Who are you?" in german_preview()
+    _save_text(organizer, tour, "card.about_you", text="You")  # an emptied box stays empty
+    assert "Über dich" not in german_preview()
 
 
 def test_a_text_the_database_cannot_store_is_refused(organizer, tour):
