@@ -23,7 +23,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.people.applications import UNDECIDED, decidable_count
+from core.people.applications import OPEN, UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import group_sides
 from core.people.models import Person
@@ -203,6 +203,7 @@ def people_links(
     application_count,
     *,
     slot_manager=False,
+    applications_open=False,
     junior_exec=False,
     on_site=False,
     on_site_view=False,
@@ -216,8 +217,9 @@ def people_links(
     organizers'; Roles is organizers', any sport committee's (``opens_roles_page``) and a
     ``junior_exec``'s (``core.people.role_edit.is_junior_exec``), the gate of the page.
     Volunteers of a ``slot_manager`` tournament apply there: Volunteer
-    applications stays while applications from before still wait (Ruling AV), else it leads
-    organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
+    applications stays while applications from before still wait or are on the waiting list
+    (``applications_open``, Ruling AV), else it leads organizers to its Settings tab (past
+    tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
     tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
@@ -236,7 +238,7 @@ def people_links(
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import"), ""))
     applications = ("application",)
-    if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
+    if Cap.STAFF_GRANT in caps and (not slot_manager or applications_open):
         items.append(("Volunteer applications", "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Volunteer applications", "applications_settings", applications, ""))
@@ -378,6 +380,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     application_count = (
         decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
+    slot_manager = people_source == Tournament.PeopleSource.SLOT_MANAGER
     # Junior execs (who open Roles) and the case workers of Cvent registration
     # (``core.people.registration.works_cases``) exist only in an international tournament: one
     # query there answers both, none elsewhere.
@@ -419,7 +422,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             slug,
             getattr(match, "view_name", None),
             application_count,
-            slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
+            slot_manager=slot_manager,
+            applications_open=slot_manager
+            and Cap.STAFF_GRANT in snapshot.caps()
+            and bool(application_count or decidable_count(user, slug, snapshot, OPEN)),
             junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
             on_site=any(on_site),
             # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
