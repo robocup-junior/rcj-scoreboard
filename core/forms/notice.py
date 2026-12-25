@@ -2,13 +2,17 @@
 
 from django import forms
 
+from core.concurrency import FORM_STALE, TokenFormMixin
 from core.forms.translations import TranslationsMixin
 from core.people.consent import NOTICE_MAX, PrivacyNotice, clean_text, own_notice, save_notice
 
 
-class NoticeForm(TranslationsMixin, forms.Form):
-    """The text and its translations. Every save is a new row (``core.people.consent``)."""
+class NoticeForm(TranslationsMixin, TokenFormMixin, forms.Form):
+    """The text and its translations. Every save is a new row (``core.people.consent``), so the
+    token is the row the page showed."""
 
+    token_required = False
+    use_version = False
     translated_fields = ("body",)
     body = forms.CharField(
         label="This tournament's own text",
@@ -23,10 +27,16 @@ class NoticeForm(TranslationsMixin, forms.Form):
         # field's maxlength) but sends two.
         if data is not None:
             data = {name: clean_text(value) for name, value in data.items()}
-        self.tournament = tournament
+        self.tournament = self.instance = tournament
         self.notice = own_notice(tournament)
         super().__init__(data, initial={"body": self.notice.body})
         self.add_translations(tournament, self.notice)
+
+    def token_values(self, obj):
+        return {"notice": own_notice(obj).pk}
+
+    def conflict_message(self, obj, changed):
+        return FORM_STALE
 
     def save(self, *, by):
         """The new row, or None when nothing changed."""

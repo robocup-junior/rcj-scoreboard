@@ -7,8 +7,12 @@ from django.utils.cache import patch_vary_headers
 from django.utils.translation.trans_real import parse_accept_lang_header
 
 from core.i18n import catalogs, pages
+from core.i18n.catalogs import ENGLISH
 
-ENGLISH = "en"
+
+def options() -> list:
+    """``[(code, name)]`` to choose from; empty while there is only one language."""
+    return settings.LANGUAGES if len(settings.LANGUAGES) > 1 else []
 
 
 def supported(code) -> str:
@@ -26,7 +30,9 @@ def offered(request) -> str:
     """The browser's language, when we have it and the visitor has not chosen one yet."""
     if chosen(request):
         return ""
-    for code, _priority in parse_accept_lang_header(request.headers.get("Accept-Language", "")):
+    for code, wish in parse_accept_lang_header(request.headers.get("Accept-Language", "")):
+        if not wish:  # "de;q=0" refuses the language
+            continue
         try:
             found = translation.get_supported_language_variant(code)
         except LookupError:
@@ -79,8 +85,7 @@ def languages(request):
         return {}
     current = translation.get_language()
     return {
-        "language_menu": settings.LANGUAGES,
-        "language_current": current,
+        "language_menu": options(),
         "language_offer": offered(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
     }

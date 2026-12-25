@@ -19,7 +19,7 @@ def install_delete_actions(apps, editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0032_unconfirmed_application'),
+        ('core', '0029_unconfirmed_application'),
     ]
 
     operations = [

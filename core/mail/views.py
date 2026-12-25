@@ -46,7 +46,6 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils import translation
 from django.utils.html import escape
 from django.views.generic import View
 
@@ -103,8 +102,6 @@ def _record_sent(row: OutboundEmail) -> None:
             row.record_event("sent", status=OutboundEmail.Status.SENT)
 
 
-# Mails are English whatever language the page that causes them is shown in.
-@translation.override("en")
 def send_outbound_email(
     outbound_email: OutboundEmail, connection=None, *, headers: dict | None = None
 ) -> None:
