@@ -162,7 +162,10 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert link is not None
     html = client.get(portal_url(team)).content.decode()
     assert link.token in html and "Open in calendar app" in html
+    client.post(pages["calendar"], {"action": "language", "language": "de"})
     client.post(pages["calendar"], {"action": "revoke"})
+    link.refresh_from_db()
+    assert link.language == ""  # shared, so only an organizer chooses its language
     assert links.active_link(tournament, "team", team=team) is not None, "a contact cannot revoke"
     client.force_login(add_member(tournament, "host"))
     html = client.get(portal_url(team)).content.decode()

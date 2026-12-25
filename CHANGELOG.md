@@ -6,14 +6,7 @@
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.
-- **Languages** The pages where volunteers sign up can be read in German, from signing in to the checklist. Privacy and consent texts stay in English until a person has approved their translation. The language menu is in the top bar, and your account remembers the choice.
-- **People** Volunteers pick the languages they speak from a list, and each reader sees them in their own language.
-- **Languages** Organizers can write the texts volunteers read in several languages: roles, qualifications, accommodation blocks, join links and the privacy notice. Choose the languages in the tournament settings. When the main text changes, its translations are marked "Out of date" and volunteers read the main text until someone updates them.
-- **Languages** Mails to volunteers come in the language they chose, if the tournament offers it; everyone else gets its main language. The standard texts are already in German. Translate your own under Messages, Templates. A volunteer gets a changed text in the main language until its translation is updated.
-- **Notifications** Schedule reminders and change notices come in the reader's language too, with dates and times written their way. The same goes for the review digest, the mail that confirms following a team and the reminder to archive a tournament.
-- **Messages** Write a message to teams or volunteers in each of the tournament's languages. Everyone gets the language they chose, or the main language when it has no text in theirs. The confirm page shows how many people get which one.
-- **Calendar** Choose the language of your calendar link on My schedule or the team's portal. The entries in your calendar app follow it.
-- **Languages** The sign-in mail comes in your language, and so does the line under an answer to an enquiry.
+- **People** Volunteers pick the languages they speak from a list.
 - **People** Volunteers can explain their days on the application, say which competing team they travel with and, at international tournaments, ask for a visa invitation letter.
 - **People** Volunteers can ask for a bed in their application and say when they arrive and leave, or that they do not know yet. Organizers decide about the bed once the volunteer is accepted, and can filter the applications for those who do not know their journey yet.
 - **People** Volunteers can change an application that still waits for a decision. Organizers see when it was last changed and which sections changed.
