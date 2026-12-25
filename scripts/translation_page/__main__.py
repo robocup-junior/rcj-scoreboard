@@ -119,6 +119,9 @@ def rows():
     languages = {
         language: {
             "name": names[language],
+            "parent": names.get(catalogs.VARIANTS[language].parent)
+            if language in catalogs.VARIANTS
+            else None,
             "forms": numbers_per_form(files[language, "django"].metadata["Plural-Forms"]),
         }
         for language in catalogs.languages()
@@ -174,6 +177,8 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
+    if entry is not None and catalogs.is_same(entry):
+        return {"forms": [], "state": "same"}
     if entry is None or not (entry.msgstr or any(entry.msgstr_plural.values())):
         return {"forms": [], "state": "missing"}
     forms = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
@@ -197,12 +202,14 @@ def main():
     import django
 
     django.setup()
+    from core.i18n import catalogs
+
+    if not catalogs.languages():
+        sys.exit("English is the only language: add one first (docs/TRANSLATING.md).")
     if not chosen.same_pictures:
         picture_index(save_pages(chosen.workers))
     elif not (WORK / "pictures/index.json").exists():
         sys.exit("There are no pictures yet: run it without --same-pictures.")
-
-    from core.i18n import catalogs
 
     languages, pictures, texts = rows()
     data = {

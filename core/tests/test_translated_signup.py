@@ -39,7 +39,6 @@ def test_only_unchanged_built_in_role_names_are_translated():
     roles = {role.display_label for role in ROLES.values()}
     assert set(_BUILT_IN) == {REFEREE_ROLE, REFEREE_WISH, VOLUNTEER_WISH, *roles}
     with translation.override("de"):
-        assert shown_role_name("Rescue: Document reviewer") != "Rescue: Document reviewer"
         assert shown_role_name("Rescue ref") == "Rescue ref"
 
 

@@ -13,7 +13,7 @@
         {% endwith %}
       {% endif %}
     </span>
-    {% if not archived %}
+    {% if cal.languages and not archived %}
       <form method="post" action="{{ action_url }}" class="d-flex flex-wrap align-items-center gap-2 mt-2" role="group" aria-label="Language of the entries">{% csrf_token %}
         <input type="hidden" name="action" value="language">
         <span class="small">Language of the entries</span>

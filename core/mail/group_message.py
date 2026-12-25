@@ -66,7 +66,12 @@ class GroupMessage:
         return self._languages.get(email.lower(), self.main)
 
     def text_for(self, email: str) -> Text:
-        return self.texts.get(self.wanted_language(email)) or self.texts[self.main]
+        return self.text_in(self.wanted_language(email))
+
+    def text_in(self, language: str) -> Text:
+        """What a reader of ``language`` gets."""
+        codes = content.readable(self.tournament, language)
+        return next(self.texts[code] for code in codes if code in self.texts)
 
     def rendered(self, email, team, tracking_token) -> dict:
         """The fields of the recipient's ``OutboundEmail``. Someone who is no team's contact has

@@ -32,7 +32,7 @@ import hashlib
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
-from django.utils.translation import get_language, pgettext, pgettext_lazy
+from django.utils.translation import pgettext, pgettext_lazy
 
 from core.i18n import content
 from core.i18n.marks import pgettext_noop
@@ -122,9 +122,7 @@ class PrivacyNotice(models.Model):
 
 def read_language(notice: PrivacyNotice) -> str:
     """The language whose translation of ``notice`` the reader sees now, or "" for its main text."""
-    if notice.tournament_id is None or not content.translated(notice, "body"):
-        return ""
-    return get_language()
+    return content.shown_language(notice, "body") if notice.tournament_id else ""
 
 
 def words(notice: PrivacyNotice, language: str = "") -> str:
