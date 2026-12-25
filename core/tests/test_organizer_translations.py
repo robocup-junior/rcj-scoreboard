@@ -210,7 +210,7 @@ def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(client, w
 
 
 def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, written):
-    url = _url("applications_settings", written)
+    url = _url("applications_form", written)
     form = host_client.get(url).context["notice_form"]
     data = _posted(form, body="Our words.", tr_de_body="Unsere Worte.")
     host_client.post(_url("applications_notice", written), data)

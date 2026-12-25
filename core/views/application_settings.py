@@ -111,6 +111,7 @@ class ApplicationNoticeView(_SettingsWrite):
     """The tournament's own privacy notice (``core.people.consent``): the posted ``body`` becomes
     its newest text. A blank one shows the site's notice again. Earlier texts are kept."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
@@ -129,6 +130,7 @@ class ApplicationNoticeMailView(_SettingsWrite):
     """Send the mail about the changed privacy notice (``core.people.notice_mail``) to every
     volunteer who confirmed an older text and has not had it for this one."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):

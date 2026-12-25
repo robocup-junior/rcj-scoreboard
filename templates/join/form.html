@@ -21,6 +21,7 @@
 
 {% if link.approves_at_once %}{% if link.gives_referee %}{% translate "Join as referee" as submit_label %}{% else %}{% translate "Join" context "button" as submit_label %}{% endif %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
 <div class="page" style="max-width:720px">
+  {% include "people/_introduction.html" %}
   <p>
     {% if not user.is_authenticated %}
       {% if link.label %}
@@ -58,7 +59,7 @@
     </p>
   {% endif %}
   {# The action: a kept application is shown again under the mailed link's address (core.views.apply_confirm). #}
-  <form method="post" action="{% url 'core:join_code' code=link.code %}" novalidate>
+  <form method="post" action="{% url 'core:join_code' code=link.code %}" id="registration-form" novalidate>
     {% csrf_token %}
     {% include "people/_application_cards.html" with submit_label=submit_label cancel_url="/" %}
   </form>

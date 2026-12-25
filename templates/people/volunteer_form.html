@@ -153,6 +153,7 @@
       {% endif %}
     {% elif not denied_request %}
       {% if not folds %}
+      {% include "people/_introduction.html" %}
       {% translate "j M" context "date format" as day_format %}
       <p>
         {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
@@ -189,7 +190,7 @@
           {% endif %}
         </div>
       {% endif %}
-      <form method="post" action="{% url 'tournament:volunteer_form' slug=tournament.slug %}" novalidate>
+      <form method="post" action="{% url 'tournament:volunteer_form' slug=tournament.slug %}" id="registration-form" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
         {% if folds %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send request" as submit_label %}{% endif %}

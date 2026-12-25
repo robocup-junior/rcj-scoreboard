@@ -75,6 +75,7 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
     "tournament:visa_letters": "in the sidebar only of an international tournament whose organizers "
     "send the visa letters; this world is a regular one (test_visa_letters.py checks the link)",
     "tournament:contact": "redirect to the contact page, for links in e-mails already sent",

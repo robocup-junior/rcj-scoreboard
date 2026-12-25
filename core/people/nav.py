@@ -6,8 +6,8 @@ applications page."""
 APPLICATIONS_LIST = "applications"
 
 # The tab bar of Volunteer applications: (key, label, view name), in tab order. Each tab is its
-# own URL. Drafts shows to those who manage volunteers, Held in international mode, Settings to
-# organizers (``core.views.applications.application_tabs``).
+# own URL. Drafts shows to those who manage volunteers, Held in international mode, Form and
+# Settings to organizers (``core.views.applications.application_tabs``).
 APPLICATION_TABS = (
     ("drafts", "Drafts", "tournament:applications_drafts"),
     ("waiting", "Waiting", "tournament:applications"),
@@ -15,5 +15,6 @@ APPLICATION_TABS = (
     ("waitlist", "Waiting list", "tournament:applications_waitlist"),
     ("approved", "Accepted", "tournament:applications_approved"),
     ("declined", "Declined", "tournament:applications_declined"),
+    ("form", "Form", "tournament:applications_form"),
     ("settings", "Settings", "tournament:applications_settings"),
 )

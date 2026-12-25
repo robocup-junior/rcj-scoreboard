@@ -263,7 +263,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             "last_name": person.last_name,
             "token": VolunteerForm.application_token(self.tournament, person),
         }
-        initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
+        initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament, person))
         initial.update({name: getattr(person, name) for name in DETAILS})
         initial.update(availability_initial(day_picks(person)), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})

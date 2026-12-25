@@ -667,6 +667,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 - **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
   stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
 
+## Notes for the volunteer form settings release (#853, migration core 0034_volunteer_form_settings)
+
+- Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
+  every role. After a rollback leave the schema in place: the previous image ignores both, offers
+  every role again and shows the built-in texts.
+
 ## Notes for the waiting lists release (#845, #846; migration core 0029_waiting_lists)
 
 - **Going back:** the old code does not know the status and the bed request state `waitlist`: those

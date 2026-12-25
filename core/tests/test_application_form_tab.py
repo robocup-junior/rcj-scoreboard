@@ -1,0 +1,158 @@
+"""The Form tab of Volunteer applications: preview, settings, offered roles and own texts."""
+
+import html
+import re
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from core.models import FormText
+from core.tests.factories import RoleFactory
+from core.tests.volunteer_form_helpers import clear_cache, volunteer, volunteer_url  # noqa: F401
+from tests.helpers import make_caller, shown_form_settings
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+@pytest.fixture
+def tour(public_tournament):
+    public_tournament.other_languages = ["de"]
+    public_tournament.asks_dietary = public_tournament.tshirts_enabled = True
+    public_tournament.save()
+    RoleFactory(tournament=public_tournament, name="Runner")
+    RoleFactory(tournament=public_tournament, name="Timekeeper")
+    return public_tournament
+
+
+@pytest.fixture
+def organizer(tour):
+    client = Client()
+    client.force_login(make_caller("host", tour))
+    return client
+
+
+def _save_text(organizer, tour, key, **data):
+    url = _url("applications_form_text", tour, key=key)
+    form = organizer.get(url).context["form"]
+    shown = {name: form[name].value() or "" for name in form.fields}
+    return organizer.post(url, {**shown, **data})
+
+
+def _rows(organizer, tour):
+    page = organizer.get(_url("applications_form", tour))
+    return [row for card in page.context["text_cards"] for row in card["rows"]]
+
+
+def test_every_listed_text_replaces_what_the_form_shows(organizer, tour):
+    rows = _rows(organizer, tour)
+    assert len({row.key for row in rows}) == len(rows) > 10
+    for i, row in enumerate(rows):
+        FormText.objects.create(tournament=tour, key=row.key, text=f"Marker{i}x")
+    page = html.unescape(organizer.get(_url("applications_form_preview", tour)).content.decode())
+    missing = [row.key for i, row in enumerate(rows) if f"Marker{i}x" not in page]
+    assert missing == []
+
+
+def test_the_preview_has_no_form_and_only_our_own_pages_may_frame_it(organizer, tour):
+    preview = organizer.get(_url("applications_form_preview", tour))
+    assert preview["X-Frame-Options"] == "SAMEORIGIN"
+    body = preview.content.decode()
+    main = body[body.index("registration-form") :]
+    assert "<form" not in main
+    german = organizer.get(_url("applications_form_preview", tour) + "?language=de")
+    assert '<html lang="de"' in german.content.decode()
+    unknown = organizer.get(_url("applications_form_preview", tour) + "?language=xx")
+    assert '<html lang="en"' in unknown.content.decode()
+
+
+def test_an_introduction_is_shown_to_someone_new_in_their_language(
+    organizer,
+    tour,
+    client,
+    volunteer,  # noqa: F811
+):
+    response = _save_text(
+        organizer,
+        tour,
+        "introduction",
+        text="Welcome <b>all</b>, see https://example.org",
+        tr_de_text="Willkommen",
+    )
+    assert response.status_code == 302
+    page = client.get(volunteer_url(tour)).content.decode()
+    assert "Welcome &lt;b&gt;all&lt;/b&gt;" in page
+    assert 'href="https://example.org"' in page and 'href="#registration-form"' in page
+    german = organizer.get(_url("applications_form_preview", tour) + "?language=de")
+    assert "Willkommen" in german.content.decode()
+
+    url = _url("applications_form_text", tour, key="introduction")
+    organizer.post(url, {"reset": "1"})
+    assert not tour.form_texts.exists()
+    assert "Welcome" not in client.get(volunteer_url(tour)).content.decode()
+
+
+def test_the_built_in_text_is_not_stored_and_an_unknown_text_is_not_found(organizer, tour):
+    row = _rows(organizer, tour)[0]
+    _save_text(organizer, tour, row.key)
+    assert not tour.form_texts.exists()
+    _save_text(organizer, tour, row.key, text="Our own words")
+    assert tour.form_texts.get().text == "Our own words"
+    changed = [r.key for r in _rows(organizer, tour) if r.changed]
+    assert changed == [row.key]
+    _save_text(organizer, tour, row.key, text=row.built_in)
+    assert not tour.form_texts.exists()
+    unknown = _url("applications_form_text", tour, key="nothing.like-it")
+    assert organizer.get(unknown).status_code == 404
+    assert organizer.post(unknown, {"text": "x"}).status_code == 404
+
+
+def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organizer, tour):
+    _save_text(organizer, tour, "introduction", text="First")
+    url = _url("applications_form_text", tour, key="introduction")
+    stale = organizer.get(url).context["form"]["token"].value()
+    _save_text(organizer, tour, "introduction", text="Second")
+    refused = organizer.post(url, {"text": "Third", "token": stale})
+    assert refused.status_code == 409
+    assert tour.form_texts.get().text == "Second"
+
+
+def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
+    organizer,
+    tour,
+    client,
+    volunteer,  # noqa: F811
+):
+    runner = tour.roles.get(name="Runner")
+    keeper = tour.roles.get(name="Timekeeper")
+    offered = shown_form_settings(organizer.get(_url("applications_form", tour)))
+    left = [pk for pk in offered["offered_roles"] if str(pk) != str(runner.pk)]
+    url = _url("applications_form_settings", tour)
+    assert organizer.post(url, {**offered, "offered_roles": left}).status_code == 302
+    runner.refresh_from_db()
+    keeper.refresh_from_db()
+    assert (runner.on_volunteer_form, keeper.on_volunteer_form) == (False, True)
+    page = client.get(volunteer_url(tour))
+    names = re.sub(r"\s+", " ", str(page.context["form"]["wish_roles"]))
+    assert "Timekeeper" in names and "Runner" not in names
+
+    fresh = shown_form_settings(organizer.get(_url("applications_form", tour)))
+    organizer.post(url, {**fresh, "offered_roles": []})
+    keeper.refresh_from_db()
+    assert keeper.on_volunteer_form  # at least one role stays offered
+
+    # The page loaded before the first save is refused.
+    refused = organizer.post(url, offered)
+    assert refused.status_code == 409
+
+
+def test_the_tab_is_there_for_organizers_only(tour):
+    committee = Client()
+    committee.force_login(make_caller("soccer.committee", tour))
+    page = committee.get(_url("applications", tour))
+    assert "Form" not in [tab["label"] for tab in page.context["tabs"]]
+    assert committee.get(_url("applications_form", tour)).status_code == 403

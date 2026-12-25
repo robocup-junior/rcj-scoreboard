@@ -6,7 +6,7 @@
   shows with a note, and the server asks for the fields only when the wish is posted. Needs ``form``.
   {% endcomment %}
 {% if form.has_card %}
-{% card title=_("Refereeing") id="referee-card" collapsible=folds collapsed=open_sections|folded:"referee-card" %}
+{% card title=form.titles.referee_card id="referee-card" collapsible=folds collapsed=open_sections|folded:"referee-card" %}
 <div data-referee-card
      data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
      data-roles="{{ form.card_role_ids|join:' ' }}"{% if form.card_always %} data-always{% endif %}
