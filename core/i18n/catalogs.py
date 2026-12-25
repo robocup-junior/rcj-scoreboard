@@ -177,8 +177,13 @@ def _new_file(language) -> polib.POFile:
     return catalog
 
 
-def _plural_count(catalog) -> int:
+def plural_count(catalog) -> int:
     return int(re.search(r"nplurals\s*=\s*(\d+)", catalog.metadata["Plural-Forms"])[1])
+
+
+def english_of(entry) -> list[str]:
+    """The English text: one, or the singular and the plural."""
+    return [entry.msgid, *filter(None, [entry.msgid_plural])]
 
 
 def is_translated(entry) -> bool:
@@ -191,12 +196,27 @@ def is_agent_made(entry) -> bool:
     return AGENT_MARK in entry.tcomment
 
 
+def forms_of(entry) -> list[str]:
+    """The translation: one text, or one for each plural form."""
+    return [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
+
+
+def review_state(entry) -> str:
+    """How far a translation is: ``missing``, ``changed`` (its English did), ``agent`` (nobody
+    reviewed it yet) or ``reviewed``."""
+    if not is_translated(entry):
+        return "missing"
+    if entry.fuzzy:
+        return "changed"
+    return "agent" if is_agent_made(entry) else "reviewed"
+
+
 def merge(catalog, messages):
     """``catalog`` brought in step with the source. A text whose English changed keeps its old
     translation as a proposal: marked fuzzy with the earlier English, not shown until updated."""
     old = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
     gone = {key: e for key, e in old.items() if key not in messages and is_translated(e)}
-    plurals = _plural_count(catalog)
+    plurals = plural_count(catalog)
     merged = polib.POFile(wrapwidth=98)
     merged.metadata = catalog.metadata
     for key, source in messages.items():
@@ -310,6 +330,62 @@ def check(messages=None):
             else:
                 found.append(f"{name}: the file is missing")
     return found
+
+
+def apply(reviewed):
+    """Take over translations a person reviewed:
+    ``{language: [{domain, context, english, was, state, forms}]}``, ``was`` and ``state`` being
+    the translation they were shown and its ``review_state``. Returns how many were taken and one
+    line for each that was refused."""
+    taken, refused = 0, []
+    for language, texts in reviewed.items():
+        if language not in languages():
+            refused.append(f"{language}: not a language of the scoreboard")
+            continue
+        files = {domain: load(folder(language) / f"{domain}.po") for domain in DOMAINS}
+        known = {
+            (domain, e.msgctxt, e.msgid): e
+            for domain, catalog in files.items()
+            for e in catalog
+            if not e.obsolete
+        }
+        changed = set()
+        for text in texts:
+            entry = known.get((text["domain"], text["context"], text["english"][0]))
+            problem = _review(entry, text)
+            if problem:
+                refused.append(f"{language}: {problem}: {text['english'][0]!r}")
+            else:
+                changed.add(text["domain"])
+                taken += 1
+        for domain in changed:
+            _write(folder(language) / f"{domain}.po", str(files[domain]).encode())
+    return taken, refused
+
+
+def _review(entry, text):
+    """Put a reviewed text into its ``entry``, or say why not and leave it as it was."""
+    forms = text["forms"]
+    if entry is None or english_of(entry) != text["english"]:
+        return "the English changed since"
+    read = text["was"], text["state"]
+    if (forms_of(entry), review_state(entry)) not in (read, (forms, "reviewed")):
+        return "the translation changed since"
+    if len(forms) != max(1, len(entry.msgstr_plural)) or not all(form.strip() for form in forms):
+        return "a form is missing"
+    before = entry.msgstr, entry.msgstr_plural
+    if entry.msgid_plural:
+        entry.msgstr_plural = dict(enumerate(forms))
+    else:
+        entry.msgstr = forms[0]
+    if lost_placeholders(entry):
+        entry.msgstr, entry.msgstr_plural = before
+        return "placeholders or tags differ"
+    entry.flags = [flag for flag in entry.flags if flag != "fuzzy"]
+    entry.previous_msgid = entry.previous_msgid_plural = None
+    lines = entry.tcomment.splitlines()
+    entry.tcomment = "\n".join(line for line in lines if AGENT_MARK not in line)
+    return ""
 
 
 def shown(entry) -> bool:
