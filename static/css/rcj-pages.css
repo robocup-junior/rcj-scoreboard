@@ -769,6 +769,41 @@ tr:not(:has([data-nights-differ]:checked)) + .night-beds-row { display: none; }
 .nights-bar.dropped .nights-mark { color: var(--danger); font-weight: 600; }
 .nights-said { color: var(--ink-2); }
 
+/* The bed request on the application (people/_bed_request.html): the days are labels, those the
+   volunteer does not help on are dashed; on a narrow screen the nights stand under each other,
+   each with its sentence. */
+.bed-nights .nights-day { background: var(--surface-2); }
+.bed-nights .nights-day.off { border-style: dashed; color: var(--ink-2); }
+.bed-nights .off-note { display: none; font-size: .7rem; }
+.bed-nights .nights-day.off .off-note { display: inline; }
+@media (min-width: 768px) {
+  .bed-nights .nights-day { width: 3.4rem; min-width: 3.4rem; padding-inline: .15rem; }
+  .bed-nights .nights-bar { flex: 1 1 2rem; min-width: 2rem; max-width: 5rem; padding-inline: 0; }
+  .bed-nights .off-note { line-height: 1.1; text-align: center; }
+  .bed-nights .nights-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 767.98px) {
+  .bed-nights .nights-days { flex-direction: column; }
+  .bed-nights .nights-day { flex-direction: row; justify-content: flex-start; gap: .35rem; }
+  .bed-nights .nights-bar { justify-content: flex-start; gap: .5rem; min-height: 2.75rem; padding-left: 1rem; }
+  .bed-nights .nights-bar::before { display: none; }
+}
+.team-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem 1rem;
+  margin-bottom: 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 6px;
+}
+.team-ask[hidden] { display: none; }
+.team-ask p { margin: 0; flex: 1 1 20rem; }
+.team-ask .team-closed { flex: 1 0 100%; }
+.team-ask .team-closed:not(:has(span:not([hidden]))) { display: none; }
+
 /* Everyone's On site layout (templates/people/_onsite.html): the count tiles and the arrived rows. */
 .onsite-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .onsite-tile .panel-body { padding: 10px 14px; }

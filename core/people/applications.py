@@ -46,7 +46,7 @@ from core.people.default_roles import (
     in_role_order,
     is_committee,
 )
-from core.people.models import REFEREE_WISH, Person, Role, share_leagues
+from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, Role, share_leagues
 from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
@@ -344,6 +344,34 @@ def role_wish(role) -> dict:
     }
 
 
+def _with_league_picks(person, picks, answers) -> list[dict]:
+    """``picks`` with the leagues ``person`` picked through a join link, which the volunteer page
+    does not show: it sends one Referee pick without a league for all of them, and nothing for a
+    Volunteer wish. The Referee leagues take the place of that pick (none when it was unticked),
+    without those a filled-in referee card (``answers``) no longer names; the others come last."""
+    roles = list(person.tournament.roles.select_related("league"))
+    leagues = person.leagues_by_name
+    on_card = {*answers["can"], *answers["want"]} if answers else set()
+    in_place: dict[str, list[dict]] = {}
+    last = []
+    for wish in _ranked(person):
+        if wish["role_name"] not in (REFEREE_WISH, VOLUNTEER_WISH) or not wish["league"]:
+            continue
+        if on_card and wish["role_name"] == REFEREE_WISH:
+            league = leagues.get(wish["league"].strip().casefold())
+            if league is None or league.pk not in on_card:
+                continue
+        role = wish_role(wish, roles)
+        if role is None:
+            last.append(wish)
+        elif not role.league_id:  # a league role is a pick of its own on the page
+            in_place.setdefault(role_wish(role)["role_name"], []).append(wish)
+    kept = []
+    for pick in picks:
+        kept.extend((not pick["league"] and in_place.get(pick["role_name"])) or [pick])
+    return kept + last
+
+
 def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) -> None:
     """Point the tournament's wishes for ``role`` under its ``old_name`` (in ``old_league``, the
     name of the league it had, or None) at its new name, or at the role ``to`` that replaces it:
@@ -509,9 +537,33 @@ DETAILS = (
     "languages",
     "dietary",
     "dietary_note",
+    "other_limitations",
     "registration_support",
     "symposium_attending",
+    "visa_letter",
+    "availability_note",
+    "travelling_with_team",
+    "team_name",
+    "staying_with_team",
+    "arrival_at",
+    "arrival_unknown",
+    "departure_at",
+    "departure_unknown",
     "application_note",
+)
+#: The details an accepted volunteer clears by sending them empty; another empty one keeps what
+#: is stored.
+CLEARED_WHEN_EMPTY = frozenset(
+    {
+        "dietary",
+        "dietary_note",
+        "other_limitations",
+        "availability_note",
+        "team_name",
+        "staying_with_team",
+        "arrival_at",
+        "departure_at",
+    }
 )
 
 
@@ -564,8 +616,10 @@ def record_application(
     their values (``core.forms.qualification_fields``), ``""`` where not given.
 
     A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
-    lifts the veto. A held person stays held,
-    with its hold and approval (only its details and wishes change). An approved person stays
+    lifts the veto. An application that is still waiting is replaced by this one and keeps the
+    day it was first sent (``applied_at``, ``applied_late``) and, when no join link is passed, its
+    own with the leagues picked there (:func:`_with_league_picks`); a held one stays held, with
+    its hold and approval. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
     review numbers and qualification values they filled in (a blank one keeps the stored value,
@@ -611,9 +665,8 @@ def record_application(
         person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
-            # A dietary section the form sent empty clears the answers; one it left out is not in
-            # ``details`` at all, so they stay.
-            if value not in (None, "", []) or name in ("dietary", "dietary_note"):
+            # What the form left out is not in ``details`` at all, so it stays.
+            if value not in (None, "", []) or name in CLEARED_WHEN_EMPTY:
                 setattr(person, name, value)
         if referee_answers:
             person.referee_answers = referee_answers
@@ -625,13 +678,18 @@ def record_application(
             assignment.role.is_referee for assignment in person.assignments.select_related("role")
         )
     else:
+        waits = person.pk is not None and person.applied_at is not None
+        if waits and join_link is None:
+            join_link = person.join_link
+            picks = _with_league_picks(person, picks, referee_answers)
         person.first_name, person.last_name = first_name, last_name
         if person.status != Person.Status.HELD:
-            # A held one keeps its hold and approval; a waiting one starts over.
+            # A held one keeps its hold and approval.
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
-            person.applied_at = timezone.now()
-            person.applied_late = applications_closed(tournament)
+            if not waits:
+                person.applied_at = timezone.now()
+                person.applied_late = applications_closed(tournament)
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no

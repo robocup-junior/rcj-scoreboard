@@ -16,7 +16,7 @@ from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
-from core.mixins import LoginRequiredVisibleMixin, archived_response
+from core.mixins import archived_response
 from core.models import ApplicationMarker, PendingToast
 from core.people.retract import (
     RetractRefused,
@@ -30,30 +30,24 @@ from core.people.retract import (
 )
 from core.views.people import PersonDeleteView, _PersonScopedMixin
 from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
+from core.views.volunteer_sections import VolunteerSectionView
 
 
-class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
+class VolunteerRetractView(VolunteerSectionView):
     """``/t/<slug>/volunteer/retract/``: the volunteer asks the organizers to delete their
     application (a reason is optional), or cancels the pending request (``cancel`` posted).
-    Shown and accepted only while the application may go (``retractable``, nothing ``helped``)."""
+    Accepted only while the application may go (``retractable``, nothing ``helped``)."""
 
-    template_name = "people/volunteer_retract.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
-
-    def _back(self):
-        return redirect("tournament:volunteer_form", slug=self.tournament.slug)
+    section = "retract"
 
     def get(self, request, *args, **kwargs):
-        person = self.tournament.people.filter(user=request.user).first()
-        if refusal := retraction_refusal(person):
+        if refusal := retraction_refusal(self.person):
             messages.info(request, refusal)
-            return self._back()
-        if person.retraction_requested_at is not None:
-            return self._back()  # the application page shows the pending request
-        return self.render_to_response(self.get_context_data(form=RetractRequestForm()))
+        return self.back()
+
+    def _again(self, form, status=200):
+        self.retract_form = form
+        return self.show(status=status)
 
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
@@ -70,9 +64,9 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
             increment=True,
         ):
             messages.error(request, _("You sent too many requests. Try again in an hour."))
-            return self.render_to_response(self.get_context_data(form=form), status=429)
+            return self._again(form, status=429)
         if not cancel and not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form))
+            return self._again(form)
         try:
             with transaction.atomic():
                 lock_tournament(tournament.pk)
@@ -82,13 +76,13 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                         messages.success(
                             request, _("You cancelled your request to retract your application.")
                         )
-                    return self._back()
+                    return self.back()
                 if person is None or person.retraction_requested_at is None:
                     request_retraction(person, form.cleaned_data["reason"])
                     _tell(person)
         except RetractRefused as exc:
             messages.info(request, str(exc))
-            return self._back()
+            return self.back()
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         messages.success(
@@ -98,7 +92,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                 "until then you can cancel the request here."
             ),
         )
-        return self._back()
+        return self.back()
 
 
 def _tell(person) -> None:

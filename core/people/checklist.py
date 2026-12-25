@@ -14,6 +14,7 @@ still ``required``: the volunteer sees it as something to do, not as a choice.
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.urls import reverse
 from django.utils.formats import date_format
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -46,8 +47,8 @@ BedState = AccommodationRequest.State
 
 @dataclass(frozen=True)
 class State:
-    """Where one volunteer stands on one step. ``action`` names the page (a route) that does
-    the step, with the words of its link."""
+    """Where one volunteer stands on one step. ``action`` is the address where the step is done
+    (a section of the volunteer page, or a page of its own), with the words of its link."""
 
     state: str
     detail: str
@@ -73,15 +74,21 @@ def _day(tournament, moment) -> str:
     return date_format(moment.astimezone(tournament_tz(tournament)), "SHORT_DATE_FORMAT")
 
 
+def _page(tournament, section="", route="tournament:volunteer_form") -> str:
+    """The volunteer page of ``tournament`` (or ``route``), at ``section``."""
+    url = reverse(route, kwargs={"slug": tournament.slug})
+    return f"{url}#{section}" if section else url
+
+
 def _application(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", _("Open the volunteer form"))
+    form = (_page(tournament), _("Open the volunteer form"))
     if person is not None:
         sent = (
             _("Sent on %(day)s.") % {"day": _day(tournament, person.applied_at)}
             if person.applied_at
             else _("Sent.")
         )
-        return State(DONE, sent, ("tournament:volunteer_form", _("See your application")))
+        return State(DONE, sent)
     if draft_for(tournament, user) is not None:
         return State(TODO, _("You have a draft that is not sent yet."), form)
     return State(TODO, _("Say how you would like to help."), form)
@@ -89,14 +96,15 @@ def _application(tournament, user, person) -> State:
 
 def _privacy(tournament, user, person) -> State:
     if person is None:
-        form = ("tournament:volunteer_form", _("Open the volunteer form"))
+        form = (_page(tournament), _("Open the volunteer form"))
         when = pgettext_lazy("consent", "You confirm it when you send the volunteer form.")
         return State(TODO, when, form)
+    data = _page(tournament, route="tournament:volunteer_data")
     if confirmed_current(person, current_notice(tournament)):
         day = _day(tournament, person.privacy_notice_at)
         confirmed = _("Confirmed on %(day)s.") % {"day": day}
-        return State(DONE, confirmed, ("tournament:volunteer_data", _("See your data")))
-    confirm = ("tournament:volunteer_data", _("Read and confirm"))
+        return State(DONE, confirmed, (data, _("See your data")))
+    confirm = (data, _("Read and confirm"))
     if person.privacy_notice_id is None:
         return State(TODO, _("You have not confirmed it yet."), confirm)
     day = _day(tournament, person.privacy_notice_at)
@@ -131,12 +139,16 @@ def _cvent(tournament, user, person) -> State:
 
 
 def _accommodation(tournament, user, person) -> State:
-    page = "tournament:volunteer_accommodation"
+    page = _page(tournament, "accommodation")
     if person is not None and person.status == Person.Status.DECLINED:
         return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        return State(WAITING, _("Once you are accepted, you can ask for a bed."))
+        if person is not None and request_of(person):
+            return State(WAITING, _("Once you are accepted, the organizers decide about your bed."))
+        return State(WAITING, _("You can ask for a bed in your application."))
     request = request_of(person)
+    if request is None and person.staying_with_team:
+        return State(DONE, _("You stay with your team."), (page, _("Ask for a bed")))
     if request is None:
         return State(TODO, _("Ask for a bed if you need one."), (page, _("Ask for a bed")))
     if request.state == BedState.DECLINED:
@@ -152,7 +164,7 @@ def _accommodation(tournament, user, person) -> State:
 
 
 def _tshirt(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", _("Choose your size"))
+    form = (_page(tournament, "tshirt"), _("Choose your size"))
     if person is None:
         return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:

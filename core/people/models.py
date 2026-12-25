@@ -277,7 +277,7 @@ class Person(models.Model):
     class Gender(models.TextChoices):
         MALE = "male", pgettext_lazy("gender", "Male")
         FEMALE = "female", pgettext_lazy("gender", "Female")
-        UNISEX = "unisex", pgettext_lazy("gender", "Unisex")
+        UNISEX = "unisex", pgettext_lazy("gender", "Other")
 
     English = EnglishLevel
 
@@ -406,7 +406,21 @@ class Person(models.Model):
         help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+        "Own dietary entries",
+        max_length=200,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="What they added to the list, separated by commas.",
+    )
+    # Health details: seen like the dietary answers, but never handed to the caterer.
+    other_limitations = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="Limitations besides food (mobility, hearing, vision), asked with the diet.",
     )
     # db_default: code that doesn't know these columns (the previous release) can still add
     # people (docs/deploy.md).
@@ -422,6 +436,47 @@ class Person(models.Model):
         default=False,
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
+    )
+    # The database trigger core_archive_application (migration 0025) clears these nine and
+    # other_limitations when a tournament is archived, like the dietary answers.
+    availability_note = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="What they wrote about their days, on the volunteer form.",
+    )
+    travelling_with_team = models.BooleanField(default=False, db_default=False)
+    team_name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="The competing team they travel with, as they typed it.",
+    )
+    visa_letter = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They need a visa invitation letter (international tournaments).",
+    )
+    staying_with_team = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Whether they stay in the same place as that team; empty: not answered.",
+    )
+    arrival_at = models.DateTimeField(null=True, blank=True)
+    departure_at = models.DateTimeField(null=True, blank=True)
+    # "I don't know yet" is an answer of its own: someone never asked has neither it nor a time.
+    arrival_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they arrive.",
+    )
+    departure_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they leave.",
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
@@ -526,6 +581,19 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    application_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the volunteer last sent their application again with something changed.",
+    )
+    application_changed_parts = models.JSONField(
+        default=list,
+        blank=True,
+        db_default=models.Value([], models.JSONField()),
+        help_text=(
+            "The parts that change touched (core.people.updates.PARTS), without their values."
+        ),
+    )
     # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
     # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(

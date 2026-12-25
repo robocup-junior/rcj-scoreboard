@@ -31,6 +31,12 @@ def render_with_error_aria(field):
 
 
 @register.filter
+def folded(open_sections, key):
+    """Whether the section ``key`` of the volunteer page starts folded."""
+    return key not in (open_sections or ())
+
+
+@register.filter
 def region_names(codes):
     """A stored region list as names, comma-joined, home region first."""
     from core.affiliation import regions_text

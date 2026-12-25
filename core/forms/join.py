@@ -2,21 +2,30 @@
 
 from django import forms
 from django.db.models import Case, F, IntegerField, When
+from django.utils.formats import date_format
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
 
 from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
+from core.forms.accommodation import night_days
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
-from core.forms.dietary import dietary_fields, dietary_section_present
+from core.forms.dietary import (
+    clean_dietary,
+    dietary_fields,
+    dietary_section_present,
+    fill_dietary_text,
+)
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.forms.spoken import SpokenLanguagesField
 from core.forms.translations import TranslationsMixin
+from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.i18n import content
 from core.models import Tournament
+from core.people.accommodation import nights_with, request_of
 from core.people.applications import DETAILS, applicant_person
-from core.people.models import Person, Role
+from core.people.models import EnglishLevel, Person, Role
 from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
 from core.people.service import REFEREE_ROLE
@@ -54,23 +63,45 @@ def wish_label(role) -> str:
     return f"{sport}: {name[:1].upper()}{name[1:]}"
 
 
-#: The two questions of an international tournament (Shape 7), in the card "RoboCup registration".
-REGISTRATION_FIELDS = ("registration_support", "symposium_attending")
+#: The questions of an international tournament (Shape 7), in the card "RoboCup registration".
+REGISTRATION_FIELDS = ("registration_support", "symposium_attending", "visa_letter")
+#: What the card of the days asks besides them.
+TRAVEL_FIELDS = ("availability_note", "travelling_with_team", "team_name", "staying_with_team")
+#: The bed request sent with the application (``core.people.accommodation.save_request``).
+BED_FIELDS = ("wants_bed", "nights", "bed_note")
+
+
+def yes_no(value):
+    return {"yes": True, "no": False}[value]
 
 
 def registration_fields() -> dict:
-    """The volunteer's questions about their RoboCup registration in Cvent and the symposium."""
+    """The volunteer's questions about their RoboCup registration in Cvent, the symposium and
+    the visa letter."""
     box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
     return {
         "registration_support": Person._meta.get_field("registration_support").formfield(
-            label=_("Do you need help with your RoboCup registration?"),
+            label=_("I need help with RoboCup registration"),
             help_text=_("Free registration may be available for accepted volunteers."),
             **box,
         ),
         "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
             label=_("Will you attend the RoboCup Symposium?"), help_text="", **box
         ),
+        "visa_letter": Person._meta.get_field("visa_letter").formfield(
+            label=_("I need a visa invitation letter"), help_text="", **box
+        ),
     }
+
+
+#: The English levels in the volunteer's words; staff read the short names (``EnglishLevel``).
+ENGLISH_LEVELS = (
+    (EnglishLevel.NONE, _("Not at all")),
+    (EnglishLevel.BASIC, _("I understand but I am not comfortable speaking")),
+    (EnglishLevel.INTERMEDIATE, _("I can hold a basic conversation")),
+    (EnglishLevel.FLUENT, _("I speak English very well")),
+    (EnglishLevel.NATIVE, _("I am a native speaker")),
+)
 
 
 def _sport_rank():
@@ -129,7 +160,7 @@ class VolunteerForm(
     RefereeCardMixin,
     AvailabilityFieldsMixin,
     ConsentFieldsMixin,
-    forms.Form,
+    TravelTimesMixin,
 ):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
     (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
@@ -160,6 +191,7 @@ class VolunteerForm(
                 ),
                 "offers": offer_counts(person),
                 "qualifications": initial_values(person),
+                "bed": [bed.nights, bed.note] if (bed := request_of(person)) else None,
             },
         )
 
@@ -190,9 +222,11 @@ class VolunteerForm(
         validators=Person._meta.get_field("age").validators,
         widget=forms.NumberInput(attrs={"data-field-short": ""}),
     )
-    english_proficiency = Person._meta.get_field("english_proficiency").formfield(
-        label=_("English proficiency"),
-        widget=PickList(single=True, label=_("English proficiency")),
+    english_proficiency = forms.ChoiceField(
+        required=False,
+        label=_("How well do you speak English?"),
+        choices=[("", "---------"), *ENGLISH_LEVELS],
+        widget=PickList(single=True, label=_("How well do you speak English?")),
     )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
@@ -205,9 +239,47 @@ class VolunteerForm(
     )
     languages = SpokenLanguagesField(
         required=False,
-        label=_("Languages"),
+        label=_("What other languages do you speak?"),
         widget=PickList(noun=pgettext_lazy("after a number", "languages selected"), rows=8),
-        help_text=_("Every language you speak."),
+        help_text=_("Every language you speak besides English."),
+    )
+    availability_note = Person._meta.get_field("availability_note").formfield(
+        label=_("Is there something to explain about your days? (optional)"),
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text="",
+    )
+    travelling_with_team = forms.BooleanField(
+        required=False,
+        label=_("I am travelling with a competing team"),
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+    team_name = Person._meta.get_field("team_name").formfield(label=_("Team name"), help_text="")
+    staying_with_team = forms.TypedChoiceField(
+        required=False,
+        label=_(
+            "You specified you are travelling with a team. Are you also staying in the same "
+            "place as that team?"
+        ),
+        choices=[("yes", _("Yes")), ("no", _("No"))],
+        coerce=yes_no,
+        empty_value=None,
+        widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
+    )
+    wants_bed = forms.BooleanField(
+        required=False,
+        label=_("I would like to request a bed in the volunteer accommodation"),
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+    nights = forms.MultipleChoiceField(
+        required=False,
+        label=_("Nights"),
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+    )
+    bed_note = forms.CharField(
+        required=False,
+        max_length=1000,
+        label=_("Note about your bed (optional)"),
+        widget=forms.Textarea(attrs={"rows": 2}),
     )
     application_note = Person._meta.get_field("application_note").formfield(
         label=_("Note to the organizers"),
@@ -216,15 +288,16 @@ class VolunteerForm(
     )
 
     field_order = (
+        "tshirt_size",
         "first_name",
         "last_name",
         "gender",
         "age",
         "english_proficiency",
-        "tshirt_size",
         "languages",
         "dietary",
         "dietary_note",
+        "other_limitations",
         "wish_roles",
     )
 
@@ -234,10 +307,22 @@ class VolunteerForm(
             self.is_bound and self.add_prefix("tshirt_size") not in self.data
         ):
             del self.fields["tshirt_size"]
+        self.offers_beds = tournament.accommodation_enabled
+        self._add_bed_request(tournament, person)
+        self.asks_times = "arrival_at" in self.fields
+        if self.asks_times:
+            self.localize_times(tournament)
+            for name in ("arrival", "departure"):
+                self.initial[f"{name}_unknown"] = not self.initial.get(f"{name}_at")
         if tournament.asks_dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=True))
+            fill_dietary_text(self)
         if registration_offered(tournament):
             self.fields.update(registration_fields())
+        if tournament.start_date:
+            self.fields["age"].label = gettext(
+                "Age you will be when the tournament starts on %(date)s"
+            ) % {"date": date_format(tournament.start_date, "DATE_FORMAT")}
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.
@@ -250,7 +335,10 @@ class VolunteerForm(
             # The link gives its roles at once: nobody would read wishes.
             del self.fields["wish_roles"]
         else:
-            self.fields["wish_roles"].required = join_link is None
+            # Someone who came through a join link named no wishes, and need not to change the rest.
+            self.fields["wish_roles"].required = join_link is None and not (
+                person is not None and person.join_link_id
+            )
             self.fields["wish_roles"].widget.hints = {
                 str(role.pk): text
                 for role in wishable
@@ -271,19 +359,79 @@ class VolunteerForm(
         about = self.field_order.index("english_proficiency") + 1
         self.order_fields(
             [
+                DAYS_FIELD,
+                *(name for name in self.fields if name in self.availability_names),
+                *TRAVEL_FIELDS,
                 *self.field_order[:about],
                 *self.qualification_names,
                 *self.field_order[about:],
                 *CARD_FIELDS,
                 *(name for name in self.fields if name in self.review_names),
-                DAYS_FIELD,
-                *(name for name in self.fields if name in self.availability_names),
+                *BED_FIELDS,
+                *TRAVEL_TIMES,
                 *REGISTRATION_FIELDS,
                 "application_note",
                 NOTICE_FIELD,
                 *BOX_FIELDS,
             ]
         )
+
+    def _add_bed_request(self, tournament, person) -> None:
+        """The team question and the bed request, where the tournament offers beds. An accepted
+        volunteer changes their request on the volunteer page instead (``asks_bed``)."""
+        accepted = person is not None and person.status == Person.Status.APPROVED
+        self.asks_bed = self.offers_beds and not accepted
+        self.volunteer_page_slug = tournament.slug  # a join link's page has no ``tournament``
+        if not self.offers_beds:
+            del self.fields["staying_with_team"]
+        elif isinstance(self.initial.get("staying_with_team"), bool):
+            self.initial["staying_with_team"] = "yes" if self.initial["staying_with_team"] else "no"
+        if not self.asks_bed:
+            for name in BED_FIELDS:
+                del self.fields[name]
+            if self.offers_beds:
+                # Asked with their bed, which has a form of its own.
+                for name in TRAVEL_TIMES:
+                    del self.fields[name]
+            return
+        bed = request_of(person) if person is not None else None
+        self.fields["nights"].choices = [
+            (night.key, night.label) for night in nights_with(tournament, bed.nights if bed else ())
+        ]
+        if bed is not None:
+            self.initial.setdefault("wants_bed", True)
+            self.initial.setdefault("nights", bed.nights)
+            self.initial.setdefault("bed_note", bed.note)
+
+    @property
+    def nights_days(self) -> list[dict]:
+        """The days and nights of the bed request, for ``people/_bed_request.html``."""
+        return night_days(self["nights"])
+
+    def bed_request(self) -> dict | None:
+        """The nights and the note asked for (empty: no bed), as
+        :func:`core.people.accommodation.record_bed_request` takes it; None when the form did
+        not ask."""
+        if not self.asks_bed:
+            return None
+        data = self.cleaned_data
+        if not data["wants_bed"]:
+            return {}
+        return {"nights": data["nights"], "note": data["bed_note"]}
+
+    @property
+    def takes_longer(self) -> str:
+        """The line above the days: what is confirmed later than the application itself."""
+        if self.offers_beds and "tshirt_size" in self.fields:
+            return gettext(
+                "Confirming accommodation and T-shirts can often take longer than being accepted "
+                "as a volunteer."
+            )
+        if self.offers_beds:
+            return gettext(
+                "Confirming accommodation can often take longer than being accepted as a volunteer."
+            )
+        return ""
 
     #: The least a Document reviewer wish asks for in total (shown in the section).
     review_min = MIN_TOTAL
@@ -321,8 +469,29 @@ class VolunteerForm(
         if self.review_documents:
             self._clean_review_counts(cleaned)
         self.clean_availability(cleaned)
+        clean_dietary(self, cleaned)
+        if not cleaned.get("travelling_with_team"):
+            self._errors.pop("team_name", None)
+            cleaned["team_name"] = ""
+        elif not cleaned.get("team_name") and "team_name" not in self._errors:
+            self.add_error("team_name", _("Enter the name of the team."))
+        self._clean_bed_request(cleaned)
+        self.clean_times(cleaned)
         self.clean_referee_card(cleaned, cleaned.get("wish_roles") or [])
         return cleaned
+
+    def _clean_bed_request(self, cleaned) -> None:
+        """Who stays with their team asks for no bed; a request names its nights."""
+        if "staying_with_team" in self.fields and not cleaned.get("travelling_with_team"):
+            cleaned["staying_with_team"] = None
+        if not self.asks_bed:
+            return
+        if cleaned.get("staying_with_team") or not cleaned.get("wants_bed"):
+            for name in BED_FIELDS:
+                self._errors.pop(name, None)
+            cleaned.update(wants_bed=False, nights=[], bed_note="")
+        elif not cleaned.get("nights") and "nights" not in self._errors:
+            self.add_error("nights", _("Tick the nights you need a bed."))
 
     def _clean_review_counts(self, cleaned) -> None:
         """Keep the numbers of the documents of the leagues the wished (and the link's) Document

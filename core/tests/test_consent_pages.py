@@ -32,7 +32,7 @@ def _save(client, tournament, **ticked):
 
 
 def _privacy_step(client, tournament):
-    rows = client.get(_url("volunteer_checklist", tournament)).context["rows"]
+    rows = client.get(_url("volunteer_form", tournament)).context["rows"]
     return next((row for row in rows if row["step"].key == "privacy"), None)
 
 
@@ -193,8 +193,6 @@ def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
 
 
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):
-    assert _privacy_step(client, public_tournament)["action"][0] == "tournament:volunteer_form"
-
     public_tournament.timezone = "Asia/Tokyo"
     public_tournament.save(update_fields=["timezone"])
     person = confirmed(public_tournament, volunteer)
@@ -206,7 +204,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
 
     save_notice(public_tournament, NEW_WORDS, by=None)
     step = _privacy_step(client, public_tournament)
-    assert (step["state"], step["action"][0]) == ("todo", "tournament:volunteer_data")
+    assert (step["state"], step["action"][0]) == ("todo", _url("volunteer_data", public_tournament))
     assert "changed" in step["detail"]
     assert "17 Dec 2026" in step["detail"]
 

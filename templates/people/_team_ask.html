@@ -1,0 +1,9 @@
+{# Whether a volunteer who travels with a team stays with it (js/bed_request.js shows it while that box is ticked). Needs form (core.forms.join.VolunteerForm, offers_beds). #}
+{% load i18n static %}
+<div class="team-ask" data-team-ask role="group" aria-labelledby="team-ask-question">
+  <p id="team-ask-question">{{ form.staying_with_team.label }}</p>
+  {% for choice in form.staying_with_team %}<label for="{{ choice.id_for_label }}">{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}
+  {% include "people/_field_errors.html" with field=form.staying_with_team %}
+  {% if form.asks_bed %}<p class="team-closed" aria-live="polite"><span data-team-closed hidden>{% translate "You cannot request a bed, because you stay with your team." %}</span></p>{% endif %}
+</div>
+<script src="{% static 'js/bed_request.js' %}" defer></script>

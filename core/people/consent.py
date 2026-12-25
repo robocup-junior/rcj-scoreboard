@@ -62,9 +62,9 @@ BUILT_IN_NOTICE = pgettext_noop(
     "is decided about your application.\n\n"
     "Who sees it: the organizers of this tournament and the people who help them decide "
     "applications and plan the volunteers, such as the committee of a league you want to "
-    "help in. If the tournament asks for dietary requirements, only its organizers and the "
-    "people managing all its volunteers see what you state; the caterer gets counts without "
-    "names.\n\n"
+    "help in. If the tournament asks for dietary requirements and other limitations, only its "
+    "organizers and the people managing all its volunteers see what you state; the caterer gets "
+    "counts of the dietary requirements without names.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
     "blanked, and your name and the roles you had stay in the tournament's records. You can "

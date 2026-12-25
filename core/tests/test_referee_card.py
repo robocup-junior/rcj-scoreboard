@@ -107,12 +107,15 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert "referee-card-nojs" in html and " hidden" not in tag
     titles = re.findall(r'class="panel-title" id="([a-z-]+)-title"', html)
     assert titles == [
+        "availability",
+        "tshirt",
         "about-you",
         "roles",
         "referee-card",
-        "availability",
+        "travel-times",
         "anything-else",
         "your-data",
+        "questions",
     ]
     # Any signed-in account opens the application; a team's school is not public.
     assert "Alpha" in html and "Beta" in html and "Gymnasium Nord" not in html
@@ -196,8 +199,8 @@ def test_the_card_is_validated_with_the_referee_wish_only(
     assert "Pick at least one league" in summary  # a referee-card field
     assert "Give both times" in summary  # a time field
     assert 'href="#id_leagues' in summary
-    # In the order of the cards on the page: the referee card, then the days.
-    assert summary.index("Pick at least one league") < summary.index("Give both times")
+    # In the order of the cards on the page: the days, then the referee card.
+    assert summary.index("Give both times") < summary.index("Pick at least one league")
     # The time input points at its error, so a screen reader reaching it from the summary hears it.
     tag = re.search(rf'<input[^>]*id="id_to_{iso}"[^>]*>', html).group(0)
     described = re.search(r'aria-describedby="([^"]+)"', tag)

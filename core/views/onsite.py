@@ -313,15 +313,15 @@ class OnsitePointsView(TournamentLockedPostMixin, _OnsiteMixin, _PointsEditor, T
 
 
 class OnsiteCateringView(_OnsiteMixin, TemplateView):
-    """``on-site/catering/``: what the caterer needs, as counts and notes without names."""
+    """``on-site/catering/``: what the caterer needs, as counts without names."""
 
     template_name = "people/onsite_catering.html"
 
     def get_context_data(self, **kwargs):
         context = {"tabs": self.onsite_tabs("catering")}
         if self.tournament.asks_dietary:
-            counts, notes, stated, total = catering_counts(self.tournament)
-            context.update(counts=counts, notes=notes, stated=stated, total=total)
+            counts, own, stated, total = catering_counts(self.tournament)
+            context.update(counts=counts, own=own, stated=stated, total=total)
         return super().get_context_data(**context, **kwargs)
 
 

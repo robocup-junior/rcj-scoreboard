@@ -228,6 +228,22 @@ the database, so code that does not know them can still add tournaments and role
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
+## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0025_volunteer_form)
+
+- **Deploy:** adds the answers of the new form to `core_person`, and moves `arrival_at` and
+  `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
+  clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
+  without "Retain my data", unless the site keeps data at the archive.
+- **Rollback:** the previous image reads the two dropped columns, so its accommodation pages fail on
+  this schema. Before a rollback run `python manage.py migrate core 0024` with this image. That
+  copies the times back for volunteers with a bed request; the times of the others, and all new
+  answers, are lost.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
+- The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
+  redirect to the matching section of `/volunteer/`; the accommodation address still takes the
+  uploads, so the upload limit above stays.
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their

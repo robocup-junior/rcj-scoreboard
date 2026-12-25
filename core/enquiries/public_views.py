@@ -13,7 +13,8 @@ from django_ratelimit.core import is_ratelimited
 from core.archive import lock_tournament
 from core.enquiries import service
 from core.enquiries.forms import AskForm, ContactForm
-from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.models import Enquiry
+from core.enquiries.questions import earlier_questions
 from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.people.checklist import step_label
 from core.ratelimit import client_ip
@@ -79,28 +80,6 @@ class ContactView(PublicOrMemberMixin, TemplateView):
         return self._done()
 
 
-def earlier_questions(tournament, user) -> list[dict]:
-    """What ``user`` asked in ``tournament``, newest first, each with what the staff answered.
-    Staff notes are never part of it."""
-    asked = (
-        Enquiry.objects.filter(tournament=tournament, asker=user)
-        .order_by("-created_at", "-pk")
-        .prefetch_related("messages")
-    )
-    rows = []
-    for enquiry in asked:
-        thread = [m for m in enquiry.messages.all() if m.kind != EnquiryMessage.Kind.NOTE]
-        rows.append(
-            {
-                "enquiry": enquiry,
-                "about": step_label(tournament, enquiry.step),
-                "question": thread[0].body if thread else "",
-                "later": thread[1:],
-            }
-        )
-    return rows
-
-
 class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
     """``/t/<slug>/volunteer/ask/``: a signed-in person asks the people who manage volunteers.
     ``?step=`` names the checklist step the question is about. Below the form: their earlier
@@ -121,7 +100,6 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
                 step=step if about else "",
                 about=about,
                 questions=earlier_questions(self.tournament, self.request.user),
-                reply_kind=EnquiryMessage.Kind.REPLY,
             ),
             status=status,
         )

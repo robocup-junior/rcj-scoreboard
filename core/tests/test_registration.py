@@ -397,13 +397,15 @@ def test_the_form_asks_only_an_international_tournaments_volunteers(client, volu
             **wishes(runner),
             "registration_support": "on",
             "symposium_attending": "on",
+            "visa_letter": "on",
         },
     )
 
     assert response.status_code == 302
     person = Person.objects.get(user=volunteer)
     asked = mode == ApprovalMode.INTERNATIONAL
-    assert (person.registration_support, person.symposium_attending) == (asked, asked)
+    answers = (person.registration_support, person.symposium_attending, person.visa_letter)
+    assert answers == (asked, asked, asked)
 
 
 @pytest.mark.parametrize("auto", [True, False])

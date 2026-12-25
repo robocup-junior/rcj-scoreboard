@@ -253,7 +253,7 @@ def facet_bad_values_are_refused_and_save_nothing(client, volunteer, public_tour
         _assert_refused(client, public_tournament, data, fields)
 
 
-def facet_a_pending_request_shows_its_status_instead_of_the_form(
+def facet_a_pending_request_shows_its_status_and_the_form_to_change_it(
     client, volunteer, public_tournament
 ):
     ir = LeagueFactory(tournament=public_tournament, abbrev="IR")
@@ -266,19 +266,29 @@ def facet_a_pending_request_shows_its_status_instead_of_the_form(
     response = client.get(volunteer_url(public_tournament))
     html = response.content.decode()
     assert response.status_code == 200
-    assert response.context["volunteer_request"] == req
+    assert response.context["waiting_request"] == req
+    assert "data-waiting" in html and "Weekends only" in html
+    assert 'name="first_name"' in html
+
+    public_tournament.accept_volunteer_requests = False
+    public_tournament.save()
+    html = client.get(volunteer_url(public_tournament)).content.decode()
     assert "pending" in html and "Weekends only" in html and "<code>IR</code>" in html
     assert 'name="first_name"' not in html
 
 
-def facet_a_second_request_while_one_is_pending_is_refused(
+def facet_a_blank_form_does_not_replace_a_pending_request(
     client, volunteer, public_tournament, runner
 ):
-    make_applicant(tournament=public_tournament, user=volunteer)
+    """A page opened before the application was sent (another tab) changes nothing in it."""
+    person = make_applicant(tournament=public_tournament, user=volunteer)
     response = client.post(volunteer_url(public_tournament), _payload(**wishes(runner)))
-    assert response.status_code == 200
-    assert "volunteer_request" in response.context
-    assert Person.objects.count() == 1
+    assert response.url == volunteer_url(public_tournament)  # like the second of two clicks
+    stored = Person.objects.get()
+    assert (stored.first_name, stored.preferred_roles) == (
+        person.first_name,
+        person.preferred_roles,
+    )
 
 
 def facet_a_double_submit_keeps_one_pending_request(
@@ -417,7 +427,7 @@ def facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_ar
     response = client.get(volunteer_url(public_tournament))
     html = response.content.decode()
     assert response.status_code == 200
-    assert "Retract application</a>" in html and "<textarea" not in html
+    assert 'id="retract"' in html and 'name="application_note"' not in html
     assert "approved your request on" not in html  # no decision date to print
     assert "volunteer/retract/" in html
     assert response.context["nav_my_application_url"] == volunteer_url(public_tournament)
@@ -428,30 +438,26 @@ def facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_ar
     assert person.first_name == "Ada" and person.application_note != "Changed"
 
 
-def facet_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tournament(
+def facet_an_approved_volunteer_gets_the_closed_404_on_an_archived_tournament(
     client, volunteer, public_tournament
 ):
-    """M01: someone who already has a role on a private or archived tournament gets the
-    closed 404 like every other signed-in caller, and the sidebar does not link to it."""
-    for field, closed in [("is_public", False), ("is_archived", True)]:
-        with facet((field, closed), public_tournament):
-            person = make_applicant(
-                tournament=public_tournament, user=volunteer, status="approved", referee=False
-            )
-            setattr(public_tournament, field, closed)
-            public_tournament.save()
+    """M01: someone who already has a role on an archived tournament gets the closed 404 like
+    every other signed-in caller, and the sidebar does not link to it."""
+    person = make_applicant(
+        tournament=public_tournament, user=volunteer, status="approved", referee=False
+    )
+    public_tournament.is_archived = True
+    public_tournament.save()
 
-            response = client.get(volunteer_url(public_tournament))
-            assert response.status_code == 404
-            assert "<textarea" not in response.content.decode()
-            assert response.context["nav_my_application_url"] is None
+    response = client.get(volunteer_url(public_tournament))
+    assert response.status_code == 404
+    assert "<textarea" not in response.content.decode()
+    assert response.context["nav_my_application_url"] is None
 
-            posted = client.post(
-                volunteer_url(public_tournament), _payload(application_note="Changed")
-            )
-            assert posted.status_code == 404
-            person.refresh_from_db()
-            assert person.application_note != "Changed"
+    posted = client.post(volunteer_url(public_tournament), _payload(application_note="Changed"))
+    assert posted.status_code == 404
+    person.refresh_from_db()
+    assert person.application_note != "Changed"
 
 
 def facet_approved_person_keeps_status_and_roles(client, volunteer, public_tournament, runner):
@@ -478,9 +484,7 @@ def facet_approved_person_keeps_status_and_roles(client, volunteer, public_tourn
             tshirt_size="xl",
         ),
     )
-    assert response["Location"] == reverse(
-        "tournament:dashboard", kwargs={"slug": public_tournament.slug}
-    )
+    assert response["Location"] == volunteer_url(public_tournament)
     person.refresh_from_db()
     assert (person.status, person.decided_by, person.decided_at, person.applied_at) == (
         "approved",
@@ -588,6 +592,8 @@ def test_every_bad_value_is_refused(client, volunteer, public_tournament, runner
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_status_checks_do_not_count(client, volunteer, public_tournament):
     make_applicant(tournament=public_tournament, user=volunteer)
+    public_tournament.accept_volunteer_requests = False  # the status is shown, not the form
+    public_tournament.save()
     for _ in range(11):
         assert client.post(volunteer_url(public_tournament), _payload()).status_code == 200
 
@@ -798,8 +804,8 @@ def test_the_volunteer_form_applies_shows_the_status_and_follows_the_decisions(
         facet_a_host_makes_no_request_and_gets_no_toast,
         facet_wishes_keep_the_typed_order,
         facet_bad_values_are_refused_and_save_nothing,
-        facet_a_pending_request_shows_its_status_instead_of_the_form,
-        facet_a_second_request_while_one_is_pending_is_refused,
+        facet_a_pending_request_shows_its_status_and_the_form_to_change_it,
+        facet_a_blank_form_does_not_replace_a_pending_request,
         facet_a_double_submit_keeps_one_pending_request,
         facet_pending_status_stays_visible_once_requests_close,
         facet_a_linked_referee_gets_the_form_to_change_what_is_stored,
@@ -809,7 +815,7 @@ def test_the_volunteer_form_applies_shows_the_status_and_follows_the_decisions(
         facet_changing_an_application_prefills_the_last_wishes_and_details,
         facet_a_declined_person_sees_that_it_was_not_accepted_and_no_form,
         facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed,
-        facet_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tournament,
+        facet_an_approved_volunteer_gets_the_closed_404_on_an_archived_tournament,
         facet_approved_person_keeps_status_and_roles,
         facet_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details,
         facet_a_changed_wish_waits_for_a_decider,

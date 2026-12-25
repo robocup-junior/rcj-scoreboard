@@ -23,8 +23,9 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
+from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
+from core.forms.travel import TRAVEL_TIMES
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -34,6 +35,7 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
+from core.people.accommodation import record_bed_request
 from core.people.applications import WAITING, applicant_person, record_application
 from core.people.approval import Rejected
 from core.people.consent import earlier_answers, record_answers
@@ -252,9 +254,9 @@ class JoinView(FormView):
             initial.update(earlier_answers(user, self.tournament))
         else:
             # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # The Cvent boxes start as stored, so an untouched box keeps its answer: an
-            # accepted volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
+            # So do the note about the days and the team. The Cvent boxes start as stored, so an
+            # untouched box keeps its answer: an accepted volunteer's unticked box is saved as no.
+            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS, *TRAVEL_FIELDS, *TRAVEL_TIMES)
             initial.update({name: getattr(person, name) for name in stored})
         return initial
 
@@ -380,6 +382,7 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
 
@@ -412,6 +415,7 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
 

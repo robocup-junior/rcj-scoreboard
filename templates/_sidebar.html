@@ -59,11 +59,8 @@
         </a>
       {% endif %}
       {% if nav_my_application_url %}
-        <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
+        <a class="side-item{% if nav_section_key == 'volunteer_form' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{{ nav_my_application_url }}">
           <span class="icon">☺</span><span>{% translate "Your application" %}</span>
-        </a>
-        <a class="side-item{% if view_name == 'tournament:volunteer_checklist' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">
-          <span class="icon">☑</span><span>{% translate "Your checklist" %}</span>
         </a>
       {% endif %}
       {% if nav_low_role and "inspection.record" in nav_soccer_caps %}

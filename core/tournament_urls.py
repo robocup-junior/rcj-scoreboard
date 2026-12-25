@@ -62,10 +62,10 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
-    volunteer_checklist,
     volunteer_data,
     volunteer_form,
     volunteer_peers,
+    volunteer_sections,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -798,12 +798,12 @@ urlpatterns = [
     ),
     path(
         "volunteer/checklist/",
-        volunteer_checklist.VolunteerChecklistView.as_view(),
+        volunteer_sections.VolunteerChecklistView.as_view(),
         name="volunteer_checklist",
     ),
     path(
         "volunteer/accommodation/",
-        accommodation.VolunteerAccommodationView.as_view(),
+        volunteer_sections.VolunteerAccommodationView.as_view(),
         name="volunteer_accommodation",
     ),
     path(

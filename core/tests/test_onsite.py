@@ -10,6 +10,8 @@ import zoneinfo
 import pytest
 from django.db import connection
 from django.urls import reverse
+from django.utils import translation
+from django.utils.translation import trans_real
 
 from core.forms.join import VolunteerForm as JoinForm
 from core.models import JoinLink
@@ -265,7 +267,8 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     assert 'name="dietary"' in host.get(person_url(tour, volunteer)).content.decode()
     post_person_page(host, tour, volunteer, dietary=["halal"])
     volunteer.refresh_from_db()
-    assert volunteer.dietary == ["halal"]
+    # The box still said "Vegan": a tick taken away without the script decides.
+    assert (volunteer.dietary, volunteer.dietary_note) == (["halal"], "")
 
     # enabling the questions does not clear answers on a page opened before
     volunteer.dietary, volunteer.dietary_note = ["vegan"], "No nuts"
@@ -309,19 +312,24 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     response = client.get(reverse("core:join_code", args=[link.code]))
     assert response.status_code == 200, response.get("Location")
     form = response.context["form"]
-    assert (form.initial["dietary"], form.initial["dietary_note"]) == (["vegan"], "no nuts")
+    assert (form.initial["dietary"], form.initial["dietary_note"]) == (["vegan"], "Vegan, no nuts")
     applicant.dietary, applicant.dietary_note = [], ""
     applicant.save()
 
     # the caterer gets counts and notes without names (accepted people only)
     approved = Person.objects.filter(tournament=tour, status=Person.Status.APPROVED).count()
-    for name, diet, note in [("Ada", ["vegan"], ""), ("Bea", ["vegan", "halal"], "No nuts")]:
+    for name, diet, note in [
+        ("Ada", ["vegan"], "No nuts"),
+        ("Bea", ["vegan", "halal"], "No nuts, no Mushrooms"),
+        ("Dee", [], "no nuts"),
+    ]:
         PersonFactory(
             tournament=tour,
             first_name=name,
             status=Person.Status.APPROVED,
             dietary=diet,
             dietary_note=note,
+            other_limitations="Needs a ramp",
         )
     PersonFactory(
         tournament=tour, first_name="Cy", status=Person.Status.APPLIED, dietary=["kosher"]
@@ -329,9 +337,54 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     response = host.get(reverse("tournament:onsite_catering", kwargs={"slug": tour.slug}))
     html = response.content.decode()
     assert response.context["counts"] == [("Vegan", 2), ("Halal", 1)]
-    assert response.context["notes"] == ["No nuts"]
-    assert (response.context["stated"], response.context["total"]) == (2, approved + 2)
-    assert "Ada" not in html and "Bea" not in html and "Kosher" not in html
+    assert response.context["own"] == [("No nuts", 2), ("No nuts, no Mushrooms", 1)]
+    assert (response.context["stated"], response.context["total"]) == (3, approved + 3)
+    assert not any(word in html for word in ("Ada", "Bea", "Kosher", "ramp"))
+
+
+def test_a_saved_own_entry_that_names_an_unticked_requirement_stays_in_the_text_box(tour):
+    person = make_applicant(tournament=tour, dietary=["halal"], dietary_note="Vegan, no nuts")
+    initial = {"dietary": person.dietary, "dietary_note": person.dietary_note}
+    form = JoinForm(tournament=tour, join_link=JoinLink.create_for(tour), initial=initial)
+    assert form.initial["dietary_note"] == "Halal, Vegan, no nuts"
+
+
+@pytest.mark.parametrize(
+    ("ticked", "text", "dietary", "own"),
+    [
+        (["vegan"], "Vegan, No mushrooms", ["vegan"], "No mushrooms"),
+        ([], "no PORK,  halal ,, no mushrooms\nNo Mushrooms", ["no_pork", "halal"], "no mushrooms"),
+        (["kosher"], "", ["kosher"], ""),
+        ([], "", [], ""),
+        ([], "x" * 201, None, None),
+    ],
+)
+def test_the_dietary_text_box_ticks_what_it_names_and_keeps_the_rest(
+    tour, ticked, text, dietary, own
+):
+    data = {**TICK, "first_name": "G", "last_name": "H", "dietary": ticked, "dietary_note": text}
+    form = JoinForm(
+        {**data, "other_limitations": "Hard of hearing"},
+        tournament=tour,
+        join_link=JoinLink.create_for(tour),
+    )
+    if dietary is None:
+        assert not form.is_valid() and list(form.errors) == ["dietary_note"]
+        return
+    assert form.is_valid(), form.errors
+    details = form.details()
+    assert (details["dietary"], details["dietary_note"]) == (dietary, own)
+    assert details["other_limitations"] == "Hard of hearing"
+
+
+def test_a_german_reader_may_name_a_requirement_in_german_or_english(tour, monkeypatch):
+    german = trans_real.translation("de")._catalog._catalogs[0]
+    monkeypatch.setitem(german, "Vegetarian", "Vegetarisch")
+    data = {**TICK, "first_name": "G", "last_name": "H", "dietary_note": "Vegetarisch, Gluten-free"}
+    with translation.override("de"):
+        form = JoinForm(data, tournament=tour, join_link=JoinLink.create_for(tour))
+        assert form.is_valid(), form.errors
+    assert form.details()["dietary"] == ["vegetarian", "gluten_free"]
 
 
 def test_the_sites_points_are_copied_once_and_a_copied_setup_has_nobody_checked_in(
