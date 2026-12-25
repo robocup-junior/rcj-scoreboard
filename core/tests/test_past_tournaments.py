@@ -9,7 +9,7 @@ from django.http import QueryDict
 from django.urls import reverse
 
 from core.forms.profile import ProfileForm
-from core.models import PastTournament, Person
+from core.models import JoinLink, PastTournament, Person
 from core.people.applications import record_application
 from core.people.profile import VolunteerProfile
 from core.tests.factories import (
@@ -108,6 +108,10 @@ def test_an_approved_volunteer_can_empty_the_list(public_tournament):
     person = make_applicant(
         tournament=public_tournament, user=user, status="approved", past_tournaments=entries
     )
+    # A join link's form starts from the list, so sending it untouched keeps it.
+    link = JoinLink.create_for(public_tournament, label="Volunteers")
+    page = signed_in(user).get(reverse("core:join_code", args=[link.code]))
+    assert page.context["form"].initial["past_tournaments"] == entries
     names = {"first_name": person.first_name, "last_name": person.last_name}
     answers = {"past_tournaments": []}
     record_application(public_tournament, user, **names, wishes=[role], details=answers)
