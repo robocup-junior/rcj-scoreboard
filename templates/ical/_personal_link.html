@@ -1,28 +1,39 @@
+{% comment %} A calendar link held by its own people. ``whose``: "team" (a team's portal) or "own" (a referee's My schedule). {% endcomment %}
+{% load i18n %}
+{% if whose == "team" %}
+  {% translate "Add your schedule to your calendar" as heading %}
+  {% translate "Add your schedule to your calendar link" as link_label %}
+  {% translate "your team's calendar link (the one above). It stops working at once, and every calendar subscribed to it stops updating until it is given the new link." as rotate_replaces %}
+  {% translate "your team's calendar link (the one above). It stops working at once, and every calendar subscribed to it stops updating." as revoke_replaces %}
+{% else %}
+  {% translate "Subscribe" as heading %}
+  {% translate "Subscribe link" as link_label %}
+  {% translate "your calendar link (the one above). It stops working at once, and every calendar subscribed to it stops updating until it is given the new link." as rotate_replaces %}
+  {% translate "your calendar link (the one above). It stops working at once, and every calendar subscribed to it stops updating." as revoke_replaces %}
+{% endif %}
 <section class="ical-personal mt-3" aria-label="{{ heading }}">
   <h3 class="h6 mb-1">{{ heading }}</h3>
   {% if cal %}
-    <p class="text-muted small mb-1">Anyone with this link can see {{ who }} times, so don't post it. It is never sent by e-mail. If it gets out, make a new one.</p>
-    <input type="text" class="form-control form-control-sm mb-2" readonly value="{{ cal.url }}" aria-label="{{ heading }} link" onfocus="this.select()">
+    <p class="text-muted small mb-1">{% if whose == "team" %}{% translate "Anyone with this link can see your team's times, so don't post it. It is never sent by e-mail. If it gets out, make a new one." %}{% else %}{% translate "Anyone with this link can see your times, so don't post it. It is never sent by e-mail. If it gets out, make a new one." %}{% endif %}</p>
+    <input type="text" class="form-control form-control-sm mb-2" readonly value="{{ cal.url }}" aria-label="{{ link_label }}" onfocus="this.select()">
     <span class="row-actions">
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ cal.url }}">Copy link</button>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ cal.webcal }}">Open in calendar app</a>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ cal.url }}">{% translate "Copy link" %}</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ cal.webcal }}">{% translate "Open in calendar app" %}</a>
       {% if not archived and not host_only or not archived and is_host %}
-        {% with old=who|add:" calendar link (the one above)" %}
-        <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="rotate">{% include "_replace_confirm.html" with small=True kind="warning" label="Make a new link" replaces=old|add:". It stops working at once, and every calendar subscribed to it stops updating until it is given the new link." by="a new link, shown here once it is made" confirm="Yes, make a new link" %}</form>
-        <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="revoke">{% include "_replace_confirm.html" with small=True kind="danger" label="Turn off" replaces=old|add:". It stops working at once, and every calendar subscribed to it stops updating." by="nothing: there is no link until someone creates one again" confirm="Yes, turn it off" %}</form>
-        {% endwith %}
+        <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="rotate">{% include "_replace_confirm.html" with small=True kind="warning" label=_("Make a new link") replaces=rotate_replaces by=_("a new link, shown here once it is made") confirm=_("Yes, make a new link") %}</form>
+        <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="revoke">{% include "_replace_confirm.html" with small=True kind="danger" label=_("Turn off") replaces=revoke_replaces by=_("nothing: there is no link until someone creates one again") confirm=_("Yes, turn it off") %}</form>
       {% endif %}
     </span>
     {% if cal.languages and not archived and not host_only or cal.languages and not archived and is_host %}
-      <form method="post" action="{{ action_url }}" class="d-flex flex-wrap align-items-center gap-2 mt-2" role="group" aria-label="Language of the entries">{% csrf_token %}
+      <form method="post" action="{{ action_url }}" class="d-flex flex-wrap align-items-center gap-2 mt-2" role="group" aria-label="{% translate "Language of the entries" %}">{% csrf_token %}
         <input type="hidden" name="action" value="language">
-        <span class="small">Language of the entries</span>
+        <span class="small">{% translate "Language of the entries" %}</span>
         {% for code, name in cal.languages %}<button type="submit" name="language" value="{{ code }}" lang="{{ code }}" aria-pressed="{% if code == cal.language %}true{% else %}false{% endif %}" class="btn btn-sm btn-outline-secondary{% if code == cal.language %} active{% endif %}">{{ name }}</button>{% endfor %}
       </form>
     {% endif %}
-    {% if host_only and not is_host %}<p class="text-muted small mt-2 mb-0">This link is shared with everyone who subscribed, so only the organizers can replace it or turn it off. Ask them if it has leaked.</p>{% endif %}
+    {% if host_only and not is_host %}<p class="text-muted small mt-2 mb-0">{% translate "This link is shared with everyone who subscribed, so only the organizers can replace it or turn it off. Ask them if it has leaked." %}</p>{% endif %}
   {% elif not archived %}
-    <p class="text-muted small mb-1">Get {{ who }} times in your phone or desktop calendar, kept up to date.</p>
-    <form method="post" action="{{ action_url }}">{% csrf_token %}<input type="hidden" name="action" value="create"><button type="submit" class="btn btn-sm btn-outline-secondary">Create calendar link</button></form>
+    <p class="text-muted small mb-1">{% if whose == "team" %}{% translate "Get your team's times in your phone or desktop calendar, kept up to date." %}{% else %}{% translate "Get your times in your phone or desktop calendar, kept up to date." %}{% endif %}</p>
+    <form method="post" action="{{ action_url }}">{% csrf_token %}<input type="hidden" name="action" value="create"><button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Create calendar link" %}</button></form>
   {% endif %}
 </section>

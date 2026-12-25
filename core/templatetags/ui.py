@@ -9,6 +9,7 @@ from django.template.exceptions import TemplateSyntaxError
 from django.template.loader import render_to_string
 from django.utils.html import format_html, json_script
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext
 
 register = template.Library()
 
@@ -40,7 +41,8 @@ def publish_words():
     "published": …, "changed": …}``), so JavaScript shows the pill's words without copying them."""
     from core.publish.state import STATE_LABELS
 
-    return json_script(STATE_LABELS, "publish-words")
+    words = {state: gettext(word) for state, word in STATE_LABELS.items()}
+    return json_script(words, "publish-words")
 
 
 class _SlotNode(template.Node):

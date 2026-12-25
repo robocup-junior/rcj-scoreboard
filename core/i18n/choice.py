@@ -1,5 +1,6 @@
 """Which language a visitor reads: the one saved on their account, else the one this browser
-chose before, else English. The browser's own preference is only offered, never applied."""
+chose before, else English. Team pages open in the browser's language when nothing was chosen; the
+sign-up pages only offer it, so nobody fills in a form in a language they did not pick."""
 
 from django.conf import settings
 from django.utils import translation
@@ -26,10 +27,8 @@ def chosen(request) -> str:
     return saved or supported(request.COOKIES.get(settings.LANGUAGE_COOKIE_NAME))
 
 
-def offered(request) -> str:
-    """The browser's language, when we have it and the visitor has not chosen one yet."""
-    if chosen(request):
-        return ""
+def _preferred(request) -> str:
+    """The first of the browser's languages that we have, or ""."""
     for code, wish in parse_accept_lang_header(request.headers.get("Accept-Language", "")):
         if not wish:  # "de;q=0" refuses the language
             continue
@@ -37,8 +36,20 @@ def offered(request) -> str:
             found = translation.get_supported_language_variant(code)
         except LookupError:
             continue
-        return "" if found == ENGLISH else found
+        return found
     return ""
+
+
+def offered(request) -> str:
+    """The browser's language, when the page is not in it and the visitor has not chosen yet."""
+    if chosen(request) or _follows_browser(request):
+        return ""
+    found = _preferred(request)
+    return "" if found == ENGLISH else found
+
+
+def _follows_browser(request) -> bool:
+    return request.resolver_match.view_name in pages.FOLLOW_BROWSER
 
 
 def set_cookie(response, request, code):
@@ -76,7 +87,8 @@ class LanguageMiddleware:
     def process_view(self, request, _view, _args, _kwargs):
         if request.resolver_match.view_name in pages.VIEWS:
             request.translated_page = True
-            translation.activate(chosen(request) or ENGLISH)
+            preferred = _preferred(request) if _follows_browser(request) else ""
+            translation.activate(chosen(request) or preferred or ENGLISH)
 
 
 def languages(request):

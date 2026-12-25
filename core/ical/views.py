@@ -327,7 +327,7 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
     def has_required_role(self, user, tournament) -> bool:
         # Before the archive lock: a non-referee gets the 404, only a referee the 423.
         if self.referee is None:
-            raise Http404("You are not a referee in this tournament.")
+            raise Http404("You are not a referee in this tournament.")  # not translated
         return True
 
     def post(self, request, *args, **kwargs):
@@ -341,7 +341,7 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
             language=request.POST.get("language", ""),
         )
         if message is None:
-            messages.error(request, "Choose what to do with the calendar link.")
+            messages.error(request, gettext("Choose what to do with the calendar link."))
         else:
             messages.success(request, message)
         return redirect(self.url("tournament:my_matches"))

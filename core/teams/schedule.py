@@ -79,9 +79,9 @@ def team_schedule(team, *, public=False):
                 when=match.scheduled_start,
                 title=gettext("Soccer vs %(opponent)s")
                 % {"opponent": match.side_label_for_teams(opponent_side)},
-                venue=match.field.name if match.field else "Field to be confirmed",
+                venue=match.field.name if match.field else gettext("Field to be confirmed"),
                 stage=match.stage.name,
-                round=f"Match {match.sequence}",
+                round=gettext("Match %(number)s") % {"number": match.sequence},
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )
@@ -144,7 +144,7 @@ def _event_rows(team, *, public):
 
     now = timezone.now()
     rows = []
-    from core.team_events.categories import attach_labels
+    from core.team_events.categories import attach_labels, shown_label
 
     for event in attach_labels(team.league.tournament, events_for_team(team, public=public)):
         cancelled = event.is_cancelled
@@ -152,10 +152,10 @@ def _event_rows(team, *, public):
             TeamAppointment(
                 when=event.starts_at,
                 title=event.name,
-                venue=event.place_label or "Location to be confirmed",
-                stage=event.get_kind_display(),
+                venue=event.place_label or gettext("Location to be confirmed"),
+                stage=str(shown_label(event)),
                 round="",
-                status="Cancelled" if cancelled else "",
+                status=gettext("Cancelled") if cancelled else "",
                 finished=cancelled or event.ends_at < now,
                 kind="event",
             )
@@ -190,7 +190,6 @@ def _planned_rounds(team, *, public):
             )
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
-        label = f"Round {round_.index}"
         title = gettext("Soccer round %(number)s: opponent and field to be decided") % {
             "number": round_.index
         }
@@ -199,9 +198,10 @@ def _planned_rounds(team, *, public):
                 TeamAppointment(
                     when=None,
                     title=title,
-                    venue="To be decided",
+                    venue=gettext("To be decided"),
                     stage=round_.stage.name,
-                    round=f"{label} (not yet scheduled)",
+                    round=gettext("Round %(number)s (not yet scheduled)")
+                    % {"number": round_.index},
                     finished=False,
                     placed=False,
                 )
@@ -214,11 +214,14 @@ def _planned_rounds(team, *, public):
             TeamAppointment(
                 when=first,
                 title=title,
-                venue="To be decided",
+                venue=gettext("To be decided"),
                 stage=round_.stage.name,
-                round=(
-                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M %Z}"
-                ),
+                round=gettext("Round %(number)s · between %(start)s and %(end)s")
+                % {
+                    "number": round_.index,
+                    "start": f"{first.astimezone(tz):%H:%M}",
+                    "end": f"{last.astimezone(tz):%H:%M %Z}",
+                },
                 finished=public and last < timezone.now(),
                 ends=last,
                 key=f"round-{round_.pk}",

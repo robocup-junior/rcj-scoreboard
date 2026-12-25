@@ -3,6 +3,7 @@
 import json
 
 from django import forms
+from django.utils.translation import gettext
 
 from core.concurrency import ModelForm
 from core.forms import PICTURE_EXTENSIONS
@@ -325,6 +326,11 @@ class TeamDocumentForm(ModelForm):
         localize_datetime_fields(self, tournament, "deadline")
 
 
+def format_names(extensions) -> str:
+    """``extensions`` as a person reads them: "JPG, PDF"."""
+    return ", ".join(extension.lstrip(".").upper() for extension in sorted(extensions))
+
+
 class DocumentFileUploadForm(forms.Form):
     """Validates one upload to a ``file`` question against what the question allows: its
     extensions (``formats``) and its size (``max_file_mb``, ``DEFAULT_MAX_FILE_MB`` when unset)."""
@@ -349,11 +355,15 @@ class DocumentFileUploadForm(forms.Form):
         upload = self.cleaned_data["file"]
         if upload.size > self.max_bytes:
             raise forms.ValidationError(
-                f"File is too large (max {self.max_bytes // (1024 * 1024)} MB)."
+                gettext("File is too large (max %(size)s MB).")
+                % {"size": self.max_bytes // (1024 * 1024)}
             )
         if not (upload.name or "").lower().endswith(tuple(self.extensions)):
             raise forms.ValidationError(
-                f"Invalid file extension for this question (expected one of {self.extensions})."
+                gettext(
+                    "Invalid file extension for this question (expected one of %(extensions)s)."
+                )
+                % {"extensions": format_names(self.extensions)}
             )
         return upload
 
@@ -371,12 +381,14 @@ class AnswerImageUploadForm(forms.Form):
         upload = self.cleaned_data["file"]
         if upload.size > self.MAX_IMAGE_BYTES:
             raise forms.ValidationError(
-                f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
+                gettext("Image is too large (max %(size)s MB).")
+                % {"size": self.MAX_IMAGE_BYTES // (1024 * 1024)}
             )
         name = (upload.name or "").lower()
         if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
             raise forms.ValidationError(
-                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
+                gettext("Invalid image extension (expected one of %(extensions)s).")
+                % {"extensions": format_names(PICTURE_EXTENSIONS)}
             )
         return upload
 

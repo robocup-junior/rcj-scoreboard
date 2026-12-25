@@ -2,6 +2,7 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils.translation import pgettext_lazy
 
 from core.roles import SPORTS_ORDERED
 
@@ -23,10 +24,10 @@ class Enquiry(models.Model):
         GENERAL = "general", "General"
 
     class Status(models.TextChoices):
-        OPEN = "open", "Open"
-        IN_PROGRESS = "in_progress", "In progress"
-        RESOLVED = "resolved", "Resolved"
-        CLOSED = "closed", "Closed"
+        OPEN = "open", pgettext_lazy("question", "Open")
+        IN_PROGRESS = "in_progress", pgettext_lazy("question", "In progress")
+        RESOLVED = "resolved", pgettext_lazy("question", "Resolved")
+        CLOSED = "closed", pgettext_lazy("question", "Closed")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="enquiries"

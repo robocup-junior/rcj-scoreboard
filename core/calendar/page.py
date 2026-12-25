@@ -20,6 +20,8 @@ from collections import defaultdict
 
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext, pgettext
 
 from core.calendar import feed as calendar_feed
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
@@ -52,13 +54,13 @@ def day_list(days, tz_name: str, outside=frozenset()) -> list[dict]:
     for d in days:
         row = {
             "date": d.isoformat(),
-            "short": f"{d:%a} {d.day} {d:%b}",
-            "full": f"{d:%A} {d.day} {d:%B}",
+            "short": date_format(d, pgettext("date format", "D j M")),
+            "full": date_format(d, pgettext("date format", "l j F")),
             "zone": f"{datetime.datetime.combine(d, noon):%Z}",
         }
         if d in outside:
             row["outside"] = True
-            row["full"] += " (outside the tournament dates)"
+            row["full"] = gettext("%(day)s (outside the tournament dates)") % {"day": row["full"]}
         out.append(row)
     return out
 
@@ -678,7 +680,7 @@ def list_days(data: dict) -> list[dict]:
                 "time": f"{hhmm(match['start'])}-{hhmm(match['start'] + match['dur'])}",
                 "title": match["code"],
                 "detail": f"{match['home']} - {match['away']}" if match["away"] else match["home"],
-                "where": table["name"] if table else "No field",
+                "where": table["name"] if table else gettext("No field"),
                 "league": leagues[match["league"]]["abbrev"],
                 "hue": leagues[match["league"]]["hue"],
                 "id": match["id"],

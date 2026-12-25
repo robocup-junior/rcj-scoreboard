@@ -1,45 +1,46 @@
 {% extends "tournament/_base_tournament.html" %}
 {# A volunteer's question (core.enquiries.public_views.VolunteerAskView) and what they asked before, with the answers. Text people wrote is shown as text, never as HTML. #}
 
-{% block title %}Ask a question · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Ask a question" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
 <div class="page" style="max-width:760px">
-  <h2 class="h4 mb-2">Ask a question</h2>
-  {% if about %}<p class="mb-2">About: <strong>{{ about }}</strong></p>{% endif %}
+  <h2 class="h4 mb-2">{% translate "Ask a question" %}</h2>
+  {% if about %}<p class="mb-2">{% blocktranslate trimmed %}About: <strong>{{ about }}</strong>{% endblocktranslate %}</p>{% endif %}
   {% if tournament.is_archived %}
-    <p class="text-muted">{{ tournament.name }} is archived. Questions are closed.</p>
+    <p class="text-muted">{% blocktranslate trimmed with tournament=tournament.name %}{{ tournament }} is archived. Questions are closed.{% endblocktranslate %}</p>
   {% else %}
   <form method="post" novalidate>
     {% csrf_token %}
-    {% include "_error_summary.html" with title="Not sent" intro="Fix the problem below and send again." %}
+    {% include "_error_summary.html" with title=_("Not sent") intro=_("Fix the problem below and send again.") %}
     {% include "tournament/_form_field.html" with field=form.message %}
-    <p class="form-text">The people who manage volunteers at {{ tournament.name }} read this. The answer comes by e-mail to {{ request.user.email }} and shows on this page.</p>
+    <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name email=request.user.email context "consent" %}The people who manage volunteers at {{ tournament }} read this. The answer comes by e-mail to {{ email }} and shows on this page.{% endblocktranslate %}</p>
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Send question</button>
-      <a class="btn btn-outline-secondary" href="{% if sees_tournament %}{% url 'tournament:volunteer_checklist' slug=tournament.slug %}{% else %}{% url 'tournament:volunteer_data' slug=tournament.slug %}{% endif %}">Cancel</a>
+      <button type="submit" class="btn btn-primary">{% translate "Send question" %}</button>
+      <a class="btn btn-outline-secondary" href="{% if sees_tournament %}{% url 'tournament:volunteer_checklist' slug=tournament.slug %}{% else %}{% url 'tournament:volunteer_data' slug=tournament.slug %}{% endif %}">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
-  {% if sees_tournament %}<p class="small mt-2">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>{% endif %}
+  {% if sees_tournament %}{% url 'tournament:contact' slug=tournament.slug as contact_url %}<p class="small mt-2">{% blocktranslate trimmed %}Writing for someone else? Use the <a href="{{ contact_url }}">contact form</a>.{% endblocktranslate %}</p>{% endif %}
   {% endif %}
 
-  <h3 class="h5 mt-4 mb-2">Your earlier questions</h3>
+  <h3 class="h5 mt-4 mb-2">{% translate "Your earlier questions" %}</h3>
   {% for row in questions %}
     <div class="panel mb-3" data-question="{{ row.enquiry.pk }}">
       <p class="small text-muted mb-1">
-        Asked on {{ row.enquiry.created_at|date:"j M Y, H:i T" }}{% if row.about %} · About: {{ row.about }}{% endif %}
+        {% blocktranslate trimmed with date=row.enquiry.created_at|date:"j M Y, H:i T" %}Asked on {{ date }}{% endblocktranslate %}{% if row.about %} · {% blocktranslate trimmed with about=row.about %}About: {{ about }}{% endblocktranslate %}{% endif %}
         · <span class="pill {% if row.enquiry.is_done %}ok{% else %}mute{% endif %}">{{ row.enquiry.get_status_display }}</span>
       </p>
       <p class="mb-2">{{ row.question|linebreaksbr }}</p>
       {% for message in row.later %}
         <div class="border-top pt-2 mt-2">
-          <p class="small text-muted mb-1">{% if message.kind == reply_kind %}Answer from the organizers{% else %}You{% endif %}, {{ message.created_at|date:"j M Y, H:i T" }}</p>
+          <p class="small text-muted mb-1">{% if message.kind == reply_kind %}{% translate "Answer from the organizers" %}{% else %}{% translate "You" context "who wrote a message" %}{% endif %}, {{ message.created_at|date:"j M Y, H:i T" }}</p>
           <p class="mb-0">{{ message.body|linebreaksbr }}</p>
         </div>
       {% endfor %}
     </div>
   {% empty %}
-    <p class="text-muted">You have not asked anything yet.</p>
+    <p class="text-muted">{% translate "You have not asked anything yet." %}</p>
   {% endfor %}
 </div>
 {% endblock %}

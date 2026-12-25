@@ -7,6 +7,8 @@ Both open an enquiry (``core.enquiries.service.open_enquiry``) and send no e-mai
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
+from django.utils import translation
+from django.utils.translation import gettext, gettext_lazy
 from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 
@@ -14,6 +16,7 @@ from core.archive import lock_tournament
 from core.enquiries import service
 from core.enquiries.forms import AskForm, ContactForm
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.i18n.choice import ENGLISH
 from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.people.checklist import step_label
 from core.ratelimit import client_ip
@@ -22,7 +25,7 @@ from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
 CONTACT_RATELIMIT_GROUP = "core.enquiries.contact"
 #: Messages one network address may send through the contact form.
 CONTACT_RATE = "5/h"
-TOO_MANY = "You sent too many messages. Try again in an hour."
+TOO_MANY = gettext_lazy("You sent too many messages. Try again in an hour.")
 
 
 class ContactView(PublicOrMemberMixin, TemplateView):
@@ -34,7 +37,7 @@ class ContactView(PublicOrMemberMixin, TemplateView):
     template_name = "enquiries/contact.html"
 
     def _done(self):
-        messages.success(self.request, "Sent. We answer by e-mail.")
+        messages.success(self.request, gettext("Sent. We answer by e-mail."))
         return redirect("tournament:contact", slug=self.tournament.slug)
 
     def get(self, request, *args, **kwargs):
@@ -146,7 +149,8 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
         if not form.is_valid():
             return self._page(form)
         step = request.GET.get("step", "")
-        about = step_label(tournament, step)
+        with translation.override(ENGLISH):  # the subject is for the organizers
+            about = step_label(tournament, step)
         with transaction.atomic():
             lock_tournament(tournament.pk)
             service.open_enquiry(
@@ -154,15 +158,14 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
                 source=Enquiry.Source.QUESTION,
                 from_name=user.get_full_name(),
                 from_email=user.email,
-                subject=f"Question about: {about}" if about else "",
+                subject=f"Question about: {about}" if about else "",  # not translated
                 body=form.cleaned_data["message"],
                 step=step if about else "",
                 person=tournament.people.filter(user=user).first(),
                 asker=user,
             )
-        messages.success(
-            request,
-            f"Sent your question. The answer comes by e-mail to {user.email} and shows on "
-            "this page.",
+        sent = gettext(
+            "Sent your question. The answer comes by e-mail to %(email)s and shows on this page."
         )
+        messages.success(request, sent % {"email": user.email})
         return redirect("tournament:volunteer_ask", slug=tournament.slug)

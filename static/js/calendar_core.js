@@ -218,7 +218,7 @@
     (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
-      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo');
+      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo'); // not translated
       b.addEventListener('click', () => { t.hidden = true; undo(); });
       t.append(' \u00b7 ', b);
     }
@@ -227,14 +227,14 @@
   }
   function showLatest() {
     const t = $('[data-toast]');
-    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab'));
+    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab')); // not translated
   }
   /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
      calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` });
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` }); // not translated
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -257,16 +257,16 @@
       body: JSON.stringify(body),
     });
     let json = {};
-    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
+    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; } // not translated
     return { status: r.status, json };
   }
-  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
+  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.'; // not translated
   /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
   async function write(url, payload) {
     let confirm = {};
     for (let round = 0; round < 6; round++) {
       const r = await post(url, Object.assign({}, payload, { confirm }));
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; } // not translated
       const j = r.json;
       if (r.status === 409 && j.needs_confirm) {
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
@@ -275,8 +275,8 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral ? 'swap' : null,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?', // not translated
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway', // not translated
           });
           ok = res.ok;
         }
@@ -292,7 +292,7 @@
         await reload();
         return false;
       }
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad'); // not translated
       if (j.stale) { showLatest(); await reload(); }
       return false;
     }
@@ -405,7 +405,7 @@
   function applySlice() {
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
-    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
+    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; } // not translated
   }
   /* A calendar item sits in the column of a location it holds, or is a band across the columns
      of its scope; one with neither among the shown columns waits in the Calendar items lane. The
@@ -471,21 +471,26 @@
   }
 
   /* ---- scope text ---- */
+  const timeSpan = (a, b) => interpolate(gettext('%(start)s to %(end)s'), { start: hhmm(a), end: hhmm(b) }, true); // spoken: the aria-labels
+  const itemName = (name, cancelled) => (cancelled ? interpolate(gettext('%(name)s (cancelled)'), { name }, true) : name);
+  const teamName = (id) => (C.TEAM[id] ? C.TEAM[id].name : gettext('a team'));
   function scopeText(sc) {
-    if (sc.kind === 'competition') return 'Whole tournament';
+    if (sc.kind === 'competition') return gettext('Whole tournament');
     const parts = sc.disciplines.map((d) => (C.D.disciplines.find((x) => x.key === d) || { label: d }).label)
       .concat(sc.leagues.filter((i) => C.LG[i]).map((i) => C.LG[i].name))
-      .concat(sc.teams.length === 1 ? [(C.TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
+      .concat(sc.teams.length === 1 ? [teamName(sc.teams[0])]
+        : sc.teams.length ? [interpolate(ngettext('%(n)s team', '%(n)s teams', sc.teams.length), { n: sc.teams.length }, true)] : []);
     return parts.join(' + ');
   }
   function badge(e, big) {
     const sc = e.scope;
     const parts = sc.disciplines.map((d) => d.toUpperCase()).concat(sc.leagues.filter((i) => C.LG[i]).map((i) => C.LG[i].abbrev));
-    if (sc.teams.length === 1) parts.push('TEAM'); else if (sc.teams.length) parts.push('GROUP ' + sc.teams.length);
-    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : 'ALL');
+    if (sc.teams.length === 1) parts.push(gettext('TEAM'));
+    else if (sc.teams.length) parts.push(interpolate(gettext('GROUP %(n)s'), { n: sc.teams.length }, true));
+    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : gettext('ALL'));
   }
   const hasLabel = (e, l) => e.scheduling === l;
-  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : '');
+  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : ''); // not translated
   function hexHs(hex) { // "#rrggbb" -> [hue, saturation %] for the --eh / --es variables
     const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
@@ -524,7 +529,7 @@
   function teamsText(it) {
     if (!it.scope) return it.home + (it.away ? ' - ' + it.away : '');
     const sc = it.scope;
-    if (sc.teams.length) return sc.teams.map((t) => (C.TEAM[t] || { name: 'a team' }).name).join(', ');
+    if (sc.teams.length) return sc.teams.map(teamName).join(', ');
     return sc.kind === 'competition' ? '' : scopeText(sc);
   }
   // The "!" next to the name of someone who does not meet what a role asks for (role_mark.js shows
@@ -539,7 +544,7 @@
       if (label) out.push(label + ': ');
       // The mark before the name: a narrow card cuts off the end of the line.
       p.names.forEach((n, i) => { out.push(i ? ', ' : '', roleMark((p.marks || {})[i]), n); });
-      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
+      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?')); // not translated
     }
     return out.length ? out : null;
   }
@@ -565,7 +570,7 @@
     realMatches, realEvents, fieldName, mkey, plusDays, realKey, hue, worst, chip, matchState, eventState, itemState,
     selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, write, reload,
     pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE, sliceKey, sliceTables, applySlice, inLane, columns,
-    laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
+    laneLayout, timeSpan, itemName, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,
   });
   window.RCJCalendarParts = C;

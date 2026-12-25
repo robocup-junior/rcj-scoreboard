@@ -1,20 +1,21 @@
-{% load static picklist_tags form_extras ui %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
+{% load i18n static picklist_tags form_extras ui %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The read-only calendar (#178; core.calendar.public.page_context): the calendar component without its tools. Its items come from cal.data.urls.data; a click opens a pop-up with the facts and stays on the page. Nothing moves or opens a page here. #}
 <div class="cal2 cal2-ro" id="cal-app" data-readonly="1">
-  <div class="cal2-bar" role="toolbar" aria-label="Calendar view">
-    <div data-day-select title="The day the calendar shows">{% picklist "day" cal.data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=cal.state.day single=True popover="Day" label="Day" id="cal2-day" %}</div>
-    <div class="cal2-seg" role="group" aria-label="View">
-      <button type="button" data-view-btn="calendar" aria-pressed="true">Calendar</button>
-      <button type="button" data-view-btn="list" aria-pressed="false">List</button>
+  <div class="cal2-bar" role="toolbar" aria-label="{% translate "Calendar view" %}">
+    {% translate "Whole tournament" as whole_tournament %}
+    <div data-day-select title="{% translate "The day the calendar shows" %}">{% with whole="tour:"|add:whole_tournament %}{% picklist "day" cal.data.days|pairs:"date,full"|and_choice:whole selected=cal.state.day single=True popover=_("Day") label=_("Day") id="cal2-day" %}{% endwith %}</div>
+    <div class="cal2-seg" role="group" aria-label="{% translate "View" context "calendar or list" %}">
+      <button type="button" data-view-btn="calendar" aria-pressed="true">{% translate "Calendar" %}</button>
+      <button type="button" data-view-btn="list" aria-pressed="false">{% translate "List" %}</button>
     </div>
-    <button type="button" class="btn" data-export-open disabled>Print / Export</button>
+    <button type="button" class="btn" data-export-open disabled>{% translate "Print / Export" %}</button>
   </div>
   {% include "calendar/_export.html" with readonly=True %}
-  <p class="cal2-muted m-0" data-ro-note role="status">Loading the calendar&hellip;</p>
+  <p class="cal2-muted m-0" data-ro-note role="status">{% translate "Loading the calendar…" %}</p>
   <div class="cal2-host" data-calendar-host hidden></div>
-  <noscript><p class="cal2-note">The calendar needs JavaScript.</p></noscript>
-  <section class="cal2-list" data-list-host aria-label="Calendar list" hidden></section>
-  <p class="cal2-muted cal2-small m-0">Click an item for its details. All times in <strong>{{ tournament.timezone }}</strong>.</p>
+  <noscript><p class="cal2-note">{% translate "The calendar needs JavaScript." %}</p></noscript>
+  <section class="cal2-list" data-list-host aria-label="{% translate "Calendar list" %}" hidden></section>
+  <p class="cal2-muted cal2-small m-0">{% blocktranslate trimmed with timezone=tournament.timezone %}Click an item for its details. All times in <strong>{{ timezone }}</strong>.{% endblocktranslate %}</p>
 </div>
 {{ cal.data|json_script:"cal-data" }}
 {% publish_words %}

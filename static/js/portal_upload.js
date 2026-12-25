@@ -11,15 +11,22 @@
 (function () {
   "use strict";
 
+  // One decimal, written the way the page's language does ("1.5", "1,5").
+  function oneDecimal(n) {
+    return n.toLocaleString(document.documentElement.lang || "en", {
+      minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false,
+    });
+  }
+
   function formatBytes(n) {
-    if (n < 1024) return n + " bytes";
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-    return (n / (1024 * 1024)).toFixed(1) + " MB";
+    if (n < 1024) return interpolate(ngettext("%(n)s byte", "%(n)s bytes", n), { n: n }, true);
+    if (n < 1024 * 1024) return interpolate(gettext("%(n)s KB"), { n: oneDecimal(n / 1024) }, true);
+    return interpolate(gettext("%(n)s MB"), { n: oneDecimal(n / (1024 * 1024)) }, true);
   }
 
   // An archived tournament takes no more changes: lock the whole page.
   function archived() {
-    if (window.portalForm) window.portalForm.close("The tournament is archived.");
+    if (window.portalForm) window.portalForm.close(gettext("The tournament is archived."));
   }
 
   function init(widget) {
@@ -74,11 +81,11 @@
       return node;
     }
 
-    function button(act, label, className, name) {
+    function button(act, label, className, ariaLabel) {
       var b = el("button", "btn btn-sm " + className, label);
       b.type = "button";
       b.dataset.act = act;
-      if (name) b.setAttribute("aria-label", label + " " + name);
+      if (ariaLabel) b.setAttribute("aria-label", ariaLabel);
       return b;
     }
 
@@ -91,7 +98,7 @@
         a.href = data.view_url;
         a.target = "_blank";
         a.rel = "noopener";
-        a.setAttribute("aria-label", "Open " + data.name);
+        a.setAttribute("aria-label", interpolate(gettext("Open %(name)s"), { name: data.name }, true));
         var img = el("img");
         img.src = data.view_url;
         img.alt = "";
@@ -109,8 +116,9 @@
       link.href = data.url;
       meta.appendChild(link);
       if (data.size) meta.appendChild(el("span", "muted", formatBytes(data.size)));
-      if (maxFiles === 1) meta.appendChild(button("replace", "Replace", "btn-outline-secondary"));
-      meta.appendChild(button("remove", "Remove", "btn-outline-danger", data.name));
+      if (maxFiles === 1) meta.appendChild(button("replace", pgettext("button", "Replace"), "btn-outline-secondary"));
+      meta.appendChild(button("remove", pgettext("button", "Remove"), "btn-outline-danger",
+        interpolate(gettext("Remove %(name)s"), { name: data.name }, true)));
       li.appendChild(meta);
       return li;
     }
@@ -120,10 +128,12 @@
       var dot = name.lastIndexOf(".");
       var ext = dot === -1 ? "" : name.slice(dot);
       if (accepted.length && accepted.indexOf(ext) === -1) {
-        return "This file type is not accepted. Choose a " + accepted.join(", ") + " file.";
+        return interpolate(gettext("This file type is not accepted. Choose a %(types)s file."),
+          { types: accepted.join(", ") }, true);
       }
       if (file.size > maxBytes) {
-        return "This file is too large (" + formatBytes(file.size) + "). The limit is " + formatBytes(maxBytes) + ".";
+        return interpolate(gettext("This file is too large (%(size)s). The limit is %(limit)s."),
+          { size: formatBytes(file.size), limit: formatBytes(maxBytes) }, true);
       }
       return "";
     }
@@ -178,7 +188,7 @@
         if (xhr.status === 200 && !data.name) {
           // A sign-in page, not our answer: the session ended and XHR followed the redirect.
           progress.hidden = true;
-          showError("Your session ended. Sign in again, then upload the file again.");
+          showError(gettext("Your session ended. Sign in again, then upload the file again."));
         } else if (xhr.status === 200) {
           // A question of one file has the server replace it: the list holds the new one only.
           if (maxFiles === 1) list.replaceChildren();
@@ -191,13 +201,13 @@
           archived();
         } else {
           progress.hidden = true;
-          showError(data.error || "The upload failed. Try again.");
+          showError(data.error || gettext("The upload failed. Try again."));
         }
       });
       xhr.addEventListener("error", function () {
         setBusy(false);
         progress.hidden = true;
-        showError("The upload failed. Check your connection and try again.");
+        showError(gettext("The upload failed. Check your connection and try again."));
       });
       bar.style.width = "0%";
       bar.textContent = "0%";
@@ -217,12 +227,12 @@
         } else if (res.status === 423) {
           archived();
         } else if (res.status === 401) {
-          showError("Your session ended. Sign in again, then remove the file again.");
+          showError(gettext("Your session ended. Sign in again, then remove the file again."));
         } else {
-          showError(res.data.error || "The file could not be removed.");
+          showError(res.data.error || gettext("The file could not be removed."));
         }
       }, function () {
-        showError("The file could not be removed. Check your connection and try again.");
+        showError(gettext("The file could not be removed. Check your connection and try again."));
       });
     }
 

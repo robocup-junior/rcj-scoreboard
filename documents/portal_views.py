@@ -8,12 +8,13 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext
 from django.views.generic import View
 
 from core.roles import Cap
 from documents.blocks import CABINET_LINK_RE, is_empty_answer, render_blocks
 from documents.deadlines import deadline_html
-from documents.forms import DocumentFileUploadForm
+from documents.forms import DocumentFileUploadForm, format_names
 from documents.models import Document, Submission, items_for_team
 from documents.portal import (
     AUTOSAVE_CHOICES,
@@ -42,6 +43,7 @@ def _file_info(config, team, entry, tournament):
         "max_files": entry.get("max_files") or 1,
         "max_bytes": max_bytes,
         "extensions": extensions,
+        "formats": format_names(extensions),
     }
 
 
@@ -73,7 +75,7 @@ def section_choices(blocks) -> list[tuple[str, str]]:
     """The phone's Sections pick list: one row per block ("✓ Title (2/3)"), jumping to it.
     static/js/portal_form.js keeps the ticks and counts current as answers change."""
     return [
-        ("", "Sections…"),
+        ("", gettext("Sections…")),
         *(
             (
                 f"block-{block.get('block_id') or n}",

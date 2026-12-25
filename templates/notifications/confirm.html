@@ -1,15 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Follow a Team · RCJ Scoreboard{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Follow a Team" %} · RCJ Scoreboard{% endblock %}
 {% block content %}
 <div class="container" style="max-width: 36rem;">
-  <h1 class="h3 mt-4">Follow a team</h1>
-  {% if limited %}<p>Too many requests from your network. Please try again later.</p>
-  {% elif not follow %}<p>This link is not valid any more.</p>
-  {% elif refused %}<p>Following is not possible for this tournament any more.</p>
-  {% elif done %}<div class="alert alert-success" role="status">You now follow {{ follow.team.name }}. Every message has a link to stop.</div>
+  <h1 class="h3 mt-4">{% translate "Follow a team" %}</h1>
+  {% if limited %}<p>{% translate "Too many requests from your network. Please try again later." %}</p>
+  {% elif not follow %}<p>{% translate "This link is not valid any more." %}</p>
+  {% elif refused %}<p>{% translate "Following is not possible for this tournament any more." %}</p>
+  {% elif done %}<div class="alert alert-success" role="status">{% blocktranslate trimmed with team=follow.team.name %}You now follow {{ team }}. Every message has a link to stop.{% endblocktranslate %}</div>
   {% else %}
-    <p>Follow <strong>{{ follow.team.name }}</strong> at {{ follow.tournament.name }} by email as <strong>{{ follow.email }}</strong>? You get a reminder before each match and a note when it moves. We record when these emails are sent and opened.</p>
-    <form method="post">{% csrf_token %}<button class="btn btn-primary" type="submit">Yes, follow</button></form>
+    <p>{% blocktranslate trimmed with team=follow.team.name tournament=follow.tournament.name email=follow.email %}Follow <strong>{{ team }}</strong> at {{ tournament }} by email as <strong>{{ email }}</strong>? You get a reminder before each match and a note when it moves.{% endblocktranslate %} {% translate "We record when these emails are sent and opened." context "consent" %}</p>
+    <form method="post">{% csrf_token %}<button class="btn btn-primary" type="submit">{% translate "Yes, follow" %}</button></form>
   {% endif %}
 </div>
 {% endblock %}

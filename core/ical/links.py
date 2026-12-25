@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
+from django.utils.translation import gettext
 
 from core import site_address
 from core.i18n import content
@@ -101,16 +102,18 @@ def apply_action(
         _link, created = get_or_create_link(
             tournament, scope, team=team, referee=referee, actor=actor
         )
-        return "Calendar link created." if created else "Your calendar link already exists."
+        if created:
+            return gettext("Calendar link created.")
+        return gettext("Your calendar link already exists.")
     link = active_link(tournament, scope, team=team, referee=referee)
     if link is None:
-        return "There is no calendar link to change."
+        return gettext("There is no calendar link to change.")
     if action == "language":
         link.language = language
         link.save(update_fields=["language"])
-        return "Language saved. Your calendar app shows it the next time it updates."
+        return gettext("Language saved. Your calendar app shows it the next time it updates.")
     if action == "rotate":
         rotate_link(link)
-        return "New calendar link made. The old link no longer works."
+        return gettext("New calendar link made. The old link no longer works.")
     revoke_link(link)
-    return "Calendar link revoked."
+    return gettext("Calendar link revoked.")
