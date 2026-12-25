@@ -156,7 +156,9 @@ def test_an_own_help_text_leaves_what_a_link_says_about_offering_to_referee(tour
 
 def test_the_referee_texts_can_be_changed_while_only_a_link_asks_them(organizer, tour):
     LeagueFactory(tournament=tour, league_type="soccer", abbrev="SO")
-    tour.roles.update(on_volunteer_form=False)
+    for role in tour.roles.all():
+        role.on_volunteer_form = False
+        role.save()
     assert "organizations.label" not in {row.key for row in _rows(organizer, tour)}
     links = ensure_default_join_links(tour, UserFactory())
     keys = {row.key for row in _rows(organizer, tour)}
