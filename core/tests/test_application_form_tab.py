@@ -8,7 +8,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils.translation import trans_real
 
-from core.forms.join import VolunteerForm
+from core.forms.join import VolunteerForm, wish_choices
 from core.models import FormText, JoinLink
 from core.people.join_links import ensure_default_join_links
 from core.tests.factories import LeagueFactory, RoleFactory, UserFactory, make_applicant
@@ -157,7 +157,7 @@ def test_an_own_help_text_leaves_what_a_link_says_about_offering_to_referee(tour
 
 def test_the_referee_texts_can_be_changed_while_only_a_link_asks_them(organizer, tour):
     LeagueFactory(tournament=tour, league_type="soccer", abbrev="SO")
-    for role in tour.roles.all():
+    for role in tour.roles.exclude(name="Timekeeper"):
         role.on_volunteer_form = False
         role.save()
     assert "organizations.label" not in {row.key for row in _rows(organizer, tour)}
@@ -175,7 +175,7 @@ def test_the_review_card_is_listed_while_only_a_link_shows_it(organizer, tour):
     league = LeagueFactory(tournament=tour, league_type="rescue", abbrev="RL")
     ReviewBlockFactory(document=DocumentFactory(league=league))
     reviewer = roles(tour, "rescue.reviewer")
-    for role in tour.roles.all():
+    for role in tour.roles.exclude(name="Timekeeper"):
         role.on_volunteer_form = False
         role.save()
     assert "card.review_counts" not in {row.key for row in _rows(organizer, tour)}
@@ -245,6 +245,20 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
     # The page loaded before the first save is refused.
     refused = organizer.post(url, offered)
     assert refused.status_code == 409
+
+
+def test_the_form_offers_every_role_once_the_last_ticked_one_is_deleted(organizer, tour):
+    for role in tour.roles.exclude(name="Timekeeper"):
+        role.on_volunteer_form = False
+        role.save()
+    assert [r.name for r in wish_choices(tour)] == ["Timekeeper"]
+    keeper = tour.roles.get(name="Timekeeper")
+    organizer.post(_url("role_delete", tour, pk=keeper.pk))
+    assert not tour.roles.filter(name="Timekeeper").exists()
+    names = {role.name for role in wish_choices(tour)}
+    assert "Runner" in names
+    page = organizer.get(_url("applications_form", tour))
+    assert len(shown_form_settings(page)["offered_roles"]) == len(names)
 
 
 def test_the_tab_is_there_for_organizers_only(tour):

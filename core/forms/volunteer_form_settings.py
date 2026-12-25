@@ -54,7 +54,7 @@ class VolunteerFormSettingsForm(ModelForm):
             field.widget.attrs["class"] = "form-check-input" if is_tick else "form-control"
 
     def _offered(self) -> list[int]:
-        return sorted(role.pk for role in self.roles if role.on_volunteer_form)
+        return sorted(role.pk for role in wish_choices(self.instance))
 
     def token_values(self, obj):
         return {**super().token_values(obj), "offered_roles": self._offered()}

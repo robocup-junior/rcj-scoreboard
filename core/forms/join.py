@@ -1,7 +1,7 @@
 """The volunteer form: one form for applying on the tournament page and through a join link."""
 
 from django import forms
-from django.db.models import Case, F, IntegerField, Q, When
+from django.db.models import Case, Exists, F, IntegerField, Q, When
 from django.utils.formats import date_format
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -45,13 +45,15 @@ from documents.review_offers import (
 def wish_choices(tournament, person=None, *, every=False):
     """The roles someone can wish for: the tournament's roles that the form offers, never a
     committee seat. ``person`` keeps the wishes they already have; ``every``: also the roles
-    that organizers took off the form."""
+    that organizers took off the form. When none is left on it (the last one was deleted), it
+    offers them all: without a role to pick nobody could apply."""
     committees = [key for key, role in ROLES.items() if role.committee]
     # Through the tournament, so each role has it at hand for its translations.
     roles = tournament.roles.exclude(permission__in=committees).select_related("league")
     if every:
         return roles
-    offered = Q(on_volunteer_form=True)
+    ticked = roles.filter(on_volunteer_form=True)
+    offered = Q(on_volunteer_form=True) | ~Exists(ticked)
     if person is not None and person.preferred_roles:
         offered |= Q(pk__in=[role.pk for role in wished_roles(person, roles)])
     return roles.filter(offered)
