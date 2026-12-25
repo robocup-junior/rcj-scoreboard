@@ -586,6 +586,7 @@ CLEARED_WHEN_EMPTY = frozenset(
         "staying_with_team",
         "arrival_at",
         "departure_at",
+        "past_tournaments",
     }
 )
 
