@@ -90,7 +90,7 @@ for (const text of DATA.texts) {
     const saved = kept[code + text.key];
     if (saved && saved.from === JSON.stringify(translation.original)) {
       translation.forms = saved.forms;
-      translation.done = saved.done;
+      translation.done = saved.done && saved.state === translation.state;
     }
   }
 }
@@ -169,7 +169,7 @@ function field(text, code) {
     count();
   };
   const save = () => {
-    kept[code + text.key] = {from: JSON.stringify(translation.original), forms: translation.forms, done: translation.done};
+    kept[code + text.key] = {from: JSON.stringify(translation.original), state: translation.state, forms: translation.forms, done: translation.done};
     keep();
     update();
   };
@@ -201,7 +201,7 @@ function count() {
     const done = DATA.texts.filter((text) => reviewed(text.translations[code])).length;
     return `${DATA.languages[code].name}: ${done} of ${DATA.texts.length} reviewed`;
   }).join(" · ");
-  $("#download").disabled = !chosen().some((code) => DATA.texts.some((text) => text.translations[code].done));
+  $("#download").disabled = !Object.keys(DATA.languages).some((code) => DATA.texts.some((text) => text.translations[code].done));
 }
 function render() {
   const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
@@ -263,7 +263,7 @@ $("#filter").onchange = render;
 $("#search").oninput = render;
 $("#download").onclick = () => {
   const languages = {};
-  for (const code of chosen()) {
+  for (const code of Object.keys(DATA.languages)) {
     languages[code] = DATA.texts.filter((text) => text.translations[code].done).map((text) => ({
       domain: text.domain, context: text.context, english: text.english,
       was: text.translations[code].original, state: text.translations[code].state,
