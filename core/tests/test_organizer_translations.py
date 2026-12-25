@@ -298,7 +298,7 @@ def test_a_translation_of_the_built_in_notice_is_shown_as_it_is_recorded(written
 
 
 def test_a_translation_of_the_notice_that_is_too_long_is_named(host_client, written):
-    form = host_client.get(_url("applications_settings", written)).context["notice_form"]
+    form = host_client.get(_url("applications_form", written)).context["notice_form"]
     data = _posted(form, body="Our words.", tr_de_body="x" * 10001)
     response = host_client.post(_url("applications_notice", written), data, follow=True)
     (message,) = response.context["messages"]
