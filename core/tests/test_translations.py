@@ -295,7 +295,8 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
     kept = _entry("Hello %(name)s", "Hallo %(name)s", tcomment=catalogs.AGENT_MARK)
     newer = _entry("Send", "Abschicken")
     again = _entry("Close", "Zumachen", flags=["fuzzy"], previous_msgid="Shut")
-    _catalog(nights, saved, kept, newer, again).save(str(tmp_path / "django.po"))
+    done = _entry("Done", "Geschafft")
+    _catalog(nights, saved, kept, newer, again, done).save(str(tmp_path / "django.po"))
     _catalog().save(str(tmp_path / "djangojs.po"))
 
     taken, refused = catalogs.apply(
@@ -318,18 +319,20 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
                 _reviewed(["Send"], ["Abschicken"], [" "], state="reviewed"),
                 # Reviewed while it was still a translation of the English before.
                 _reviewed(["Close"], ["Zumachen"], ["Zumachen"]),
+                # The same file a second time.
+                _reviewed(["Done"], ["Fertig"], ["Geschafft"]),
             ],
             "xx": [],
         }
     )
 
-    nights, saved, kept, newer, again = catalogs.load(tmp_path / "django.po")
+    nights, saved, kept, newer, again, _done = catalogs.load(tmp_path / "django.po")
     assert nights.msgstr_plural == {0: "Eine Nacht", 1: "%(n)s Nächte"}
     assert (saved.msgstr, saved.fuzzy, saved.previous_msgid) == ("Gespeichert {date}", False, None)
     assert (nights.tcomment, saved.tcomment) == ("", "Checked twice")
     assert kept.msgstr == "Hallo %(name)s" and catalogs.is_agent_made(kept)
     assert newer.msgstr == "Abschicken" and again.fuzzy
-    assert taken == 2
+    assert taken == 3
     assert [line.split(": ")[1] for line in refused] == [
         "placeholders or tags differ",
         "the English changed since",

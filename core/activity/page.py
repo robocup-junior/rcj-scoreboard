@@ -477,7 +477,7 @@ def _change_rows(
 
 def _translation_rows(stored) -> list[tuple[str, str, str]]:
     """A row for each changed text of ``core.i18n.content``, stored as JSON: "Deutsch (Du): name"."""
-    sides = [value if isinstance(value, dict) else _parsed(value) for value in stored]
+    sides = [_parsed(value) for value in stored]
     names = dict(settings.LANGUAGES)
     rows = []
     for language in sorted({*sides[0], *sides[1]}):

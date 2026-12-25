@@ -25,6 +25,7 @@ from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import sent, volunteer_url
+from tests.helpers import unchanged_post
 
 pytestmark = pytest.mark.django_db
 
@@ -40,12 +41,7 @@ def _de(**texts):
 
 def _posted(form, **changes):
     """What the browser sends for ``form`` as it was shown, with ``changes``."""
-    data = {}
-    for field in form:
-        value = field.value()
-        if value is not None and value is not False:
-            data[field.html_name] = value
-    return {**data, **changes}
+    return {**unchanged_post(form), **changes}
 
 
 def _state(form):
