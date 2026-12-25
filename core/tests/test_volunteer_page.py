@@ -66,10 +66,13 @@ def test_a_waiting_application_can_be_changed_and_keeps_its_place(
     )
     assert person.application_changed_at is not None
 
+    tour.timezone = "Asia/Tokyo"
+    tour.save()
     host_client = signed_in(host)
     for page in (_url(tour, "applications"), _url(tour, "person_edit", pk=person.pk)):
         html = host_client.get(page).content.decode()
-        assert "T-shirt" in html.split("data-changed>")[1].split("</")[0], page
+        line = html.split("data-changed>")[1].split("</")[0]
+        assert "T-shirt" in line and " JST" in line, page
 
 
 @pytest.mark.parametrize("offer", [True, False])

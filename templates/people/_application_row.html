@@ -1,11 +1,12 @@
 {# One application on Volunteer applications. Needs tab, tournament and person (core.people.applications.decidable_applications: updated, awaits_decision, step, role_picks, role_warnings, role_idp, cannot_hold; the view adds change_line, ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, comment_choices, rejection_notice, can_approve, can_veto, can_lift, hold). The steps are people/_approval_actions.html. An accepted person has no button here: their updates are settled on their page, behind the name. #}
+{% load tz %}
 <tr id="person-{{ person.pk }}">
   <td class="stack-title">
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
     {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
-    {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {{ person.application_changed_at|date:"j M" }}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
+    {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {% timezone tournament.timezone %}{{ person.application_changed_at|date:"j M, H:i T" }}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
     {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
     {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
     {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
