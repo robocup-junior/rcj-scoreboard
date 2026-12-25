@@ -8,10 +8,20 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0031_application_waiting_list'),
+        ('core', '0028_volunteer_form'),
     ]
 
     operations = [
+        migrations.AlterField(
+            model_name='applicationdecision',
+            name='action',
+            field=models.CharField(choices=[('approve', 'Approved'), ('confirm', 'Confirmed'), ('peer_approve', 'Approved by a volunteer'), ('veto', 'Vetoed'), ('lift_veto', 'Veto lifted'), ('waitlist', 'Put on the waiting list'), ('unlist', 'Put back to Waiting'), ('hold_expired', 'Hold expired')], max_length=12),
+        ),
+        migrations.AlterField(
+            model_name='person',
+            name='status',
+            field=models.CharField(choices=[('applied', 'Waiting'), ('held', 'Held'), ('waitlist', 'Waiting list'), ('approved', 'Accepted'), ('declined', 'Declined')], default='approved', max_length=10),
+        ),
         migrations.AlterField(
             model_name='accommodationrequest',
             name='decided_by',
