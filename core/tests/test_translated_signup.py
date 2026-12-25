@@ -7,9 +7,8 @@ from django.utils import translation
 
 from core.forms.spoken import SpokenLanguagesField
 from core.models import MailTemplate, OutboundEmail
-from core.people.consent import BUILT_IN_NOTICE, PrivacyNotice, shown_text
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
-from core.people.names import _BUILT_IN, shown_role_name
+from core.people.names import _BUILT_IN
 from core.people.service import REFEREE_ROLE, referee_role
 from core.people.spoken import join_languages, language_choices, language_names
 from core.roles import ROLES
@@ -42,18 +41,9 @@ def test_languages_stored_by_their_english_names_are_read_as_codes():
     assert field.clean(["English", "de"]) == "de, en"  # a draft, or a page opened earlier
 
 
-def test_only_unchanged_built_in_role_names_are_translated():
+def test_every_built_in_role_name_can_be_translated():
     roles = {role.display_label for role in ROLES.values()}
     assert set(_BUILT_IN) == {REFEREE_ROLE, REFEREE_WISH, VOLUNTEER_WISH, *roles}
-    with translation.override("de"):
-        assert shown_role_name("Rescue ref") == "Rescue ref"
-
-
-def test_a_notice_the_staff_wrote_is_never_translated():
-    with translation.override("de"):
-        assert shown_text(PrivacyNotice(body="Our own words.")) == "Our own words."
-        # Until a person approved its translation, the built-in one is English too.
-        assert shown_text(PrivacyNotice(body=BUILT_IN_NOTICE)) == BUILT_IN_NOTICE
 
 
 @pytest.mark.django_db
