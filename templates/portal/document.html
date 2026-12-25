@@ -192,9 +192,9 @@
     <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}{% translate "Changes are saved as you go." %}{% else %}{% translate "Read-only." %}{% endif %}</span>
     <span class="portal-submitted muted" data-submitted-note></span>
     {% if config.max_length %}<span class="portal-words portal-total{% if written_total > config.max_length %} is-out{% endif %}" data-total-count data-max="{{ config.max_length }}">{% blocktranslate trimmed with max=config.max_length %}<span data-chars>{{ written_total }}</span> of {{ max }} characters{% endblocktranslate %}</span>{% endif %}
-    <label class="form-check form-switch portal-share" title="{% translate "Share this hand-in with the other teams of the tournament" %}">
+    <label class="form-check form-switch portal-share" title="{% translate "Share this hand-in with the other teams of the tournament" context "consent" %}">
       <input class="form-check-input" type="checkbox" role="switch" data-share{% if document.public %} checked{% endif %}{% if tournament.is_archived %} disabled{% endif %}>
-      <span class="form-check-label">{% translate "Share with other teams" %}</span>
+      <span class="form-check-label">{% translate "Share with other teams" context "consent" %}</span>
     </label>
     <span class="portal-share-note text-danger" data-share-note role="alert" hidden></span>
     {% if editable %}
