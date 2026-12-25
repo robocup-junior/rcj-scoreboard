@@ -2,7 +2,8 @@
 
 ``load`` reads everything in five queries; the rest of this module only computes. Nothing
 counted is stored: a total is the line's quantity (or the difference a node set) times what its
-basis counts there, divided by ``per_n`` and rounded up, plus the spare.
+basis counts there, divided by ``per_n`` and rounded up, plus the spare. Pieces round up to whole
+ones; metres and square metres to the hundredth a quantity is stored with.
 
 Where a line is counted (``receivers``):
 
@@ -18,7 +19,7 @@ above, rounded up on its own, and the spare is added once for both.
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from math import ceil
 
@@ -41,6 +42,8 @@ class Tree:
     lines: list[ReqLine] = field(default_factory=list)
     lines_by_pk: dict[int, ReqLine] = field(default_factory=dict)
     differences: dict[tuple[int, int, int], ReqDifference] = field(default_factory=dict)
+    # (line, area) -> the differences of its single areas, by their number
+    single_differences: dict[tuple[int, int], list[ReqDifference]] = field(default_factory=dict)
     _totals: dict[tuple[int, int], Decimal] = field(default_factory=dict)
 
     # --- the tree ------------------------------------------------------------------------------
@@ -232,19 +235,22 @@ class Tree:
             ]
         if not any(self._needs(line, q, place) for place, q in places):
             return ZERO
-        counted = sum(self.counted(line, q, place, receiver) for place, q in places)
-        return Decimal(counted) + line.spare
+        counted = sum((self.counted(line, q, place, receiver) for place, q in places), ZERO)
+        return counted + line.spare
 
-    def counted(self, line: ReqLine, quantity, place: ReqNode, receiver: ReqNode) -> int:
+    def counted(self, line: ReqLine, quantity, place: ReqNode, receiver: ReqNode) -> Decimal:
         """The rounded-up count of ``line`` at one place, without the spare."""
-        return ceil(Fraction(self._units(line, quantity, place, receiver)) / line.per_n)
+        units = self._units(line, quantity, place, receiver)
+        if line.unit == ReqLine.Unit.PIECES:
+            return Decimal(ceil(Fraction(units) / line.per_n))
+        return (units / line.per_n).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
 
     def singles(self, line: ReqLine, node: ReqNode) -> list[ReqDifference]:
         """The differences of single competition areas of ``node`` (the 2nd of 4)."""
         if line.basis != _B.AREA or not node.is_area:
             return []
-        keys = ((line.pk, node.pk, number) for number in range(1, node.count + 1))
-        return [self.differences[key] for key in keys if key in self.differences]
+        stored = self.single_differences.get((line.pk, node.pk), ())
+        return [single for single in stored if single.field_no <= node.count]
 
     def total(self, line: ReqLine) -> Decimal:
         return sum((self.total_at(line, node) for node in self.receivers(line)), ZERO)
@@ -305,7 +311,7 @@ class Tree:
         else:  # the same area used another way: what it adds to the area's total
             set_by = node if own else None  # a number from above does not hold here
             quantity = self.variant_quantity(line, node)
-            total = Decimal(self.counted(line, quantity, node, receiver))
+            total = self.counted(line, quantity, node, receiver)
         return Received(
             line=line,
             owner=self.owner(line),
@@ -379,6 +385,10 @@ def load(tournament) -> Tree:
         ReqLine.objects.filter(node__tournament=tournament).select_related("item__type")
     )
     tree.lines_by_pk = {line.pk: line for line in tree.lines}
-    for difference in ReqDifference.objects.filter(node__tournament=tournament):
+    stored = ReqDifference.objects.filter(node__tournament=tournament).order_by("field_no")
+    for difference in stored:
         tree.differences[(difference.line_id, difference.node_id, difference.field_no)] = difference
+        if difference.field_no:
+            key = (difference.line_id, difference.node_id)
+            tree.single_differences.setdefault(key, []).append(difference)
     return tree

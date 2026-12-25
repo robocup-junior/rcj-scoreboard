@@ -4,7 +4,7 @@ who edits which part, and keep the item list.
 
 from django.contrib import messages
 from django.db.models import Count
-from django.http import HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
@@ -144,6 +144,8 @@ class _ItemFormMixin(FormPageMixin, UniqueRaceMixin, TournamentLockedPostMixin, 
         return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
 
     def get_form_kwargs(self):
+        if not listfile.has_list(self.tournament):  # the set-up page offers no item without one
+            raise Http404
         return {**super().get_form_kwargs(), "owner": self.tournament}
 
     def get_success_url(self):

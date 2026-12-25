@@ -97,6 +97,14 @@ def test_an_area_used_another_way_gets_no_parts_or_numbers_from_above(venue):
     assert next(r for r in received if r.line == chair).set_by is None
 
 
+def test_metres_are_not_rounded_up_to_whole_ones(venue):
+    table = venue.line(ROOT, "Table")
+    table.unit, table.quantity, table.per_n = ReqLine.Unit.METRES, Decimal("4.5"), 2
+    table.save()
+
+    assert venue.reload().total(table) == Decimal("2.25") + table.spare
+
+
 def test_the_nearest_difference_wins(venue):
     socket = venue.line(ROOT, "Socket")
     venue.differ("Junior", socket, None)

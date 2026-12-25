@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 
@@ -22,6 +22,7 @@ from core.locreq.text import counting
 
 _USER = settings.AUTH_USER_MODEL
 _QUANTITY = {"max_digits": 10, "decimal_places": 2}
+MAX_COUNT = 999  # of one competition area; far above any venue, and it bounds what a page counts
 _METRES = {"max_digits": 7, "decimal_places": 2, "null": True, "blank": True}
 
 
@@ -60,10 +61,15 @@ class ReqNode(models.Model):
     )
     position = models.PositiveIntegerField(default=0)
     count = models.PositiveIntegerField(
-        default=1, validators=[MinValueValidator(1)], help_text="How many of it are built."
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_COUNT)],
+        help_text="How many of it are built.",
     )
     count_min = models.PositiveIntegerField(
-        null=True, blank=True, help_text="The fewest the league can run with."
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(MAX_COUNT)],
+        help_text="The fewest the league can run with.",
     )
     length_m = models.DecimalField(help_text="Length of one, in metres.", **_METRES)
     width_m = models.DecimalField(help_text="Width of one, in metres.", **_METRES)

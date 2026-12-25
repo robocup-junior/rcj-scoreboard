@@ -88,6 +88,11 @@ BROKEN = {
         "Arena",
         "a number is too large.",
     ),
+    "more areas than any venue holds": (
+        lambda data: _arena(data).update(count=1000),
+        "Arena",
+        "Ensure this value is less than or equal to 999.",
+    ),
     "teams on a competition area": (
         lambda data: _arena(data).update(teams=[{"label": "Entry", "teams_expected": 4}]),
         "Line",
@@ -204,6 +209,12 @@ def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
 
     top = ReqNode.objects.get(tournament=tournament)
     assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
+
+
+def test_an_item_type_waits_for_a_list(tournament, host_client):
+    url = reverse("tournament:locreq_type_add", kwargs={"slug": tournament.slug})
+
+    assert host_client.post(url, {"name": "Power"}).status_code == 404
 
 
 def test_the_database_deletes_a_list_with_its_tournament_for_the_previous_release(tournament, user):
