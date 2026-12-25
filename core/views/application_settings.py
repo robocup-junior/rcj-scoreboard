@@ -56,6 +56,12 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
             return response
         return redirect(safe_next_url(request) or self.url(self.done))
 
+    def _conflict(self, request, form):
+        """The page for a ``form`` somebody else saved meanwhile."""
+        latest_url = safe_next_url(request) or self.url(self.done)
+        context = {"form": form, "latest_url": latest_url}
+        return render(request, "crud/conflict.html", context, status=409)
+
 
 class ApplicationRulesView(_SettingsWrite):
     """The volunteer application rules: approval mode, hold, dates and the draft reminder."""
@@ -75,12 +81,7 @@ class ApplicationRulesView(_SettingsWrite):
                     "You can turn it on again under Peer approval.",
                 )
         elif form.stale:
-            return render(
-                request,
-                "crud/conflict.html",
-                {"form": form, "latest_url": safe_next_url(request) or self.url(self.done)},
-                status=409,
-            )
+            return self._conflict(request, form)
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))
@@ -115,6 +116,8 @@ class ApplicationNoticeView(_SettingsWrite):
 
     def _apply(self, request, tournament):
         form = NoticeForm(request.POST, tournament=tournament)
+        if form.stale:
+            return self._conflict(request, form)
         if not form.is_valid():
             messages.error(request, NOTICE_TOO_LONG)
         elif not form.save(by=request.user):

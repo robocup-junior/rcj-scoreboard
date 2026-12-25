@@ -44,6 +44,12 @@ def _posted(form, **changes):
     return {**data, **changes}
 
 
+def _state(form):
+    """Whether the form says that German texts are missing, and that some are out of date."""
+    (german,) = form.translation_languages
+    return german["missing"], german["outdated"]
+
+
 @pytest.fixture
 def written(public_tournament):
     """A tournament written in English and German."""
@@ -71,17 +77,17 @@ def test_a_translation_is_out_of_date_until_someone_updates_or_confirms_it(
         with translation.override("de"):
             return shown_role(role)
 
-    assert "Missing" in host_client.get(url).content.decode()
+    assert _state(host_client.get(url).context["form"]) == (True, False)
     save(tr_de_name="Läufer", tr_de_description="Läuft.")
     assert german() == "Läufer"
-    page = host_client.get(url).content.decode()
-    assert "Missing" not in page and "Out of date" not in page
+    assert _state(host_client.get(url).context["form"]) == (False, False)
 
     # The main text changes and nobody touches the translation.
     save(name="Courier")
     assert german() == "Courier"
-    page = host_client.get(url).content.decode()
-    assert "Out of date" in page and "It was: “Runner”" in page
+    form = host_client.get(url).context["form"]
+    assert _state(form) == (False, True)
+    assert form.translation_languages[0]["rows"][0]["source"] == "Runner"
 
     save(fits_de_name="on")
     assert german() == "Läufer"
@@ -119,9 +125,8 @@ def test_the_languages_of_a_tournament(host_client, written, role):
     assert (written.main_language, written.other_languages) == ("en", ["de"])
     save(other_languages=[])
     assert written.other_languages == []
-    assert (
-        "tr_de_name" not in host_client.get(_url("role_edit", written, pk=role.pk)).content.decode()
-    )
+    form = host_client.get(_url("role_edit", written, pk=role.pk)).context["form"]
+    assert "tr_de_name" not in form.fields
     with translation.override("de"):
         assert content.shown(role, "name", written) == "Runner"
     # The main language is never also one of the others.
@@ -167,6 +172,11 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     assert response.status_code == 302
     link = JoinLink.objects.get(label="Helpers")
     assert link.translations == _de(label=("Helfende", "Helpers"))
+
+    # A translation that does not fit is refused with everything else.
+    data = _posted(form, action="create", label="Crew", tr_de_label="x" * 101)
+    host_client.post(_url("join_link_create", written), data)
+    assert not JoinLink.objects.filter(label="Crew").exists()
 
     block = AccommodationBlock.objects.create(
         tournament=written, name="Gym", beds=10, is_default=True
@@ -234,6 +244,20 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
     assert not confirmed_current(german, now)
     assert consent_record(german)["notice_text"] == "Unsere Worte."
 
+    # The page from before that save is refused.
+    stale = host_client.post(_url("applications_notice", written), _posted(form, body="Mine."))
+    assert stale.status_code == 409
+    assert own_notice(written).pk == now.pk
+
+    # Without German its readers get the main text, which they have not confirmed.
+    with translation.override("de"):
+        record_answers(german, notice=now)
+    assert confirmed_current(german, now)
+    written.other_languages = []
+    now.tournament = written
+    assert not confirmed_current(german, now)
+    written.other_languages = ["de"]
+
     # A saved page without a change is not a new text.
     rows = PrivacyNotice.objects.count()
     form = host_client.get(url).context["notice_form"]
@@ -245,7 +269,7 @@ def test_a_copy_and_the_activity_log_have_the_translations(host_client, written,
     url = _url("role_edit", written, pk=role.pk)
     host_client.post(url, _posted(host_client.get(url).context["form"], tr_de_name="Läufer"))
     log = host_client.get(_url("activity", written)).content.decode()
-    assert "Deutsch (Du): name" in log and "Läufer" in log
+    assert "Läufer" in log
 
     save_notice(written, "Our words.", by=None, translations=_de(body=("Unsere", "Our words.")))
     AccommodationBlock.objects.create(

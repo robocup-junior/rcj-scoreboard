@@ -197,15 +197,14 @@ def notice_token(notice, language: str = "") -> str:
 
 
 def confirmed_current(person, notice) -> bool:
-    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: that row, or
-    another with the same words in the language they read it in (a text saved again, or the
-    site's shown again)."""
+    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: its words are
+    the ones they read, in the language they read them in. Where the tournament no longer writes
+    in that language they get the main text, which they have not read."""
     if notice is None or person.privacy_notice_id is None:
         return False
-    language = person.privacy_notice_language
-    return person.privacy_notice_id == notice.pk or (
-        words(person.privacy_notice, language) == words(notice, language)
-    )
+    read = person.privacy_notice_language
+    offered = read and notice.tournament_id and read in content.other_languages(notice.tournament)
+    return words(person.privacy_notice, read) == words(notice, read if offered else "")
 
 
 def earlier_answers(user, tournament) -> dict:

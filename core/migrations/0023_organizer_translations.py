@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0023_language_codes'),
+        ('core', '0022_user_language'),
     ]
 
     operations = [
