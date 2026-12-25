@@ -28,6 +28,8 @@ class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
     its new one and ``removed`` holds the old levels removed (Remove ticked or name emptied)."""
 
     translated_fields = ("name",)
+    # The fields of the levels' translations are numbered, so the levels must be the page's.
+    token_extra_fields = (*TranslationsMixin.token_extra_fields, "levels")
 
     class Meta:
         model = Qualification
