@@ -203,16 +203,15 @@ def soccer_referee_items(tournament) -> list[Item]:
                 continue
             if referee.person.user_id is None and not referee.person.email:
                 continue
-            home = _referee_side(match, "home")
-            away = _referee_side(match, "away")
+            home, away = _referee_side(match, "home"), _referee_side(match, "away")
             items.append(
                 Item(
                     key=f"soccer.assign:{match.pk}:{referee_id}",
                     scope=("referee", referee_id),
                     title=format_lazy(
                         _("Refereeing {home} vs {away}"),
-                        home=_shown_side(home),
-                        away=_shown_side(away),
+                        home=home if match.home_team else _shown_side(home),
+                        away=away if match.away_team else _shown_side(away),
                     ),
                     start=match.scheduled_start,
                     fp={
@@ -247,7 +246,8 @@ def _referee_side(match, side: str) -> str:
 
 
 def _side_name(side: str) -> str:
-    """``_referee_side`` in the reader's language; the fingerprint keeps the English."""
+    """A ``_referee_side`` without a team, in the reader's language; the fingerprint keeps the
+    English."""
     from soccer.fixtures.labels import humanize_placeholder
 
     if side == "Opponent to be decided":  # not translated
