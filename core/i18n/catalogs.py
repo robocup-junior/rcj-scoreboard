@@ -189,8 +189,13 @@ def _new_file(language) -> polib.POFile:
     return catalog
 
 
-def _plural_count(catalog) -> int:
+def plural_count(catalog) -> int:
     return int(re.search(r"nplurals\s*=\s*(\d+)", catalog.metadata["Plural-Forms"])[1])
+
+
+def english_of(entry) -> list[str]:
+    """The English text: one, or the singular and the plural."""
+    return [entry.msgid, *filter(None, [entry.msgid_plural])]
 
 
 def is_translated(entry) -> bool:
@@ -218,7 +223,7 @@ def review_state(entry) -> str:
     did), ``agent`` (nobody reviewed it yet) or ``reviewed``."""
     if is_same(entry):
         return "same"
-    if not any(forms_of(entry)):
+    if not is_translated(entry):
         return "missing"
     if entry.fuzzy:
         return "changed"
@@ -230,7 +235,7 @@ def merge(catalog, messages):
     translation as a proposal: marked fuzzy with the earlier English, not shown until updated."""
     old = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
     gone = {key: e for key, e in old.items() if key not in messages and is_translated(e)}
-    plurals = _plural_count(catalog)
+    plurals = plural_count(catalog)
     merged = polib.POFile(wrapwidth=98)
     merged.metadata = catalog.metadata
     for key, source in messages.items():
@@ -368,8 +373,9 @@ def check(messages=None):
 
 def apply(reviewed):
     """Take over translations a person reviewed:
-    ``{language: [{domain, context, english, was, forms}]}``, ``was`` being the translation they
-    were shown. Returns how many were taken and one line for each that was refused."""
+    ``{language: [{domain, context, english, was, state, forms}]}``, ``was`` and ``state`` being
+    the translation they were shown and its ``review_state``. Returns how many were taken and one
+    line for each that was refused."""
     taken, refused = 0, []
     for language, texts in reviewed.items():
         if language not in languages():
@@ -399,10 +405,9 @@ def apply(reviewed):
 def _review(entry, text):
     """Put a reviewed text into its ``entry``, or say why not and leave it as it was."""
     forms = text["forms"]
-    if entry is None or [entry.msgid, *filter(None, [entry.msgid_plural])] != text["english"]:
+    if entry is None or english_of(entry) != text["english"]:
         return "the English changed since"
-    # A file from an older page names neither, so nothing shows what its reviewer read.
-    read = text.get("was"), text.get("state")
+    read = text["was"], text["state"]
     if (forms_of(entry), review_state(entry)) not in (read, (forms, "reviewed")):
         return "the translation changed since"
     if len(forms) != max(1, len(entry.msgstr_plural)) or not all(form.strip() for form in forms):
