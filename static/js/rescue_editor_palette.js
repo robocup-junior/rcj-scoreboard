@@ -56,7 +56,8 @@
     const where = { wall: gettext("on a tile edge"), corner: gettext("in a corner"), icon: gettext("on a tile"), fill: gettext("paints a tile") };
     // The two groups this site makes up; the others are named in the map.
     const BUILT_IN = "Built in"; // not translated: the name in the map
-    const ownGroups = { [BUILT_IN]: gettext("Built in"), Other: gettext("Other") };
+    const OTHER = "Other"; // not translated: the name in the map
+    const ownGroups = { [BUILT_IN]: gettext("Built in"), [OTHER]: gettext("Other") };
 
     function chip(type, n) {
       const b = el("button", { type: "button", class: "btn med-chip", "data-arm": type.id, "aria-pressed": String(ed.armed === type.id) });
@@ -80,7 +81,7 @@
       const have = new Set(ed.doc.types.map((t) => t.id));
       const all = ed.doc.types.concat((ed.env.library || []).flatMap((g) => g.types).filter((t) => !have.has(t.id)));
       all.forEach((t) => {
-        const g = t.group || (t.id === D.FLOOR_CHANGE ? BUILT_IN : "Other"); // not translated
+        const g = t.group || (t.id === D.FLOOR_CHANGE ? BUILT_IN : OTHER);
         (out.get(g) || out.set(g, []).get(g)).push(t);
       });
       return Array.from(out.entries());

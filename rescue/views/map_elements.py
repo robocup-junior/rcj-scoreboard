@@ -141,7 +141,8 @@ def _grouped(groups: list[dict], league: str) -> dict:
 
 
 #: The groups this site names itself; every other group name is text of the type's author.
-_OWN_GROUPS = (gettext_noop("Built in"), gettext_noop("Other"))
+_BUILT_IN = gettext_noop("Built in")
+_OTHER = gettext_noop("Other")
 
 
 def palette_groups(document: dict, library: dict) -> list[str]:
@@ -153,7 +154,7 @@ def palette_groups(document: dict, library: dict) -> list[str]:
     have = {t["id"] for t in document["types"]}
     library_types = (t for g in library["library"] for t in g["types"] if t["id"] not in have)
     names = (
-        t.get("group") or ("Built in" if t["id"] == FLOOR_CHANGE else "Other")
+        t.get("group") or (_BUILT_IN if t["id"] == FLOOR_CHANGE else _OTHER)
         for t in (*document["types"], *library_types)
     )
     return list(dict.fromkeys(names))
@@ -162,7 +163,7 @@ def palette_groups(document: dict, library: dict) -> list[str]:
 def _group_picker(document: dict, library: dict) -> dict:
     """The context of the palette's group pick list: its choices and, ticked by default, all of them."""
     names = palette_groups(document, library)
-    choices = [(name, _(name) if name in _OWN_GROUPS else name) for name in names]
+    choices = [(name, _(name) if name in (_BUILT_IN, _OTHER) else name) for name in names]
     return {"palette_group_choices": choices, "palette_groups": names}
 
 
