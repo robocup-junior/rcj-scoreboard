@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from core.concurrency import ModelForm
+from core.concurrency import FORM_STALE, ModelForm
 from core.forms.referee_card import CARD_FIELDS
 from core.forms.translations import TranslationsMixin
 from core.forms.travel import TRAVEL_TIMES
@@ -105,6 +105,9 @@ def apply_texts(form, tournament) -> None:
     cards' titles), ``introduction`` and ``text_cards`` (every text organizers can change). Call
     once the form's fields are final."""
     own = {row.key: content.shown(row, "text", tournament) for row in tournament.form_texts.all()}
+    if form.offer_only:
+        # The help text there says that they join either way, which the own text can't know.
+        own.pop("leagues.help", None)
 
     def row(key, kind, built_in):
         return Row(key, kind, built_in, own.get(key, built_in), key in own)
@@ -143,8 +146,9 @@ def _apply_field(field, name, row) -> list[Row]:
 
 
 class FormTextForm(TranslationsMixin, ModelForm):
-    """One text and its translations. The built-in wording again: ``FormTextView`` deletes the
-    row."""
+    """One text and its translations. ``built_in`` has the app's own translations of the text by
+    language: each starts in its language's box, so that changing the main text alone leaves the
+    others as they are."""
 
     # A text someone else changed first exists by now, and this page posts no token for it.
     token_required = True
@@ -154,17 +158,41 @@ class FormTextForm(TranslationsMixin, ModelForm):
         model = FormText
         fields = ("text",)
 
-    def __init__(self, *args, kind, **kwargs):
+    def __init__(self, *args, kind, built_in, **kwargs):
         super().__init__(*args, **kwargs)
-        field = self.fields["text"]
+        self._built_in = built_in
         if kind in SHORT:
-            field.max_length = SHORT[kind]
-            field.widget = forms.TextInput(attrs={"class": "form-control"})
+            widget = forms.TextInput(attrs={"class": "form-control"})
         else:
-            field.max_length = FORM_TEXT_MAX
-            field.widget = forms.Textarea(
-                attrs={"class": "form-control", "rows": 8 if kind == INTRODUCTION else 3}
-            )
-        field.validators = [forms.fields.validators.MaxLengthValidator(field.max_length)]
-        field.widget.attrs["maxlength"] = field.max_length
+            rows = 8 if kind == INTRODUCTION else 3
+            widget = forms.Textarea(attrs={"class": "form-control", "rows": rows})
+        self.fields["text"] = FormText._meta.get_field("text").formfield(
+            max_length=SHORT.get(kind, FORM_TEXT_MAX), widget=widget
+        )
         self.add_translations(self.instance.tournament)
+        for language in self._languages:
+            box = self.fields[f"tr_{language}_text"]
+            box.initial = box.initial or built_in.get(language, "")
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.instance.pk is None and self.data.get(self.token_field):
+            # Someone went back to the built-in text since this page was opened.
+            raise forms.ValidationError(FORM_STALE, code="stale")
+        return cleaned
+
+    def merged_translations(self, obj=None):
+        merged = super().merged_translations(obj)
+        for language, text in self._built_in.items():
+            stored = merged.get(language, {}).get("text")
+            if stored and content.same_text(stored["text"], text):
+                # The app's own translation fits whatever the main text says now.
+                stored["source"] = self.instance.text
+        return merged
+
+    def only_built_in(self) -> bool:
+        """Whether no translation differs from the app's own one."""
+        return all(
+            content.same_text(texts["text"]["text"], self._built_in.get(language, ""))
+            for language, texts in self.merged_translations().items()
+        )

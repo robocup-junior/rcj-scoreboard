@@ -115,10 +115,19 @@ class FormTextView(_SettingsWrite):
     @cached_property
     def row(self) -> Row:
         """The text as the form has it, in the tournament's main language."""
+        return self._row_in(content.main_language(self.tournament))
+
+    def _built_in_translations(self) -> dict[str, str]:
+        """The app's own text in each other language of the tournament it is translated into."""
+        languages = content.other_languages(self.tournament)
+        texts = {language: self._row_in(language).built_in for language in languages}
+        return {code: text for code, text in texts.items() if text != self.row.built_in}
+
+    def _row_in(self, language) -> Row:
         key = self.kwargs["key"]
         if key == INTRODUCTION:
             return Row(key, INTRODUCTION, "", "", False)
-        with translation.override(content.main_language(self.tournament)):
+        with translation.override(language):
             for card in _new_form(self.tournament).text_cards:
                 for row in card.rows:
                     if row.key == key:
@@ -128,7 +137,12 @@ class FormTextView(_SettingsWrite):
     def _form(self, tournament, data=None) -> FormTextForm:
         stored = tournament.form_texts.filter(key=self.row.key).first()
         blank = FormText(tournament=tournament, key=self.row.key, text=self.row.built_in)
-        return FormTextForm(data, instance=stored or blank, kind=self.row.kind)
+        return FormTextForm(
+            data,
+            instance=stored or blank,
+            kind=self.row.kind,
+            built_in=self._built_in_translations(),
+        )
 
     def _page(self, form, status=200):
         return render(
@@ -153,9 +167,10 @@ class FormTextView(_SettingsWrite):
 
     def _apply(self, request, tournament):
         form = self._form(tournament, request.POST)
-        if "reset" in request.POST:
-            if form.instance.pk is not None:
-                form.instance.delete()
+        # Not ``form.instance``: checking the form puts the posted text into it.
+        stored = tournament.form_texts.filter(key=self.row.key)
+        if "reset" in request.POST and (form.instance.pk is None or not form.stale):
+            stored.delete()
             messages.success(
                 request,
                 "The form shows the built-in text again."
@@ -163,12 +178,9 @@ class FormTextView(_SettingsWrite):
                 else "Removed the introduction.",
             )
         elif form.is_valid():
-            text = form.instance
-            if (
-                content.same_text(text.text, self.row.built_in) and not form.merged_translations()
-            ):  # the built-in wording needs no row
-                if text.pk is not None:
-                    text.delete()
+            own_text = not content.same_text(form.instance.text, self.row.built_in)
+            if not own_text and form.only_built_in():  # the built-in wording needs no row
+                stored.delete()
             else:
                 form.save()
             messages.success(request, "Saved the text.")

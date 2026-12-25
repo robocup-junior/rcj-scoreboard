@@ -6,9 +6,12 @@ import re
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils.translation import trans_real
 
+from core.forms.join import VolunteerForm
 from core.models import FormText
-from core.tests.factories import RoleFactory
+from core.people.join_links import ensure_default_join_links
+from core.tests.factories import LeagueFactory, RoleFactory, UserFactory
 from core.tests.volunteer_form_helpers import clear_cache, volunteer, volunteer_url  # noqa: F401
 from tests.helpers import make_caller, shown_form_settings
 
@@ -90,8 +93,7 @@ def test_an_introduction_is_shown_to_someone_new_in_their_language(
     german = organizer.get(_url("applications_form_preview", tour) + "?language=de")
     assert "Willkommen" in german.content.decode()
 
-    url = _url("applications_form_text", tour, key="introduction")
-    organizer.post(url, {"reset": "1"})
+    _save_text(organizer, tour, "introduction", reset="1")
     assert not tour.form_texts.exists()
     assert "Welcome" not in client.get(volunteer_url(tour)).content.decode()
 
@@ -111,6 +113,40 @@ def test_the_built_in_text_is_not_stored_and_an_unknown_text_is_not_found(organi
     assert organizer.post(unknown, {"text": "x"}).status_code == 404
 
 
+def test_changing_only_the_main_text_keeps_the_built_in_translation(organizer, tour, monkeypatch):
+    german = trans_real.translation("de")._catalog._catalogs[0]
+    monkeypatch.setitem(german, "About you", "Über dich")
+
+    def german_preview():
+        url = _url("applications_form_preview", tour) + "?language=de"
+        return organizer.get(url).content.decode()
+
+    _save_text(organizer, tour, "card.about_you")
+    assert not tour.form_texts.exists()
+    for text in ("Who you are", "Who are you?"):  # a second change keeps it too
+        _save_text(organizer, tour, "card.about_you", text=text)
+        assert tour.form_texts.get().text == text
+        assert "Über dich" in german_preview()
+    _save_text(organizer, tour, "card.about_you", tr_de_text="")
+    assert "Who are you?" in german_preview()
+
+
+def test_a_text_the_database_cannot_store_is_refused(organizer, tour):
+    refused = _save_text(organizer, tour, "introduction", text="Wel\x00come")
+    assert refused.status_code == 400
+    assert "text" in refused.context["form"].errors
+
+
+def test_an_own_help_text_leaves_what_a_link_says_about_offering_to_referee(tour):
+    LeagueFactory(tournament=tour, league_type="soccer", abbrev="SO")
+    links = ensure_default_join_links(tour, UserFactory())
+    link = next(link for link in links if link.enlists_referee)
+    FormText.objects.create(tournament=tour, key="leagues.help", text="Our own words")
+    form = VolunteerForm(tournament=tour, join_link=link)
+    assert form.offer_only
+    assert "you join as a volunteer now either way" in form.fields["leagues"].help_text
+
+
 def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organizer, tour):
     _save_text(organizer, tour, "introduction", text="First")
     url = _url("applications_form_text", tour, key="introduction")
@@ -118,7 +154,16 @@ def test_two_organizers_editing_the_same_text_do_not_overwrite_each_other(organi
     _save_text(organizer, tour, "introduction", text="Second")
     refused = organizer.post(url, {"text": "Third", "token": stale})
     assert refused.status_code == 409
+    assert f'href="{url}" target="_blank" rel="noopener" data-stale-reload' in (
+        refused.content.decode()
+    )
+    assert organizer.post(url, {"text": "Third", "token": stale, "reset": "1"}).status_code == 409
     assert tour.form_texts.get().text == "Second"
+
+    seen = organizer.get(url).context["form"]["token"].value()
+    _save_text(organizer, tour, "introduction", reset="1")
+    assert organizer.post(url, {"text": "Third", "token": seen}).status_code == 409
+    assert not tour.form_texts.exists()
 
 
 def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
