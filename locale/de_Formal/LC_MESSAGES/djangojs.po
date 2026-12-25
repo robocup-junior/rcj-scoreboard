@@ -1,0 +1,2169 @@
+#
+msgid ""
+msgstr ""
+"Language: de-formal\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# same-as-parent
+#: static/js/autosave.js static/js/portal_submit.js static/js/portal_upload.js
+msgid "The tournament is archived."
+msgstr ""
+
+# same-as-parent
+#: static/js/autosave.js static/js/portal_form.js
+msgid "This document is closed."
+msgstr ""
+
+# same-as-parent
+#: static/js/autosave.js
+msgid "Could not save this answer."
+msgstr ""
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "The calendar could not be loaded. Reload the page to try again."
+msgstr ""
+"Der Kalender konnte nicht geladen werden. Laden Sie die Seite neu, um es noch einmal zu "
+"versuchen."
+
+# same-as-parent
+#: static/js/calendar_app.js
+msgid "Nothing is published yet."
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(start)s to %(end)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(name)s (cancelled)"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "a team"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "Whole tournament"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "%(n)s team"
+msgid_plural "%(n)s teams"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "TEAM"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "GROUP %(n)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_core.js
+msgid "ALL"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "No location"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js static/js/calendar_grid.js
+msgid "Cancelled"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Run"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Match"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "%(n)s scheduled item"
+msgid_plural "%(n)s scheduled items"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "No scheduled items match this selection."
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Days"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Fields and rooms"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Leagues"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Calendar"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Time"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Date"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "Location"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgid "League"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_export.js
+msgctxt "calendar"
+msgid "Item"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Calendar items"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Location to be confirmed"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "For everyone"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "For %(audience)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
+msgid "Result: %(result)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js static/js/rcj.js
+msgctxt "button"
+msgid "Close"
+msgstr ""
+
+# same-as-parent
+#: static/js/card_notice.js
+msgid "Go to them"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Copy unavailable"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Couldn't copy"
+msgstr ""
+
+# same-as-parent
+#: static/js/copy_link.js
+msgid "Copied"
+msgstr ""
+
+# agent-translated
+#: static/js/deadline_local.js
+msgid "%(time)s your time"
+msgstr "%(time)s in Ihrer Zeit"
+
+# agent-translated
+#: static/js/deadline_local.js
+msgid "In your time zone (%(zone)s): %(time)s."
+msgstr "In Ihrer Zeitzone (%(zone)s): %(time)s."
+
+# same-as-parent
+#: static/js/form_checks.js
+msgid "Check this."
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Sun"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Mon"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Tue"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Wed"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Thu"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Fri"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated weekday"
+msgid "Sat"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jan"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Feb"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Mar"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Apr"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "May"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jun"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Jul"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Aug"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Sep"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Oct"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Nov"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "abbreviated month"
+msgid "Dec"
+msgstr ""
+
+# same-as-parent
+#: static/js/local_time.js
+msgctxt "date format"
+msgid "%(weekday)s %(day)s %(month)s %(time)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/nav.js
+msgid "Close navigation menu"
+msgstr ""
+
+# same-as-parent
+#: static/js/nav.js
+msgid "Open navigation menu"
+msgstr ""
+
+# agent-translated
+#: static/js/nav.js
+msgid "Switch the language? What you entered on this page and did not save is lost."
+msgstr ""
+"Sprache wechseln? Was Sie auf dieser Seite eingegeben und nicht gespeichert haben, geht "
+"verloren."
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "%(count)s night: %(stays)s."
+msgid_plural "%(count)s nights: %(stays)s."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "%(list)s and %(last)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "no bed"
+msgstr ""
+
+# same-as-parent
+#: static/js/nights_picker.js
+msgid "No night ticked."
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "after a number"
+msgid "selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "search field"
+msgid "Search"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Search this list"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Select all"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgctxt "empties a selection"
+msgid "Clear"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(ticked)s of %(total)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "via %(heading)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(count)s hidden by the search"
+msgid_plural "%(count)s hidden by the search"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "Every row of %(heading)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/picklist.js
+msgid "%(count)s selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "%(n)s selected"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "(empty)"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Changed by someone else. Your save at %(time)s replaced their answer (%(answer)s)."
+msgstr ""
+"Von jemand anderem geändert. Beim Speichern um %(time)s haben Sie die Antwort der anderen Person"
+" ersetzt (%(answer)s)."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Use theirs"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Keep mine"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js static/js/rcj.js
+msgid "Saving…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Unsaved changes…"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved. Check your connection; trying again shortly."
+msgstr "Nicht gespeichert. Prüfen Sie Ihre Verbindung; gleich folgt ein neuer Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: sign in again. Trying again shortly."
+msgstr "Nicht gespeichert: Melden Sie sich neu an. Gleich folgt ein neuer Versuch."
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Not saved: fix the answer marked below."
+msgstr "Nicht gespeichert: Korrigieren Sie die unten markierte Antwort."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Saved %(time)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Changes are saved as you go."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_form.js
+msgid "Your unsaved text stays on screen so you can copy it."
+msgstr "Ihr nicht gespeicherter Text bleibt stehen, damit Sie ihn kopieren können."
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Answers that were not saved"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Picked %(n)s of %(max)s."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_form.js
+msgid "Could not keep the autosave delay."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Share this hand-in with the other teams of the tournament"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "%(n)s minute left."
+msgid_plural "%(n)s minutes left."
+msgstr[0] ""
+msgstr[1] ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "After the deadline you can still submit, marked late, with a %(penalty)s penalty."
+msgstr ""
+"Nach der Frist können Sie noch abgeben. Die Abgabe wird als verspätet markiert, mit %(penalty)s "
+"Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "After the deadline you can still submit, marked late."
+msgstr "Nach der Frist können Sie noch abgeben. Die Abgabe wird als verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Only submitted answers count: press Submit before %(deadline)s."
+msgstr "Nur abgegebene Antworten zählen: Klicken Sie vor %(deadline)s auf „Abgeben“."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Your submitted version counts; changes after the deadline are not kept."
+msgstr "Ihre abgegebene Fassung zählt; Änderungen nach der Frist werden nicht übernommen."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can change it and submit again at any time."
+msgstr "Sie können sie jederzeit ändern und noch einmal abgeben."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline passed on %(deadline)s."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "You can still change it until %(deadline)s."
+msgstr "Sie können sie noch bis %(deadline)s ändern."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late, with a "
+"%(penalty)s penalty."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet "
+"markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet "
+"markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late,"
+" with a %(penalty)s penalty."
+msgstr ""
+"Sie können sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch angenommen und als "
+"verspätet markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late."
+msgstr ""
+"Sie können sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch angenommen und als "
+"verspätet markiert."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Required answers are missing"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "%(n)s required question has no answer yet. Answer it, then submit."
+msgid_plural "%(n)s required questions have no answer yet. Answer them, then submit."
+msgstr[0] "%(n)s Pflichtfrage hat noch keine Antwort. Beantworten Sie sie und geben Sie dann ab."
+msgstr[1] ""
+"%(n)s Pflichtfragen haben noch keine Antwort. Beantworten Sie sie und geben Sie dann ab."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Keep editing"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes to %(name)s?"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit %(name)s?"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Reviewers see this version once you submit."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Your session ended, so nothing was changed. Sign in again, then try again; your answers on this "
+"page are kept."
+msgstr ""
+"Ihre Sitzung ist abgelaufen, deshalb wurde nichts geändert. Melden Sie sich neu an und versuchen"
+" Sie es noch einmal; Ihre Antworten auf dieser Seite bleiben erhalten."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s · changes not submitted"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted %(when)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submit changes…"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Submitted ✓"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline has passed. This document is now read-only."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "The deadline has passed."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed. You can still submit, marked late, with a %(penalty)s penalty."
+msgstr ""
+"Die Frist ist abgelaufen. Sie können noch abgeben; die Abgabe wird als verspätet markiert, mit "
+"%(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline has passed. You can still submit, marked late."
+msgstr ""
+"Die Frist ist abgelaufen. Sie können noch abgeben; die Abgabe wird als verspätet markiert."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Not changed: sign in again."
+msgstr "Nicht geändert: Melden Sie sich neu an."
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Could not change sharing."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Could not change sharing: no connection."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_submit.js
+msgid "Not submitted"
+msgstr ""
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "A file or image is still uploading. Wait until it finishes, then submit."
+msgstr ""
+"Eine Datei oder ein Bild wird noch hochgeladen. Warten Sie, bis das fertig ist, und geben Sie "
+"dann ab."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid ""
+"Some answers are not saved yet. Check your connection and the answers marked below, then try "
+"again."
+msgstr ""
+"Einige Antworten sind noch nicht gespeichert. Prüfen Sie Ihre Verbindung und die unten "
+"markierten Antworten und versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not check your answers. Try again."
+msgstr "Ihre Antworten konnten nicht geprüft werden. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Could not submit. Try again."
+msgstr "Die Abgabe hat nicht geklappt. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "Something went wrong. Your answers are kept; try again."
+msgstr "Etwas ist schiefgegangen. Ihre Antworten bleiben erhalten; versuchen Sie es noch einmal."
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s bytes"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s KB"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "%(n)s MB"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Open %(name)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Replace"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js static/js/rescue_editor_newtype.js
+msgid "Remove"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "Remove %(name)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "This file type is not accepted. Choose a %(types)s file."
+msgstr ""
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "This file is too large (%(size)s). The limit is %(limit)s."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then upload the file again."
+msgstr ""
+"Ihre Sitzung ist abgelaufen. Melden Sie sich neu an und laden Sie die Datei noch einmal hoch."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Try again."
+msgstr "Das Hochladen hat nicht geklappt. Versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The upload failed. Check your connection and try again."
+msgstr ""
+"Das Hochladen hat nicht geklappt. Prüfen Sie Ihre Verbindung und versuchen Sie es noch einmal."
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "Your session ended. Sign in again, then remove the file again."
+msgstr ""
+"Ihre Sitzung ist abgelaufen. Melden Sie sich neu an und entfernen Sie die Datei noch einmal."
+
+# same-as-parent
+#: static/js/portal_upload.js
+msgid "The file could not be removed."
+msgstr ""
+
+# agent-translated
+#: static/js/portal_upload.js
+msgid "The file could not be removed. Check your connection and try again."
+msgstr ""
+"Die Datei konnte nicht entfernt werden. Prüfen Sie Ihre Verbindung und versuchen Sie es noch "
+"einmal."
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "choice %(rank)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "%(name)s: choice %(rank)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/ranked_picker.js
+msgid "%(name)s: removed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "The server answered %(status)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rcj.js
+msgid "Could not reach the server. Nothing was changed; try again."
+msgstr "Der Server ist nicht erreichbar. Nichts wurde geändert. Versuchen Sie es noch einmal."
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "This tournament has been archived, so nothing can be changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Nothing was changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Changed meanwhile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "dialog title"
+msgid "Archived"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "That did not work"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "OK"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "That kept asking for confirmation. Nothing was changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Save"
+msgstr ""
+
+# agent-translated
+#: static/js/rcj.js
+msgid "The saved page could not be displayed. Reload to see it."
+msgstr "Die gespeicherte Seite konnte nicht angezeigt werden. Laden Sie sie neu, um sie zu sehen."
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Undo"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgid "Open latest version in a new tab"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Continue"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj.js
+msgctxt "button"
+msgid "Cancel"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Black"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Red"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Yellow"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Green"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Blue"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Rings, from the centre outwards"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Colour of the chosen ring"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Draw a pattern"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Draw one that is"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Ring %(ring)s: %(colour)s, %(value)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Ring %(ring)s: %(colour)s, %(value)s. Click to choose its colour"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "Sum %(sum)s:"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_cognitive_rings.js
+msgid "No pattern"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "%(count)s tile with elements"
+msgid_plural "%(count)s tiles with elements"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js static/js/rescue_editor_inspector.js
+msgid "%(count)s wall"
+msgid_plural "%(count)s walls"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "%(count)s placed tile"
+msgid_plural "%(count)s placed tiles"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js static/js/rescue_editor_inspector.js
+msgid "Floor %(floor)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "+ floor"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "Remove floor %(floor)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "Removing floor %(floor)s also removes what is on it: %(contents)s. Undo brings it back."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "Keep it"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "The line reaches the end tile."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "The line ends at the evacuation zone's entrance."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "The line is left before the end."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "The route loops."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgid "The start tile has no line yet."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "start"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "end"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "checkpoint"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "direction %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_cards.js
+msgid "Info"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_cards.js
+msgid "Close"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "There is nothing to fix there."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "Fixed %(count)s problem."
+msgid_plural "Fixed %(count)s problems."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "Nothing could be fixed by itself."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "Fix"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "Fix all (%(count)s)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_checks.js
+msgid "The checks can't be worked out: %(reason)s"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_core.js
+msgid "This map has judged runs, so it can't be changed. Duplicate it to change it."
+msgstr ""
+"Zu dieser Karte gibt es schon gewertete Läufe, deshalb lässt sie sich nicht ändern. Duplizieren "
+"Sie sie, um sie zu ändern."
+
+# same-as-parent
+#: static/js/rescue_editor_core.js
+msgid "Nothing to undo."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_core.js
+msgid "Nothing to redo."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "north"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "east"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "south"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "west"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "ne"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "se"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "sw"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "nw"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js
+msgid "That is not a tile."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_doc.js static/js/rescue_editor_place.js
+msgid "That is not a tile of this map."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "This browser has no room to keep a draft. Save the map to keep your work."
+msgstr ""
+"Dieser Browser hat keinen Platz für einen Entwurf. Speichern Sie die Karte, um Ihre Arbeit zu "
+"behalten."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "Your last map, from %(when)s, is open again. It is kept in this browser only."
+msgstr "Ihre letzte Karte (%(when)s) ist wieder offen. Sie liegt nur in diesem Browser."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "The draft is back. Save the map to keep it."
+msgstr "Der Entwurf ist wieder da. Speichern Sie die Karte, um ihn zu behalten."
+
+# same-as-parent
+#: static/js/rescue_editor_draft.js
+msgid "The draft is gone."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Sad: harmed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Neutral: stable"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Happy: unharmed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "North wall"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "East wall"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "South wall"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "West wall"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Start tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "End tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Unharmed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "worked out once there is a start tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgctxt "map tile"
+msgid "Linear"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgctxt "map tile"
+msgid "Floating"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Worked out from the walls; you can't set it."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Yes"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "No"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Shown on the map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "This site does not know this kind of field; it is kept as it is."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Marked %(state)s on purpose"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "This target is meant to be no victim."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "These rings make no victim state: mark it %(state)s on purpose, or change them."
+msgstr ""
+"Diese Ringe ergeben keinen Zustand eines Opfers: Markieren Sie es absichtlich als %(state)s oder"
+" ändern Sie die Ringe."
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "This element's type is not on the map any more."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Tile %(x)s, %(y)s, floor %(floor)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js static/js/rescue_editor_keys.js
+msgid "Tile %(x)s, %(y)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Map only: it scores nothing."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Not linked: the rules of this stage have no input for it, so it scores nothing here."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "On the wall"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "In the corner"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Turn it with R, or drag the dial round the tile."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Delete"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Leads to"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid ""
+"The same tile on the other floor is linked to it automatically: it is shown there, never stored "
+"twice."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "This is the start tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Make this the start tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Make this tile change floor"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js static/js/rescue_editor_line.js
+#: static/js/rescue_editor_tools.js
+msgid "Place a tile there first."
+msgstr "Setzen Sie dort zuerst eine Kachel."
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "This tile is the other end of the floor change on floor %(floor)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "No tile here. Pick a design and use the Tile tool."
+msgstr "Hier ist keine Kachel. Wählen Sie ein Motiv und nehmen Sie das Werkzeug „Kachel“."
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Design"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "%(role)s: exactly one connection."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Turned %(degrees)s°, mirrored"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Turned %(degrees)s°"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Turn right (R)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Turn left (Shift+R)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Mirror (M)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Take the tile off"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "not available with the current rule set"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "What the tile gives the rules"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Printed on the tile; it comes from the tile library."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "One floor"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Taken out of the map. Use the Shape tool to put it back."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "On this tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "%(width)s × %(length)s tiles"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "%(count)s element"
+msgid_plural "%(count)s elements"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "%(count)s tile"
+msgid_plural "%(count)s tiles"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Copy (Ctrl+C)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Cut (Ctrl+X)"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Duplicate (Ctrl+D)"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Drag the block to move it, or nudge it with the arrow keys."
+msgstr "Ziehen Sie den Block, um ihn zu verschieben, oder rücken Sie ihn mit den Pfeiltasten."
+
+# same-as-parent
+#: static/js/rescue_editor_keys.js
+msgid "Tile %(x)s, %(y)s (taken out of the map)"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Select a block of tiles first (the Select tool)."
+msgstr "Wählen Sie zuerst einen Block von Kacheln aus (Werkzeug „Auswählen“)."
+
+# same-as-parent
+#: static/js/rescue_editor_keys.js
+msgid "Copied %(width)s × %(length)s tiles."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_keys.js
+msgid "Nothing copied yet."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Select a block of tiles first."
+msgstr "Wählen Sie zuerst einen Block von Kacheln aus."
+
+# same-as-parent
+#: static/js/rescue_editor_keys.js
+msgid "There is no room beside the block for a copy."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_keys.js static/js/rescue_editor_tools.js
+msgid "Pick a type in the list first."
+msgstr "Wählen Sie zuerst einen Typ aus der Liste."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js static/js/rescue_editor_tools.js
+msgid "Pick a design in the list first."
+msgstr "Wählen Sie zuerst ein Motiv aus der Liste."
+
+# same-as-parent
+#: static/js/rescue_editor_line.js
+msgid "That tile is not in the tile set."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_line.js
+msgid "There is no tile there."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "That element type is not known here."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "%(type)s is already placed there."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_line.js
+msgid "%(type)s can't be placed more often on one tile."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "There is no %(type)s there."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "Choose a tile edge."
+msgstr "Wählen Sie eine Kachelkante."
+
+# same-as-parent
+#: static/js/rescue_editor_line.js
+msgid "The outer edge of the map can't have a wall."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Text"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Number"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Yes / no"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Choice"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Name of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Name of the field"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Kind of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Options of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "One option per line"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Show on the map"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Give the type a name."
+msgstr "Geben Sie dem Typ einen Namen."
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "This map already has a type called %(name)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Give every field a name."
+msgstr "Geben Sie jedem Feld einen Namen."
+
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "The field %(name)s needs at least one option, one per line."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
+msgstr ""
+"%(type)s steht jetzt in der Liste dieser Karte. Klicken Sie zum Setzen auf eine Kachel, Wand "
+"oder Ecke."
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "on a tile edge"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "in a corner"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "on a tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "paints a tile"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "Built in"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "Other"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "map only"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "No group picked."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid "No tile has these labels."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_palette.js
+msgid ""
+"No tile of this stage has these labels. The Tile set tab copies them from the site library."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "There is already an element on the %(side)s edge."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "There is already an element on the %(side)s corner."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "The outer wall can't be changed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "%(type)s is built in and can't be changed."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile edge for %(type)s."
+msgstr "Wählen Sie eine Kachelkante für %(type)s."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile corner for %(type)s."
+msgstr "Wählen Sie eine Kachelecke für %(type)s."
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "Rescue Maze Entry has no ramps, stairs or blue tiles."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "Rescue Maze Entry has no victims on the map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "%(type)s can't share a tile with another tile type."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "%(type)s can't go on a %(other)s."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "This map has one floor only."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "That floor is not on this map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "A floor change leads to another floor."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one tile."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one column."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one row."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 100 columns."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 100 rows."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 10 floors."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one floor."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "There is no such element."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_place.js
+msgid "This element has no direction."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile corner."
+msgstr "Wählen Sie eine Kachelecke."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "The map is exported. Import it here, or on a tournament's Maps page, to open it again."
+msgstr ""
+"Die Karte ist exportiert. Zum erneuten Öffnen importieren Sie sie hier oder auf der Kartenseite "
+"(„Maps“) eines Turniers."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "This file is too large to be a map."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "The file could not be checked. Are you online?"
+msgstr "Die Datei konnte nicht geprüft werden. Sind Sie online?"
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "This file can't be opened: %(reason)s"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This is a line map. Open the line builder for it."
+msgstr "Das ist eine Line-Karte. Öffnen Sie dafür den Line-Editor."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This is a maze map. Open the maze builder for it."
+msgstr "Das ist eine Maze-Karte. Öffnen Sie dafür den Maze-Editor."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "Opened %(name)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid ""
+"The map on screen has changes you have not exported. Opening this file replaces it. You can undo"
+" that with Undo."
+msgstr ""
+"Die angezeigte Karte hat Änderungen, die Sie nicht exportiert haben. Diese Datei ersetzt sie "
+"beim Öffnen. Mit „Rückgängig“ können Sie das zurücknehmen."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "Open the file"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "A new map."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid ""
+"Start a new map? The map on screen is kept only in this browser; what you have not exported is "
+"lost."
+msgstr ""
+"Neue Karte beginnen? Die angezeigte Karte liegt nur in diesem Browser; was Sie nicht exportiert "
+"haben, geht verloren."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "Start a new map"
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "That could not be made. Are you online?"
+msgstr "Das konnte nicht erstellt werden. Sind Sie online?"
+
+# same-as-parent
+#: static/js/rescue_editor_selection.js
+msgid "That would put part of it on a tile that is taken out of the map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_selection.js
+msgid "That would put part of it off the map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_selection.js
+msgid "That would move part of it off the map."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click a tile or an element to inspect it. Drag over tiles to select a block, then drag the block"
+" to move it."
+msgstr ""
+"Klicken Sie auf eine Kachel oder ein Element, um es anzusehen. Ziehen Sie über Kacheln, um einen"
+" Block auszuwählen, und dann am Block, um ihn zu verschieben."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid "Drag to move the map. Space-drag does the same with any tool. Wheel or pinch zooms."
+msgstr ""
+"Ziehen Sie, um die Karte zu verschieben. Mit gedrückter Leertaste geht das bei jedem Werkzeug. "
+"Mausrad oder zwei Finger zoomen."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click a tile to take it out of the map, or back in. Click the + at the border to add a row or "
+"column; Shift+click a border tile to remove its row or column."
+msgstr ""
+"Klicken Sie auf eine Kachel, um sie aus der Karte zu nehmen oder zurückzuholen. Klicken Sie auf "
+"das + am Rand, um eine Zeile oder Spalte anzufügen; Umschalt+Klick auf eine Randkachel entfernt "
+"ihre Zeile oder Spalte."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Drag along tile edges to draw walls; hold Shift for one straight run. Click an edge to switch "
+"it."
+msgstr ""
+"Ziehen Sie an Kachelkanten entlang, um Wände zu zeichnen; mit gedrückter Umschalttaste entsteht "
+"eine gerade Strecke. Ein Klick auf eine Kante setzt oder entfernt die Wand."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click or drag over a wall, an element, a fill or a tile to take it away; a drag keeps to what it"
+" started on."
+msgstr ""
+"Klicken Sie auf eine Wand, ein Element, eine Füllung oder eine Kachel oder ziehen Sie darüber, "
+"um sie zu entfernen; beim Ziehen verschwindet nur die Art, mit der Sie angefangen haben."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Pick a type, then click: icons go on the tile, victims on the wall nearest to your pointer, "
+"corner markers in the nearest corner."
+msgstr ""
+"Wählen Sie einen Typ und klicken Sie dann: Symbole landen auf der Kachel, Opfer an der Wand, die"
+" dem Zeiger am nächsten ist, Eckmarkierungen in der nächsten Ecke."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Pick a design, then click a tile to place it; click it again to turn it a quarter. R turns, M "
+"mirrors the selected tile."
+msgstr ""
+"Wählen Sie ein Motiv und klicken Sie auf eine Kachel, um es zu setzen; ein weiterer Klick dreht "
+"es um eine Vierteldrehung. R dreht, M spiegelt die ausgewählte Kachel."
+
+# same-as-parent
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Only a row or column at the border can be taken off: Shift+click a tile on the edge of the map."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgid "The map. Arrow keys move the cursor, Enter uses the tool."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgid "Zoom"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgid "Zoom in"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgid "Zoom out"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgctxt "zoom button"
+msgid "Fit"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_view.js
+msgid "Fit the map to the window"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "No start tile: linear and floating tiles can't be worked out yet."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "%(linear)s linear · %(floating)s floating · %(black)s black · %(unreachable)s unreachable"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "%(linear)s linear · %(floating)s floating · %(black)s black"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "There is no start tile yet, so linear and floating tiles can't be worked out."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid ""
+"Robots may not enter this tile: it counts as walled on all four sides, so its walls are part of "
+"a chain."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "A robot cannot reach this tile from the start: walls close it off."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "Linear: a wall next to it is joined, wall to wall, to the outer wall."
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_maze_overlay.js
+msgid "Floating: no wall touches it or stands next to it, so nothing joins it to the outer wall."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid ""
+"Floating: the wall next to it is not joined to the outer wall. Close the gap, or join it to a "
+"wall that is, and the tile turns linear. The chain is marked on the map."
+msgid_plural ""
+"Floating: the %(count)s walls next to it make a chain that is not joined to the outer wall. "
+"Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on "
+"the map."
+msgstr[0] ""
+"Schwebend: Die Wand daneben ist nicht mit der Außenwand verbunden. Schließen Sie die Lücke oder "
+"verbinden Sie sie mit einer Wand, die es ist, dann wird die Kachel linear. Die Kette ist auf der"
+" Karte markiert."
+msgstr[1] ""
+"Schwebend: Die %(count)s Wände daneben bilden eine Kette, die nicht mit der Außenwand verbunden "
+"ist. Schließen Sie die Lücke oder verbinden Sie sie mit einer Wand, die es ist, dann wird die "
+"Kachel linear. Die Kette ist auf der Karte markiert."
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Tournament is archived; uploads are locked."
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Upload failed"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Image upload failed."
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Insert image"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "bold"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "italic"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "list: ordered"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "list: bullet"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "link"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Visit URL:"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgid "Enter link:"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Edit"
+msgstr ""
+
+# same-as-parent
+#: static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Remove"
+msgstr ""

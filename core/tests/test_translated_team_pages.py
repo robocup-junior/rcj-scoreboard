@@ -54,7 +54,7 @@ def _portal(team, name="home", **kwargs):
 def test_the_portal_opens_in_the_browsers_language(client, team, page):
     client.force_login(team_contact(team))
     text = _page(client, _portal(team, page), **GERMAN_BROWSER)
-    assert '<html lang="de">' in text
+    assert '<html lang="de">' in text and "Unterlagen" in text
     assert '<html lang="en">' in _page(client, _portal(team, page), HTTP_ACCEPT_LANGUAGE="fr")
     assert '<html lang="en">' in _page(client, _portal(team, page))
 
@@ -64,9 +64,9 @@ def test_a_chosen_language_beats_the_browsers(client, team):
     client.force_login(contact)
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     assert '<html lang="en">' in _page(client, _portal(team), **GERMAN_BROWSER)
-    contact.language = "de"
+    contact.language = "de-formal"
     contact.save(update_fields=["language"])
-    assert '<html lang="de">' in _page(client, _portal(team), **GERMAN_BROWSER)
+    assert "Ihr" in _page(client, _portal(team), **GERMAN_BROWSER)
 
 
 def test_the_volunteer_form_still_only_offers_the_browsers_language(client, team):
@@ -82,9 +82,10 @@ def test_a_document_is_answered_and_handed_in_in_german(client, team):
     question = REQUIRED_TEXT_QUESTION["question_id"]
     page = _page(client, team_document_url(tournament, team, document), **GERMAN_BROWSER)
     # The organizers' own words stay as they wrote them.
-    assert '<html lang="de">' in page and "Robot" in page
+    assert "Robot" in page and "Abgeben" in page
     submit = team_document_url(tournament, team, document, "submit")
-    client.post(submit, {f"q_{question}": ""}, **GERMAN_BROWSER)
+    refused = client.post(submit, {f"q_{question}": ""}, **GERMAN_BROWSER)
+    assert "Submission" not in refused.content.decode()
     assert not Submission.objects.filter(submitted_at__isnull=False).exists()
 
 
@@ -95,7 +96,7 @@ def test_the_public_team_schedule_opens_in_the_browsers_language(client, team):
         kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
     )
     text = _page(client, url, **GERMAN_BROWSER)
-    assert '<html lang="de">' in text
+    assert '<html lang="de">' in text and "Noch keine Läufe oder Spiele angesetzt" in text
     assert "No runs or matches scheduled yet" in _page(client, url)
 
 
@@ -103,14 +104,14 @@ def test_the_contact_form_stores_the_same_in_german(client, team):
     tournament = team.league.tournament
     url = reverse("tournament:contact", kwargs={"slug": tournament.slug})
     page = _page(client, url, **GERMAN_BROWSER)
-    assert '<html lang="de">' in page
+    assert "Etwas anderes" in page and "Something else" not in page
     answers = {"name": "Ada", "email": "a@example.org", "category": "league", "sport": ""}
     answers |= {"subject": "Hallo", "message": "Frage"}
     refused = client.post(url, answers, **GERMAN_BROWSER)
-    assert refused.context["form"].errors["sport"]
+    assert refused.context["form"].errors["sport"] == ["Wähl die Liga aus."]
     answers["category"] = Enquiry.Category.GENERAL
     done = client.post(url, answers, follow=True, **GERMAN_BROWSER)
-    assert done.status_code == 200
+    assert "Gesendet. Wir antworten per E-Mail." in done.content.decode()
     assert Enquiry.objects.get().category == Enquiry.Category.GENERAL
 
 
@@ -118,10 +119,12 @@ def test_the_page_for_asking_is_in_german(client, team):
     client.force_login(UserFactory())
     slug = team.league.tournament.slug
     url = reverse("tournament:volunteer_ask", kwargs={"slug": slug})
-    assert '<html lang="de">' in _page(client, url, **GERMAN_BROWSER)
+    assert "Frage senden" in _page(client, url, **GERMAN_BROWSER)
 
 
-@pytest.mark.parametrize(("language", "size"), [("en", "1.5\xa0MB"), ("de", "1,5\xa0MB")])
+@pytest.mark.parametrize(
+    ("language", "size"), [("en", "1.5\xa0MB"), ("de", "1,5\xa0MB"), ("de-formal", "1,5\xa0MB")]
+)
 def test_file_sizes_use_the_languages_separator(language, size):
     with translation.override(language):
         assert file_size(1536 * 1024) == size

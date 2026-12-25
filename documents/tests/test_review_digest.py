@@ -139,7 +139,8 @@ def test_digest_is_in_the_reviewers_language(world):
     world.changed(reviewer, "Alpha", "TDP", at(DAY, 14, 5))
     assert plan_review_digest(NOW) == 1
     row = world.digests().get()
-    assert row.payload["language"] == "de"
+    assert row.subject.startswith("1 Dokument, das Du prüfst, wurde geändert")
+    assert "Sa 14. Mär" in row.payload["heading"]
 
 
 @pytest.mark.sweep

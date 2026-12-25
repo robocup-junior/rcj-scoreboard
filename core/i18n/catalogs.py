@@ -36,7 +36,9 @@ class Variant(NamedTuple):
 
 # A second form of a language only holds the texts that read differently in it. The translator
 # comment SAME marks the others, which are taken from the parent when compiling.
-VARIANTS: dict[str, Variant] = {}
+VARIANTS = {
+    "de-formal": Variant("de", re.compile(r"\b(?:Du|Dir|Dich|Dein\w*|Euch|Euer|Eure\w*)\b")),
+}
 SAME = "same-as-parent"
 
 _SKIP_DIRS = {
