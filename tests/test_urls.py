@@ -538,6 +538,7 @@ EXPECTED_GATES = {
         "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
+        "core:app_start",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",

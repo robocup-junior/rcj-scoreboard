@@ -14,6 +14,7 @@ from core.views import (
     join,
     onsite,
     organizer_request,
+    referee,
     sport,
     tournament,
 )
@@ -24,6 +25,8 @@ urlpatterns = [
     # Bearer-token iCal feed (#411): the 43-character token is the whole credential.
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
+    # Where the referee app starts: the signed-in referee's My schedule.
+    path("app/", referee.AppStartView.as_view(), name="app_start"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),

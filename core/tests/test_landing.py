@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.conf import settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -12,6 +13,7 @@ from core.tests.factories import (
     PersonFactory,
     TeamFactory,
     TournamentFactory,
+    TournamentMembershipFactory,
     UserFactory,
     make_applicant,
     make_rescue_league,
@@ -105,3 +107,29 @@ def test_a_member_of_one_team_lands_in_the_portal_and_anyone_else_on_the_dashboa
         user = UserFactory()
         _member(user, make_rescue_league(gone))
         assert post_login_url(user) == (home if case == "archived" else _dashboard(gone)), case
+
+
+def _event(days, **fields):
+    """A one-day tournament ``days`` from today."""
+    day = timezone.now().date() + datetime.timedelta(days=days)
+    return TournamentFactory(start_date=day, end_date=day, **fields)
+
+
+def test_app_start_goes_to_my_schedule_of_the_current_tournament(client):
+    url = reverse("core:app_start")
+    assert url == "/app/"
+    assert client.get(url)["Location"] == "/accounts/login/?next=/app/"
+
+    user = UserFactory()
+    client.force_login(user)
+    assert client.get(url)["Location"] == settings.LOGIN_REDIRECT_URL  # referees nowhere
+
+    # Each one goes before those above it; the archived and the hosted one never win.
+    RefereeFactory(tournament=_event(0, is_archived=True), person__user=user)
+    TournamentMembershipFactory(user=user, tournament=_event(0), role="host")
+    for days in (-30, 40, 20, 0):
+        tournament = _event(days)
+        RefereeFactory(tournament=tournament, person__user=user)
+        target = client.get(url)["Location"]
+        assert target == reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+    assert client.get(target).status_code == 200

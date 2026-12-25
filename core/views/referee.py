@@ -7,9 +7,11 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
@@ -35,6 +37,7 @@ from core.referees.schedule import (
 )
 from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
+from core.web.landing import post_login_url, refereed_tournament
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -328,6 +331,18 @@ class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):
         query = self.request.META.get("QUERY_STRING", "")
         target = self.url("tournament:my_matches")
         return f"{target}?{query}" if query else target
+
+
+class AppStartView(LoginRequiredMixin, RedirectView):
+    """``/app/``, the referee app's first page: My schedule in the tournament the user referees
+    in now, else the page sign-in would lead to."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get_redirect_url(self, *args, **kwargs):
+        if tournament := refereed_tournament(self.request.user):
+            return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+        return post_login_url(self.request.user)
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
