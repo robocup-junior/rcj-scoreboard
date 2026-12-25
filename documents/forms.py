@@ -326,6 +326,11 @@ class TeamDocumentForm(ModelForm):
         localize_datetime_fields(self, tournament, "deadline")
 
 
+def format_names(extensions) -> str:
+    """``extensions`` as a person reads them: "JPG, PDF"."""
+    return ", ".join(extension.lstrip(".").upper() for extension in sorted(extensions))
+
+
 class DocumentFileUploadForm(forms.Form):
     """Validates one upload to a ``file`` question against what the question allows: its
     extensions (``formats``) and its size (``max_file_mb``, ``DEFAULT_MAX_FILE_MB`` when unset)."""
@@ -358,7 +363,7 @@ class DocumentFileUploadForm(forms.Form):
                 gettext(
                     "Invalid file extension for this question (expected one of %(extensions)s)."
                 )
-                % {"extensions": self.extensions}
+                % {"extensions": format_names(self.extensions)}
             )
         return upload
 
@@ -383,7 +388,7 @@ class AnswerImageUploadForm(forms.Form):
         if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
             raise forms.ValidationError(
                 gettext("Invalid image extension (expected one of %(extensions)s).")
-                % {"extensions": sorted(PICTURE_EXTENSIONS)}
+                % {"extensions": format_names(PICTURE_EXTENSIONS)}
             )
         return upload
 
