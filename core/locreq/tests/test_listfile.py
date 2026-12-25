@@ -5,7 +5,7 @@ import json
 import pytest
 
 from core.locreq import listfile
-from core.locreq.models import ReqItem
+from core.locreq.models import ReqItem, ReqTeamEstimate
 from core.locreq.tests.conftest import example_data
 
 pytestmark = pytest.mark.django_db
@@ -23,6 +23,13 @@ def test_loading_says_how_much_arrived(tournament):
     counts = listfile.load_file(tournament, example_data(), None)
 
     assert counts == {"nodes": 7, "lines": 12, "items": 6}
+
+
+def test_a_file_with_only_the_expected_teams_fills_the_range(tournament):
+    listfile.load_file(tournament, example_data(), None)
+
+    entry = ReqTeamEstimate.objects.get(label="Entry")
+    assert (entry.teams_min, entry.teams_expected, entry.teams_max) == (7, 7, 7)
 
 
 def test_an_item_the_file_does_not_list_is_the_leagues_own(tournament):
@@ -67,6 +74,11 @@ BROKEN = {
         lambda data: _arena(data)["lines"][0]["differences"][1].pop("field_no"),
         "Arena, line 'Lamp'",
         "Arena cannot have a number of its own for this line.",
+    ),
+    "a difference with a number that is also not needed": (
+        lambda data: _arena(data)["lines"][0]["differences"][1].update(quantity="1"),
+        "Arena, line 'Lamp'",
+        "Give a number or say it is not needed, not both.",
     ),
     "a difference for an area past the last": (
         lambda data: _arena(data)["lines"][0]["differences"][2].update(field_no=5),

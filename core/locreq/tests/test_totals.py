@@ -72,6 +72,28 @@ def test_a_difference_replaces_the_number_where_it_is_set(
     assert venue.tree.total(line) == total
 
 
+def test_a_line_nothing_needs_adds_no_spare(venue):
+    chair = venue.line(ROOT, "Chair")
+    chair.spare = 2
+    chair.save()
+    venue.differ("Field", chair, None)
+
+    venue.differ("Field", chair, None, field_no=1)
+
+    assert venue.tree.total_at(chair, venue.node("Field")) == 0
+
+
+def test_an_area_used_another_way_gets_no_parts_from_above(venue):
+    chair = venue.line(ROOT, "Chair")
+    ReqLine.objects.create(
+        node=chair.node, parent=chair, item=chair.item, reach=chair.reach, basis="parent"
+    )
+
+    received = venue.reload().received(venue.node("Finals"))
+
+    assert [r.line.parent_id for r in received] == [None, None, None]
+
+
 def test_the_nearest_difference_wins(venue):
     socket = venue.line(ROOT, "Socket")
     venue.differ("Junior", socket, None)

@@ -347,6 +347,10 @@ class ReqDifference(models.Model):
         where = f"{self.node} no. {self.field_no}" if self.field_no else str(self.node)
         return f"{self.line} at {where}"
 
+    def clean(self):
+        if self.not_needed == (self.quantity is not None):
+            raise ValidationError("Give a number or say it is not needed, not both.")
+
 
 class ReqEditor(models.Model):
     """An account that edits a node and everything below it. Entered by hand (#858)."""

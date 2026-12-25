@@ -230,7 +230,10 @@ class Tree:
                 (variant, self.variant_quantity(line, variant))
                 for variant in self.variants(receiver)
             ]
-        if not any(q is not None or self.singles(line, place) for place, q in places):
+        if not any(
+            q is not None or any(not s.not_needed for s in self.singles(line, place))
+            for place, q in places
+        ):
             return ZERO
         counted = sum(self.counted(line, q, place, receiver) for place, q in places)
         return Decimal(counted) + line.spare
@@ -267,7 +270,8 @@ class Tree:
         area built differently, the lines of the area above it."""
         if self.is_variant(node):
             area = self.parent(node)
-            lines = [r.line for r in self.received(area)] + [
+            # No parts: a part follows its line here and cannot differ on its own.
+            lines = [r.line for r in self.received(area) if not r.line.parent_id] + [
                 line for line in self.lines_of(area) if not line.parent_id
             ]
             return [self._received(line, node, area) for line in lines]

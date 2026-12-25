@@ -65,7 +65,7 @@ def parse(raw: bytes) -> dict:
         raise ListFileError(f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
     try:
         data = json.loads(raw.decode("utf-8-sig"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ListFileError("The file is not a JSON list file.") from exc
     if not isinstance(data, dict) or not isinstance(data.get("root"), dict):
         raise ListFileError('The file has no "root" level.')
@@ -202,6 +202,10 @@ class _Loader:
     def _teams(self, node: ReqNode, rows, where: str) -> None:
         for position, row in enumerate(rows):
             values = {key: row[key] for key in _TEAM_KEYS if row.get(key) is not None}
+            # The form wants at least <= expected <= at most; a file may give only expected.
+            expected = values.get("teams_expected", 0)
+            values.setdefault("teams_min", expected)
+            values.setdefault("teams_max", expected)
             members = _number(row.get("members_per_team"), where)
             if members is not None:
                 values["members_per_team"] = members

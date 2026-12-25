@@ -254,7 +254,6 @@ TAGS: dict[str, Tags] = {
             "ReqItem",
             "ReqLine",
             "ReqDifference",
-            "ReqEditor",
             "ReqOrderStatus",
             "ReqSnapshot",
             "ReqNote",
@@ -266,6 +265,7 @@ TAGS: dict[str, Tags] = {
             "ReqPlacement",
         )
     },
+    "core.ReqEditor": _none(ACCESS, "an editor of the venue requirements: write rights and a link"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
     "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),
