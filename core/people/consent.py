@@ -193,10 +193,14 @@ def save_notice(tournament, body: str, *, by, translations=None) -> PrivacyNotic
     )
 
 
-def notice_token(notice, language: str = "") -> str:
+def text_token(text: str) -> str:
     """A short token of a notice's words. The page that asks for the tick posts it back, so a
     tick confirms the words the page showed (a notice that changed meanwhile is refused)."""
-    return hashlib.sha256(words(notice, language).encode()).hexdigest()[:16]
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def notice_token(notice, language: str = "") -> str:
+    return text_token(words(notice, language))
 
 
 def language_for(person, notice) -> str:
