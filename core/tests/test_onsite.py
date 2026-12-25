@@ -11,6 +11,7 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 from django.utils import translation
+from django.utils.translation import trans_real
 
 from core.forms.join import VolunteerForm as JoinForm
 from core.models import JoinLink
@@ -369,7 +370,9 @@ def test_the_dietary_text_box_ticks_what_it_names_and_keeps_the_rest(
     assert details["other_limitations"] == "Hard of hearing"
 
 
-def test_a_german_reader_may_name_a_requirement_in_german_or_english(tour):
+def test_a_german_reader_may_name_a_requirement_in_german_or_english(tour, monkeypatch):
+    german = trans_real.translation("de")._catalog._catalogs[0]
+    monkeypatch.setitem(german, "Vegetarian", "Vegetarisch")
     data = {**TICK, "first_name": "G", "last_name": "H", "dietary_note": "Vegetarisch, Gluten-free"}
     with translation.override("de"):
         form = JoinForm(data, tournament=tour, join_link=JoinLink.create_for(tour))
