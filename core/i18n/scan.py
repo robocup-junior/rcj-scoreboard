@@ -166,6 +166,8 @@ def python_texts(source, names=()):
             continue
         body = getattr(node, "body", None)
         children = list(ast.iter_child_nodes(node))
+        if isinstance(node, ast.Subscript):
+            children.remove(node.slice)  # the name of a key or a header
         first = body[0] if isinstance(body, list) and body else None
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
             children.remove(first)  # the docstring
@@ -179,13 +181,20 @@ _JS_TOKEN = re.compile(
 )
 # Names of keys, headers and events that look like labels.
 _JS_NAMES = re.compile(
-    r"Escape|Enter|Tab|Space|Home|End|Arrow\w+|Page(Up|Down)|DOMContentLoaded|Content-Type|Abort\w+"
-    r"|IntersectionObserver|X-[\w-]+"
+    r"Accept|Delete|Backspace|Escape|Enter|Tab|Space|Home|End|Arrow\w+|Page(Up|Down)|DOMContentLoaded|Content-Type|Abort\w+"
+    r"|IntersectionObserver|X-[\w-]+|\W*(translate|rotate|scale)\("
+)
+
+
+# What a script puts into a class attribute: pieces like ' sel' are no text.
+_JS_CLASS = re.compile(
+    r"\bclass(?:Name)?\b\s*[:=]\s*(?:'[^'\n]*'|\"[^\"\n]*\"|\([^()\n]*\)|[^,;}'\"\n])+"
 )
 
 
 def script_texts(source):
     lines = source.splitlines()
+    source = _JS_CLASS.sub(_blank, source)
     for token in _JS_TOKEN.finditer(source):
         text = token["double"] or token["single"] or token["tick"]
         if not text or _JS_NAMES.fullmatch(text):

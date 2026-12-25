@@ -3,10 +3,10 @@
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
-    <a class="btn btn-outline-secondary btn-sm me-2"
-       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Import CSV" %}</a>
-    <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">{% translate "New team" %}</a>
+    <a class="btn btn-outline-secondary btn-sm me-2" translate="no"
+       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
+    <a class="btn btn-primary btn-sm" translate="no"
+       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>
   {% endif %}
 {% endblock %}
 

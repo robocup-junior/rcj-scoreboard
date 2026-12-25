@@ -216,7 +216,7 @@
   function toast(msg, type, undo) { // `undo`: a function; the toast then offers "Undo" and stays longer
     const t = $('[data-toast]');
     (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
-    t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false; // not translated
+    t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
       const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo'); // not translated
       b.addEventListener('click', () => { t.hidden = true; undo(); });
@@ -253,7 +253,7 @@
     body = Object.assign({}, body, { tokens: body.tokens || tokens });
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, // not translated
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
       body: JSON.stringify(body),
     });
     let json = {};
@@ -551,7 +551,7 @@
   }
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.map((n, i) => (p.marks || {})[i] ? n + ' (! ' + p.marks[i] + ')' : n)
-      .concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join(''); // not translated
+      .concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
     // A run reads "Line Followers · #37 · RL#1:05 · R2" on one line: the team first, so a narrow
     // card clips the reference, not the team.

@@ -5,13 +5,22 @@ Usage and examples: docs/DESIGN.md, "Page layout components".
 """
 
 from django import template
+from django.template.defaultfilters import filesizeformat
 from django.template.exceptions import TemplateSyntaxError
 from django.template.loader import render_to_string
 from django.utils.html import format_html, json_script
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext
 
 register = template.Library()
+
+
+@register.filter
+def file_size(size):
+    """``filesizeformat`` with the decimal separator of the page's language ("1,5 MB"). Our own
+    ``formats`` keep the English one, because numbers in forms and scripts rely on it."""
+    return filesizeformat(size).replace(".", pgettext("decimal separator", "."))
+
 
 _SLOTS = "ui_card_slots"
 _SLOT_NAMES = ("pills", "actions")

@@ -746,8 +746,10 @@ msgstr "Etwas ist schiefgegangen. Deine Antworten bleiben erhalten; versuch es n
 
 # agent-translated
 #: static/js/portal_upload.js
-msgid "%(n)s bytes"
-msgstr "%(n)s Byte"
+msgid "%(n)s byte"
+msgid_plural "%(n)s bytes"
+msgstr[0] "%(n)s Byte"
+msgstr[1] "%(n)s Byte"
 
 # agent-translated
 #: static/js/portal_upload.js

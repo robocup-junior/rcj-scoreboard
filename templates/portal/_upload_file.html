@@ -1,4 +1,4 @@
-{% load i18n document_tags %}<li class="portal-file" data-file data-file-id="{{ file.id }}">
+{% load i18n ui %}<li class="portal-file" data-file data-file-id="{{ file.id }}">
   {% if file.kind == "image" %}<a class="portal-file-preview" href="{{ file.view_url }}" target="_blank" rel="noopener" aria-label="{% blocktranslate trimmed with name=file.name %}Open {{ name }}{% endblocktranslate %}"><img src="{{ file.view_url }}" alt="" loading="lazy"></a>
   {% elif file.kind == "video" %}<video class="portal-file-preview" controls preload="metadata" src="{{ file.view_url }}"></video>{% endif %}
   <div class="portal-file-meta">

@@ -28,11 +28,11 @@ from core.calendar.page import (
 )
 from core.models import Field, Team
 from core.numbering import natural_name_key
-from core.team_events.categories import categories_of
+from core.team_events.categories import categories_of, shown_name
 from core.team_events.display import events_for_team, public_events
 from core.team_events.feed import scope_of, segments
 from core.team_events.service import event_league_ids
-from core.teams.schedule import category_name, published_runs, team_matches
+from core.teams.schedule import published_runs, team_matches
 from rescue.models import RescueRun
 from rescue.rules.service import time_limits
 from soccer.calendar.feed import group_label
@@ -169,7 +169,7 @@ def _event_item(event, ctx, cats, known) -> dict:
         "id": event.pk,
         "name": event.name,
         "kind": event.kind,
-        "kindLabel": category_name(first.label) if first else event.kind,
+        "kindLabel": str(shown_name(first.key, first.label)) if first else event.kind,
         "colour": first.colour if first else "",
         "venue": event.is_venue,
         "scope": scope_of(event),

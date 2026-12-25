@@ -27,7 +27,7 @@ from core.views.auth import SESSION_NEXT_KEY
 from documents.answers_view import _other_answers
 from documents.blocks import render_blocks
 from documents.models import Document, Submission, SubmissionImage
-from documents.portal import back_label, can_view_as_team, portal_url
+from documents.portal import back_text, can_view_as_team, portal_url
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
@@ -162,7 +162,10 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert link is not None
     html = client.get(portal_url(team)).content.decode()
     assert link.token in html and "Open in calendar app" in html
+    client.post(pages["calendar"], {"action": "language", "language": "de"})
     client.post(pages["calendar"], {"action": "revoke"})
+    link.refresh_from_db()
+    assert link.language == ""  # shared, so only an organizer chooses its language
     assert links.active_link(tournament, "team", team=team) is not None, "a contact cannot revoke"
     client.force_login(add_member(tournament, "host"))
     html = client.get(portal_url(team)).content.decode()
@@ -300,10 +303,10 @@ def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, t
     assert "View as team" not in client.get(url).content.decode()
 
     slug = tournament.slug
-    assert back_label(reverse("tournament:team_list_all", kwargs={"slug": slug})) == "Teams"
-    assert back_label(reverse("cabinet:everyone", kwargs={"slug": slug})) == "Cabinet"
-    assert back_label(reverse("documents:hub", kwargs={"slug": slug})) == "Documents"
-    assert back_label("/nowhere/at/all/") == "the team list"
+    assert back_text(reverse("tournament:team_list_all", kwargs={"slug": slug})) == "Back to Teams"
+    assert back_text(reverse("cabinet:everyone", kwargs={"slug": slug})) == "Back to Cabinet"
+    assert back_text(reverse("documents:hub", kwargs={"slug": slug})) == "Back to Documents"
+    assert back_text("/nowhere/at/all/") == "Back to the team list"
 
     own_pages = _pages(team)
     client.force_login(user)

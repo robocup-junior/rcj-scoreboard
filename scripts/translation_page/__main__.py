@@ -23,8 +23,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 WORK = ROOT / ".translation-page"
 PAGE = "translations.html"
-# The sweeps open every page for every role: slow, and nothing on them is new.
-SWEEPS = re.compile(r"test_(?:access_matrix|archive_lock|reachability|role_link_crawl)")
 
 
 def test_files():
@@ -48,7 +46,7 @@ def test_files():
     names = re.compile("|".join(sorted(wanted)))
     for file in sorted(Path(settings.BASE_DIR).glob("**/tests/**/test_*.py")):
         path = file.relative_to(settings.BASE_DIR)
-        if path.parts[0].startswith(".") or "browser" in path.parts or SWEEPS.match(file.name):
+        if path.parts[0].startswith(".") or "browser" in path.parts:
             continue
         if names.search(file.read_text(encoding="utf-8")):
             yield path.as_posix()
@@ -61,16 +59,19 @@ def save_pages(workers):
     files = list(test_files())
     print(f"Running {len(files)} test files that open the translated pages.", flush=True)
     command = [sys.executable, "-m", "pytest", "-p", "marking", "-p", "no:cacheprovider", "-q"]
-    # The last lines say which tests failed: a failure only costs the pages after it.
-    command += ["-o", "addopts=", "--create-db", "--no-migrations", "--tb=no", "-n", str(workers)]
+    # The sweeps open every page for every role: slow, and nothing on them is new.
+    command += ["-m", "not sweep", "-o", "addopts=", "--create-db", "--no-migrations", "--tb=no"]
+    command += ["-n", str(workers)]
     environment = {
         **os.environ,
         "TRANSLATION_PAGES": str(pages),
         "PYTHONPATH": os.pathsep.join([str(HERE), str(ROOT)]),
     }
-    subprocess.run([*command, *files], cwd=ROOT, env=environment, check=False)
+    failed = subprocess.run([*command, *files], cwd=ROOT, env=environment, check=False).returncode
     if not any(pages.iterdir()):
         sys.exit("The tests saved no pages, see above.")
+    if failed:
+        print("Warning: tests failed (see above), so pages they open may be missing.", flush=True)
     return pages
 
 

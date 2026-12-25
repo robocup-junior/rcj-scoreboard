@@ -20,7 +20,7 @@
     <span class="t-card-next">
       {% if item %}
         {% blocktranslate trimmed with title=item.title %}Next: {{ title }}{% endblocktranslate %} ·
-        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{{ item.when|date:"D j M H:i T" }}{% endtimezone %}</time>
+        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{% translate "D j M H:i T" context "date format" as time_format %}{{ item.when|date:time_format }}{% endtimezone %}</time>
       {% else %}
         <span class="muted">{% translate "Nothing scheduled yet" %}</span>
       {% endif %}

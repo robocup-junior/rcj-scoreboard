@@ -636,26 +636,6 @@ msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wähl weniger Sprachen aus (höchstens %(limit)s Zeichen)."
 
 # agent-translated
-#: core/ical/blocks.py
-msgid "Avoid"
-msgstr "Freihalten"
-
-# agent-translated
-#: core/ical/blocks.py
-msgid "Lunch"
-msgstr "Mittagessen"
-
-# agent-translated
-#: core/ical/blocks.py
-msgid "Try to avoid"
-msgstr "Möglichst freihalten"
-
-# agent-translated
-#: core/ical/blocks.py templates/rescue/_map_elements_cards.html
-msgid "Note"
-msgstr "Hinweis"
-
-# agent-translated
 #: core/ical/links.py
 msgid "Calendar link created."
 msgstr "Kalenderlink erstellt."
@@ -1074,51 +1054,12 @@ msgstr "Du bekommst Benachrichtigungen zu %(team)s."
 
 # agent-translated
 #: core/notifications/wording.py
-msgid "Interview"
-msgstr "Interview"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Technical challenge"
-msgstr "Technical Challenge"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Presentation"
-msgstr "Präsentation"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Recap"
-msgstr "Rückblick"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Award ceremony"
-msgstr "Siegerehrung"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Ceremony"
-msgstr "Zeremonie"
-
-# agent-translated
-#: core/notifications/wording.py
-msgid "Briefing"
-msgstr "Briefing"
-
-# agent-translated
-#: core/notifications/wording.py rescue/views/map_elements.py
-msgid "Other"
-msgstr "Sonstiges"
-
-# agent-translated
-#: core/notifications/wording.py
 msgid "no time yet"
 msgstr "noch ohne Uhrzeit"
 
 # agent-translated
-#: core/notifications/wording.py
+#: core/notifications/wording.py templates/_team_card.html templates/home.html
+#: templates/tournament/_dashboard_public.html
 msgctxt "date format"
 msgid "D j M H:i T"
 msgstr "D j. M H:i T"
@@ -1865,6 +1806,77 @@ msgid "Published, changed since"
 msgstr "Veröffentlicht, seitdem geändert"
 
 # agent-translated
+#: core/team_events/categories.py soccer/calendar/ical.py templates/base.html
+#: templates/calendar/_readonly_list.html templates/soccer/schedule.html
+msgid "Match"
+msgstr "Spiel"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Shift"
+msgstr "Schicht"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Referee briefing"
+msgstr "Schiedsrichterbesprechung"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Lunch"
+msgstr "Mittagessen"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Interview"
+msgstr "Interview"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Technical challenge"
+msgstr "Technical Challenge"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Presentation"
+msgstr "Präsentation"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Recap"
+msgstr "Rückblick"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Ceremony"
+msgstr "Zeremonie"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Award ceremony"
+msgstr "Siegerehrung"
+
+# agent-translated
+#: core/team_events/categories.py rescue/views/map_elements.py
+msgid "Other"
+msgstr "Sonstiges"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Avoid"
+msgstr "Freihalten"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Try to avoid"
+msgstr "Möglichst freihalten"
+
+# agent-translated
+#: core/team_events/categories.py
+msgid "Info"
+msgstr "Info"
+
+# agent-translated
 #: core/teams/schedule.py
 msgid "Soccer vs %(opponent)s"
 msgstr "Soccer gegen %(opponent)s"
@@ -1925,7 +1937,8 @@ msgid "from yesterday, %(time)s"
 msgstr "von gestern, %(time)s"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py templates/people/volunteer_form.html
+#: core/templatetags/saved_filter_extras.py templates/_tournament_card.html
+#: templates/people/volunteer_form.html
 msgctxt "date format"
 msgid "j M"
 msgstr "j. M"
@@ -1934,6 +1947,12 @@ msgstr "j. M"
 #: core/templatetags/saved_filter_extras.py
 msgid "from %(day)s, %(time)s"
 msgstr "vom %(day)s, %(time)s"
+
+# agent-translated
+#: core/templatetags/ui.py
+msgctxt "decimal separator"
+msgid "."
+msgstr ","
 
 # agent-translated
 #: core/views/accommodation.py
@@ -2445,10 +2464,10 @@ msgstr "Wähl %(choices)s Sekunden."
 # agent-translated
 #: documents/portal.py
 msgid ""
-"Only the organizers can replace or turn off a team's calendar link, because other people may be "
+"Only the organizers can change or turn off a team's calendar link, because other people may be "
 "subscribed to it. Ask them if it has leaked."
 msgstr ""
-"Nur das Organisationsteam kann den Kalenderlink eines Teams ersetzen oder ausschalten, weil ihn "
+"Nur das Organisationsteam kann den Kalenderlink eines Teams ändern oder ausschalten, weil ihn "
 "auch andere abonniert haben können. Sag dort Bescheid, wenn der Link in falsche Hände geraten "
 "ist."
 
@@ -2501,9 +2520,11 @@ msgstr "Du bei diesem Turnier Dokumente prüfst"
 
 # agent-translated
 #: documents/review_offers.py
-msgid "As a Document reviewer, enter how many documents you can review: at least 5 in total."
+msgid ""
+"As a Document reviewer, enter how many documents you can review: at least %(minimum)s in total."
 msgstr ""
-"Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens 5."
+"Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens "
+"%(minimum)s."
 
 # agent-translated
 #: documents/submit.py
@@ -3010,12 +3031,6 @@ msgid "Soccer: %(home)s v %(away)s (%(league)s)"
 msgstr "Soccer: %(home)s gegen %(away)s (%(league)s)"
 
 # agent-translated
-#: soccer/calendar/ical.py templates/base.html templates/calendar/_readonly_list.html
-#: templates/soccer/schedule.html
-msgid "Match"
-msgstr "Spiel"
-
-# agent-translated
 #: soccer/fixtures/labels.py
 msgid "Winner %(match)s"
 msgstr "Sieger %(match)s"
@@ -3488,6 +3503,12 @@ msgstr "Noch nichts geplant"
 #: templates/_tournament_card.html
 msgid "Private"
 msgstr "Nicht öffentlich"
+
+# agent-translated
+#: templates/_tournament_card.html templates/portal/files.html templates/tournament/dashboard.html
+msgctxt "date format"
+msgid "j M Y"
+msgstr "j. M Y"
 
 # agent-translated
 #: templates/_tournament_card.html templates/tournament/dashboard.html
@@ -4545,10 +4566,15 @@ msgstr "Erinnerungen und Änderungen per E-Mail bekommen"
 
 # agent-translated
 #: templates/notifications/_toggle.html
-msgid "Reminders come shortly before each match. We record when emails are sent and opened."
-msgstr ""
-"Die Erinnerung kommt kurz vor jedem Spiel. Wir speichern, wann E-Mails gesendet und geöffnet "
-"werden."
+msgid "Reminders come shortly before each match."
+msgstr "Die Erinnerung kommt kurz vor jedem Spiel."
+
+# agent-translated
+#: templates/notifications/_toggle.html templates/notifications/confirm.html
+#: templates/team/schedule.html
+msgctxt "consent"
+msgid "We record when these emails are sent and opened."
+msgstr "Wir speichern, wann diese E-Mails gesendet und geöffnet werden."
 
 # agent-translated
 #: templates/notifications/confirm.html
@@ -4585,12 +4611,10 @@ msgstr "Du folgst jetzt %(team)s. In jeder Nachricht steht ein Link zum Beenden.
 #: templates/notifications/confirm.html
 msgid ""
 "Follow <strong>%(team)s</strong> at %(tournament)s by email as <strong>%(email)s</strong>? You "
-"get a reminder before each match and a note when it moves. We record when these emails are sent "
-"and opened."
+"get a reminder before each match and a note when it moves."
 msgstr ""
 "<strong>%(team)s</strong> bei %(tournament)s per E-Mail an <strong>%(email)s</strong> folgen? Du"
-" bekommst vor jedem Spiel eine Erinnerung und eine Nachricht, wenn es verschoben wird. Wir "
-"speichern, wann diese E-Mails gesendet und geöffnet werden."
+" bekommst vor jedem Spiel eine Erinnerung und eine Nachricht, wenn es verschoben wird."
 
 # agent-translated
 #: templates/notifications/confirm.html
@@ -4698,6 +4722,7 @@ msgstr "Wieder einschalten"
 
 # agent-translated
 #: templates/notifications/manage.html
+msgctxt "consent"
 msgid ""
 "We record when these emails are sent and whether they were opened, so the organizers can tell "
 "that you were informed. See the data protection notes of this site."
@@ -5072,17 +5097,8 @@ msgstr "Das braucht %(tournament)s von Dir."
 
 # agent-translated
 #: templates/people/volunteer_checklist.html
-msgid "%(done)s of %(total)s step is done."
-msgid_plural "%(done)s of %(total)s steps is done."
-msgstr[0] "%(done)s von %(total)s Schritt ist erledigt."
-msgstr[1] "%(done)s von %(total)s Schritten ist erledigt."
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "%(done)s of %(total)s step are done."
-msgid_plural "%(done)s of %(total)s steps are done."
-msgstr[0] "%(done)s von %(total)s Schritt sind erledigt."
-msgstr[1] "%(done)s von %(total)s Schritten sind erledigt."
+msgid "Steps done: %(done)s of %(total)s."
+msgstr "Schritte erledigt: %(done)s von %(total)s."
 
 # agent-translated
 #: templates/people/volunteer_checklist.html
@@ -6390,6 +6406,11 @@ msgstr "Zu beheben"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
+msgid "Note"
+msgstr "Hinweis"
+
+# agent-translated
+#: templates/rescue/_map_elements_cards.html
 msgid "Open the rules"
 msgstr "Regeln öffnen"
 
@@ -7052,16 +7073,6 @@ msgstr "Letzte Aktivitäten"
 
 # agent-translated
 #: templates/team/list.html templates/team/list_all.html
-msgid "Import CSV"
-msgstr "CSV importieren"
-
-# agent-translated
-#: templates/team/list.html templates/team/list_all.html
-msgid "New team"
-msgstr "Neues Team"
-
-# agent-translated
-#: templates/team/list.html templates/team/list_all.html
 msgid "Start #"
 msgstr "Startnr."
 
@@ -7195,10 +7206,8 @@ msgstr "Zuerst schicken wir einen Bestätigungslink."
 
 # agent-translated
 #: templates/team/schedule.html
-msgid "Every message has a stop link. We record when these emails are sent and opened."
-msgstr ""
-"In jeder Nachricht steht ein Link zum Beenden. Wir speichern, wann diese E-Mails gesendet und "
-"geöffnet werden."
+msgid "Every message has a stop link."
+msgstr "In jeder Nachricht steht ein Link zum Beenden."
 
 # agent-translated
 #: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
@@ -7318,11 +7327,6 @@ msgstr ""
 # agent-translated
 #: templates/tournament/_dashboard_public.html
 msgid "Display"
-msgstr "Anzeige"
-
-# agent-translated
-#: templates/tournament/_dashboard_public.html
-msgid "display"
 msgstr "Anzeige"
 
 # agent-translated

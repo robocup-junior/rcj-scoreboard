@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import translation
 
+from core.mail.language import text_for
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import (
     Purpose,
@@ -124,6 +125,15 @@ def test_role_names_are_in_the_language_of_the_mail(written, greta):
     assert "Rescue judge" not in mail.html_body
     (seat,) = grant_mails(greta, written, [])
     assert "Organisationsteam" in seat.html_body
+
+
+def test_a_half_edited_text_stays_in_one_language_when_the_main_one_changes(written, greta):
+    text = ensure_volunteer_texts(written)[Purpose.ACCEPTED]
+    _edit(text, html_body="<p>Come at nine</p>")
+    written.main_language, written.other_languages = "de", ["en"]
+    written.save(update_fields=["main_language", "other_languages"])
+    language, subject, html = text_for(text, written, "de")
+    assert (language, subject, html) == ("de", text.subject, "<p>Come at nine</p>")
 
 
 def test_a_roles_own_text_that_is_not_translated_has_english_fills_too(written, greta):

@@ -751,8 +751,10 @@ msgstr "Etwas ist schiefgegangen. Ihre Antworten bleiben erhalten; versuchen Sie
 
 # same-as-parent
 #: static/js/portal_upload.js
-msgid "%(n)s bytes"
-msgstr ""
+msgid "%(n)s byte"
+msgid_plural "%(n)s bytes"
+msgstr[0] ""
+msgstr[1] ""
 
 # same-as-parent
 #: static/js/portal_upload.js

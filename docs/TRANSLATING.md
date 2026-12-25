@@ -36,12 +36,14 @@ Reviewers need only the page. They correct or confirm translations, download
 `translations.json` and send it back. Then:
 
 ```bash
-python manage.py translations apply translations.json --branch i18n/reviewed-german
+git switch -c i18n/reviewed
+python manage.py translations apply translations.json
+git commit -m "docs(i18n): reviewed translations" locale
 ```
 
-This commits the reviewed texts on a new branch and removes their `# agent-translated` lines. It
-refuses a text that lost a placeholder such as `{date}`, and one whose English changed in the
-meantime.
+`apply` writes the reviewed texts and removes their `# agent-translated` lines. It refuses a text
+that lost a placeholder such as `{date}`, and one whose English or translation changed after the
+page was made.
 
 Without the page, a person who reviewed a translation removes its `# agent-translated` line. Privacy and consent
 texts (context `consent`) are shown in English until that line is gone.

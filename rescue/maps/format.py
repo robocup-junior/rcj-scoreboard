@@ -402,6 +402,8 @@ def read(data) -> dict:
             _("This map file is version %(version)s; this site reads version %(ours)s.")
             % {"version": version, "ours": VERSION}
         )
+    # The errors marked "not translated" are about files changed by hand; the builders never write
+    # such a map.
     league = data.get("league")
     if league not in LEAGUES:
         raise MapFormatError("The map's league must be line or maze.")  # not translated

@@ -10,23 +10,9 @@ from zoneinfo import ZoneInfo
 from django.utils import translation
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
-from django.utils.translation import gettext, gettext_noop, ngettext, pgettext
+from django.utils.translation import gettext, ngettext, pgettext
 
 from core.notifications.items import display_opponent
-
-#: The categories an event can have without an organizer naming one. Their own names stay as typed.
-KINDS = frozenset(
-    {
-        gettext_noop("Interview"),
-        gettext_noop("Technical challenge"),
-        gettext_noop("Presentation"),
-        gettext_noop("Recap"),
-        gettext_noop("Award ceremony"),
-        gettext_noop("Ceremony"),
-        gettext_noop("Briefing"),
-        gettext_noop("Other"),
-    }
-)
 
 
 def speaking(payload: dict):
@@ -60,9 +46,8 @@ def reminder(item, tz: ZoneInfo) -> tuple[str, str]:
 def reminder_by_kind(item, now) -> tuple[str, str]:
     """``(subject, line)`` of an event: "Interview in 15 minutes, Room B"."""
     minutes = max(int((item.start - now).total_seconds() // 60), 0)
-    kind = item.extra["kind_label"]
     text = ngettext("%(kind)s in %(minutes)s minute", "%(kind)s in %(minutes)s minutes", minutes)
-    text %= {"kind": gettext(kind) if kind in KINDS else kind, "minutes": minutes}
+    text %= {"kind": item.extra["kind_label"], "minutes": minutes}
     text += _place(item.fp)
     return gettext("Reminder: %(what)s") % {"what": text}, f"{text}."
 

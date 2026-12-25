@@ -199,7 +199,7 @@ PYTHON = (
     "core/views/application_retract.py::VolunteerRetractView",
     "core/templatetags/saved_filter_extras.py",
     "core/web/nav_sections.py::_DASHBOARD,_LEAGUES,_TEAMS",
-    "core/web/saved_filters.py::count_label,filter_bar_context",
+    "core/web/saved_filters.py::_TRANSLATED_COUNTS,count_label,filter_bar_context",
     "core/views/auth.py",
     "core/views/errors.py",
     "core/views/join.py::JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",

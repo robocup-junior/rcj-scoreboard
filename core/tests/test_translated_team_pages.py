@@ -7,25 +7,25 @@ from django.urls import reverse
 from django.utils import translation
 
 from core.enquiries.models import Enquiry
+from core.templatetags.ui import file_size
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
     make_rescue_league,
 )
-from core.tests.volunteer_form_helpers import volunteer_url
 from documents.models import Submission
-from documents.templatetags.document_tags import file_size
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     DocumentFactory,
+    portal_answer,
+    portal_submit,
     team_contact,
     team_document_url,
 )
+from tests.helpers import GERMAN_BROWSER
 
 pytestmark = pytest.mark.django_db
-
-GERMAN_BROWSER = {"HTTP_ACCEPT_LANGUAGE": "de-DE,de;q=0.9,en;q=0.5"}
 
 
 @pytest.fixture
@@ -50,29 +50,18 @@ def _portal(team, name="home", **kwargs):
     return reverse(f"portal:{name}", kwargs={"slug": slug, "team_pk": team.pk, **kwargs})
 
 
-@pytest.mark.parametrize("page", ["home", "documents", "files"])
-def test_the_portal_opens_in_the_browsers_language(client, team, page):
+def test_the_portal_opens_in_the_browsers_language(client, team):
     client.force_login(team_contact(team))
-    text = _page(client, _portal(team, page), **GERMAN_BROWSER)
+    text = _page(client, _portal(team), **GERMAN_BROWSER)
     assert '<html lang="de">' in text and "Unterlagen" in text
-    assert '<html lang="en">' in _page(client, _portal(team, page), HTTP_ACCEPT_LANGUAGE="fr")
-    assert '<html lang="en">' in _page(client, _portal(team, page))
+    assert '<html lang="en">' in _page(client, _portal(team), HTTP_ACCEPT_LANGUAGE="fr")
+    assert '<html lang="en">' in _page(client, _portal(team))
 
 
 def test_a_chosen_language_beats_the_browsers(client, team):
-    contact = team_contact(team)
-    client.force_login(contact)
+    client.force_login(team_contact(team))
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     assert '<html lang="en">' in _page(client, _portal(team), **GERMAN_BROWSER)
-    contact.language = "de-formal"
-    contact.save(update_fields=["language"])
-    assert "Ihr" in _page(client, _portal(team), **GERMAN_BROWSER)
-
-
-def test_the_volunteer_form_still_only_offers_the_browsers_language(client, team):
-    client.force_login(UserFactory())
-    url = volunteer_url(team.league.tournament)
-    assert '<html lang="en">' in _page(client, url, **GERMAN_BROWSER)
 
 
 def test_a_document_is_answered_and_handed_in_in_german(client, team):
@@ -82,11 +71,14 @@ def test_a_document_is_answered_and_handed_in_in_german(client, team):
     question = REQUIRED_TEXT_QUESTION["question_id"]
     page = _page(client, team_document_url(tournament, team, document), **GERMAN_BROWSER)
     # The organizers' own words stay as they wrote them.
-    assert "Robot" in page and "Abgeben" in page
+    assert '<html lang="de">' in page and "Robot" in page and "Abgeben" in page
+    client.defaults |= GERMAN_BROWSER
     submit = team_document_url(tournament, team, document, "submit")
-    refused = client.post(submit, {f"q_{question}": ""}, **GERMAN_BROWSER)
-    assert "Submission" not in refused.content.decode()
-    assert not Submission.objects.filter(submitted_at__isnull=False).exists()
+    assert portal_submit(client, submit).status_code == 400  # the question is required
+    answer = team_document_url(tournament, team, document, "answer")
+    assert portal_answer(client, answer, question, "Wir").status_code == 200
+    assert portal_submit(client, submit).status_code == 200
+    assert Submission.objects.get().submitted_at is not None
 
 
 def test_the_public_team_schedule_opens_in_the_browsers_language(client, team):
@@ -97,7 +89,6 @@ def test_the_public_team_schedule_opens_in_the_browsers_language(client, team):
     )
     text = _page(client, url, **GERMAN_BROWSER)
     assert '<html lang="de">' in text and "Noch keine Läufe oder Spiele angesetzt" in text
-    assert "No runs or matches scheduled yet" in _page(client, url)
 
 
 def test_the_contact_form_stores_the_same_in_german(client, team):

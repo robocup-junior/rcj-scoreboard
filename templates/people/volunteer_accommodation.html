@@ -58,7 +58,7 @@
     {% if files %}
     <ul class="list-unstyled small mb-2">
       {% for file in files %}
-      <li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">({{ file.size|filesizeformat }})</span>
+      <li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">({{ file.size|file_size }})</span>
         <span class="form-check form-check-inline ms-2"><input class="form-check-input" type="checkbox" name="remove" value="{{ file.pk }}" id="remove-{{ file.pk }}"><label class="form-check-label" for="remove-{{ file.pk }}">{% translate "Delete" context "button" %}</label></span></li>
       {% endfor %}
     </ul>

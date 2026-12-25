@@ -637,26 +637,6 @@ msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wählen Sie weniger Sprachen aus (höchstens %(limit)s Zeichen)."
 
 # same-as-parent
-#: core/ical/blocks.py
-msgid "Avoid"
-msgstr ""
-
-# same-as-parent
-#: core/ical/blocks.py
-msgid "Lunch"
-msgstr ""
-
-# same-as-parent
-#: core/ical/blocks.py
-msgid "Try to avoid"
-msgstr ""
-
-# same-as-parent
-#: core/ical/blocks.py templates/rescue/_map_elements_cards.html
-msgid "Note"
-msgstr ""
-
-# same-as-parent
 #: core/ical/links.py
 msgid "Calendar link created."
 msgstr ""
@@ -1071,51 +1051,12 @@ msgstr "Sie bekommen Benachrichtigungen zu %(team)s."
 
 # same-as-parent
 #: core/notifications/wording.py
-msgid "Interview"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Technical challenge"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Presentation"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Recap"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Award ceremony"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Ceremony"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
-msgid "Briefing"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py rescue/views/map_elements.py
-msgid "Other"
-msgstr ""
-
-# same-as-parent
-#: core/notifications/wording.py
 msgid "no time yet"
 msgstr ""
 
 # same-as-parent
-#: core/notifications/wording.py
+#: core/notifications/wording.py templates/_team_card.html templates/home.html
+#: templates/tournament/_dashboard_public.html
 msgctxt "date format"
 msgid "D j M H:i T"
 msgstr ""
@@ -1859,6 +1800,77 @@ msgid "Published, changed since"
 msgstr ""
 
 # same-as-parent
+#: core/team_events/categories.py soccer/calendar/ical.py templates/base.html
+#: templates/calendar/_readonly_list.html templates/soccer/schedule.html
+msgid "Match"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Shift"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Referee briefing"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Lunch"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Interview"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Technical challenge"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Presentation"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Recap"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Ceremony"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Award ceremony"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py rescue/views/map_elements.py
+msgid "Other"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Avoid"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Try to avoid"
+msgstr ""
+
+# same-as-parent
+#: core/team_events/categories.py
+msgid "Info"
+msgstr ""
+
+# same-as-parent
 #: core/teams/schedule.py
 msgid "Soccer vs %(opponent)s"
 msgstr ""
@@ -1919,7 +1931,8 @@ msgid "from yesterday, %(time)s"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py templates/people/volunteer_form.html
+#: core/templatetags/saved_filter_extras.py templates/_tournament_card.html
+#: templates/people/volunteer_form.html
 msgctxt "date format"
 msgid "j M"
 msgstr ""
@@ -1927,6 +1940,12 @@ msgstr ""
 # same-as-parent
 #: core/templatetags/saved_filter_extras.py
 msgid "from %(day)s, %(time)s"
+msgstr ""
+
+# same-as-parent
+#: core/templatetags/ui.py
+msgctxt "decimal separator"
+msgid "."
 msgstr ""
 
 # same-as-parent
@@ -2438,10 +2457,10 @@ msgstr "Wählen Sie %(choices)s Sekunden."
 # agent-translated
 #: documents/portal.py
 msgid ""
-"Only the organizers can replace or turn off a team's calendar link, because other people may be "
+"Only the organizers can change or turn off a team's calendar link, because other people may be "
 "subscribed to it. Ask them if it has leaked."
 msgstr ""
-"Nur das Organisationsteam kann den Kalenderlink eines Teams ersetzen oder ausschalten, weil ihn "
+"Nur das Organisationsteam kann den Kalenderlink eines Teams ändern oder ausschalten, weil ihn "
 "auch andere abonniert haben können. Sagen Sie dort Bescheid, wenn der Link in falsche Hände "
 "geraten ist."
 
@@ -2494,10 +2513,11 @@ msgstr "Sie bei diesem Turnier Dokumente prüfen"
 
 # agent-translated
 #: documents/review_offers.py
-msgid "As a Document reviewer, enter how many documents you can review: at least 5 in total."
+msgid ""
+"As a Document reviewer, enter how many documents you can review: at least %(minimum)s in total."
 msgstr ""
 "Geben Sie für die Dokumentenprüfung an, wie viele Dokumente Sie prüfen können: insgesamt "
-"mindestens 5."
+"mindestens %(minimum)s."
 
 # agent-translated
 #: documents/submit.py
@@ -2978,12 +2998,6 @@ msgid "Soccer: %(home)s v %(away)s (%(league)s)"
 msgstr ""
 
 # same-as-parent
-#: soccer/calendar/ical.py templates/base.html templates/calendar/_readonly_list.html
-#: templates/soccer/schedule.html
-msgid "Match"
-msgstr ""
-
-# same-as-parent
 #: soccer/fixtures/labels.py
 msgid "Winner %(match)s"
 msgstr ""
@@ -3452,6 +3466,12 @@ msgstr ""
 # same-as-parent
 #: templates/_tournament_card.html
 msgid "Private"
+msgstr ""
+
+# same-as-parent
+#: templates/_tournament_card.html templates/portal/files.html templates/tournament/dashboard.html
+msgctxt "date format"
+msgid "j M Y"
 msgstr ""
 
 # same-as-parent
@@ -4510,7 +4530,14 @@ msgstr ""
 
 # same-as-parent
 #: templates/notifications/_toggle.html
-msgid "Reminders come shortly before each match. We record when emails are sent and opened."
+msgid "Reminders come shortly before each match."
+msgstr ""
+
+# same-as-parent
+#: templates/notifications/_toggle.html templates/notifications/confirm.html
+#: templates/team/schedule.html
+msgctxt "consent"
+msgid "We record when these emails are sent and opened."
 msgstr ""
 
 # same-as-parent
@@ -4548,12 +4575,10 @@ msgstr "Sie folgen jetzt %(team)s. In jeder Nachricht steht ein Link zum Beenden
 #: templates/notifications/confirm.html
 msgid ""
 "Follow <strong>%(team)s</strong> at %(tournament)s by email as <strong>%(email)s</strong>? You "
-"get a reminder before each match and a note when it moves. We record when these emails are sent "
-"and opened."
+"get a reminder before each match and a note when it moves."
 msgstr ""
 "<strong>%(team)s</strong> bei %(tournament)s per E-Mail an <strong>%(email)s</strong> folgen? "
-"Sie bekommen vor jedem Spiel eine Erinnerung und eine Nachricht, wenn es verschoben wird. Wir "
-"speichern, wann diese E-Mails gesendet und geöffnet werden."
+"Sie bekommen vor jedem Spiel eine Erinnerung und eine Nachricht, wenn es verschoben wird."
 
 # same-as-parent
 #: templates/notifications/confirm.html
@@ -4660,6 +4685,7 @@ msgstr ""
 
 # agent-translated
 #: templates/notifications/manage.html
+msgctxt "consent"
 msgid ""
 "We record when these emails are sent and whether they were opened, so the organizers can tell "
 "that you were informed. See the data protection notes of this site."
@@ -5035,17 +5061,8 @@ msgstr "Das braucht %(tournament)s von Ihnen."
 
 # same-as-parent
 #: templates/people/volunteer_checklist.html
-msgid "%(done)s of %(total)s step is done."
-msgid_plural "%(done)s of %(total)s steps is done."
-msgstr[0] ""
-msgstr[1] ""
-
-# same-as-parent
-#: templates/people/volunteer_checklist.html
-msgid "%(done)s of %(total)s step are done."
-msgid_plural "%(done)s of %(total)s steps are done."
-msgstr[0] ""
-msgstr[1] ""
+msgid "Steps done: %(done)s of %(total)s."
+msgstr ""
 
 # same-as-parent
 #: templates/people/volunteer_checklist.html
@@ -6335,6 +6352,11 @@ msgstr ""
 
 # same-as-parent
 #: templates/rescue/_map_elements_cards.html
+msgid "Note"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
 msgid "Open the rules"
 msgstr ""
 
@@ -6986,16 +7008,6 @@ msgstr ""
 
 # same-as-parent
 #: templates/team/list.html templates/team/list_all.html
-msgid "Import CSV"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list.html templates/team/list_all.html
-msgid "New team"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list.html templates/team/list_all.html
 msgid "Start #"
 msgstr ""
 
@@ -7129,7 +7141,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/team/schedule.html
-msgid "Every message has a stop link. We record when these emails are sent and opened."
+msgid "Every message has a stop link."
 msgstr ""
 
 # same-as-parent
@@ -7250,11 +7262,6 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
 msgid "Display"
-msgstr ""
-
-# same-as-parent
-#: templates/tournament/_dashboard_public.html
-msgid "display"
 msgstr ""
 
 # agent-translated

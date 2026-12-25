@@ -27,6 +27,7 @@ def _grant_advice(exception) -> str:
 
 
 def permission_denied(request, exception):
+    _choose_language(request)
     slug = scoped_slug(request)
     # A tournament the caller can't see has no dashboard for them: send them home instead.
     visible = tournaments_visible_to(request.user, request)
@@ -46,10 +47,15 @@ def permission_denied(request, exception):
     return render(request, "403.html", context, status=403)
 
 
-def not_found(request, exception):
-    # An address that leads nowhere has no view, so the middleware chose no language for it.
-    if request.resolver_match is None:
+def _choose_language(request):
+    """For a page outside ``pages.VIEWS``, or an address that leads nowhere: the middleware chose
+    no language there, but these pages are translated."""
+    if not hasattr(request, "translated_page"):
         choice.activate(request, follow_browser=True)
+
+
+def not_found(request, exception):
+    _choose_language(request)
     return defaults.page_not_found(request, exception)
 
 
