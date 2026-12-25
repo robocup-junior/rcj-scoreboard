@@ -640,7 +640,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             len(found["teams"]) > 1
             or found["others"]
             or when is not None
-            or bool(mailing.translations)
+            or bool(mailing.translations and content.other_languages(self.tournament))
         )
         if needs_confirm and request.POST.get(CONFIRM_FIELD) != str(count):
             from core.mail.recipients import describe
