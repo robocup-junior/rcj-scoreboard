@@ -185,7 +185,6 @@ def take(folder: Path, keys):
                         "h": image.height,
                         "image": packed.getvalue(),
                         "boxes": boxes,
-                        "texts": boxes.keys(),
                         "shows": {(page["kind"], number) for number in boxes},
                     }
                 )

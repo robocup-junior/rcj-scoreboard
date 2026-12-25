@@ -17,6 +17,7 @@ from pathlib import Path
 import django
 import polib
 from django.conf import settings
+from django.utils.translation import to_locale
 from django.utils.translation.template import templatize
 
 ENGLISH = "en"
@@ -150,7 +151,7 @@ def languages():
 
 def folder(language, root=None) -> Path:
     base = Path(root or settings.LOCALE_PATHS[0])
-    return base / language.replace("-", "_") / "LC_MESSAGES"
+    return base / to_locale(language) / "LC_MESSAGES"
 
 
 def load(path: Path) -> polib.POFile:
@@ -188,6 +189,21 @@ def is_translated(entry) -> bool:
 
 def is_agent_made(entry) -> bool:
     return AGENT_MARK in entry.tcomment
+
+
+def forms_of(entry) -> list[str]:
+    """The translation: one text, or one for each plural form."""
+    return [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
+
+
+def review_state(entry) -> str:
+    """How far a translation is: ``missing``, ``changed`` (its English did), ``agent`` (nobody
+    reviewed it yet) or ``reviewed``."""
+    if not any(forms_of(entry)):
+        return "missing"
+    if entry.fuzzy:
+        return "changed"
+    return "agent" if is_agent_made(entry) else "reviewed"
 
 
 def merge(catalog, messages):
@@ -346,8 +362,9 @@ def _review(entry, text):
     forms = text["forms"]
     if entry is None or [entry.msgid, *filter(None, [entry.msgid_plural])] != text["english"]:
         return "the English changed since"
-    current = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
-    if current not in (text.get("was"), forms):
+    # A file from an older page names neither, so nothing shows what its reviewer read.
+    read = text.get("was"), text.get("state")
+    if (forms_of(entry), review_state(entry)) not in (read, (forms, "reviewed")):
         return "the translation changed since"
     if len(forms) != max(1, len(entry.msgstr_plural)) or not all(form.strip() for form in forms):
         return "a form is missing"
