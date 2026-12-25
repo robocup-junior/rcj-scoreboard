@@ -17,10 +17,17 @@
 <a class="btn btn-primary w-100" href="{{ sign_in_url }}">{% translate "Sign in" %}</a>
 {% else %}
 <p style="color:var(--ink-2)">
+  {% if signed_in %}
+  {% blocktranslate trimmed with email=kept.email %}
+    This sends it to the organizers as <strong>{{ email }}</strong>. If this was not you, close
+    this page and nothing is sent.
+  {% endblocktranslate %}
+  {% else %}
   {% blocktranslate trimmed with email=kept.email %}
     This sends it to the organizers and signs you in as <strong>{{ email }}</strong>. If this was
     not you, close this page and nothing is sent.
   {% endblocktranslate %}
+  {% endif %}
 </p>
 <form method="post" action="{% url 'core:apply_confirm' %}">
   {% csrf_token %}

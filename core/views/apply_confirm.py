@@ -82,6 +82,8 @@ def hold_for_confirmation(request, form, tournament, *, join_link=None):
         return None
     email = _normalise_email(form.cleaned_data["email"])
     user = _find_user(email)
+    # Every visitor gets a session cookie, so it does not tell which address got a mail.
+    request.session.setdefault(SESSION_KEY, "")
     if user is None and _new_account_ceiling_reached(request, count=True):
         # No mail. The next page tells every visitor about the limit.
         logger.warning("application not kept: new-account hourly ceiling reached")
@@ -149,7 +151,7 @@ def apply_confirm(request):
     same_browser = request.session.get(SESSION_KEY) == kept.token_hash
     anonymous = not request.user.is_authenticated
     signed_in = not anonymous and _normalise_email(request.user.email) == kept.email
-    context = {"kept": kept, "token": token}
+    context = {"kept": kept, "token": token, "signed_in": signed_in}
     if not signed_in and not (same_browser and _may_sign_in(kept, user)):
         here = f"{reverse('core:apply_confirm')}?token={token}"
         context["sign_in_url"] = append_next(reverse("accounts:login"), here)
@@ -166,8 +168,10 @@ def apply_confirm(request):
         link_people(user)
         keep_on_account(request, user)
         response = _send_application(request, kept)
-        # Last: an application whose sending crashed can be sent again with the same link.
-        kept.delete()
+        # Last: an application that was refused (requests are closed, too many sent) or whose
+        # sending crashed can be sent again with the same link.
+        if response.status_code < 400:
+            kept.delete()
     return response
 
 
