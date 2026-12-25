@@ -90,7 +90,8 @@ def _application(tournament, user, person) -> State:
 def _privacy(tournament, user, person) -> State:
     if person is None:
         form = ("tournament:volunteer_form", _("Open the volunteer form"))
-        return State(TODO, _("You confirm it when you send the volunteer form."), form)
+        when = pgettext_lazy("consent", "You confirm it when you send the volunteer form.")
+        return State(TODO, when, form)
     if confirmed_current(person, current_notice(tournament)):
         day = _day(tournament, person.privacy_notice_at)
         confirmed = _("Confirmed on %(day)s.") % {"day": day}
@@ -169,7 +170,7 @@ STEPS: tuple[Step, ...] = (
     Step(
         "privacy",
         _("Privacy notice"),
-        _("You know how your data is used. Nothing else depends on it."),
+        pgettext_lazy("consent", "You know how your data is used. Nothing else depends on it."),
         _privacy,
         applies=lambda tournament: current_notice(tournament) is not None,
     ),
