@@ -52,7 +52,8 @@ def _text_cards(tournament) -> list:
     enlisting = [link for link in links if link.enlists_referee]
     if not enlisting:
         return form.text_cards
-    link = min(enlisting, key=lambda link: link.approves_at_once)
+    # Best one that uses the normal help text: one that approves without the role has its own.
+    link = min(enlisting, key=lambda link: link.approves_at_once and not link.gives_referee)
     linked = VolunteerForm(tournament=tournament, join_link=link)
     card = next(c for c in linked.text_cards if c.rows[0].key == "card.referee_card")
     if linked.offer_only:  # the help text says what this link does, and has no own wording
