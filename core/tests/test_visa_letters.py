@@ -121,7 +121,9 @@ def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
     mark_registered(person, None, lambda went: None)
     assert cvent_file(cvent)[2] == []
 
-    Person.objects.filter(pk=person.pk).update(visa_letter=True)
+    person = Person.objects.get(pk=person.pk)
+    person.visa_letter = True
+    person.save()
     content, ids, letters = cvent_file(cvent)[1:]
     assert ids == letters == [person.pk]
     assert '"Registered","Yes"' in content.decode()
