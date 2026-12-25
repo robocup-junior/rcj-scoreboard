@@ -68,6 +68,9 @@ WAITING = (Person.Status.APPLIED, Person.Status.HELD)
 UNDECIDED = (*WAITING, Person.Status.WAITLISTED)
 #: Every application a decider still has to act on (the sidebar badge).
 AWAITING = Q(status__in=WAITING) | CHANGED
+#: Every application a decider may still decide, the waiting list too: what keeps the Volunteer
+#: applications pages open once a tournament's volunteers apply in the slot manager (Ruling AV).
+OPEN = Q(status__in=UNDECIDED) | CHANGED
 
 
 def wishes_changed(person) -> bool:
