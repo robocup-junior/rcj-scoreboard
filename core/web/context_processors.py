@@ -23,7 +23,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.people.applications import decidable_count
+from core.people.applications import UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import group_sides
 from core.people.models import Person
@@ -273,12 +273,7 @@ def has_application_page(user, slug, is_referee) -> bool:
     tournament = person.tournament
     if person.status == Person.Status.APPROVED:
         return not tournament.is_archived
-    undecided = person.status in (
-        Person.Status.APPLIED,
-        Person.Status.HELD,
-        Person.Status.WAITLISTED,
-    )
-    return undecided or tournament.accepts_volunteer_requests
+    return person.status in UNDECIDED or tournament.accepts_volunteer_requests
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):
