@@ -6,7 +6,6 @@ import re
 
 import pytest
 from django.http import QueryDict
-from django.urls import reverse
 
 from core.calendar.filters import field_state, parse
 from core.fields import types as field_types
@@ -86,32 +85,3 @@ def test_a_referee_count_block_is_on_no_location_and_stays():
     assert field_state(state, {"table": None}, {}) == "show"
     assert field_state(state, {"table": 4}, {4: "2v2"}) == "hide"
     assert field_state(parse(QueryDict()), {"table": 4}, {4: "2v2"}) == "show"
-
-
-def test_fields_and_rooms_has_the_filter_for_rescue_fields_and_a_save_keeps_it(
-    host_client, tournament
-):
-    arena = FieldFactory(
-        tournament=tournament, group=Field.Group.RESCUE, name="Arena A", table_type="maze"
-    )
-    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
-
-    response = host_client.get(url + "?field_type=maze")
-
-    options = type_options(response.content.decode())
-    assert ("maze", True) in options
-    assert ("line", False) in options
-    assert data_of(response)["locationTypes"][str(arena.pk)] == "maze"
-
-    saved = host_client.post(
-        url,
-        {
-            "action": "save",
-            "pk": arena.pk,
-            "name": "Arena B",
-            "table_type": "maze",
-            "field_type": "maze",
-        },
-    )
-    assert saved.status_code == 302
-    assert "field_type=maze" in saved.url

@@ -90,6 +90,7 @@ def test_archive_clears_visitor_addresses_from_real_rows_and_keeps_ordinary_hist
     ordinary = {
         "contact@example.test": "contact",
         "referee@example.test": "referee",
+        "optin@example.test": "optin",  # an opt-in alone, no role
     }
     match = _follower_with_history(client, world, {**dict.fromkeys(visitors, ""), **ordinary})
     _plan_the_history(world, match)

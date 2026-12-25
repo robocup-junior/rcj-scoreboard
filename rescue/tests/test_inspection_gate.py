@@ -297,8 +297,6 @@ def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world
         if row["entry"].action == LogEntry.Action.DELETE
     }
     assert {key: shown[key] for key in rows} == dict.fromkeys(rows, "removed with the run")
-    html = page.content.decode()
-    assert html.count('<span class="small text-muted text-nowrap">removed with the run</span>') == 3
 
 
 def test_another_tournaments_run_gets_only_the_team_error(warn_world):

@@ -4,7 +4,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.checklists import seed_checklist
 from inspection.library import import_bundled
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
@@ -54,6 +54,9 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
     r = host_client.post(url, {"name": "src", "league_type": "soccer"}, follow=True)
     assert "already has a checklist" in r.content.decode()
     assert ChecklistTemplate.objects.filter(name__iexact="src").count() == 1
+    with pytest.raises(ValueError, match="already has a checklist"):
+        seed_checklist(tournament, "infrared", "Src")
+    assert seed_checklist(TournamentFactory(), "infrared", "Src").name == "Src"
 
     # An unused checklist is deleted from the list; one in use waits (the red box has its own
     # test in test_checklist_delete_in_use).

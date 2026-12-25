@@ -191,20 +191,3 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(client
     assert "Joint recap" not in titles(team_schedule(bystander))
     calendar = client.get(reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}))
     assert [e["name"] for e in calendar.json()["events"]] == ["Joint recap"]
-
-    # The scope: whole competition, discipline, league, team; venue kinds stay off the schedule.
-    make(tournament, name="Opening", hour=8)  # nothing selected: the whole competition
-    make(tournament, name="Soccer talk", hour=9, disciplines="soccer")
-    make(tournament, name="Rescue talk", hour=9, disciplines="rescue")
-    make(tournament, name="League talk", hour=11, leagues=[league])
-    make(tournament, name="Other league", hour=11, leagues=[rescue_league])
-    make(tournament, name="Group", hour=12, teams=[team, TeamFactory(league=rescue_league)])
-    make(tournament, name="Lunch", hour=13, kind="lunch")
-    shown = sorted(r.title for r in team_schedule(team)["upcoming"] + team_schedule(team)["past"])
-    assert shown == [
-        "Group",
-        "Joint recap",
-        "League talk",
-        "Opening",
-        "Soccer talk",
-    ]

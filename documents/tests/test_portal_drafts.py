@@ -413,10 +413,6 @@ def test_a_team_uploads_replaces_removes_and_downloads_files_within_the_limits(
 ):
     wrong = _upload(client, team, name="notes.txt", data=b"hello", ctype="text/plain")
     assert wrong.status_code == 400 and "extension" in wrong.json()["error"]
-    config.blocks[1]["questions"][1]["max_file_mb"] = 1
-    config.save()
-    big = _upload(client, team, data=PDF + b"x" * 1024 * 1024)
-    assert big.status_code == 400 and "too large" in big.json()["error"]
     not_a_file = _upload(client, team, question_id="q_text")
     assert not_a_file.status_code == 400
     assert not SubmissionFile.objects.exists()

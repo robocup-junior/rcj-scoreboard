@@ -252,36 +252,6 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
         overall.evaluate(league)
 
 
-@pytest.mark.sweep
-def test_part_rows_say_counts_weight_zero_or_missing_and_names_the_node(rescue):
-
-    StageFactory(
-        league=rescue,
-        league_app="rescue",
-        stage_type="technical_challenge",
-        name="Challenge",
-        order=5,
-    )
-    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
-    graph = overall.graph_of(rescue)
-    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
-    for entry in weights["settings"]["entries"]:
-        if entry["key"] == "challenge_1":
-            entry["weight"] = "0"
-        elif entry["key"] == "run_1":
-            entry["weight"] = "80"
-    parts = parts_of(rescue)
-    main = parts[0]
-    rows = {row.label: (row.status, row.node) for row in overall.part_rows(graph, parts)}
-    assert rows["Main"][0] == "counts"
-    assert rows["Challenge"][0] == "in the graph, weight 0"
-    assert rows["Second"][0] == "missing from the graph"
-    assert rows["Second"][1] == ""  # no node: "Add the missing parts" adds one
-    assert rows["Main"][1] == next(
-        n["id"] for n in graph["nodes"] if n["settings"].get("part") == f"stage:{main.stage.pk}"
-    )
-
-
 # --- "All run stages": the main competition's run stages only ----------------------------------
 
 

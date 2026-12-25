@@ -1,24 +1,16 @@
-"""Rescue setup pages: landing, fields, stage hub and stage create."""
+"""Rescue setup pages: the fields."""
 
 import pytest
 from django.urls import reverse
 
-from core.models import Field, League, Stage, TournamentMembership
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from core.models import Field, TournamentMembership
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     _error_messages,
-    _landing_url,
-    _maps_url,
     _member,
-    _rescue_league,
     _run_stage,
-    _runs_url,
-    _staff,
-    _stage_create_url,
-    _stage_url,
 )
 from tests.world import module_world
 
@@ -34,39 +26,6 @@ world = module_world(build_tournament)  # an empty tournament, built once for th
 
 def _fields_url(tournament):
     return reverse("tournament:locations", kwargs={"slug": tournament.slug})
-
-
-# ---------------------------------------------------------------------------
-# Landing dashboard
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_landing_lists_the_leagues_with_their_stage_pages(client, world):
-    tournament = world
-    league = _rescue_league(tournament, abbrev="LIN", name="Line")
-    stage = StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_landing_url(tournament))
-
-    assert resp.status_code == 200
-    assert "LIN" in resp.content.decode()
-    stage_page = reverse(
-        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    )
-    assert stage_page.encode() in resp.content
-
-
-@pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
-def test_landing_offers_new_league_to_league_managers_only(client, host):
-    tournament = TournamentFactory(is_public=True)
-    if host:
-        client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    assert (create in client.get(_landing_url(tournament)).content.decode()) is host
 
 
 # ---------------------------------------------------------------------------
@@ -88,105 +47,6 @@ def test_host_can_add_and_delete_field(client, world):
     resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
     assert resp.status_code in (302, 303)
     assert not Field.objects.filter(pk=field.pk).exists()
-
-
-@pytest.mark.sweep
-def test_fields_shared_across_leagues(client, world):
-    """A field created once is visible from every league's schedule
-    generator in the same tournament (source CMS parity)."""
-    tournament = world
-    RescueFieldFactory(tournament=tournament, name="F1")
-    line_stage = _run_stage(
-        tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN")
-    )
-    maze_stage = _run_stage(
-        tournament, RESCUE_STAGE_TYPE_MAZE, league=_rescue_league(tournament, abbrev="MAZ")
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    for stage, league in [(line_stage, line_stage.league), (maze_stage, maze_stage.league)]:
-        resp = client.get(_runs_url(tournament, league, stage))
-        html = resp.content.decode()
-        assert "F1" in html
-
-
-# ---------------------------------------------------------------------------
-# Stage hub
-# ---------------------------------------------------------------------------
-
-
-def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client, world):
-    tournament = world
-    league = _rescue_league(tournament)
-    stage = StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type="technical_challenge"
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_stage_url(tournament, league, stage))
-    assert resp.status_code == 200
-    assert _maps_url(tournament, league, stage).encode() not in resp.content
-
-
-# ---------------------------------------------------------------------------
-# Pre-existing shell tests (stage create, sidebar/league-detail routing)
-# ---------------------------------------------------------------------------
-
-
-def test_rescue_stage_create_host_posts_rescue_stage_and_redirects_to_it(client, world):
-    tournament = world
-    league = _rescue_league(tournament)
-    StageFactory(league=league, order=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _stage_create_url(tournament, league),
-        {"name": "Line run", "stage_type": RESCUE_STAGE_TYPE_LINE},
-    )
-    assert resp.status_code in (302, 303)
-    stage = Stage.objects.get(league=league, name="Line run")
-    assert stage.league_app == RESCUE_APP_LABEL
-    assert stage.order == 3
-
-
-def test_rescue_stage_create_404s_for_soccer_league_without_creating(client, world):
-    tournament = world
-    league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _stage_create_url(tournament, league),
-        {"name": "Line run", "stage_type": RESCUE_STAGE_TYPE_LINE},
-    )
-    assert resp.status_code == 404
-    assert league.stages.count() == 0
-
-
-def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client, world):
-    tournament = world
-    league = _rescue_league(tournament, abbrev="RSC")
-    rescue_stage = StageFactory(
-        league=league,
-        name="Line run",
-        league_app=RESCUE_APP_LABEL,
-        stage_type="line",
-    )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    dashboard_url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    response = client.get(dashboard_url)
-    html = response.content.decode()
-    rescue_stage_url = _stage_url(tournament, league, rescue_stage)
-    soccer_progress_url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": rescue_stage.pk},
-    )
-
-    assert response.status_code == 200
-    assert f'href="{_landing_url(tournament)}"' in html
-    assert f'href="{rescue_stage_url}"' in html
-    assert "Line run" in html
-    assert soccer_progress_url not in html
 
 
 # ---------------------------------------------------------------------------

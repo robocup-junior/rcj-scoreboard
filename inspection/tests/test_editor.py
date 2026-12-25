@@ -162,6 +162,12 @@ def test_the_editor_saves_photo_slots_and_the_version_moves_only_with_content(
     checklist.refresh_from_db()
     assert checklist.current_version().number == now.number + 1  # the team photo is content too
     assert checklist.team_photo is False
+    # So is an item's limit; reading the version again makes no new one.
+    weight = checklist.items.get(key="weight_g")
+    weight.limit = 1400.0
+    weight.save()
+    latest = checklist.current_version()
+    assert latest.number == now.number + 2 and checklist.current_version() == latest
 
     # One save adds, renames, reorders and removes slots.
     response = host_client.post(

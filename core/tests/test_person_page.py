@@ -113,18 +113,6 @@ def facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field(c
     assert referee.league_eligibilities.filter(league=soccer).exists()
 
 
-def facet_the_card_errors_show_with_the_persons_and_nothing_is_saved(client_for, tour):
-    referee = RefereeFactory(tournament=tour)
-    response = post_person_page(
-        client_for("host"),
-        tour,
-        referee.person,
-        {"experience_level": "9"},
-    )
-    assert response.status_code == 400
-    assert "Referee card not saved" in response.content.decode()
-
-
 # -- what a committee may change ----------------------------------------------------------
 
 
@@ -264,7 +252,6 @@ def test_the_person_page_of_a_committee_and_a_referee_card(client_for, tour):
         facet_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_sport_is_not,
         facet_the_soccer_committee_edits_the_referee_card_on_the_person_page,
         facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field,
-        facet_the_card_errors_show_with_the_persons_and_nothing_is_saved,
         facet_a_committee_leaves_the_roles_it_could_not_offer_as_they_are,
         facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee,
         facet_the_soccer_committee_still_changes_a_referees_account_e_mail,

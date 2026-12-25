@@ -39,21 +39,6 @@ def _starts(*matches):
 # --- the pure grid ------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("moment", "expected"),
-    [
-        (_dt(8, 0), _dt(9, 0)),  # before the anchor: the first slot
-        (_dt(9, 0), _dt(9, 0)),
-        (_dt(9, 1), _dt(9, 40)),
-        (_dt(9, 40), _dt(9, 40)),
-        (_dt(10, 21), _dt(11, 0)),
-    ],
-)
-def test_snap_up(moment, expected):
-    assert Grid(_dt(9), 40 * MIN).snap_up(moment) == expected
-
-
 def facet_points_inside_a_window():
     grid = Grid(_dt(9), 40 * MIN)
     assert list(grid.points(_dt(9, 30), _dt(11))) == [_dt(9, 40), _dt(10, 20)]
@@ -82,14 +67,6 @@ def facet_auto_placed_starts_are_on_the_grid_from_the_first_opening(tournament, 
         at(tournament, 9, 50),
         at(tournament, 10, 30),
     ]
-
-
-def facet_league_anchor_is_used(tournament, league, stage):
-    LeagueScheduleOverrides.objects.create(league=league, grid_anchor=datetime.time(9, 15))
-    open_field(tournament)
-    matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(with_referees(stage, 0))
-    assert _starts(*matches) == [at(tournament, 9, 15), at(tournament, 9, 55)]
 
 
 def facet_tournament_default_anchor_applies_to_leagues_without_their_own(tournament, league, stage):
@@ -142,21 +119,6 @@ def facet_half_hour_zone_grid(tournament):
     autoplace_stage(with_referees(stage, 0))
     assert _starts(*matches) == [at(kolkata, 9, 30), at(kolkata, 10, 10)]
     assert _starts(*matches)[0].astimezone(UTC).minute == 0  # 09:30 IST is 04:00 UTC
-
-
-def facet_anchor_is_per_day(tournament, league, stage):
-    field = open_field(tournament, start=datetime.time(9), end=datetime.time(9, 40))
-    day2 = tournament.start_date + datetime.timedelta(days=1)
-    FieldAvailabilityFactory(
-        field=field, date=day2, starts_at=datetime.time(10, 5), ends_at=datetime.time(12)
-    )
-    matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(with_referees(stage, 0))
-    # Day one holds one slot; day two's grid starts at that day's first opening.
-    second_day = datetime.datetime.combine(
-        day2, datetime.time(10, 5), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    assert _starts(*matches) == [at(tournament, 9), second_day]
 
 
 # --- the schedule settings and league forms -----------------------------------------
@@ -292,12 +254,10 @@ def test_the_slot_grid(tournament, league, stage, host):
         facet_points_inside_a_window,
         facet_anchor_resolution_order,
         facet_auto_placed_starts_are_on_the_grid_from_the_first_opening,
-        facet_league_anchor_is_used,
         facet_tournament_default_anchor_applies_to_leagues_without_their_own,
         facet_each_league_keeps_its_own_grid_on_a_shared_field,
         facet_a_longer_per_match_slot_pushes_the_next_match_to_the_next_grid_point,
         facet_half_hour_zone_grid,
-        facet_anchor_is_per_day,
         facet_the_default_start_alone_leaves_league_starts_alone_and_for_all_leagues_clears_them,
         facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening,
         facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar,

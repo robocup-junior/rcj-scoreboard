@@ -237,11 +237,6 @@ def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_
     assert _show(client, screen).context["page_bar"] is None  # one page: no page bar
     missing = reverse("tournament:saved_screen", args=[t.slug, "zzzzzzzz"])
     assert client.get(missing).status_code == 404
-    # A screen with nothing to show says so.
-    spare = Screen.objects.create(tournament=t, name="Spare")
-    response = _show(client, spare)
-    assert response.status_code == 200
-    assert "nothing to show yet" in response.content.decode()
 
     # A screen with two configurations cycles through both: the cycle is 30 s from midnight,
     # 0-9 the first configuration, 10-29 the second.

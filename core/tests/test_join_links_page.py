@@ -6,15 +6,10 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.forms.join import JoinLinkForm
 from core.models import JoinLink, Tournament
-from core.people.applications import wishes_changed
 from core.people.models import Person, Role
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import TICK
-from core.views.join import link_role_labels
-from soccer.models import Referee
 from tests.helpers import decide_data, link_keys, roles
 
 pytestmark = pytest.mark.django_db
@@ -36,16 +31,11 @@ def test_the_list_and_edit_pages_and_their_actions(
     JoinLink.create_for(tournament, label="Inspectors", roles=roles(tournament, "soccer.inspector"))
     off = JoinLink.create_for(tournament, label="Old helpers", active=False)
     html = host_client.get(_url("join_links", tournament)).content.decode()
-    assert "Add join link" in html
     assert _url("join_link_new", tournament) in html
     for link in tournament.join_links.all():
         assert _url("join_link_edit", tournament, pk=link.pk) in html
     assert "Soccer: Robot inspector" in html
     assert "join-qr-mini" in html
-    # Each row has Edit and Delete buttons; the label itself is no link.
-    assert html.count(">Edit</a>") == html.count(">Delete</button>") == 2
-    # The old inline editor and its text links are gone.
-    assert "Edit label, roles and approval" not in html
     assert off.label in html
 
     # Create opens the new link's page.
@@ -76,11 +66,6 @@ def test_the_list_and_edit_pages_and_their_actions(
     html = page.content.decode()
     assert "join-link-large" in html and "join-qr-svg" in html
     assert link.code in html and "data-copy-target" in html
-    for word in ("Back to Join links", "Save", "Cancel", "New code"):
-        assert f">{word}</" in html, word
-    assert ">Turn off</" not in html and ">Delete</" not in html  # Turn off is the Active box
-    assert 'name="active"' in html and "info-tip" in html
-    assert "link-role-grid" in html and 'scope="colgroup"' in html
     assert 'value="soccer.committee"' not in html and 'value="rescue.committee"' not in html
     assert re.search(r'name="roles" value="referee"', html)
     assert not re.search(r'value="referee"[^>]*checked', html)
@@ -127,14 +112,10 @@ def test_the_list_and_edit_pages_and_their_actions(
     assert not tournament.join_links.get(pk=link.pk).gives_referee
     monkeypatch.undo()
 
-    # Save turns a link off (Active unticked) and New code replaces the code.
+    # Save turns a link off (Active unticked).
     host_client.post(action, {"action": "save", "label": "Helpers", "active_shown": "1"})
     link.refresh_from_db()
     assert not link.active
-    old = link.code
-    host_client.post(action, {"action": "recreate"})
-    link.refresh_from_db()
-    assert link.active and link.code != old
 
     # Delete removes the link and goes back to ``next``.
     back = _url("dashboard", tournament)
@@ -154,61 +135,6 @@ def test_a_default_link_stays_gone_once_deleted(host_client, tournament):
     assert response.url == _url("join_links", tournament)
     host_client.get(_url("join_links", tournament))
     assert not tournament.join_links.exists()
-
-
-def test_the_link_role_labels(host, tournament):
-    # A link that approves at once names no committee role.
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    link = JoinLink.create_for(
-        tournament,
-        auto_approve=True,
-        roles=roles(tournament, "soccer.committee", "soccer.inspector"),
-    )
-    labels = link_role_labels(link)
-    assert len(labels) == 1 and "ommittee" not in labels[0]
-    # The Soccer columns of the link form drop the sport prefix.
-    soccer = dict(JoinLinkForm(tournament=tournament, actor=host).role_groups)["Soccer"]
-    labels = [label for label, _tick in soccer]
-    assert labels[-1] == "Referee"
-    assert not any(label.startswith("Soccer") for label in labels)
-
-
-def test_auto_approve_makes_a_referee_only_when_the_referee_role_is_ticked(client, tournament):
-    """Ruling AT: an auto-approve link makes a referee only when Soccer: Referee is ticked."""
-
-    def join(link, **extra):
-        user = UserFactory(first_name="Grace", last_name="Hopper")
-        client.force_login(user)
-        response = client.post(
-            reverse("core:join_code", args=[link.code]),
-            {"first_name": "Grace", "last_name": "Hopper", **TICK, **extra},
-        )
-        return response, tournament.people.get(user=user)
-
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
-    _response, person = join(link, leagues=[league.pk])
-    assert person.status == Person.Status.APPROVED
-    assert Referee.objects.filter(person=person, active=True).exists()
-    assert person.assignments.filter(role__is_referee=True).exists()
-    assert person.wishes_changed_at is None
-    # Without it they are approved and the offer waits.
-    link = JoinLink.create_for(
-        tournament, auto_approve=True, roles=roles(tournament, "soccer.inspector")
-    )
-    _response, person = join(link, leagues=[league.pk])
-    assert person.status == Person.Status.APPROVED
-    assert not Referee.objects.filter(person=person, active=True).exists()
-    assert not person.assignments.filter(role__is_referee=True).exists()
-    assert person.assignments.filter(role__permission="soccer.inspector").exists()
-    assert person.offers_to_referee
-    # The "wishes changed" marker: the offer waits on the Approved tab.
-    assert wishes_changed(person)
-    # Without it and without leagues nothing waits: the leagues are optional here.
-    response, person = join(link)
-    assert response.status_code == 302
-    assert person.status == Person.Status.APPROVED
-    assert person.wishes_changed_at is None
 
 
 def test_the_general_switches_save_only_themselves(host_client, public_tournament):

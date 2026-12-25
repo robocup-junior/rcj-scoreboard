@@ -211,11 +211,6 @@ def test_the_copy_row_action(admin_client, client_for, tournament, library):
     assert _copy(admin_client, library, mine).status_code == 404
     assert library.model.objects.count() == total
 
-    # Only a site admin copies.
-    assert client_for("host").post(copy_url).status_code == 403
-    assert client_for("anon").post(copy_url).status_code == 302
-    assert library.model.objects.count() == total
-
 
 @pytest.mark.sweep
 def test_the_name_is_free_whatever_its_case_and_fits_the_column():

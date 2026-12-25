@@ -251,21 +251,7 @@ def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeyp
     assert (tmp_path / f"{dump.stem}.media/kept.png").read_bytes() == b"kept"
 
 
-@pytest.mark.sweep
-def test_a_missing_media_directory_fails_after_the_dump(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    assert [path.suffix for path in backups.iterdir()] == [".dump"]
-
-
-@pytest.mark.sweep
-def test_a_failed_media_snapshot_still_rotates_old_dumps(
+def test_a_failed_media_snapshot_still_rotates_old_dumps_and_uploads_the_new_one(
     tmp_path, postgres_dump, monkeypatch, settings
 ):
     settings.MEDIA_ROOT = tmp_path / "missing"
@@ -274,24 +260,15 @@ def test_a_failed_media_snapshot_still_rotates_old_dumps(
     old = "rcj-live-20250315T030000.000000Z"
     (backups / f"{old}.dump").write_bytes(b"old")
     (backups / f"{old}.media").mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    (dump,) = backups.iterdir()
-    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
-
-
-def test_a_failed_media_snapshot_still_uploads_the_dump(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
     monkeypatch.setenv("BACKUP_S3_BUCKET", "bucket")
     uploaded = []
     monkeypatch.setattr(backup_nightly, "upload", lambda path, bucket: uploaded.append(path))
     monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
     with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=tmp_path / "backups")
-    assert [path.suffix for path in uploaded] == [".dump"]
+        call_command("backup_nightly", directory=backups)
+    (dump,) = backups.iterdir()
+    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
+    assert uploaded == [dump]
 
 
 def test_a_media_folder_that_cannot_be_read_fails_the_snapshot(tmp_path, monkeypatch):

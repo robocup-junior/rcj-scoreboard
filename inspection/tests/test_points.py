@@ -23,7 +23,8 @@ def test_a_leagues_points_the_recording_point_and_its_checklist(league):
     assert point_for_recording(empty) is None
     LeagueInspectionFactory(league=empty, mode=None)
     assert points_for(empty) == []
-    assert LeagueInspection.objects.get(league=empty).mode is None
+    setup = LeagueInspection.objects.get(league=empty)
+    assert setup.mode is None and setup.on_missing == LeagueInspection.OnMissing.BLOCK
 
     # Stored active points keep their order; other leagues' points are not mixed in.
     late = InspectionPointFactory(league=league, name="Late", order=2)

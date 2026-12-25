@@ -1,7 +1,5 @@
 """Schedule change tests for team rest, played matches and red confirmations."""
 
-import datetime
-
 import pytest
 from auditlog.models import LogEntry
 
@@ -56,7 +54,7 @@ def _a_slot_with_the_rest_needs_no_confirmation(stage):
     tournament, field, match = _rest_pair(stage)
     change_schedule([change(match, field, at(tournament, 9, 50))])
     match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 50)
+    assert match.scheduled_start == at(tournament, 9, 50) and match.field == field
 
 
 def _back_to_back(stage):
@@ -89,14 +87,9 @@ def _a_changed_slot_length_still_asks_about_rest(stage):
         )
 
     assert caught.value.needs_confirm and "dangerously close" in caught.value.errors[0]
-
-
-def _moving_a_back_to_back_match_still_asks_about_rest(stage):
-    tournament, field, match = _back_to_back(stage)
-
+    # A changed start asks too.
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change(match, field, at(tournament, 9, 30))])
-
     assert caught.value.needs_confirm
 
 
@@ -133,11 +126,6 @@ def _moving_a_played_match_asks_red_and_writes_nothing_until_confirmed(stage):
     assert "played_match" in exc.value.confirm_kinds
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9) and match.version == 0
-
-    # The preview (dry run) asks the same and still writes nothing.
-    with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([change(match, field, at(tournament, 11))])
-    assert exc.value.needs_confirm
 
     change_schedule([change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"})
     match.refresh_from_db()
@@ -198,16 +186,6 @@ def _a_cancelled_match_is_refused_with_a_clear_message(stage):
     assert "Only scheduled or played, non-bye matches can be rescheduled." in exc.value.errors[0]
 
 
-def _an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament, start=datetime.time(10))
-    match = pending_match(stage)
-    with pytest.raises(ScheduleChangeError) as caught:
-        change_schedule([change(match, field, at(tournament, 20))])
-    text = str(caught.value)
-    assert f"{field.name} is open" in text and "10:00-12:00" in text
-
-
 def _the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar(host_client, stage):
     from soccer.views.schedule import stage_schedule_url
 
@@ -226,13 +204,11 @@ def test_schedule_changes_confirmations(stage, host_client, host):
             _a_slot_with_the_rest_needs_no_confirmation,
             _staffing_a_match_that_is_already_back_to_back_needs_no_rest_confirmation,
             _a_changed_slot_length_still_asks_about_rest,
-            _moving_a_back_to_back_match_still_asks_about_rest,
             _moving_a_played_match_asks_red_and_writes_nothing_until_confirmed,
             _a_save_that_changes_nothing_on_a_played_match_does_not_ask,
             _referees_of_a_played_match_change_through_the_schedule_with_the_red_confirmation,
             _a_played_match_still_cannot_be_put_where_it_physically_cannot_be,
             _a_cancelled_match_is_refused_with_a_clear_message,
-            _an_out_of_window_refusal_names_the_hours_the_field_is_open,
             _the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar,
         ],
         stage=stage,

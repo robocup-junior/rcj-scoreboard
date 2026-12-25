@@ -156,7 +156,11 @@ def test_timing_follows_the_schedule_template(stage, get_detail):
     template.default_period_duration = dt.timedelta(minutes=12)
     template.default_half_time_duration = dt.timedelta(minutes=6)
     template.save()
-    body = get_detail(_match(stage))
+    match = _match(stage)
+    match.field = FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3")
+    match.save(update_fields=["field"])
+    body = get_detail(match)
+    assert body["field"] == body["venue"] == "F3"  # soccer-referee-app still reads ``venue``
     assert (
         body["duration_seconds"],
         body["slot_duration_seconds"],
@@ -285,16 +289,6 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["home_inspection_robots"] == []
     assert body["away_inspection_status"] == "ok"
     assert body["away_inspection_robots"] == [row(1, "ok", "", stage.league)]
-
-
-@pytest.mark.sweep
-def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
-    """soccer-referee-app still reads ``venue``; both keys carry the field's short name."""
-    match = _match(stage)
-    match.field = FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3")
-    match.save(update_fields=["field"])
-    body = get_detail(match)
-    assert body["field"] == body["venue"] == "F3"
 
 
 @pytest.mark.sweep

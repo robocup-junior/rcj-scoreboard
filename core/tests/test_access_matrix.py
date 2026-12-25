@@ -9,7 +9,7 @@ The URL resolver is walked, so a new route cannot ship without a decision:
   ``MEMBERS`` (linked people only), so making a page public is a visible, reviewed change;
 * object-dependent views (assigned referee, reviewer rows, ...) are in ``EXCEPTIONS`` with their
   own rule, team-link and key views in ``TOKEN``, root-mounted routes in ``GLOBAL``;
-* any other route fails ``test_every_route_is_classified``, naming the route.
+* any other route fails ``test_every_route_is_classified`` (``tests/test_urls.py``), naming the route.
 
 The lists live in the parts of the ``access_matrix_declarations`` package, one module per area;
 the route walk, the callers and the expected outcomes in ``access_matrix_helpers.py``.
@@ -30,10 +30,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
 
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin
 from core.roles import ROLES, Cap
 from core.tests.access_matrix_declarations import (
-    ANY_OF_CAPS,
     CAPABILITIES,
     EXCEPTIONS,
     G_API_TOKEN,
@@ -46,9 +44,7 @@ from core.tests.access_matrix_declarations import (
     G_REQUEST_DECIDER,
     G_SIGNED_IN,
     G_SITE_ADMIN,
-    GLOBAL,
     MEMBERS,
-    PORTAL,
     PUBLIC,
     QUERIES,
     RESCUE,
@@ -79,60 +75,12 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
 )
-from inspection.tests.factories import (
-    LeagueInspectionFactory,
-)
-from soccer.tests.factories import (
-    ModuleFactory,
-)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
-
-
-def test_every_route_is_classified():
-    """No route escapes the matrix, and the declarations agree with the views they describe."""
-    problems = []
-    for route in TOURNAMENT_ROUTES:
-        try:
-            klass = route_class(route)
-        except AssertionError as exc:
-            problems.append(str(exc))
-            continue
-        view = route.view
-        is_public_view = issubclass(view, PublicOrMemberMixin)
-        if is_public_view and klass not in ("public", "member", "token"):
-            problems.append(f"{route.label}: PublicOrMemberMixin view missing from PUBLIC/MEMBERS")
-        if klass in ("public", "member") and not is_public_view:
-            problems.append(f"{route.label}: in {klass.upper()} but not a PublicOrMemberMixin view")
-        if klass == "capability" and view.required_caps is None:
-            problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
-        if (
-            klass in ("exception", "token", "portal")
-            and issubclass(view, CapabilityRequiredMixin)
-            and route.name not in ANY_OF_CAPS
-        ):
-            problems.append(f"{route.label}: plain capability view listed in {klass.upper()}")
-    for route in GLOBAL_ROUTES:
-        if _global_kind(route) is None:
-            problems.append(f"{route.label}: root-mounted route missing from GLOBAL")
-    names = {r.name for r in TOURNAMENT_ROUTES}
-    for table, label in (
-        (PUBLIC, "PUBLIC"),
-        (MEMBERS, "MEMBERS"),
-        (TOKEN, "TOKEN"),
-        (PORTAL, "PORTAL"),
-        (set(EXCEPTIONS), "EXCEPTIONS"),
-        (set(CAPABILITIES), "CAPABILITIES"),
-    ):
-        problems += [f"{label} names no route: {n}" for n in sorted(table - names)]
-    problems += [
-        f"GLOBAL names no route: {n}" for n in sorted(set(GLOBAL) - {r.name for r in GLOBAL_ROUTES})
-    ]
-    assert not problems, "\n" + "\n".join(problems)
 
 
 @pytest.mark.parametrize(
@@ -271,32 +219,6 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
     assert not mismatches, f"{kind} on a {'public' if public else 'private'} tournament:\n" + (
         "\n".join(mismatches)
     )
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["soccer:robot_module_register", "soccer:robot_module_attach"],
-)
-def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from soccer.forms import ModuleForm
-
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(True)
-    # Give the destination a valid profile: rejection must be about the foreign team,
-    # rather than about rescue inspection not being configured.
-    LeagueInspectionFactory(league=world.league[RESCUE], category="rescue_line", robots_per_team=1)
-    client = new_client("host", world)  # bypass all capabilities to reach the object boundary
-    route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
-    kwargs = route_kwargs(route, world, SOCCER)
-    kwargs["abbrev"] = world.league[RESCUE].abbrev
-    if name == "soccer:robot_module_register":
-        data = {"mac_address": "11:22:33:44:55:66"}
-        assert ModuleForm(data, tournament=world.tournament).is_valid()
-    else:
-        unattached = ModuleFactory(tournament=world.tournament, robot=None)
-        data = {"module_pk": unattached.pk}
-    response = send(client, "post", url_for(route, kwargs), data)
-    assert response.status_code == 404, crash_note(client, response)
 
 
 def test_a_valid_photo_post_cannot_address_a_team_of_another_tournament(settings, tmp_path):

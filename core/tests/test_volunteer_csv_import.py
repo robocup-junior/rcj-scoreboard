@@ -193,13 +193,6 @@ def facet_referee_imports_as_the_referee_role_with_or_without_an_email(tournamen
                 assert parsed.summary["new_roles"] == 0
 
 
-def facet_the_former_scorekeeper_name_is_no_built_in_any_more(tournament, vocabulary):
-    parsed, row = _roles_cell(tournament, "Scorekeeper", email="a@example.org")
-    assert row.errors == {}
-    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [""]
-    assert parsed.summary["new_roles"] == 1, "an ordinary name: the import creates that role"
-
-
 def facet_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):
     from core.people.service import permission_role
 
@@ -215,8 +208,12 @@ def facet_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, 
 
 
 def facet_a_bad_role_entry_is_a_row_error(tournament, more_roles):
+    from core.people.service import referee_role
+
+    referee_role(tournament)
     for cell, error in [
         ("RES · Rescue judge", "built-in"),
+        ("SOC · Referee", "'Referee' is a built-in role"),
         ("Curling · Sweeper", "Unknown league"),
         ("Line Judge", "Ambiguous role"),
         ("Desk;desk", "Repeated role"),
@@ -257,6 +254,7 @@ def facet_unknown_roles_are_queued_for_creation_once_not_rejected(tournament, vo
     )
     row = parsed.rows[0]
     assert row.action == "create"
+    assert row.errors == {}
     assert row.data["assigned_role_specs"] == [
         {"pk": None, "builtin": "", "league_pk": vocabulary["rescue"].pk, "name": "Ramp Judge"},
         # No league qualifier means a general role.
@@ -391,23 +389,6 @@ def facet_row_cap_is_enforced(tournament, monkeypatch):
     assert "Too many rows (3)" in error
 
 
-def facet_unknown_event_points_at_the_setup_page(tournament, vocabulary):
-    parsed = parse_volunteers_csv(
-        _csv(
-            {
-                "first_name": "A",
-                "last_name": "B",
-                "experience": "RoboCup Nowhere (1999)",
-            }
-        ),
-        tournament,
-    )
-    errors = parsed.rows[0].errors
-    assert parsed.rows[0].action == "error"
-    assert "Unknown past tournament" in errors["experience"]
-    assert "Setup" in errors["experience"]
-
-
 def facet_the_template_makes_host_typed_names_spreadsheet_safe(tournament):
     LeagueFactory(tournament=tournament, name="=HYPERLINK(1)", abbrev="X", order=1)
     VolunteerEventFactory(tournament=tournament, name="@SUM(1)", year=2024)
@@ -435,14 +416,6 @@ def facet_the_template_with_formula_like_names_parses_back_to_the_same_league_an
         assert parsed.rows[0].data["experience_pks"] == [event.pk]
 
 
-def facet_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
-    from core.people.service import referee_role
-
-    referee_role(tournament)
-    _, row = _roles_cell(tournament, "SOC · Referee")
-    assert "'Referee' is a built-in role" in row.errors["assigned_roles"]
-
-
 def test_the_import_file_resolves_roles_and_events_of_the_tournament(
     tournament, more_roles, vocabulary
 ):
@@ -452,15 +425,12 @@ def test_the_import_file_resolves_roles_and_events_of_the_tournament(
         facet_a_new_volunteers_staff_role_needs_a_usable_account,
         facet_builtin_labels_resolve_to_builtin_tokens_case_insensitively,
         facet_referee_imports_as_the_referee_role_with_or_without_an_email,
-        facet_the_former_scorekeeper_name_is_no_built_in_any_more,
         facet_a_renamed_built_in_imports_under_its_name_as_the_built_in,
         facet_a_bad_role_entry_is_a_row_error,
         facet_every_accepted_role_spelling_resolves,
         facet_an_exact_general_role_name_is_never_split_or_read_as_a_league_label,
         facet_unknown_roles_are_queued_for_creation_once_not_rejected,
         facet_event_matches_with_and_without_the_year,
-        facet_unknown_event_points_at_the_setup_page,
-        facet_a_league_qualified_referee_name_is_a_row_error,
     )
 
 

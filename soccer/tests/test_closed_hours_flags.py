@@ -135,9 +135,11 @@ def _hours_painted_by_hand_give_no_reason(stage):
     tournament = stage.league.tournament
     table = open_field(tournament, start=datetime.time(10, 30))
     match = pending_match(stage)
-    with pytest.raises(ScheduleChangeError) as caught:
-        change_schedule([change(match, table, at(tournament, 9))])
-    assert "10:30-12:00" in str(caught.value) and "because" not in str(caught.value)
+    for hour in (9, 20):
+        with pytest.raises(ScheduleChangeError) as caught:
+            change_schedule([change(match, table, at(tournament, hour))])
+        text = str(caught.value)
+        assert f"{table.name} is open" in text and "10:30-12:00" in text and "because" not in text
 
 
 def _a_ceremony_moved_after_the_cut_gives_no_stale_reason(host_client, cut):

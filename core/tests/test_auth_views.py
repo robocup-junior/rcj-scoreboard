@@ -61,14 +61,6 @@ def _assert_generic(response):
 
 
 @pytest.mark.sweep
-def test_login_form_and_sent_page_render(client):
-    form = client.get(LOGIN_URL).content
-    assert b'name="email"' in form
-    assert b"csrfmiddlewaretoken" in form
-    assert b"a sign-in link has been sent" in client.get(SENT_URL).content
-
-
-@pytest.mark.sweep
 def test_post_mails_a_link_carrying_the_session_challenge(client):
     user = UserFactory(email="mixed@example.test")
     _assert_generic(_post(client, "MIXED@Example.Test"))
@@ -100,9 +92,10 @@ def test_new_email_creates_passwordless_user_with_same_response(client):
 
 @pytest.mark.parametrize("email", ["", "victim@example.test\r\nBcc: attacker@evil"])
 def test_invalid_email_gets_generic_response_without_mail(client, email):
-    _assert_generic(_post(client, email))
+    _assert_generic(client.post(LOGIN_URL, {"email": email, "next": "/t/x/"}))
     assert mail.outbox == []
     assert _challenge(client) is None
+    assert SESSION_NEXT_KEY not in client.session
 
 
 def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
@@ -235,12 +228,6 @@ def test_later_request_without_next_clears_a_stale_one(client):
     assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
 
 
-@pytest.mark.sweep
-def test_next_is_not_stored_when_no_link_was_sent(client):
-    client.post(LOGIN_URL, {"email": "not-an-email", "next": "/t/x/"})
-    assert SESSION_NEXT_KEY not in client.session
-
-
 def _post_via_proxy(client, email, forwarded_for):
     return client.post(LOGIN_URL, {"email": email}, HTTP_X_FORWARDED_FOR=forwarded_for)
 
@@ -255,44 +242,13 @@ def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
     assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
 
 
-@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
-    for i in range(20):
-        assert _post_via_proxy(client, f"c{i}@example.test", "198.51.100.1").status_code == 302
-    assert _post_via_proxy(client, "c20@example.test", "198.51.100.99").status_code == 429
-
-
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_normalised_email(client):
-    variants = [
-        "target@example.test",
-        "Target@Example.Test",
-        " target@example.test ",
-        "TARGET@EXAMPLE.TEST",
-        "target@example.TEST",
-    ]
-    for variant in variants:
-        assert _post(client, variant).status_code == 302
-    assert _post(client, "TaRgEt@Example.test").status_code == 429
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_email_ignores_plus_tags(client):
+def test_rate_limit_per_email_ignores_plus_tags_case_and_spaces_but_not_dots(client):
     for i in range(5):
-        assert _post(client, f"victim+{i}@example.test").status_code == 302
-    assert _post(client, "Victim+other@Example.test").status_code == 429
-    assert _post(client, "victim@example.test").status_code == 429
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_email_keeps_dots(client):
-    for _ in range(5):
-        assert _post(client, "first.last@example.test").status_code == 302
-    assert _post(client, "firstlast@example.test").status_code == 302
+        assert _post(client, f"vic.tim+{i}@example.test").status_code == 302
+    for same in ("Vic.Tim+other@Example.test", " VIC.TIM@example.TEST ", "vic.tim@example.test"):
+        assert _post(client, same).status_code == 429, same
+    assert _post(client, "victim@example.test").status_code == 302
 
 
 def _exhaust_new_account_ceiling(n=2):
@@ -332,6 +288,9 @@ def test_new_account_ceiling_never_blocks_an_existing_account(client):
 def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts():
     existing = UserFactory(email="known@example.test")
     _exhaust_new_account_ceiling()
+    under = Client()
+    _post(under, existing.email)
+    assert b"Too many sign-in requests" not in under.get(SENT_URL).content
     _post(Client(), "over@example.test")
     # The same page, whether the address has an account or not.
     pages = []
@@ -344,12 +303,6 @@ def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts
         assert b"Too many sign-in requests right now" in page
         assert b"try again later" in page
         assert b"If that email is registered" in page
-
-
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_sent_page_has_no_ceiling_notice_while_under_the_ceiling(client):
-    _post(client, "one@example.test")
-    assert b"Too many sign-in requests" not in client.get(SENT_URL).content
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")

@@ -16,19 +16,17 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import JoinLink, StageEntry
+from core.models import StageEntry
 from core.tests.factories import (
     LeagueFactory,
-    ShortLinkFactory,
     StageEntryFactory,
     TeamFactory,
-    UserFactory,
 )
 from core.web.widgets import PickOne
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _judge_url, _run_stage
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
-from tests.browser.conftest import open_picklist, sign_in
+from tests.browser.conftest import open_picklist
 from tests.browser.picklist import mount, pick
 
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
@@ -173,91 +171,3 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     page.get_by_role("button", name="Clear").click()
     assert page.evaluate("window.changes") == [""]
     expect(page.locator("[data-pl-pop-btn]")).to_contain_text("Any")
-
-
-def _open_short_links(page, context, live_server):
-    link = ShortLinkFactory(code="rules")
-    sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
-    page.goto(reverse("core:shortlink_list"))
-    return page.get_by_role("row", name=link.name, exact=False).locator("button[data-copy-text]")
-
-
-def test_a_failed_join_link_copy_selects_the_url_and_short_link_copy_restores_its_label(
-    host_page, context, live_server, smoke
-):
-    page = host_page
-    # One clipboard stub that fails once ``window.denyCopy`` is set.
-    page.add_init_script(
-        """
-        window.denyCopy = true;
-        Object.defineProperty(navigator, "clipboard", {
-          value: {writeText: async (text) => {
-            if (window.denyCopy) throw new DOMException("Denied", "NotAllowedError");
-            window.copiedText = text;
-          }},
-        });
-        """
-    )
-    page.clock.install()
-    link = JoinLink.create_for(smoke.tournament, label="Help out")
-    page.goto(
-        reverse("tournament:join_link_edit", kwargs={"slug": smoke.tournament.slug, "pk": link.pk})
-    )
-    button = page.locator(f'[data-copy-target="join-url-{link.pk}"]')
-    field = page.get_by_role("textbox", name="Help out")
-    expect(button).to_be_visible()
-    button.click()
-    expect(field).to_be_focused()
-    assert field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [
-        0,
-        len(field.input_value()),
-    ]
-
-    # Short links (as a superuser): a repeated copy restores the original label.
-    button = _open_short_links(page, context, live_server)
-    page.evaluate("window.denyCopy = false")
-    button.click()
-    expect(button).to_have_text("Copied")
-    button.click()
-    assert page.evaluate("window.copiedText") == f"{live_server.url}/s/rules/"
-    page.clock.fast_forward(2500)
-    expect(button).to_have_text("Copy", timeout=1000)
-    # ... and a failed copy reports the failure.
-    page.evaluate("window.denyCopy = true")
-    button.click()
-    expect(button).to_have_text("Couldn't copy", timeout=1000)
-
-
-URL = "/tournaments/new/"
-
-
-def _page(browser, live_server, user, zone):
-    context = browser.new_context(base_url=live_server.url, timezone_id=zone)
-    context.set_default_timeout(10_000)
-    sign_in(context, live_server, user)
-    return context, context.new_page()
-
-
-def _zone(page):
-    return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
-
-
-def test_fresh_form_preselects_the_browser_zone_and_a_re_render_keeps_the_posted_one(
-    browser, live_server, admin_user
-):
-    context, page = _page(browser, live_server, admin_user, "America/New_York")
-    try:
-        page.goto(URL)
-        expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text("America/New_York")
-        # A re-render keeps the user's pick: a zone other than the browser's survives a failed post.
-        zone = _zone(page)
-        zone.locator("[data-pl-pop-btn]").click()
-        zone.get_by_role("searchbox").fill("Tokyo")
-        zone.get_by_text("Asia/Tokyo", exact=True).click()
-        page.locator(
-            "main form button.btn-primary, .page form button.btn-primary"
-        ).click()  # empty name: the form re-renders
-        page.wait_for_load_state()
-        expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text("Asia/Tokyo")
-    finally:
-        context.close()

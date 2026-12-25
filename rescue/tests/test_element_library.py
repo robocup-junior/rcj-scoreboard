@@ -171,50 +171,6 @@ def test_the_migration_hash_is_the_schemas_content_hash():
             assert migration.content_hash(doc) == content_hash(doc)
 
 
-@pytest.mark.sweep
-def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():
-    stage = _run_stage()
-    other = _run_stage(stage.league.tournament, league=stage.league)
-    ramp, seesaw = (mine(stage).get(name=n) for n in ("Ramp", "Seesaw"))
-    site()  # the library gained a Gate this stage has no copy of
-    assert not (library.LIBRARY.changed(ramp) or library.LIBRARY.newer(ramp))
-    changed(seesaw, colour="#111111")
-    seesaw.edited = True  # edited here
-    seesaw.save()
-    assert library.LIBRARY.changed(seesaw) and not library.LIBRARY.newer(seesaw)
-    for source in (ramp.source, seesaw.source):
-        changed(source, colour="#222222")  # the library moves on
-    assert library.LIBRARY.newer(ramp) and library.LIBRARY.newer(seesaw)
-    site_rows = library.LIBRARY.rows().filter(league="line")
-    plan = library.LIBRARY.plan(stage, site_rows)
-    assert (
-        [r.name for r in plan.add],
-        [r.name for r in plan.refresh],
-        [r.name for r in plan.kept],
-    ) == (["Gate"], ["Ramp"], ["Seesaw"])
-    gate = library.LIBRARY.plan(stage, site_rows.filter(group="Mine"))  # only the rows asked for
-    assert [r.name for r in gate.add] == ["Gate"] and not gate.refresh
-    library.LIBRARY.apply(stage, plan)
-    ramp.refresh_from_db()
-    seesaw.refresh_from_db()
-    assert ramp.document["colour"] == "#222222" and not library.LIBRARY.newer(ramp)
-    assert seesaw.document["colour"] == "#111111" and library.LIBRARY.changed(seesaw)
-    assert mine(stage).filter(name="Gate").exists()
-    assert mine(other).get(name="Ramp").document["colour"] != "#222222"  # other stages keep theirs
-
-
-@pytest.mark.sweep
-def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them():
-    stage = _run_stage()
-    offered = library.types_for_stage(stage)
-    assert {t["id"] for t in offered["embedded_defaults"]} == {"floor_change"}
-    (group,) = offered["library"]
-    assert group["group"] == "Line common"
-    ramp = next(t for t in group["types"] if t["id"] == "ramp")
-    row = mine(stage).get(name="Ramp")
-    assert ramp["source"] == f"stage:{row.pk}" and ramp["hash"]
-
-
 # --- embedding and updating --------------------------------------------------------------------
 
 
@@ -482,11 +438,6 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     untouched = list(mine(other).values_list("name", "document"))
     response = client.get(page)
     assert response.status_code == 200 and response.context["builder_tabs"][2]["active"]
-    assert [t["label"] for t in response.context["builder_tabs"]] == [
-        "Map",
-        "Tile set",
-        "Element types",
-    ]
     changed(copy.source, colour="#123456")
     client.post(page, {"action": "update", "type": copy.pk})
     copy.refresh_from_db()
@@ -577,6 +528,7 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     types_before = per_type.count()
     client.post(page, {"action": "sync", "group": "Line common"})
     assert mine(stage).get(name="Ramp").document["colour"] == "#555555"
+    assert mine(other_stage).get(name="Ramp").document["colour"] != "#555555"  # keeps its own
     assert per_type.count() > types_before
     assert "match the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
     # only a copy changed here differs: nothing to do, and the page does not say it matches
@@ -584,18 +536,16 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     changed(ramp, colour="#333333")
     ramp.edited = True
     ramp.save()
+    assert library.LIBRARY.changed(ramp) and not library.LIBRARY.newer(ramp)
     changed(ramp.source, colour="#444444")
     text = client.get(page, {"group": "Line common"}).context["plan_text"]
     assert text == "Ramp was changed here and keeps the edits."
-
-
-def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client):
-    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
-    host_client(client, stage.league.tournament)
-    map_ = RescueMapFactory(stage=stage)
-    for name in ("rescue:stage_map_element_types", "rescue:stage_map_editor"):
-        tabs = client.get(stage_url(name, stage, map_pk=map_.pk)).context["builder_tabs"]
-        assert [t["label"] for t in tabs] == ["Map", "Element types"]
+    seesaw = mine(stage).get(name="Seesaw")
+    changed(seesaw.source, colour="#666666")
+    client.post(page, {"action": "sync", "group": "Line common"})
+    seesaw.refresh_from_db()
+    ramp.refresh_from_db()
+    assert (seesaw.document["colour"], ramp.document["colour"]) == ("#666666", "#333333")
 
 
 # --- re-scoring a locked map's types ----------------------------------------------------------

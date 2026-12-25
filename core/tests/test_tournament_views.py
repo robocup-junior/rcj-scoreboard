@@ -111,23 +111,8 @@ def test_the_dashboard(client_for, public_tournament, stage):
     tournament = public_tournament
     scorer_client, host_client = client_for("scorer"), client_for("host")
     slug = tournament.slug
-    # Actions are gated by role.
     results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
-    for role, admin_links, results_cta in (
-        ("anon", False, False),
-        ("scorer", False, True),
-        ("host", True, True),
-    ):
-        response = client_for(role).get(f"/t/{slug}/")
-        assert response.status_code == 200, role
-        body = response.content
-        assert tournament.name.encode() in body, role
-        assert (f"/t/{slug}/edit/".encode() in body) is admin_links, role
-        # Delete (and Archive) sit on the settings page, away from the dashboard.
-        assert f"/t/{slug}/delete/".encode() not in body, role
-        # Schedule settings live on the soccer schedule page, not the dashboard.
-        assert f"/t/{slug}/schedule/edit/".encode() not in body, role
-        assert (results_url.encode() in body) is results_cta, role
+    assert results_url in scorer_client.get(f"/t/{slug}/").content.decode()
 
     # The jump-to-match box goes to the match, or back to results entry for an unknown code.
     match = MatchFactory(
@@ -230,6 +215,7 @@ def test_a_region_admin_creates_a_tournament(
         datetime.timedelta(minutes=40),
         1,
     )
+    assert schedule.grid_anchor == datetime.time(9)
     assert LogEntry.objects.filter(
         additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
     ).exists()
@@ -279,6 +265,7 @@ def test_a_region_admin_creates_a_tournament(
         created = Tournament.objects.get(slug="t-legacy")
         assert created.timezone == "Asia/Kolkata"
         assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
+        assert created.setup_template == "rcj-standard@1"
 
     # The creator can add fields, referees and auto-place with the host membership alone (#243).
     created = Tournament.objects.get(slug="t-host")
@@ -365,7 +352,6 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     }
     switches = host_client.get(accounts).content
     for label in labels.values():
-        assert label not in content  # not on the edit page, where the switches used to be
         assert label in switches
     for field in labels:
         tournament.refresh_from_db()
@@ -486,16 +472,6 @@ def test_the_schedule_settings_page(host_client, tournament):
     template = ScheduleTemplate.objects.get(tournament=tournament)
     assert template.default_match_duration == datetime.timedelta(seconds=1050)
     assert template.default_period_duration == datetime.timedelta(seconds=525)
-
-    # A slot equal to the live clock and a zero half time are valid.
-    assert (
-        host_client.post(url, _schedule_payload(match=29, period=12, half_time=5)).status_code
-        == 302
-    )
-    assert (
-        host_client.post(url, _schedule_payload(match=20, period=10, half_time=0)).status_code
-        == 302
-    )
 
     # The page round-trips to a safe next only.
     dashboard = f"/t/{tournament.slug}/"

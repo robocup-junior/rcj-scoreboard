@@ -27,13 +27,6 @@ def _n(name):
 
 
 @pytest.mark.sweep
-def test_committee_changes_only_its_own_sports_live_checklist(client, tournament):
-    """The opposite sport's live checklist is refused (the own sport's edit is the unused
-    checklist's, below, and the host's, in the shared edit)."""
-    _own_or_opposite(client, tournament, False)
-
-
-@pytest.mark.sweep
 def test_committee_changes_only_its_own_sports_live_checklist_both_ways(client, tournament):
     for own_sport in (True, False):
         _own_or_opposite(client, tournament, own_sport)
@@ -78,13 +71,6 @@ def _own_or_opposite(client, tournament, own_sport):
         assert response.status_code in (403, 404)
         assert item.label == label_before and not checklist.archived
     assert point.checklist_id == checklist.pk
-
-
-@pytest.mark.sweep
-def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it(
-    client, tournament
-):
-    _foreign_type(client, tournament, "soccer")
 
 
 @pytest.mark.sweep
@@ -176,19 +162,6 @@ def _shared_edit(client, tournament, active, role):
 
 
 @pytest.mark.sweep
-def test_an_unused_checklist_needs_the_capability_in_its_own_sport(client, tournament):
-    """Four of the eight role, sport and operation cases: each role once own and once foreign,
-    each operation once on each side."""
-    for role, own_sport, operation in (
-        ("soccer.committee", True, "edit"),
-        ("soccer.committee", False, "archive"),
-        ("rescue.committee", True, "archive"),
-        ("rescue.committee", False, "edit"),
-    ):
-        _unused_checklist(client, tournament, role, own_sport, operation)
-
-
-@pytest.mark.sweep
 def test_an_unused_checklist_every_role_sport_and_operation(client, tournament):
     for role in ("soccer.committee", "rescue.committee"):
         for own_sport in (True, False):
@@ -222,19 +195,6 @@ def _unused_checklist(client, tournament, role, own_sport, operation):
         assert item.label == "Unused item" and not checklist.archived
     version.refresh_from_db()
     assert any(row["label"] == "Unused item" for row in version.items)
-
-
-@pytest.mark.sweep
-def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, tournament):
-    """The rescue committee is refused all three actions on a soccer league; the soccer
-    committee does the one that adds a point."""
-    for role, action in (
-        ("rescue.committee", "add_point"),
-        ("rescue.committee", "set_checklist"),
-        ("rescue.committee", "remove_point"),
-        ("soccer.committee", "add_point"),
-    ):
-        _inspection_points(client, tournament, role, action)
 
 
 @pytest.mark.sweep

@@ -352,6 +352,8 @@ def test_site_models_are_logged_without_a_tournament(factory, rename):
     for entry in entries:
         assert entry.additional_data["scope"] == "site"
         assert "tournament_id" not in entry.additional_data
+        # The tags of the Activity page are for tournament entries.
+        assert not {"involves", "category", "tag_v", "source"} & set(entry.additional_data)
     assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
 
 

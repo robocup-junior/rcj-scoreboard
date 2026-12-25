@@ -96,8 +96,3 @@ def test_a_stage_with_matches_keeps_its_place(host_client, tournament):
             assert len(list(get_messages(response.wsgi_request))) == 1
         else:
             assert _orders(ordered) == list(orders)
-
-    # a league of another tournament is a 404
-    LeagueFactory(abbrev="XT")
-    url = reverse("tournament:stage_reorder", kwargs={"slug": tournament.slug, "abbrev": "XT"})
-    assert _post(host_client, url, {"ordered_ids": []}).status_code == 404

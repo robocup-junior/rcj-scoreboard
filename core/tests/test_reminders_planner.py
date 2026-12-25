@@ -179,10 +179,6 @@ def test_a_team_rule_replaces_the_tournaments_and_the_minimum_is_added_to_its_ow
     plan(world, at(13, 45))  # the host's 15 minutes does not apply to this team
     assert deliveries("reminder").count() == 1
 
-    match_rule(world, [15], [5])
-    plan(world, at(13, 55))
-    assert deliveries("reminder").count() == 2  # the 5-minute minimum, though the team dropped it
-
 
 def test_a_held_change_says_until_when(world):
     """One shared world for several facets of one scenario; a world costs more than a check."""

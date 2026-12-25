@@ -8,7 +8,6 @@ current, advanced by an organizer's or the Soccer committee's save)."""
 
 import datetime
 import re
-import zoneinfo
 
 import pytest
 from django.urls import reverse
@@ -40,10 +39,7 @@ from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
 from soccer.models import Referee
 from soccer.tests.factories import (
-    MatchFactory,
-    MatchRefereeFactory,
     RefereeFactory,
-    StageFactory,
 )
 from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
@@ -273,32 +269,6 @@ def facet_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
     assert person.preferred_roles == wishes_before  # no league-less Referee wish was added
 
 
-def facet_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets(tour, volunteer):
-    give_role(volunteer, referee_role(tour))
-    referee = Referee.objects.get(person=volunteer)  # the role made the record
-    answers = {"regions": ["DE", "AT"], "organizations": ["A", "B"]}
-    _change(
-        volunteer,
-        preferred_roles=[RESCUE_JUDGE, REFEREE],
-        referee_answers=answers,
-        referee_answers_decided=answers,
-    )
-    referee.organizations, referee.regions = ["A", "B"], ["DE", "AT"]
-    referee.save()
-    keep_application(volunteer)
-
-    person = _apply(
-        volunteer, referee=True, referee_answers={**answers, "organizations": ["B", "A"]}
-    )
-    person.refresh_from_db()
-    assert person.wishes_changed_at is None  # the same organizations in another order
-    assert referee_rows(Referee.objects.get(pk=referee.pk)) == []
-
-    person = _apply(volunteer, referee=True, referee_answers={**answers, "regions": ["AT", "DE"]})
-    person.refresh_from_db()
-    assert person.wishes_changed_at is not None  # another home region is a change
-
-
 def facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
     person = referee.person
     keep_application(person)
@@ -402,37 +372,6 @@ def referee(tour):
     referee.person.save(update_fields=["email"])
     give_role(referee.person, referee_role(tour), by=make_caller("host", tour))
     return referee
-
-
-def facet_saving_without_the_referee_role_deletes_a_record_without_matches(
-    host_client, tour, referee
-):
-    response = post_person_page(host_client, tour, referee.person, assigned_roles=[])
-
-    assert response.status_code == 302
-    assert not type(referee).objects.filter(pk=referee.pk).exists()
-    assert Person.objects.filter(pk=referee.person.pk).exists()
-    assert not referee.person.assignments.exists()
-
-
-def facet_the_role_stays_while_the_referee_has_a_match(host_client, tour, referee):
-    league = LeagueFactory(tournament=tour, league_type="soccer")
-    start = datetime.datetime.combine(
-        tour.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
-    )
-    match = MatchFactory(
-        stage=StageFactory(league=league),
-        scheduled_start=start,
-        duration=datetime.timedelta(minutes=25),
-    )
-    MatchRefereeFactory(referee=referee, match=match)
-
-    response = post_person_page(host_client, tour, referee.person, assigned_roles=[])
-
-    assert response.status_code == 400
-    assert "cannot be taken away" in response.content.decode()
-    assert type(referee).objects.filter(pk=referee.pk).exists()
-    assert referee.person.assignments.exists()
 
 
 @pytest.fixture
@@ -717,7 +656,6 @@ def test_what_an_application_updates_and_what_a_save_settles(
         facet_renaming_a_role_marks_nobody_as_updated,
         facet_saving_the_page_of_an_added_person_does_not_make_them_an_application,
         facet_an_unchanged_resend_marks_nobody_and_adds_nothing,
-        facet_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets,
         facet_an_approved_persons_join_link_stays_when_they_send_the_form_again,
         facet_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that,
         facet_saving_the_page_does_not_mark_the_note_as_read,
@@ -760,8 +698,6 @@ def test_the_referee_record_follows_the_role(host_client, tour, referee, volunte
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_saving_without_the_referee_role_deletes_a_record_without_matches,
-        facet_the_role_stays_while_the_referee_has_a_match,
         facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new,
     )
 

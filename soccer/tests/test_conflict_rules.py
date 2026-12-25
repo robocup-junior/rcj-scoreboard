@@ -14,7 +14,7 @@ from soccer.referees.conflicts import (
 )
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.calendar_moves_helpers import run_variants
-from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
+from soccer.tests.factories import RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     eligible_referee,
     open_field,
@@ -75,6 +75,7 @@ def _conflict_map_names_each_kind(stage, tournament):
         region.pk: {match.home_team_id: frozenset({KIND_REGION})},
         recorded.pk: {match.away_team_id: frozenset({KIND_TEAM})},
     }
+    assert assignments.conflict_labels(match, [clean.pk]) == {}
 
 
 def _each_switch_turns_off_only_its_rule(stage, tournament):
@@ -110,6 +111,7 @@ def _a_regional_event_can_exclude_only_the_same_school(stage, tournament):
             f"conflict of interest with the home team ({match.home_team.name}: same organization)"
         )
     }
+    assert assignments.assignment_warnings(match, neighbour) == []
 
 
 # --- auto-place -------------------------------------------------------------------------
@@ -157,13 +159,15 @@ def _the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced(
 
     report = scheduling.autoplace_stage(with_referees(stage, 1))
     assert report.placed_count == 1 and [p.match for p in report.understaffed] == [match]
-    assert not MatchReferee.objects.exists()
+    assert report.unplaced == [] and not MatchReferee.objects.exists()
+    match.refresh_from_db()
+    assert match.scheduled_start is not None and match.field is not None
 
 
 # --- manual assignment ------------------------------------------------------------------
 
 
-def _manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason(stage):
+def _manual_assignment_warns_and_asks_to_confirm(stage):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.away_team, organizations=["Alpha"])
@@ -174,18 +178,6 @@ def _manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason(stage):
     with pytest.raises(assignments.ConflictNeedsConfirmation, match="same organization"):
         assignments.assign_referee(match, ref)
     assert not MatchReferee.objects.exists()
-    assignments.assign_referee(match, ref, confirm_conflict=True)
-    assert MatchReferee.objects.filter(match=match, referee=ref).exists()
-
-
-def _manual_assignment_does_not_warn_when_the_rule_is_off(stage, tournament):
-    match = scheduled_match(stage)
-    ref = eligible_referee(stage.league)
-    _affiliate(match.away_team, regions=["germany"])
-    _affiliate(ref, regions=["germany"])
-    _rules(tournament, region=False)
-    assert assignments.assignment_warnings(match, ref) == []
-    assignments.assign_referee(match, ref)
 
 
 def _the_model_refuses_an_unconfirmed_affiliation_conflict(stage):
@@ -210,12 +202,6 @@ def _the_picker_names_the_kind_but_not_the_reason(stage):
         f"conflict of interest with the home team ({match.home_team.name}: recorded, same region)"
     )
     assert "Private" not in choice["conflict"]
-
-
-def _a_referee_without_affiliation_is_never_flagged(stage):
-    match = scheduled_match(stage)
-    ref = RefereeFactory(tournament=stage.league.tournament)
-    assert assignments.conflict_labels(match, [ref.pk]) == {}
 
 
 def test_conflict_rules(stage, tournament, league):
@@ -254,11 +240,9 @@ def test_conflict_rules(stage, tournament, league):
             (_auto_place_skips_a_referee_with_a_shared_affiliation, {"kind": "region"}),
             _auto_place_ignores_an_affiliation_rule_the_tournament_switched_off,
             _the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced,
-            _manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason,
-            _manual_assignment_does_not_warn_when_the_rule_is_off,
+            _manual_assignment_warns_and_asks_to_confirm,
             _the_model_refuses_an_unconfirmed_affiliation_conflict,
             _the_picker_names_the_kind_but_not_the_reason,
-            _a_referee_without_affiliation_is_never_flagged,
         ],
         stage=stage,
         tournament=tournament,

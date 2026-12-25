@@ -16,21 +16,19 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.join import ApplicationForm
-from core.models import JoinLink, PendingToast, TournamentMembership
+from core.models import JoinLink, PendingToast, RoleAssignment, TournamentMembership
 from core.people import submit
-from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.service import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
-    RoleFactory,
     TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
     make_applicant,
 )
-from core.tests.volunteer_form_helpers import TICK, wishes
+from core.tests.volunteer_form_helpers import TICK
 from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
@@ -444,7 +442,12 @@ class TestJoinThroughALink:
         link.roles.set([*roles(tournament, "rescue.judge"), referee_role(tournament)])
         joiner = UserFactory()
         req = make_applicant(
-            tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
+            tournament=tournament,
+            user=joiner,
+            first_name="G",
+            last_name="H",
+            join_link=link,
+            leagues=[LeagueFactory(tournament=tournament, league_type="soccer")],
         )
         approver = Client()
         approver.force_login(make_caller("soccer.inspector", tournament))
@@ -457,7 +460,8 @@ class TestJoinThroughALink:
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
-        assert not held_keys(tournament, joiner) & {"rescue.judge"}
+        assert held_keys(tournament, joiner) <= {"soccer.inspector"}
+        assert not RoleAssignment.objects.filter(person=req, role__is_referee=True).exists()
 
 
 class TestTheLinkOpensTheVolunteerForm:
@@ -503,68 +507,23 @@ class TestTheLinkOpensTheVolunteerForm:
         form = client.get(_join_url(request_code)).context["form"]
         assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
 
-    def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
-        runner = RoleFactory(tournament=tournament, name="Runner")
-        day = tournament.start_date.isoformat()
-        client.post(
-            _join_url(request_code),
-            {
-                **G_H,
-                **wishes(runner),
-                "tshirt_size": "m",
-                "available_days": [day],
-                "application_note": "Weekends",
-            },
-        )
-        person = Person.objects.get(user=joiner)
-        assert person.preferred_roles[0] == {"rank": 1, "role_name": "Runner", "league": None}
-        assert person.tshirt_size == "m"
-        assert [d.isoformat() for d in day_picks(person)] == [day]
-        assert person.application_note == "Weekends"
-
-    @pytest.mark.sweep
-    def test_a_referee_wish_stays_one_with_its_league_and_the_card_asks_for_one(
-        self, client, joiner, tournament
-    ):
-        """A link that does not enlist referees (a plain one, as a Rescue or OnStage link is)
-        still offers the Soccer referee wish, as the volunteer page does: ticked, it stays the
-        offer to referee, with the referee card's answers asked."""
-        link = JoinLink.create_for(tournament, label="Rescue volunteers")
-        assert not link.enlists_referee
-        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
-        referee = referee_role(tournament)
-        response = client.post(_join_url(link.code), {**G_H, f"wish_roles_{referee.pk}": "1"})
-        assert response.status_code == 200
-        assert "leagues" in response.context["form"].errors
-        response = client.post(
-            _join_url(link.code),
-            {**G_H, f"wish_roles_{referee.pk}": "1", "leagues": [league.pk]},
-        )
-        assert response.status_code == 302, response.context["form"].errors
-        person = Person.objects.get(user=joiner)
-        assert person.offers_to_referee
-        assert [wish["league"] for wish in person.preferred_roles] == [league.name]
-        assert not any(wish["role_name"] == "Volunteer" for wish in person.preferred_roles)
-
-    def test_an_approved_person_who_wishes_the_referee_keeps_it_as_a_referee_wish(
-        self, client, joiner, tournament
+    @pytest.mark.parametrize("approved", [False, True])
+    def test_a_referee_wish_through_a_link_without_referees_stays_a_referee_wish(
+        self, client, joiner, tournament, approved
     ):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         link = JoinLink.create_for(tournament, label="Rescue volunteers")
+        assert not link.enlists_referee
         league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
-        person = make_applicant(
-            tournament=tournament, user=joiner, status="approved", referee=False
-        )
-        response = client.post(
-            _join_url(link.code),
-            {
-                **G_H,
-                f"wish_roles_{referee_role(tournament).pk}": "1",
-                "leagues": [league.pk],
-            },
-        )
+        if approved:
+            make_applicant(tournament=tournament, user=joiner, status="approved", referee=False)
+        wish = {**G_H, f"wish_roles_{referee_role(tournament).pk}": "1"}
+        response = client.post(_join_url(link.code), wish)
+        assert response.status_code == 200
+        assert "leagues" in response.context["form"].errors  # the referee card's answer
+        response = client.post(_join_url(link.code), {**wish, "leagues": [league.pk]})
         assert response.status_code == 302, response.context["form"].errors
-        person.refresh_from_db()
+        person = Person.objects.get(user=joiner)
         assert person.offers_to_referee
         assert [w["role_name"] for w in person.preferred_roles].count("Volunteer") == 0
         assert any(w["league"] == league.name for w in person.preferred_roles)

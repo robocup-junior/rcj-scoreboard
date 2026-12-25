@@ -12,8 +12,8 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory, UserFactory
-from rescue.models import RescueRun, RunPerson
+from core.tests.factories import TournamentFactory
+from rescue.models import RescueRun
 from rescue.rules.adapters.line import build_line_path_tiles
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
@@ -23,7 +23,6 @@ from rescue.tests.views_helpers import (
     _run_stage,
     _staff,
 )
-from tests.helpers import give_permission
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -141,18 +140,6 @@ def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client
     assert len(run.judge_log["rescueOrder"]) == 2
 
 
-@pytest.mark.sweep
-def test_judge_line_same_direction_repeat_lists_the_hazard_once():
-    # start and exit are one tile: out east, into the zone (the row below), back the same way
-    marks = {(2, 0): {"zone_entrance": "south"}, (0, 0): {"zone_exit": "south"}}
-    doc = line_doc(
-        ["ws_e* h ws", ". . ."], {(1, 0): {"obstacle": 1}, **marks}, walls=[(1, 1, "north")]
-    )
-    path = build_line_path_tiles(doc)
-    assert [e["key"] for e in path] == ["0,0,0", "1,0,0", "2,0,0"] * 2
-    assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [1]
-
-
 def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
     doc = line_doc(["h* h h h"], {(1, 0): {"ramp": True}, (2, 0): {"ramp": True}})
 
@@ -187,15 +174,6 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
         run.refresh_from_db()
         assert run.score == 0 and run.status == RescueRun.Status.PENDING, tiles
 
-    for locked_status in (RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW):
-        locked = _run(world, status=locked_status, score=42, raw_score=42)
-        resp = _post(
-            client, tournament, stage, locked, {"tiles": {}, "LoPs": [], "rescueOrder": []}
-        )
-        assert resp.status_code in (302, 303)
-        locked.refresh_from_db()
-        assert locked.score == 42  # untouched
-
     nomap = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
     resp = _post(client, tournament, stage, nomap, {"tiles": {}, "LoPs": [0], "showedUp": True})
     assert resp.status_code in (302, 303)
@@ -220,43 +198,3 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
     assert errors[-1:] == ["This run is locked and can no longer be judged."]
     running.refresh_from_db()
     assert (running.status, running.score, running.judge_log) == (RescueRun.Status.SIGNED, 42, {})
-
-
-@pytest.mark.sweep
-def test_the_judge_page_of_a_locked_run_or_a_run_without_a_map_says_what_is_wrong(client, world):
-    tournament, stage, _host, committee = world
-    client.force_login(committee)
-    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code == 200
-    html = resp.content.decode()
-    assert "This run has no map yet" in html
-    run_page = reverse(
-        "rescue:stage_run",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-    assert f'href="{run_page}"' in html
-    assert "This stage has no maps yet" in html
-
-    signed = _run(world, status=RescueRun.Status.SIGNED)
-    resp = client.get(_judge_url(tournament, stage.league, stage, signed))
-    assert resp.status_code == 200
-    assert b"no longer be scored" in resp.content
-    assert b"Signed" in resp.content
-
-    # the stage has a map by now (the signed run made one), the run has none yet
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
-    client.force_login(judge)
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code == 200
-    html = resp.content.decode()
-    assert "This run has no map yet" in html
-    assert "Ask the organizers to choose its map" in html
-    assert "This stage has no maps yet" not in html

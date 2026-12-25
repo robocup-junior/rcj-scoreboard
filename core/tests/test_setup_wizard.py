@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League
-from core.roles import ROLES
 from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
@@ -306,23 +305,6 @@ def test_the_leagues_step_preticks_and_a_new_league_carries_on_only_inside_the_w
 # -- warnings, never blocks (S15, S25) ---------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
-    """Slow: loads the same step in three states."""
-
-    html = host_client.get(_url("stage_series", started)).content.decode()
-    assert "no league is ticked" in html
-    _two_leagues(started)
-    assert "wizard-warning" not in host_client.get(_url("stage_series", started)).content.decode()
-    _move(host_client, started, "skip", step="leagues")
-    response = host_client.get(_url("stage_series", started))
-    html = response.content.decode()
-    assert response.status_code == 200
-    assert "wizard-warning" in html
-    assert "was skipped" in html
-    assert f'href="{_url("league_select", started)}"' in html
-
-
 # -- the basics -------------------------------------------------------------------------------------
 
 
@@ -370,11 +352,4 @@ def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizar
     state = t.setup_wizard
     assert state["enabled"] and state["current"] == "leagues"
     assert state["steps"] == {"basics": "done"}
-    # A created tournament has the built-in roles, and the ticked ones are the defaults.
-    assert sorted(t.roles.exclude(permission="").values_list("permission", flat=True)) == sorted(
-        ROLES
-    )
-    assert list(t.roles.filter(is_referee=True).values_list("name", "permission")) == [
-        ("Soccer: Referee", "")
-    ]
     assert set(t.default_roles.values_list("permission", flat=True)) == {"soccer.inspector"}

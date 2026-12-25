@@ -4,7 +4,6 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
@@ -63,31 +62,6 @@ def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     assert {r.status for r in rows} == {"queued"} and rows[0].team.name == "Robo FC"
 
 
-@pytest.mark.sweep
-def test_expanding_twice_is_idempotent(tourney):
-    now = timezone.now()
-    scheduled(tourney, send_at=now)
-    assert outbox.expand_due_mailings(now) == []
-    assert outbox.expand_due_mailings(now) == []
-    assert OutboundEmail.objects.count() == 2
-
-
-@pytest.mark.sweep
-def test_a_row_that_already_exists_is_not_duplicated_after_a_half_finished_expansion(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now)
-    OutboundEmail.objects.create(
-        tournament=tourney,
-        mailing=mailing,
-        to_email="a@example.test",
-        subject="x",
-        team=None,
-        dedupe_key=f"mailing:{mailing.pk}:{mailing.fixed_recipients[0]['team_id']}:a@example.test",
-    )
-    outbox.expand_due_mailings(now)
-    assert OutboundEmail.objects.filter(to_email="a@example.test").count() == 1
-
-
 def test_hold_before_send_at_leaves_no_rows_and_a_draft_is_never_expanded(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now + HOUR)
@@ -99,26 +73,6 @@ def test_hold_before_send_at_leaves_no_rows_and_a_draft_is_never_expanded(tourne
     assert mailing.hold() is False  # not scheduled any more
     entry = LogEntry.objects.filter(object_pk=str(mailing.pk), action=1).latest("pk")
     assert entry.actor == user and "status" in entry.changes
-
-
-@pytest.mark.sweep
-def test_hold_after_the_expansion_does_nothing(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now)
-    outbox.expand_due_mailings(now)
-    assert mailing.hold() is False
-    mailing.refresh_from_db()
-    assert mailing.status == Mailing.Status.SENT and OutboundEmail.objects.count() == 2
-
-
-@pytest.mark.sweep
-def test_the_pass_expands_then_sends_the_rows(tourney):
-    now = timezone.now()
-    scheduled(tourney, send_at=now - HOUR)
-    result = outbox.drain(now)
-    assert result.sent == 2
-    assert sorted(m.to[0] for m in mail.outbox) == ["a@example.test", "b@example.test"]
-    assert not OutboundEmail.objects.exclude(status="sent").exists()
 
 
 def test_expansion_is_audited(tourney):

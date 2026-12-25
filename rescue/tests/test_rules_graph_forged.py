@@ -10,7 +10,7 @@ from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import check, errors
 from core.rule_graph.fields import current_values, read_settings
 from core.rule_graph.summary import summaries_json
-from rescue.tests.graph_builder import GraphBuilder, new_node
+from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import build_editor, editor, post
 from tests.world import module_world
 
@@ -169,16 +169,6 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
-@pytest.mark.sweep
-def test_the_editor_sweep_forges_more_than_100_graphs():
-    """Together the editor shards post more than 100 forgeries, whatever SHARDS is, as the single
-    test they replaced did."""
-    pairs = len(_cases(_seed(), one_per_type=True))
-    assert pairs > 100, (
-        f"the editor sweep forges only {pairs} graphs across all shards, not over 100"
-    )
-
-
 SHARDS = 32
 
 
@@ -189,6 +179,7 @@ SHARDS = 32
 def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
     """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
     _stage, _rule_set, url, _graph = editor(client)
+    assert len(_cases(_seed(), one_per_type=True)) > 100, "all shards together forge too few graphs"
     cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))
     assert cases, f"shard {shard} of {SHARDS} got no forgeries: the seed makes fewer than {SHARDS}"
     for label, forged in cases:
@@ -224,18 +215,6 @@ def test_a_choice_field_whose_options_are_not_a_list_checks_without_raising():
             f["kind"], f["options"] = "choice", 5
     assert lists
     check(model.read(graph))
-
-
-@pytest.mark.sweep
-def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, world):
-    _stage, _rule_set, url, _graph = editor(client, world)
-    for key in (["x"], None, ""):  # a list, nothing, empty: the other forged shapes read alike
-        b = GraphBuilder("line", "Forged key")
-        b.add("x", "list", fields=[{"key": key, "kind": "number"}])
-        found = [p for p in check(b.graph) if p.code == "setting"]
-        assert found and "key" in found[0].message, key
-        assert post(client, url, b.graph, "check").status_code in (200, 400)
-        assert post(client, url, b.graph, "save").status_code == 400, key
 
 
 @pytest.mark.parametrize("bad", ["km/h", "a.b"])
@@ -306,5 +285,21 @@ def test_a_forged_graph_is_refused_on_save_and_opens_in_the_pop_up(client, world
         assert resp.status_code == 400 and "Not saved" in resp.content.decode(), (type_, setting)
         assert post(client, url, forged, "node_form", node="forged").status_code == 200
     assert post(client, url, forged, "check").status_code == 200
+    for key in (["x"], None, ""):  # a List key that cannot be part of a port id
+        b = GraphBuilder("line", "Forged key")
+        b.add("x", "list", fields=[{"key": key, "kind": "number"}])
+        found = [p for p in check(b.graph) if p.code == "setting"]
+        assert found and "key" in found[0].message, key
+        assert post(client, url, b.graph, "save").status_code == 400, key
+    unwired = copy.deepcopy(graph)
+    final = {"node": "final", "port": "score"}
+    unwired["links"] = [link for link in unwired["links"] if link["to"] != final]
+    resp = post(client, url, unwired, "save")
+    assert resp.status_code == 400
+    assert "needs-input" in {p["code"] for p in resp.context["problems"]}
     rule_set.refresh_from_db()
     assert rule_set.definition == stored
+    set_node(graph, "bonus", value="9")
+    assert post(client, url, graph, "save").status_code == 302, "a valid graph is stored"
+    rule_set.refresh_from_db()
+    assert model.node(rule_set.definition, "bonus")["settings"]["value"] == "9"

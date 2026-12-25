@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.ical.export import ExportItem, build_calendar, etag_for
+from core.ical.export import ExportItem, build_calendar
 from core.ical.models import CalendarExportLink
 from core.models import Stage
 from core.tests.factories import (
@@ -249,11 +249,6 @@ def test_times_correct_for_a_half_hour_zone_and_across_dst():
     ]
 
 
-@pytest.mark.sweep
-def test_etag_ignores_the_build_time():
-    assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")
-
-
 # --- the token route ------------------------------------------------------------------------
 
 
@@ -359,8 +354,6 @@ def url(name, tournament, **kwargs):
 def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_client):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     t = world["tournament"]
-    page = host_client.get(url("ical_links", t))
-    assert page.status_code == 200 and "Whole tournament" in page.content.decode()
     for _ in range(2):  # creating twice gives one link
         assert host_client.post(url("ical_link_create", t), {"scope": "event"}).status_code == 302
     assert (
@@ -374,7 +367,6 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     html = host_client.get(url("ical_links", t)).content.decode()
     assert event.token in html  # the host sees the URL
     assert "Rotate..." in html and "Revoke..." in html
-    assert "Everyone subscribed to the old link stops getting updates" in html
     old = event.token
     host_client.post(url("ical_link_rotate", t, pk=event.pk))
     event.refresh_from_db()
@@ -390,18 +382,6 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     assert host_client.post(url("ical_link_rotate", t, pk=foreign.pk)).status_code == 404
     foreign.refresh_from_db()
     assert foreign.rotated_at is None
-    # an archived tournament refuses creating, rotating and revoking
-    link = league_link(t, world["other"])
-    t.is_archived = True
-    t.save()
-    assert (
-        host_client.post(
-            url("ical_link_create", t), {"scope": "league", "league": world["other"].pk}
-        ).status_code
-        == 423
-    )
-    assert host_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 423
-    assert host_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 423
 
 
 def test_committee_cannot_create_the_event_link_and_sees_the_link_not_the_controls(

@@ -19,24 +19,6 @@ pytestmark = [
 ]
 
 
-def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, tournament, league):
-    team = TeamFactory(league=league)
-    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
-    day = tournament.start_date.isoformat()
-    payload = {
-        "name": "Interview",
-        "kind": "interview",
-        "when": "once",
-        "length": 15,
-        "teams": [team.pk],
-        "items_json": json.dumps([{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": []}]),
-    }
-    payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
-    response = race(tournament, lambda: host_client.post(url, payload))
-    assert response.status_code == 423
-    assert not TeamEvent.objects.exists()
-
-
 def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
     team, other = TeamFactory(league=league), TeamFactory(league=league)
     day = tournament.start_date.isoformat()

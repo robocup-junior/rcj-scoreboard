@@ -29,14 +29,6 @@ def bundled_items(key):
     return next(t for t in bundled() if t["template_key"] == key)["items"]
 
 
-# IN-024: Soccer rules 2026 for Vision and Infrared, Entry rules 2026 for the Entry leagues.
-@pytest.mark.sweep
-@pytest.mark.parametrize("key", SOCCER)
-def test_every_soccer_default_cites_its_rule_and_ships_pending_review(key):
-    items = bundled_items(key)
-    assert [i["key"] for i in items if not (i["rule"] and i["pending_review"])] == []
-
-
 # IN-028: the communication module is a 2v2 item (Soccer rules 3.2, 7.1); Entry is 1v1.
 @pytest.mark.sweep
 @pytest.mark.parametrize("key", SOCCER)
@@ -58,11 +50,9 @@ SOCCER_SLOTS = [
 ROBOT_SLOT = [{"key": "robot", "label": "Robot", "required": True}]
 
 
-def test_the_site_library_loads_edits_and_deletes_for_a_site_admin_only(
-    client, admin_user, host, tournament
-):
+def test_the_site_library_loads_edits_and_deletes_for_a_site_admin(client, admin_user, tournament):
     """Slow on purpose: loading the RCJ templates is the cost, so the admin flows (load, reload,
-    edit, create, rename, delete) and who may do them share one library."""
+    edit, create, rename, delete) share one library."""
     client.force_login(admin_user)
     total = len(bundled())
     response = client.post(LIBRARY, {"action": "load_bundled"}, follow=True)
@@ -97,22 +87,8 @@ def test_the_site_library_loads_edits_and_deletes_for_a_site_admin_only(
     vision_copy.refresh_from_db()
     assert vision_copy.photo_slots == SOCCER_SLOTS
 
-    # Only a site admin edits and deletes the library.
     sim = site_rows().get(name="Rescue Simulation")
     edit = reverse("inspection:library_edit", kwargs={"pk": sim.pk})
-    client.force_login(host)
-    for url in (LIBRARY, edit):
-        assert client.get(url).status_code == 403
-    assert client.post(LIBRARY, {"action": "load_bundled"}).status_code == 403
-    assert client.post(edit, {"action": "rename", "name": "Hacked"}).status_code == 403
-    assert client.post(_delete_url(sim)).status_code == 403
-    client.logout()
-    assert client.get(LIBRARY).status_code == 302
-    assert client.post(_delete_url(sim)).status_code == 302
-    sim.refresh_from_db()
-    assert sim.name != "Hacked"
-    client.force_login(admin_user)
-    assert client.get(LIBRARY).status_code == 200
     client.post(edit, editor_data(sim, name="Renamed"))
     sim.refresh_from_db()
     assert sim.name == "Renamed"

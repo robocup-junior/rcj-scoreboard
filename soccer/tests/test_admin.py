@@ -254,19 +254,14 @@ def facet_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
     assert RefereeTeamConflict.objects.count() == 1
 
 
-def facet_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
-    team = TeamFactory()
-    ref = factories.RefereeFactory(tournament=team.league.tournament)
+def facet_conflict_admin_add_uses_single_picklists(admin_client):
+    factories.RefereeFactory(tournament=TeamFactory().league.tournament)
     url = reverse("admin:soccer_refereeteamconflict_add")
     page = admin_client.get(url).content.decode()
     assert "data-picklist" in page and 'type="radio"' in page and "picklist.js" in page
     # no "+" popup: it could not add its new row to a pick list
     assert 'id="add_id_referee"' not in page and 'id="add_id_team"' not in page
     assert 'role="radiogroup" aria-label="Referee"' in page
-    response = admin_client.post(url, {"referee": ref.pk, "team": team.pk, "reason": "x"})
-    assert response.status_code == 302
-    conflict = RefereeTeamConflict.objects.get()
-    assert (conflict.referee, conflict.team) == (ref, team)
 
 
 # The admin locks the tournament of the posted stage (the race itself is in
@@ -322,8 +317,8 @@ def facet_scenarios_2(admin_client):
         facet_conflict_changelist_does_not_expose_reason(admin_client)
     with facet(admin_client):  # admin_refuses_conflict_with_upcoming_assigned_match
         facet_admin_refuses_conflict_with_upcoming_assigned_match(admin_client)
-    with facet(admin_client):  # conflict_admin_add_uses_single_picklists_and_saves
-        facet_conflict_admin_add_uses_single_picklists_and_saves(admin_client)
+    with facet(admin_client):  # conflict_admin_add_uses_single_picklists
+        facet_conflict_admin_add_uses_single_picklists(admin_client)
     with facet(admin_client):  # match_admin_add_reports_a_taken_code_on_the_sequence
         facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client)
 

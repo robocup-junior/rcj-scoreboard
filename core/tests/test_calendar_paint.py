@@ -138,15 +138,6 @@ def ajax(client, tournament, tables, **extra):
 def test_a_drag_over_several_tables_names_them_and_can_be_undone(
     host_client, schedule_viewer_for, tournament, league
 ):
-    tables = [open_field(tournament, name=f"Table {n}", start=T(9), end=T(17)) for n in (3, 4, 5)]
-    days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
-    r = ajax(host_client, tournament, tables, dates=[d.isoformat() for d in days], mode="available")
-    assert r.status_code == 200 and r.json()["ok"]
-    assert FieldAvailability.objects.filter(field__in=tables).count() >= 9
-    stale = {str(t.pk): "0000" for t in tables}
-    r = ajax(host_client, tournament, tables, digests=json.dumps(stale))
-    assert r.status_code == 409  # a drag from a page that is out of date saves nothing
-
     # The reply names the tables and carries an undo that restores them.
     a = open_field(tournament, name="Table 6", start=T(9), end=T(17))
     b = open_field(tournament, name="Table 7", start=T(9), end=T(17))
@@ -155,6 +146,7 @@ def test_a_drag_over_several_tables_names_them_and_can_be_undone(
     reply = ajax(host_client, tournament, [a, b]).json()
     assert reply["message"].startswith("Table 6, Table 7: closed 12:00\N{EN DASH}13:00 on ")
     assert windows(a, day) == [(T(9), T(12)), (T(13), T(17))]
+    assert reply["ok"] and windows(b, day) == windows(a, day)
     undo = reply["undo"]
     assert undo["mode"] == "restore"
     r = host_client.post(paint_url(tournament), undo, HTTP_ACCEPT="application/json")

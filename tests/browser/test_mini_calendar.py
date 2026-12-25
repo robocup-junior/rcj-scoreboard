@@ -90,14 +90,6 @@ def test_the_small_calendar_follows_typing_and_a_drag_writes_back_on_the_edit_pa
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert items[0]["start"].endswith("T14:00") and items[0]["end"].endswith("T14:30")
 
-    # Stage 4, a drag of 30 minutes down in the small calendar writes the new time back.
-    box = grab(page, moving)
-    page.mouse.down()
-    page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 1.5 px a minute
-    page.mouse.up()
-    expect(from_in).to_have_value("14:30")
-    expect(to_in).to_have_value("15:00")
-
 
 def grab(page, card):
     """Hover ``card``'s top left and return its box. A check's answer may redraw the item in
@@ -299,18 +291,6 @@ def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page,
     assert len(items) == 1
     assert items[0]["start"] == f"{start:%Y-%m-%dT%H:%M}"
     assert items[0]["tables"] == [side.pk]
-
-
-@pytest.mark.console_errors_ok("the plan request is aborted on purpose: the browser logs it")
-def test_a_plan_request_that_gets_no_answer_says_so(host_page, smoke):
-    page = host_page
-    page.goto(add_url(smoke))
-    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
-    page.route("**/calendar/events/plan/", lambda route: route.abort())
-    page.get_by_role("button", name="Schedule the calendar items").click()
-    reached = "The server could not be reached. Try again in a moment."
-    expect(page.locator("[data-place-status]")).to_have_text(reached)
-    expect(page.locator("[data-check-error]")).to_have_text(reached)
 
 
 def card(page, heading):

@@ -124,6 +124,8 @@ def test_the_status_transition_rules(world):
     assert "signed run" in plan_bulk_status(scored(), S.SCORED)[0]
     assert plan_bulk_status(scored(S.SIGNED), S.SCORED) == (None, False)
     assert plan_bulk_status(scored(), S.PENDING) == (None, True)
+    assert plan_bulk_status(run(S.PENDING), S.NO_SHOW) == (None, False)
+    assert plan_bulk_status(scored(), S.NO_SHOW)[0]
 
 
 def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_cannot(client, world):

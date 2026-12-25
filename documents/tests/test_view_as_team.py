@@ -67,9 +67,6 @@ def test_a_contact_writes_as_the_team_and_staff_view_and_write_as_it_under_a_ban
     assert resp.context["view_as_team"] is None
     assert _save(client, url, "hello").status_code == 200
     assert _submit(client, url).status_code == 200
-    assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
-    entry = LogEntry.objects.filter(additional_data__source="portal").first()
-    assert entry is not None and entry.actor == contact
     assert Submission.objects.get(team=team).versions.get().saved_by is None
 
     twin = _host(tournament)

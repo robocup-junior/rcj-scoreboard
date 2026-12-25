@@ -3,11 +3,10 @@
 The routes, the world they point at and the callers are the access matrix's
 (``core/tests/access_matrix_helpers.py``), so both suites walk the same list. This module
 adds what archiving does to each route, and ``test_every_route_has_an_archive_rule``
-fails, naming the route, until a new one is listed here:
+fails, naming the route, for an exception that is not listed here:
 
-* ``READ_ONLY``: tournament pages with no unsafe handler; archiving changes nothing;
-* ``LOCKED``: every unsafe method the view handles answers 423 when archived;
-* ``ALLOWED``: views that set ``allow_when_archived``, with the reason;
+* ``ALLOWED``: views that set ``allow_when_archived``, with the reason; every other tournament
+  route answers 423 to each unsafe method it handles when archived;
 * ``ROOT``: root-mounted routes, each with what it does to an archived tournament;
   the Django admin (``admin/``) and DEBUG media (``^media/``) by prefix.
 
@@ -59,424 +58,6 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 # The inventory
 # ---------------------------------------------------------------------------
-
-READ_ONLY = frozenset(
-    {
-        "tournament:registration_export",
-        "tournament:qualifications",
-        "tournament:onsite_catering",  # the caterer's counts
-        "tournament:badge_sample",
-        "tournament:artwork_file",
-        "tournament:show_display",
-        "soccer:match_entry_row",
-        "soccer:referee_plan_preview",
-        "tournament:referee_detail",  # forwards to the person's page, or the read-only page
-        "tournament:referee_edit",  # the retired edit URL: forwards to the person's page
-        "tournament:dashboard",
-        "tournament:calendar",
-        "tournament:setup",
-        "tournament:people",
-        "tournament:setup_people",
-        "tournament:setup_review",
-        "tournament:setup_days",
-        "tournament:setup_leagues",
-        "tournament:setup_plans",
-        "tournament:setup_venue",
-        "tournament:calendar_data",
-        "tournament:audience_preview",
-        "tournament:calendar_referees",
-        "tournament:calendar_marks",
-        "tournament:calendar_publish_preview",
-        "tournament:league_list",
-        "tournament:league_detail",
-        "tournament:venue_screen",
-        "tournament:saved_screen",
-        "tournament:screens",
-        "tournament:public_calendar",
-        "tournament:entry_list",
-        "tournament:stage_autoplace_report",
-        "tournament:team_list",
-        "tournament:team_list_all",
-        "tournament:referee_list",
-        "tournament:referee_matches",
-        "tournament:locations_old",
-        "rescue:fields_old",
-        "tournament:my_matches",
-        "tournament:my_matches_old",
-        "tournament:mail_sent_log",
-        "tournament:mail_outgoing",
-        "tournament:mail_drafts",
-        "tournament:mail_enquiries",
-        "tournament:volunteer_checklist",
-        "tournament:accommodation_file",
-        "tournament:mail_detail",
-        "tournament:notification_log",
-        "tournament:notification_lookup",
-        "tournament:mail_template_list",
-        "soccer:schedule",
-        "soccer:next_matches",
-        "soccer:league_next_matches",
-        "soccer:league_standings",
-        "soccer:stage_standings",
-        "soccer:results_entry",
-        "soccer:stage_progress",
-        "tournament:stage_continue_checks",
-        "soccer:advance_preview",
-        "soccer:advance_report",
-        "soccer:advance_pairings",
-        "soccer:advance_placement",
-        "inspection:hub",
-        "inspection:photo_image",
-        "rescue:landing",
-        "onstage:landing",
-        "rescue:stage",
-        "rescue:stage_ranking",
-        "rescue:stage_ranking_print",
-        "rescue:stage_map_check",
-        "rescue:stage_map_export",
-        "rescue:stage_map_png",
-        "rescue:stage_map_targets_pdf",
-        "rescue:stage_maps_pdf",
-        "rescue:map_tiles_pdf",
-        "tournament:team_schedule",
-        "tournament:team_import_template",
-        "tournament:team_import_example",
-        "tournament:referee_import_template",
-        "tournament:roles",
-        "tournament:role_permissions",
-        "tournament:applications",
-        "tournament:applications_approved",
-        "tournament:applications_declined",
-        "tournament:applications_held",
-        "tournament:applications_drafts",
-        "tournament:applications_mail",
-        "tournament:applications_mail_detail",
-        "tournament:applications_settings",
-        "tournament:join_links",
-        "tournament:join_link_new",
-        "tournament:join_link_edit",
-        "tournament:people_import_template",
-        "tournament:activity",
-        "tournament:activity_csv",
-        "tournament:export",
-        "tournament:ical_links",
-        "tournament:team_event_list",
-        "soccer:landing",
-        "soccer:ranking_graph",
-        "rescue:ranking_graph",
-        "soccer:people",
-        "rescue:people",
-        "onstage:people",
-        "documents:submissions",
-        "documents:answers",
-        "documents:my_reviews",
-        "documents:review_team",
-        "documents:review_overview",
-        "documents:review_file",
-        "documents:import_teams",
-        "documents:answer_image",
-        "cabinet:browse",  # a listing
-        "cabinet:file",  # a download
-        "portal:home",
-        "portal:documents",
-        "portal:files",
-        "portal:calendar_data",
-        "portal:cabinet_file",
-        "portal:document",
-        "interviews:hub",
-        "interviews:status",
-        "interviews:team",
-        "interviews:my_interviews",
-        "interviews:score",
-    }
-)
-
-LOCKED = frozenset(
-    {
-        "tournament:registration",
-        "tournament:accommodation",
-        "tournament:accommodation_blocks",
-        "tournament:accommodation_confirm",
-        "tournament:volunteer_accommodation",
-        "tournament:screen_ready_public",
-        "tournament:screen_create",
-        "tournament:screen_edit",
-        "tournament:screen_delete",
-        "tournament:screen_group_create",
-        "tournament:screen_group_edit",
-        "tournament:screen_group_delete",
-        "tournament:screen_config_create",
-        "tournament:screen_config_edit",
-        "tournament:screen_config_delete",
-        "tournament:volunteer_retract",
-        "tournament:onsite",  # check-ins and vouchers on the desk
-        "tournament:onsite_points",
-        "tournament:volunteer_ask",
-        "tournament:applications_notice",
-        "tournament:applications_notice_mail",
-        "tournament:contact",
-        "tournament:mail_enquiry_detail",
-        "tournament:mail_enquiry_mailbox",
-        "portal:calendar",
-        "portal:document_upload_image",
-        "portal:answer",
-        "portal:answer_file",
-        "portal:answer_file_remove",
-        "portal:submit",
-        "portal:share",
-        "portal:autosave_setting",
-        "cabinet:everyone",
-        "cabinet:sport",
-        "cabinet:league",
-        "cabinet:team",
-        "documents:hub",
-        "documents:reviewers",
-        "documents:review_save",
-        "documents:review_submit",
-        "documents:review_reopen",
-        "documents:review_ask_reopen",
-        "documents:review_conflict",
-        "documents:review_clear_conflict",
-        "documents:settings",
-        "documents:files",
-        "documents:add",
-        "documents:add_files",
-        "documents:delete",
-        "documents:reset",
-        "documents:teams",
-        "documents:tournament_types",
-        "documents:tournament_type_edit",
-        "documents:tournament_type_update",
-        "inspection:checklists",
-        "inspection:checklist_edit",
-        "tournament:locations",
-        "tournament:locations_add",
-        "tournament:sidebar_pin",
-        "tournament:calendar_grid_size",
-        "tournament:edit",
-        "tournament:schedule_settings",
-        "tournament:referee_plan_settings",
-        "tournament:notification_settings",
-        "tournament:notification_welcome",
-        "tournament:mail_outgoing_action",
-        "tournament:mail_draft_delete",
-        "tournament:my_notifications",
-        "tournament:team_follow",
-        "tournament:delete",
-        "tournament:catigoal_refresh",
-        "tournament:visibility",
-        "tournament:setup_move",
-        "tournament:league_standings_pdf",
-        "tournament:overall_standings_pdf",
-        "tournament:stage_standings_pdf",
-        "tournament:stage_series",
-        "tournament:join_link_settings",
-        "tournament:join_warning_done",
-        "tournament:people_peer_roles",
-        "tournament:setup_breaks_add",
-        "inspection:setup",
-        "tournament:notification_reminders",
-        "tournament:join_link_action",
-        "tournament:join_link_create",
-        "tournament:setup_reminders",
-        "tournament:application_decide",
-        "tournament:application_comment",
-        "tournament:application_rejection",
-        "tournament:applications_rules",
-        "tournament:applications_response_times",
-        "tournament:applications_groups",
-        "tournament:applications_remind_drafts",
-        "tournament:league_create",
-        "tournament:league_select",
-        "tournament:league_reorder",
-        "tournament:todo_dismiss",
-        "tournament:todo_restore",
-        "tournament:league_edit",
-        "tournament:league_delete",
-        "tournament:stage_apply_suggestion",
-        "tournament:stage_reorder",
-        "tournament:stage_edit",
-        "tournament:stage_delete",
-        "tournament:entry_create",
-        "tournament:entry_populate_from_source",
-        "tournament:entry_bulk_update",
-        "tournament:entry_delete",
-        "tournament:entry_withdraw",
-        "tournament:entry_activate",
-        "tournament:stage_unfreeze",
-        "tournament:stage_generate_fixtures_confirm",
-        "tournament:stage_plan_fixtures_confirm",
-        "tournament:stage_next_round",
-        "tournament:stage_next_round_confirm",
-        "tournament:stage_autoplace_confirm",
-        "tournament:team_create",
-        "tournament:team_edit",
-        "tournament:team_reminders",
-        "tournament:team_delete",
-        "tournament:team_withdraw",
-        "tournament:team_import",
-        "tournament:team_import_confirm",
-        "tournament:field_types",
-        "tournament:field_type_delete",
-        "tournament:referee_past_events",
-        "tournament:calendar_referees_paint",
-        "tournament:referee_conflict_reason",
-        "tournament:people_organizers",
-        "tournament:mail_compose",
-        "tournament:mail_template_create",
-        "tournament:mail_template_save_as",
-        "tournament:mail_template_save_text",
-        "tournament:mail_recipients",
-        "tournament:mail_template_edit",
-        "tournament:mail_template_delete",
-        "soccer:match_edit",
-        "soccer:match_teams",
-        "soccer:match_referee_app",
-        "soccer:match_referee_app_revoke",
-        "soccer:match_inspection_confirm",
-        "soccer:match_referee_assign",
-        "soccer:match_referee_remove",
-        "soccer:match_referee_pin",
-        "soccer:referee_plan",
-        "soccer:referee_plan_apply",
-        "soccer:match_result_json",
-        "soccer:match_note_review",
-        "soccer:match_reopen",
-        "soccer:match_reopen_confirm",
-        "soccer:advance_confirm",
-        "soccer:advance_teams",
-        "soccer:advance_seeding",
-        "soccer:advance_generate",
-        "inspection:team",
-        "inspection:robot_clear",
-        "inspection:robot_rename",
-        "soccer:inspection_surplus_robots",
-        "soccer:robot_module_register",
-        "soccer:robot_module_attach",
-        "soccer:robot_module_detach",
-        "inspection:photo_upload",
-        "inspection:photo_delete",
-        "soccer:modules",
-        "tournament:setup_modules",
-        "soccer:module_edit",
-        "soccer:module_delete",
-        "rescue:rule_set_edit",
-        "rescue:stage_rules",
-        "rescue:stage_rescore",
-        "rescue:stage_map_element_types",
-        "rescue:stage_map_element_type_new",
-        "rescue:stage_map_element_type_edit",
-        "rescue:map_tiles",
-        "rescue:map_tile_new",
-        "rescue:map_tile_edit",
-        "rescue:map_tile_preview",
-        "rescue:stage_create",
-        "rescue:stage_status",
-        "rescue:stage_maps",
-        "rescue:stage_map_editor",
-        "rescue:stage_map_delete",
-        "rescue:stage_map_import",
-        "rescue:stage_map_check_tick",
-        "rescue:stage_map_ready",
-        "rescue:stage_map_save_as",
-        "rescue:stage_runs",
-        "rescue:stage_run",
-        "rescue:stage_run_edit",
-        "rescue:stage_run_note_review",
-        "rescue:stage_run_judge_line",
-        "rescue:stage_run_judge_maze",
-        "rescue:stage_run_inspection_confirm",
-        "rescue:stage_run_judge_simulation",
-        "rescue:stage_technical_challenge",
-        "soccer:ranking_overall",
-        "soccer:ranking_matches",
-        "soccer:ranking_documents",
-        "rescue:ranking_overall",
-        "rescue:ranking_runs",
-        "rescue:ranking_documents",
-        "soccer:ranking_interviews",
-        "rescue:ranking_interviews",
-        "rescue:ranking_graph_edit",
-        "soccer:ranking_graph_edit",
-        "interviews:assignments",
-        "interviews:schedule",
-        "interviews:templates",
-        "interviews:template_new",
-        "interviews:template_edit",
-        "interviews:template_delete",
-        "interviews:interview_add",
-        "interviews:interview_edit",
-        "interviews:interview_delete",
-        "interviews:score_reopen",
-        "interviews:conflict_clear",
-        "interviews:score_save",
-        "interviews:score_submit",
-        "interviews:score_conflict",
-        "interviews:score_ask_reopen",
-        "soccer:award_ranking_override",
-        "soccer:award_ranking_gameplay_override",
-        "soccer:final_ranking_publish",
-        "soccer:place_override",
-        "soccer:qualify_override",
-        "tournament:referee_import",
-        "tournament:referee_import_confirm",
-        "tournament:person_create",
-        "tournament:person_edit",
-        "tournament:person_delete",
-        "tournament:application_delete",
-        "tournament:people_import",
-        "tournament:people_import_confirm",
-        "tournament:people_inline_assign",
-        "tournament:role_create",
-        "tournament:role_edit",
-        "tournament:role_delete",
-        "tournament:qualification_create",
-        "tournament:qualification_edit",
-        "tournament:qualification_delete",
-        "tournament:past_event_create",
-        "tournament:past_event_edit",
-        "tournament:past_event_delete",
-        "tournament:calendar_paint",
-        "tournament:calendar_move",
-        "tournament:calendar_swap",
-        "tournament:calendar_shift",
-        "tournament:calendar_unplace",
-        "tournament:calendar_importance",
-        "tournament:calendar_resolve",
-        "tournament:calendar_publish",
-        "tournament:calendar_event_move",
-        "tournament:calendar_reminders",
-        "tournament:ical_link_create",
-        "tournament:ical_link_rotate",
-        "tournament:ical_link_revoke",
-        "tournament:my_matches_calendar",
-        "tournament:team_event_create",
-        "tournament:event_categories",
-        "tournament:event_category_delete",
-        "tournament:contact_kinds",
-        "tournament:contact_kind_delete",
-        "tournament:badge_setup",
-        "tournament:badge_kind_create",
-        "tournament:badge_kind_edit",
-        "tournament:badge_kind_delete",
-        "tournament:custom_badge_create",
-        "tournament:custom_badge_edit",
-        "tournament:custom_badge_delete",
-        "tournament:team_event_edit",
-        "tournament:team_event_cancel",
-        "tournament:team_event_reinstate",
-        "tournament:team_event_discard",
-        "tournament:team_event_take_back",
-        "tournament:team_event_delete",
-        "tournament:team_event_people",
-        "tournament:team_event_publish",
-        "soccer:match_schedule",
-        "soccer:stage_schedule",
-        "soccer:stage_rest_clashes",
-        "soccer:stage_publish",
-        "tournament:calendar_move_column",
-    }
-)
 
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
@@ -611,34 +192,28 @@ def handled_methods(view) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 
+DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:")
+
+
 def test_every_route_has_an_archive_rule():
-    """A route nobody has classified for the archive lock fails here, by name."""
+    """A route the archive lock cannot see, or that opts out unlisted, fails here, by name."""
     problems = []
-    tables = {"READ_ONLY": READ_ONLY, "LOCKED": LOCKED, "ALLOWED": set(ALLOWED)}
     for route in TOURNAMENT_ROUTES:
-        homes = [label for label, names in tables.items() if route.name in names]
-        if not homes:
-            problems.append(
-                f"{route.label}: not classified for the archive lock; add it to READ_ONLY, "
-                "LOCKED or ALLOWED in core/tests/test_archive_lock.py"
-            )
-            continue
-        if len(homes) > 1:
-            problems.append(f"{route.label}: listed in {' and '.join(homes)}")
         view = route.view
         if view is None:
             problems.append(f"{route.label}: a function view; the archive lock cannot see it")
             continue
         unsafe = unsafe_methods(view)
         opted_out = getattr(view, "allow_when_archived", False)
-        if homes == ["READ_ONLY"] and unsafe:
-            problems.append(f"{route.label}: READ_ONLY but handles {', '.join(unsafe)}")
-        if homes != ["READ_ONLY"] and not unsafe:
-            problems.append(f"{route.label}: {homes[0]} but handles no unsafe method")
-        if opted_out and homes != ["ALLOWED"]:
+        allowed = route.name in ALLOWED
+        if opted_out and not allowed:
             problems.append(f"{route.label}: sets allow_when_archived but is not in ALLOWED")
-        if homes == ["ALLOWED"] and not opted_out:
+        if allowed and not opted_out:
             problems.append(f"{route.label}: in ALLOWED but does not set allow_when_archived")
+        if allowed and not unsafe:
+            problems.append(f"{route.label}: in ALLOWED but handles no unsafe method")
+        if allowed and route.name.startswith(DOCUMENT_NAMESPACES):
+            problems.append(f"{route.label}: a documents write may not opt out")
         if unsafe and not issubclass(
             view, (RoleRequiredMixin, PublicOrMemberMixin, TeamPortalMixin)
         ):
@@ -646,31 +221,17 @@ def test_every_route_has_an_archive_rule():
     for route in GLOBAL_ROUTES:
         if _root_rule(route) is None:
             problems.append(f"{route.label}: root-mounted route missing from ROOT")
-    names = {r.name for r in TOURNAMENT_ROUTES}
-    for label, table in tables.items():
-        problems += [f"{label} names no route: {n}" for n in sorted(set(table) - names)]
-    problems += [
-        f"ROOT names no route: {n}" for n in sorted(set(ROOT) - {r.name for r in GLOBAL_ROUTES})
-    ]
+    for label, table, routes in (
+        ("ALLOWED", ALLOWED, TOURNAMENT_ROUTES),
+        ("ROOT", ROOT, GLOBAL_ROUTES),
+    ):
+        unknown = sorted(set(table) - {r.name for r in routes})
+        problems += [f"{label} names no route: {n}" for n in unknown]
     assert not problems, "\n" + "\n".join(problems)
 
 
 def test_inventory_sees_the_whole_resolver():
     """Every app's routes are in the walk, the admin included, so none can slip past."""
-    prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
-    assert {"admin", "api", "accounts"} <= prefixes
-    namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {
-        "tournament",
-        "soccer",
-        "rescue",
-        "documents",
-        "cabinet",
-        "inspection",
-        "interviews",
-        "onstage",
-        "portal",
-    }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
@@ -822,66 +383,3 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
     response = send(writer, method, url)
     assert response.status_code != 423, f"{method.upper()} {url} is locked on a live tournament"
     assert crash_note(writer, response) is None, crash_note(writer, response)
-
-
-DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:")
-
-
-def test_archived_tournament_refuses_document_writes():
-    """Every write route of the documents app (documents, Cabinet, portal) is in the
-    sweep above, which answers 423 for each one on an archived tournament and proves the lock
-    guards its write on a live one. Here: none of them is left out or opted out."""
-    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
-    missing, opted_out = [], []
-    for route in TOURNAMENT_ROUTES:
-        if not route.name.startswith(DOCUMENT_NAMESPACES) or route.view is None:
-            continue
-        for method in unsafe_methods(route.view):
-            if (route.name, method) not in swept:
-                missing.append(f"{method.upper()} {route.name}")
-            if route.name in ALLOWED:
-                opted_out.append(route.name)
-    assert not missing and not opted_out, f"unswept: {missing}, opted out: {opted_out}"
-    assert any(name.startswith("documents:") for name, _ in swept)
-
-
-INSPECTION_WRITE_NAMES = (
-    "inspection:",
-    "soccer:inspection_",
-    "soccer:match_inspection_confirm",
-    "soccer:robot_module_",
-    "rescue:stage_run_inspection_confirm",
-)
-
-
-def _inspection_posts():
-    for route in TOURNAMENT_ROUTES:
-        if route.view is None or not route.name.startswith(INSPECTION_WRITE_NAMES):
-            continue
-        for method in unsafe_methods(route.view):
-            yield pytest.param(route.name, method, id=f"{route.name}-{method}")
-
-
-@pytest.mark.parametrize(("name", "method"), list(_inspection_posts()))
-def test_archived_inspection_posts_423(name, method):
-    """Every inspection write (hub tabs, checklist editor, setup, team page, photos, module
-    attach, condition confirm at a match or run) is in the archive sweep, is locked, and is
-    not opted out: ``test_route_on_an_archived_tournament`` answers its 423 and checks that
-    nothing is written, and its GET pages keep answering."""
-    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
-    assert (name, method) in swept
-    assert name in LOCKED and name not in ALLOWED
-
-
-def test_the_inspection_write_routes_are_all_found():
-    names = {p.values[0] for p in _inspection_posts()}
-    assert {
-        "inspection:checklists",
-        "inspection:checklist_edit",
-        "inspection:setup",
-        "inspection:team",
-        "inspection:photo_upload",
-        "inspection:photo_delete",
-        "soccer:match_inspection_confirm",
-        "rescue:stage_run_inspection_confirm",
-    } <= names

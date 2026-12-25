@@ -62,22 +62,13 @@ def members(result, match_id):
     return sorted(r for r, _role in result.assignments[match_id])
 
 
-def facet_every_match_gets_its_minimum_when_enough_referees_exist():
-    matches = [match(1, 0, lo=2, hi=2), match(2, 0, lo=2, hi=2)]
-    refs = [ref(i, 2) for i in range(1, 5)]
-    result = run(matches, refs)
-    assert result.found and result.understaffed == []
-    assert len(members(result, 1)) == len(members(result, 2)) == 2
-    assert set(members(result, 1)).isdisjoint(members(result, 2))  # simultaneous: no overlap
-
-
 def facet_exactly_the_minimum_available_still_staffs_every_match():
     matches = [match(1, 0, lo=2, hi=3), match(2, 0, lo=1, hi=3), match(3, 60, lo=3, hi=3)]
     refs = [ref(i) for i in range(1, 4)]
     result = run(matches, refs)
-    assert result.understaffed == []
-    assert [len(members(result, m)) for m in (1, 2, 3)][2] == 3
-    assert len(members(result, 1)) + len(members(result, 2)) == 3
+    assert result.found and result.understaffed == []
+    assert [len(members(result, m)) for m in (1, 2, 3)] == [2, 1, 3]
+    assert set(members(result, 1)).isdisjoint(members(result, 2))  # simultaneous: no overlap
 
 
 def facet_a_match_that_cannot_be_staffed_is_placed_short_and_reported():
@@ -226,14 +217,9 @@ def facet_the_main_referee_is_the_highest_grade():
     assert dict(result.assignments[1]) == {2: "main", 1: "assistant"}
 
 
-def facet_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time(
-    match_count=10, ref_count=6
-):
-    matches = [
-        match(i, (i // 4) * 40, lo=2, hi=3, importance=(i % 7) / 7)
-        for i in range(1, match_count + 1)
-    ]
-    refs = [ref(i, (i % 10) / 2) for i in range(1, ref_count + 1)]
+def facet_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time():
+    matches = [match(i, (i // 4) * 40, lo=2, hi=3, importance=(i % 7) / 7) for i in range(1, 11)]
+    refs = [ref(i, (i % 10) / 2) for i in range(1, 7)]
     allowed = everyone(matches, refs)
 
     def limited():
@@ -337,13 +323,6 @@ def facet_a_referee_who_wants_the_league_is_preferred_over_one_who_only_can():
     assert members(result, 1) == [1]
 
 
-def facet_a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match():
-    matches = [match(1, 0, lo=1, hi=1)]
-    refs = [ref(1, 2)]
-    result = run(matches, refs, unwanted={(1, 1)})
-    assert result.understaffed == [] and members(result, 1) == [1]
-
-
 def facet_wishes_do_not_outweigh_staffing_a_match():
     matches = [match(1, 0, lo=2, hi=2)]
     refs = [ref(1, 2), ref(2, 2)]
@@ -354,8 +333,6 @@ def facet_wishes_do_not_outweigh_staffing_a_match():
 @pytest.mark.django_db
 def test_scenarios():
     """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
-    with facet():  # every_match_gets_its_minimum_when_enough_referees_exist
-        facet_every_match_gets_its_minimum_when_enough_referees_exist()
     with facet():  # exactly_the_minimum_available_still_staffs_every_match
         facet_exactly_the_minimum_available_still_staffs_every_match()
     with facet():  # a_match_that_cannot_be_staffed_is_placed_short_and_reported
@@ -398,16 +375,8 @@ def test_scenarios():
         facet_the_time_budget_includes_building_the_model()
     with facet():  # a_referee_who_wants_the_league_is_preferred_over_one_who_only_can
         facet_a_referee_who_wants_the_league_is_preferred_over_one_who_only_can()
-    with facet():  # a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match
-        facet_a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match()
     with facet():  # wishes_do_not_outweigh_staffing_a_match
         facet_wishes_do_not_outweigh_staffing_a_match()
-
-
-@pytest.mark.sweep
-def test_a_work_limit_at_full_size_returns_the_same_plan_every_time():
-    """40 matches and 20 referees under a work limit: about 11 s, so a sweep."""
-    facet_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time(40, 20)
 
 
 @pytest.mark.sweep

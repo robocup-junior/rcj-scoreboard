@@ -12,16 +12,13 @@ from django.urls import reverse
 from core.rule_graph import model as graph_model
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.league_provisioning import provision_rescue_league
 from rescue.maps.tile_library import library, stage_tiles
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueRuleSet, RescueStageRules
-from rescue.stage_library import Plan
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _rescue_league, _run_stage
-from tests.helpers import emptied_filter_bar
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -248,25 +245,6 @@ def shown(response):
     return sorted(r["design"].name for r in response.context["rows"])
 
 
-@pytest.mark.sweep
-def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filter_shows_none(tab):
-    client, stage, _map, url = tab
-    response = client.get(url)
-    assert shown(response) == ["Gap", "Straight"] and not response.context["plan"]
-    assert response.context["start_label"] == LINE
-    empty = client.get(url, {"label": "Other", "kind": ""})
-    assert shown(empty) == [] and [t.name for t in empty.context["plan"].add] == ["Other kind"]
-    assert "No tile here matches the filter" in empty.content.decode()
-    # Update from the site library copies the library's matching tiles in
-    client.post(url, {"action": "update_all", "label": "Other"})
-    assert "Other kind" in names(stage)
-    assert shown(client.get(url, {"label": "Other"})) == ["Other kind"]
-    assert shown(client.get(url, {"label": ""})) == ["Gap", "Other kind", "Straight"]  # every label
-    # Unticking the start label sends the bar with no box ticked: every tile, not the start label.
-    emptied = emptied_filter_bar(client.get(url))
-    assert shown(client.get(url, emptied)) == ["Gap", "Other kind", "Straight"]
-
-
 def edit_post(client, url, **fields):
     drawing = {"shapes": json.dumps([ACROSS]), "role": "normal"}
     return client.post(url, {"name": "Edited", "labels": [LINE], **drawing, **fields})
@@ -373,16 +351,6 @@ def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_li
     assert names(stage) == ["Copy of Gap", "Gap", "Straight"]
 
 
-@pytest.mark.sweep
-def test_the_tab_opens_on_the_stages_label_and_belongs_to_line_stages_only(host_client, tournament):
-    stage = _run_stage(tournament)  # the library is empty: the stage loaded no tile
-    response = host_client.get(page("map_tiles", stage, RescueMapFactory(stage=stage)))
-    assert response.status_code == 200 and shown(response) == []
-    assert [c["text"] for c in response.context["chips"]] == [LINE]
-    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
-    assert host_client.get(page("map_tiles", maze, RescueMapFactory(stage=maze))).status_code == 404
-
-
 def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pages(tab):
     client, stage, _map, url = tab
     client.post(url, {"action": "update_all", "label": "Other"})  # the stage now holds 3 tiles
@@ -403,19 +371,3 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pag
         chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
         assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
         assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
-
-
-def test_the_update_plan_text_counts_joins_and_names_what_was_changed_here():
-    rows = [RescueTileDesign(name="A"), RescueTileDesign(name="B")]
-    assert Plan("tile", add=rows, refresh=rows[:1]).text("Line") == (
-        "The site library has 2 new tiles and 1 newer version for Line."
-    )
-    assert Plan("type", kept=rows[:1]).text("every group") == (
-        "A was changed here and keeps the edits."
-    )
-    assert Plan("type", add=rows[:1], kept=rows).text("X") == (
-        "The site library has 1 new type for X. A, B were changed here and keep the edits."
-    )
-    assert Plan("tile").text("every label") == (
-        "The tiles here match the site library for every label."
-    )

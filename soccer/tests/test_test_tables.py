@@ -10,7 +10,7 @@ from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.warnings import TEST_TABLE
-from soccer.tests.calendar_moves_helpers import api, post, run_variants
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
@@ -43,6 +43,8 @@ def _autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament, sta
     real = open_field(tournament, name="Table 2", short_name="T2")
     match = pending_match(stage)
     eligible_referee(stage.league)
+    predicted = predict_autoplace(with_referees(stage, 0))
+    assert [p.field for p in predicted.placed] == [real]
     autoplace_stage(with_referees(stage, 0))
     match.refresh_from_db()
     assert match.field == real
@@ -56,14 +58,6 @@ def _autoplace_with_only_a_test_table_places_nothing(tournament, stage):
     match.refresh_from_db()
     assert match.field is None and match.scheduled_start is None
     assert report.unplaced
-
-
-def _prediction_never_uses_a_test_table(tournament, stage):
-    open_field(tournament, name="Table 1", short_name="T1", is_test=True)
-    real = open_field(tournament, name="Table 2", short_name="T2")
-    pending_match(stage)
-    report = predict_autoplace(with_referees(stage, 0))
-    assert [p.field for p in report.placed] == [real]
 
 
 def _a_test_table_does_not_set_the_league_grid_anchor(tournament, stage):
@@ -97,14 +91,6 @@ def _manual_placement_on_a_test_table_warns_then_confirms_and_logs(tournament, s
     assert "confirmed_test_table" in entry.changes
 
 
-def _a_real_table_needs_no_test_table_confirmation(tournament, stage):
-    real = open_field(tournament, name="Table 2", short_name="T2")
-    match = pending_match(stage)
-    change_schedule([_change(match, real)])
-    match.refresh_from_db()
-    assert match.field == real
-
-
 def _moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tournament, stage):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
@@ -113,28 +99,6 @@ def _moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tournamen
     change_schedule([_change(match, test_table, 9, 50)])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 50)
-
-
-def _a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament, stage, host):
-    test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
-    match = pending_match(stage)
-    client.force_login(host)
-    url = api("calendar_move", tournament)
-    payload = {
-        "match": match.pk,
-        "version": match.version,
-        "start": f"{tournament.start_date.isoformat()}T09:00",
-        "table": test_table.pk,
-    }
-    first = post(client, url, payload)
-    assert first.status_code == 409 and TEST_TABLE in first.json()["kinds"]
-    assert any("This is a test field" in line for line in first.json()["warnings"])
-    match.refresh_from_db()
-    assert match.field is None
-    second = post(client, url, {**payload, "confirm": {"kinds": first.json()["kinds"]}})
-    assert second.status_code == 200
-    match.refresh_from_db()
-    assert match.field == test_table
 
 
 def _the_fields_page_marks_the_test_field(client, tournament, league, host):
@@ -172,12 +136,9 @@ def test_test_tables(tournament, stage, client, host, league):
         [
             _autoplace_skips_a_test_table_even_when_it_is_first_and_free,
             _autoplace_with_only_a_test_table_places_nothing,
-            _prediction_never_uses_a_test_table,
             _a_test_table_does_not_set_the_league_grid_anchor,
             _manual_placement_on_a_test_table_warns_then_confirms_and_logs,
-            _a_real_table_needs_no_test_table_confirmation,
             _moving_a_match_already_on_a_test_table_in_time_does_not_ask_again,
-            _a_calendar_move_onto_a_test_table_asks_then_confirms,
             _the_fields_page_marks_the_test_field,
             _the_panel_can_set_the_flag,
         ],

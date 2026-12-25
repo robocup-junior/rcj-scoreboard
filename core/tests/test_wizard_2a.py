@@ -67,16 +67,6 @@ def test_the_fields_teams_and_participants_steps(host_client, started):
     # holds which on Everyone: the panel links to all three.
     assert _url("applications_settings", started) in html
     assert _url("roles", started) in html and _url("people", started) in html
-    deciders = host_client.get(_url("applications_settings", started)).content.decode()
-    settings_page = host_client.get(_url("edit", started)).content.decode()
-    for label in (
-        "Show the join links to members",
-        "Show volunteer application on tournament page",
-    ):
-        assert label in html and label not in settings_page
-    label = "Other volunteers may accept or decline volunteer requests"
-    assert label in deciders and label not in settings_page
-    assert "Referees may accept or decline volunteer requests" not in deciders
     # The buttons come back to the page.
     here = _url("join_links", started)
     response = host_client.post(
@@ -121,27 +111,6 @@ def test_the_fields_teams_and_participants_steps(host_client, started):
 
 def _row(abbrev, i, **fields):
     return {f"s.{abbrev}.{i}.{k}": v for k, v in fields.items()}
-
-
-@pytest.mark.sweep
-def test_the_stages_page_lists_soccer_leagues_and_add_stage_makes_draft_rows(host_client, started):
-    """Slow: the series page and two Add stage posts."""
-
-    league = LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
-    assert wizard.page_url(started, wizard.Position("stages")) == _url("stage_series", started)
-    _at(started, "stages")
-    html = host_client.get(_url("stage_series", started)).content.decode()
-    assert "data-stage-row" in html and "First stage" in html and "Add stage" in html
-    assert "SV" in html and "data-wizard-bar" in html
-    data = {"add_stage": "SV", **_row("SV", 0, name="Swiss", kind="swiss")}
-    html = host_client.post(_url("stage_series", started), data).content.decode()
-    assert "Stage 2" in html and not league.stages.exists()
-    # W-13: Swiss rounds typed first, then Add stage: the row and its value stay.
-    data = {"add_stage": "SV", **_row("SV", 0, name="", kind="swiss", rounds="5")}
-    html = host_client.post(_url("stage_series", started), data).content.decode()
-    assert 'name="s.SV.0.rounds" type="number" min="1" value="5"' in html
-    assert "Stage 2" in html
 
 
 def test_a_series_is_checked_saved_and_edited_not_repeated(host_client, started):

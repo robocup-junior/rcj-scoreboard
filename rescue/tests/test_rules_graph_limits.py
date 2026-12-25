@@ -183,18 +183,20 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
 def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client):
     stage = rules_stage()
     run = scored_run(stage)
+    scored_run(stage)
     rule_set = rule_set_for(stage)
     b = GraphBuilder("line", "Too big")
     b.add("n", "number", "A trillion", value="1000000000000")
     b.link("n.value", "final.score")
     use_definition(stage, b.graph)
-    (row,) = rescore.plan(stage)
-    assert row.new is None
+    row, other = rescore.plan(stage)
+    assert row.new is None and other.new is None
     assert row.why.startswith("The rules cannot score this run: ")
     assert (
         "“Final score” gives a score of" in row.why
     )  # the node and the problem, not only the verdict
     assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
+    assert rescore.stale_count(stage) == 0
     run.refresh_from_db()
     assert run.score == 25
     tried = preview.try_it(rule_set, b.graph, str(run.pk))

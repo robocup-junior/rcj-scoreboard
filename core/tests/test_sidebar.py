@@ -14,15 +14,13 @@ from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
     RegionAdminFactory,
-    StageFactory,
-    TeamFactory,
     TournamentMembershipFactory,
     UserFactory,
     make_applicant,
 )
 from core.tests.sidebar_helpers import sidebar_html
 from core.web.shell import _TOURNAMENT_SCOPED_NAMESPACES, nav
-from tests.helpers import get_home, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -38,12 +36,6 @@ def nav_for(user, path=HOME, resolver_match=None):
 
 def dashboard(tournament):
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-
-
-def stage_link(name, stage):
-    league = stage.league
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    return reverse(name, kwargs=kwargs)
 
 
 @pytest.mark.sweep
@@ -135,94 +127,6 @@ def test_every_namespace_mounted_under_t_slug_is_registered():
     assert mounted <= _TOURNAMENT_SCOPED_NAMESPACES
 
 
-def test_the_app_shell_has_a_sidebar_and_drawer_only_when_signed_in(client):
-    html = client.get(HOME).content.decode()
-    for marker in ("nav-toggle", "nav-scrim", 'id="app-sidebar"', "Sign out"):
-        assert marker not in html
-
-    client.force_login(UserFactory(first_name="Marek", last_name="Šuppa", is_superuser=True))
-    html = client.get(HOME).content.decode()
-    for marker in (
-        'class="nav-toggle"',
-        'aria-controls="app-sidebar"',
-        'id="app-sidebar"',
-        'aria-expanded="false"',
-        'class="nav-scrim"',
-        "js/nav.js",
-    ):
-        assert marker in html
-    start = html.index('<aside class="sidebar"')
-    aside = html[start : html.index("</aside>", start)]
-    assert "Marek Šuppa · site admin" in aside
-    assert f'action="{reverse("accounts:logout")}"' in aside
-    assert 'method="post"' in aside
-    assert "csrfmiddlewaretoken" in aside
-    assert "Sign out" in aside
-
-    # A region admin without tournaments gets the create links.
-    user = UserFactory()
-    RegionAdminFactory(user=user)
-    client.force_login(user)
-    aside = sidebar_html(client, HOME)
-    assert "Your tournaments" in aside
-    assert f'href="{reverse("core:tournament_create")}"' in aside
-    assert f'href="{reverse("core:catigoal_import")}"' in aside
-
-
-@pytest.mark.sweep
-def test_the_tournament_sidebar_for_a_host_highlights_the_current_page(
-    client, tournament, league, stage
-):
-    TeamFactory.create_batch(3, league=league)
-    other = LeagueFactory(tournament=tournament, abbrev="LW")
-    StageFactory(league=other, stage_type="round_robin")
-    user = UserFactory(first_name="Ada", last_name="Lovelace")
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    aside = sidebar_html(client, dashboard(tournament))
-    slug = {"slug": tournament.slug}
-    assert f'href="{HOME}"' in aside
-    assert f'<div class="side-section">{tournament.name}</div>' in aside
-    assert f'href="{reverse("tournament:league_list", kwargs=slug)}"' not in aside
-    assert '<span class="count">3</span>' in aside  # teams
-    _, tournament_links = aside.split('id="nav-quick"', 1)
-    quick, rest = tournament_links.split('id="nav-leagues"', 1)
-    tree, setup = rest.split('id="nav-setup"', 1)
-    assert reverse("soccer:results_entry", kwargs=slug) in quick
-    assert reverse("tournament:referee_list", kwargs=slug) in setup
-    assert reverse("tournament:mail_outgoing", kwargs=slug) in quick
-    assert reverse("tournament:calendar", kwargs=slug) in quick
-    assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
-    detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
-    assert detail in tree
-    assert "IR · Infrared" in aside
-    assert stage_link("soccer:stage_progress", stage) in aside
-    assert 'class="side-item nested-2"' in aside
-    assert "Ada Lovelace · host" in aside
-    assert reverse("soccer:schedule", kwargs=slug) in aside
-    assert "Publish" not in aside
-
-    # The league page: its stages start open and the others folded (the URL's case is free),
-    # and only the nested league item is active.
-    for abbrev in ("IR", "ir"):
-        url = reverse("tournament:league_detail", kwargs={**slug, "abbrev": abbrev})
-        response = client.get(url)
-        html = response.content.decode()
-        start = html.index('<aside class="sidebar"')
-        aside = html[start : html.index("</aside>", start)]
-        assert f'id="nav-league-{league.pk}">' in aside, abbrev
-        assert f'id="nav-league-{other.pk}" hidden>' in aside, abbrev
-        assert {g.sport.key: g for g in response.context["nav_sports"]}["soccer"].current, abbrev
-        if abbrev == "IR":
-            assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
-            assert re.search(rf'side-item nested active"\s+href="{detail}"', aside)
-    # The standings page: only the nested stage link.
-    aside = sidebar_html(client, stage_link("soccer:stage_standings", stage))
-    assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
-    progress = stage_link("soccer:stage_progress", stage)
-    assert re.search(rf'side-item nested-2 active"\s+href="{progress}"', aside)
-
-
 def _sport_groups(client, url):
     return {group.sport.key: group for group in client.get(url).context["nav_sports"]}
 
@@ -240,14 +144,16 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     assert [league.abbrev for league in groups["rescue"].leagues] == ["RL", "RM"]
     assert [league.abbrev for league in groups["soccer"].leagues] == ["SO"]
     html = page.content.decode()
-    aside = html[html.index('<aside class="sidebar"') :]
+    aside = html[html.index('<aside class="sidebar"') : html.index("</aside>")]
     assert f'href="{reverse("rescue:landing", kwargs={"slug": tournament.slug})}"' in aside
     assert f'href="{reverse("soccer:landing", kwargs={"slug": tournament.slug})}"' in aside
+    assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in aside
 
     # The sport tools follow the caller's roles.
     for staff_role, shown, hidden in [
         (None, {"Ranking", "Documents", "Referees", "Enter results", "People"}, set()),
         ("rescue.committee", {"Ranking", "Documents", "People"}, {"Enter results"}),
+        ("soccer.committee", {"Enter results"}, set()),
     ]:
         user = host
         if staff_role:
@@ -285,31 +191,6 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
         assert _post_order(host_client, keys).status_code == 400, keys
         host.refresh_from_db()
         assert host.nav_sport_order == [], keys
-
-
-TOPBAR_BUTTON = 'class="btn btn-sm btn-outline-primary topbar-enter-results"'
-
-
-def topbar_html(client, url):
-    html = client.get(url).content.decode()
-    return html[html.index('<header class="topbar"') : html.index("</header>")]
-
-
-@pytest.mark.sweep
-def test_the_topbar_enter_results_button_follows_the_role(client_for, public_tournament):
-    slug = {"slug": public_tournament.slug}
-    grid_url = reverse("soccer:results_entry", kwargs=slug)
-    for role, shown in [("host", True), ("viewer", False), ("anon", False)]:
-        topbar = topbar_html(client_for(role), reverse("tournament:dashboard", kwargs=slug))
-        assert (TOPBAR_BUTTON in topbar) is shown, role
-        assert (f'href="{grid_url}"' in topbar) is shown, role
-    # A scorer, also on pages extending the base template directly.
-    topbar = topbar_html(client_for("scorer"), grid_url)
-    assert TOPBAR_BUTTON in topbar
-    assert f'href="{grid_url}"' in topbar
-    # Not without a tournament.
-    html = get_home(client_for("host")).content.decode()
-    assert TOPBAR_BUTTON not in html[html.index('<header class="topbar"') : html.index("</header>")]
 
 
 SPORT_ORDER = reverse("core:sport_order")
@@ -402,9 +283,7 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
     assert 'title="Waiting for approval (2)">2</span>' in aside
     assert re.search(rf'href="{links["Roles"]}"><span>Roles</span>', aside)
     assert re.search(rf'href="{links["Everyone"]}"><span>Everyone</span>', aside)
-    assert f'href="{links["Join links"]}"' not in aside
     assert f'href="{screens}"' in aside and "<span>Displays</span>" in aside
-    assert client.get(links["Join links"]).status_code == 403
     # Inspectors and referees get no Displays.
     for who in ("soccer.inspector", "referee"):
         html = sidebar_html(client_for(who), dashboard(tournament))

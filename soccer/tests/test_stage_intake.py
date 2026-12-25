@@ -106,12 +106,6 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     assert [row.team.name for row in plan.suggested] == ["T5", "T6", "T7", "T8"]
     assert [c.team.name for c in plan.choices if c.ticked] == ["T5", "T6", "T7", "T8"]
     assert plan.note == ""
-    # A receiver beyond the supply takes the teams there are.
-    late = _receiver(league, source, 4, "Late", 7, 10, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    plan = selection_plan(late)
-    assert [row.team.name for row in plan.suggested] == ["T7", "T8"]
-    auto_seed_from_source(late)
-    assert _names(late) == ["T7", "T8"]
 
     # Two receivers take their own places from one source; the host's ticks override the places.
     auto_seed_from_source(finals)
@@ -183,11 +177,6 @@ def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     source, teams = swiss8
     finals = _receiver(league, source, 2, "Finals", 1, 2)
     assert _edit(host_client, league, finals, source).status_code == 302
-    config = SoccerStageConfig.objects.get(stage=finals)
-    assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": source.pk}
-    page = host_client.get(reverse("tournament:stage_edit", kwargs=kwargs)).content.decode()
-    assert "takes places 1-4" in page
 
     # A left-out tick takes the next places after the earlier stage; unticking puts it back.
     consolation = _receiver(league, source, 3, "Consolation", 1, 4)
@@ -197,20 +186,6 @@ def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     assert _edit(host_client, league, consolation, source).status_code == 302
     config.refresh_from_db()
     assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
-    # Without a source the tick is refused.
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": finals.pk}
-    response = host_client.post(
-        reverse("tournament:stage_edit", kwargs=kwargs),
-        {
-            "name": "Finals",
-            "stage_type": STAGE_TYPE_SINGLE_ELIM,
-            "se_bracket_size": 4,
-            "seed_source_stage": "",
-            "takes_left_out": "on",
-        },
-    )
-    assert response.status_code == 400
-    assert SoccerStageConfig.objects.get(stage=finals).takes_to_place == 4
     assert _edit(host_client, league, consolation, source, takes_left_out="on").status_code == 302
 
     # The reset page lists the pick list with the places ticked; a plain post uses them, a post

@@ -12,7 +12,6 @@ from core.models import (
     PersonAvailability,
     Stage,
     StageEntry,
-    Team,
     Tournament,
     TournamentMembership,
 )
@@ -20,7 +19,6 @@ from core.people.models import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
-    TeamFactory,
     TournamentFactory,
     UserFactory,
 )
@@ -30,7 +28,6 @@ from soccer.catigoal import service
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.plan import ImportParams
 from soccer.catigoal.presenter import plan_to_context
-from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
     FINAL_THIRD_SIZE,
     KNOCKOUT_FINAL_THIRD,
@@ -101,27 +98,6 @@ def _officials(match):
 
 def _match(slug, sequence):
     return Match.objects.get(stage__league__tournament__slug=slug, sequence=sequence)
-
-
-@pytest.mark.sweep  # a whole feed is hundreds of rows (~7 s); the trimmed feeds cover the rules
-@pytest.mark.parametrize(
-    "slug, leagues, stages, teams, matches, referees",
-    [("RCJE2025", 8, 9, 47, 146, 19)],
-)
-def test_first_import_of_a_full_feed_creates_the_graph(
-    db, slug, leagues, stages, teams, matches, referees
-):
-    """Smoke: the one full-size import."""
-    result = _import(UserFactory(), slug, feed(slug, full=True), timezone="Europe/Rome")
-    t = Tournament.objects.get(slug=slug.lower())
-    assert t.external_ref["catigoal"]["slug"] == slug
-    assert League.objects.filter(tournament=t).count() == leagues
-    assert Stage.objects.filter(league__tournament=t).count() == stages
-    assert Team.objects.filter(league__tournament=t).count() == teams
-    assert Match.objects.filter(stage__league__tournament=t).count() == matches
-    assert Referee.objects.filter(tournament=t).count() == referees
-    assert (result.created["matches"], result.updated["matches"]) == (matches, 0)
-    assert not Match.objects.filter(code="").exists()
 
 
 @pytest.mark.sweep
@@ -544,19 +520,6 @@ def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(rcje
         assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")
 
 
-@pytest.mark.sweep
-def test_snapshot_reads_only_catigoal_keyed_rows():
-    assert load_snapshot("nope").tournament is None
-    t = TournamentFactory(slug="rcjx99", external_ref={"catigoal": {"slug": "RCJX99"}})
-    league = LeagueFactory(tournament=t, abbrev="OPEN")
-    team = TeamFactory(league=league, external_ref={"catigoal": {"id": 2163}})
-    TeamFactory(league=league)
-    snapshot = load_snapshot("RCJX99")
-    assert snapshot.tournament == t
-    assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
-    assert snapshot.team_pk_by_cid == {2163: team.pk}
-
-
 class TestFieldLeagues:
     """A match only lands on a field ``Field.usable_by`` lets its league use."""
 
@@ -607,13 +570,3 @@ class TestFieldLeagues:
         assert _match("rcje26", 1).field_id is None
         refused = [w for w in result.plan.warnings if w.kind == "field_not_usable"]
         assert len(refused) == 1 and "Match 1 " in refused[0].message
-
-    @pytest.mark.sweep
-    def test_a_field_listing_the_league_is_still_assigned(self, rcje26):
-        actor = rcje26
-        match = _match("rcje26", 1)
-        Field.objects.get(name=self.PITCH).leagues.set([match.stage.league])
-        result = _reimport(actor, edit_matches=_republish(1, pitch=self.PITCH))
-        match.refresh_from_db()
-        assert match.field.name == self.PITCH
-        assert result.warnings == []

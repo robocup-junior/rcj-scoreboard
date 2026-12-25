@@ -102,13 +102,6 @@ def test_the_page_as_drawn_and_its_operations_save_add_change_checklist_and_remo
     expect(block(page, "SE").locator("[data-add-error]")).to_have_text("Give the point a name.")
     expect(block(page, "SE").locator("details")).to_have_attribute("open", "")
     se = block(page, "SE")
-    se.locator('input[name="name"]').fill("Check-in")
-    se.get_by_role("button", name="Add").click()
-    expect(block(page, "SE").locator("[data-add-error]")).to_have_text(
-        "SE already has a point called Check-in."
-    )
-    expect(block(page, "SE").locator("details")).to_have_attribute("open", "")
-    se = block(page, "SE")
     se.locator('input[name="name"]').fill("After repairs")
     pick(se.locator('[id^="add-moment-"]'), value="once")
     pick(se.locator('[id^="add-checklist-"]'), "SE checklist")

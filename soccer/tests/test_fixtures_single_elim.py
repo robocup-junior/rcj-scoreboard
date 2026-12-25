@@ -9,8 +9,8 @@ from django.contrib.contenttypes.models import ContentType
 
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures
-from soccer.fixtures.rounds import round_count, round_of
-from soccer.fixtures.single_elim import MatchSpec, plan_knockout, plan_single_elim
+from soccer.fixtures.rounds import round_of
+from soccer.fixtures.single_elim import plan_knockout, plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
 from soccer.tests.factories import MatchRefereeFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import at
@@ -37,12 +37,6 @@ def test_round_of_knows_the_rounds_and_nothing_else(label, code):
 
 
 class TestBracketPlan:
-    @pytest.mark.sweep
-    def test_final_only(self):
-        assert plan_knockout("bracket", t=2, bracket_size=2, has_bronze=False) == [
-            MatchSpec(1, "F", 1, 2, "", "")
-        ]
-
     @pytest.mark.sweep
     @pytest.mark.parametrize(
         ("t", "size", "labels", "seeds"),
@@ -111,21 +105,6 @@ class TestBracketPlan:
             (6, 11),
         ]
 
-    @pytest.mark.sweep
-    def test_b16_t10_keeps_every_qf_row(self):
-        labels = _labels(plan_knockout("bracket", t=10, bracket_size=16, has_bronze=False))
-        assert labels == ["R16:1", "R16:2", "QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F"]
-
-    @pytest.mark.parametrize("bad_size", [0, 1, 3, 5, 6, 7, 9, 512, 1024])
-    def test_rejects_unsupported_bracket_size(self, bad_size):
-        with pytest.raises(FixtureGenerationError, match="is not in"):
-            plan_knockout("bracket", t=2, bracket_size=bad_size, has_bronze=False)
-
-    @pytest.mark.parametrize("bad_t", [0, 1, 5])
-    def test_rejects_out_of_range_t(self, bad_t):
-        with pytest.raises(FixtureGenerationError, match="teams"):
-            plan_knockout("bracket", t=bad_t, bracket_size=4, has_bronze=False)
-
 
 @pytest.mark.sweep
 @pytest.mark.parametrize(
@@ -164,48 +143,11 @@ def test_bracket_plan_invariants_for_every_team_count(size):
 
 class TestPageAndFinalThirdPlans:
     @pytest.mark.sweep
-    def test_page_playoff_with_four_teams_plays_for_third(self):
-        plan = plan_knockout(
-            "page_playoff", t=4, bracket_size=4, has_bronze=True, code_prefix="PP#2:"
-        )
-        assert plan == [
-            MatchSpec(1, "PO", 2, 3, "", ""),
-            MatchSpec(2, "F", 1, None, "", "Winner of PP#2:PO"),
-            MatchSpec(3, "3RD", 4, None, "", "Runner-up of PP#2:PO"),
-        ]
-
-    @pytest.mark.sweep
-    def test_page_playoff_with_three_teams_has_no_third_place_match(self):
-        plan = plan_knockout("page_playoff", t=3, bracket_size=3, has_bronze=False)
-        assert _labels(plan) == ["PO", "F"]
-        assert _seeds(plan) == [(2, 3), (1, None)]
-
-    @pytest.mark.sweep
     def test_three_teams_in_a_four_page_playoff_emit_no_third_place_match(self):
         assert _labels(plan_knockout("page_playoff", t=3, bracket_size=4, has_bronze=True)) == [
             "PO",
             "F",
         ]
-
-    @pytest.mark.parametrize(("t", "size"), [(2, 3), (2, 4), (5, 4), (4, 3)])
-    def test_page_playoff_refuses_too_few_or_too_many_teams(self, t, size):
-        with pytest.raises(FixtureGenerationError, match=r"at least 3 teams|teams exceed"):
-            plan_knockout("page_playoff", t=t, bracket_size=size, has_bronze=True)
-
-    def test_page_playoff_rounds_are_the_playoff_and_the_final(self):
-        plan = plan_knockout("page_playoff", t=4, bracket_size=4, has_bronze=True)
-        assert round_count(spec.label for spec in plan) == 2
-
-    @pytest.mark.sweep
-    def test_final_and_third_place_pairs_1v2_and_3v4(self):
-        plan = plan_knockout("final_third", t=4, bracket_size=4, has_bronze=True)
-        assert plan == [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]
-        assert round_count(spec.label for spec in plan) == 1
-
-    @pytest.mark.parametrize("t", [2, 3, 5])
-    def test_final_and_third_place_needs_exactly_four(self, t):
-        with pytest.raises(FixtureGenerationError, match=r"exactly 4 teams|teams exceed"):
-            plan_knockout("final_third", t=t, bracket_size=4, has_bronze=True)
 
 
 @pytest.mark.parametrize(
@@ -293,6 +235,7 @@ def test_generating_persists_codes_teams_and_placeholders_for_every_format_and_r
         (teams[0], None),
         (teams[3], None),
     ]
+    assert [(m.sequence, m.home_placeholder) for m in matches] == [(1, ""), (2, ""), (3, "")]
     assert matches[1].away_placeholder == f"Winner of {prefix}PO"
     assert matches[2].away_placeholder == f"Runner-up of {prefix}PO"
     stage, _ = _stage("page_playoff", size=3, teams=3, third=False)

@@ -30,7 +30,7 @@ from rescue.tests.views_helpers import (
     _runs_url,
     _staff,
 )
-from tests.helpers import give_permission, pick_rows
+from tests.helpers import give_permission
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -448,24 +448,3 @@ def test_while_a_preview_is_open_the_list_is_unfiltered_and_has_no_paging(
     page = previewing.content.decode()
     assert "Next" not in page and "Proposed runs" in page
     assert "runs-round" not in page and "The filters and the paging wait" in page
-
-
-def test_the_generator_lists_and_deals_rounds_fields_and_maps_in_natural_order(client):
-    """R2 before R10, Line 2 before Line 10, Map 2 before Map 10: in its lists, in the order the
-    rounds are played and the fields and maps are dealt, and in the preview."""
-    w = World(client, teams=2, rounds=0, fields=0)
-    r10, r2 = w.rounds = [RescueRoundFactory(stage=w.stage, name=n) for n in ("R10", "R2")]
-    f10, f2 = w.fields = [RescueFieldFactory(tournament=w.t, name=n) for n in ("Line 10", "Line 2")]
-    m10, m2 = w.maps = [RescueMapFactory(stage=w.stage, name=n) for n in ("Map 10", "Map 2")]
-    page = client.get(w.url).content.decode()
-    for name, natural in (("rounds", (r2, r10)), ("fields_", (f2, f10)), ("maps", (m2, m10))):
-        assert [value for value, _, _ in pick_rows(page, name)] == [str(o.pk) for o in natural]
-
-    items = _items(w.generate())
-
-    assert [(i["round"], i["table"], i["map"]) for i in items] == [
-        (r2.pk, f2.pk, m2.pk),
-        (r2.pk, f10.pk, m10.pk),
-        (r10.pk, f2.pk, m2.pk),
-        (r10.pk, f10.pk, m10.pk),
-    ]

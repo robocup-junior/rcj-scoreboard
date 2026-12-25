@@ -141,7 +141,8 @@ def test_the_runs_pages_rescore_action_opens_the_confirm_page_for_the_ticked_run
     assert resp.url == f"{stage_url('rescue:stage_rescore', stage)}?runs={run.pk}"
 
 
-def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small):
+@pytest.mark.parametrize("judged", [False, True])
+def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small, judged):
     stage = small
     scored = scored_run(stage)
     no_show = RescueRunFactory(
@@ -157,10 +158,17 @@ def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small):
         status=RescueRun.Status.SCORED,
     )
     _fix_rules(stage)
-    rows = {r.run.pk: r for r in rescore.plan(stage, judged=True, include_signed=True)}
-    assert rows[no_show.pk].new is None and rows[by_hand.pk].new is None
+    assert rescore.stale_count(stage) == 1
+    rows = {r.run.pk: r for r in rescore.plan(stage, judged=judged, include_signed=True)}
+    assert (no_show.pk in rows) is judged  # it has no rules to be older than
+    assert all(row.new is None for pk, row in rows.items() if pk != scored.pk)
+    assert "No judge log" in rows[by_hand.pk].why
     assert rows[scored.pk].new["score"] == 27
-    assert rescore.apply(stage, user=UserFactory(), reason="r", judged=True) == 1
+    assert rescore.apply(stage, user=UserFactory(), reason="r", judged=judged) == 1
+    assert rescore.stale_count(stage) == 0
+    scored.refresh_from_db()
+    assert (scored.score, scored.rule_version.number) == (27, 2)
+    assert [e["reason"] for e in scored.judge_log["rescored"]] == ["r"]
     for run, score in ((no_show, 0), (by_hand, 40)):
         run.refresh_from_db()
         assert run.score == score and "rescored" not in (run.judge_log or {})

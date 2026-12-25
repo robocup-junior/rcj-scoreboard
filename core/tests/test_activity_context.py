@@ -2,7 +2,6 @@
 
 import datetime
 import itertools
-import json
 import zoneinfo
 
 import pytest
@@ -109,23 +108,6 @@ def test_the_referee_api_marks_what_it_writes_as_gameplay_for_the_match(client):
     assert raw not in str(result)
 
 
-@pytest.mark.sweep
-def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage):
-    match = sf.MatchFactory(stage=stage)
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
-    scorer_client.post(
-        url,
-        json.dumps({"home_goals": 1, "away_goals": 0, "version": match.version}),
-        content_type="application/json",
-    )
-    involves = _latest(match, UPDATE)["involves"]
-    assert involves["user_ids"] == [scorer.pk]
-    assert "link_ids" not in involves
-
-
 # --- Inspections -------------------------------------------------------------------------
 
 
@@ -149,26 +131,7 @@ def _an_inspection_outside_the_event_days_is_setup(playing_match):
     assert _latest(inspection, CREATE)["category"] == "setup"
 
 
-def _an_inspection_in_the_game_context_involves_the_match(playing_match):
-    robot = isf.RobotFactory(team=playing_match.home_team, number=next(_numbers))
-    with audit_context(additional_data=_game_marker(playing_match)):
-        inspection = isf.InspectionFactory(
-            robot=robot, inspection_date=playing_match.stage.league.tournament.start_date
-        )
-    data = _latest(inspection, CREATE)
-    assert (data["category"], data["involves"]["match_id"]) == ("gameplay", playing_match.pk)
-
-
 # --- Modules -----------------------------------------------------------------------------
-
-
-def _a_module_is_setup_and_carries_its_team():
-    robot = isf.RobotFactory()
-    module = sf.ModuleFactory(tournament=robot.team.league.tournament, robot=robot)
-    data = _latest(module, CREATE)
-    assert data["category"] == "setup"
-    assert data["involves"]["team_ids"] == [robot.team_id]
-    assert "match_id" not in data["involves"]
 
 
 def _a_module_assigned_while_the_match_runs_involves_the_match(playing_match):
@@ -188,7 +151,9 @@ def _a_module_assigned_outside_a_match_does_not(playing_match):
     playing_match.save()
     robot = isf.RobotFactory(team=playing_match.home_team, number=next(_numbers))
     module = sf.ModuleFactory(tournament=robot.team.league.tournament, robot=robot)
-    assert "match_id" not in _latest(module, CREATE)["involves"]
+    data = _latest(module, CREATE)
+    assert "match_id" not in data["involves"]
+    assert (data["category"], data["involves"]["team_ids"]) == ("setup", [robot.team_id])
 
 
 def _detaching_a_module_still_involves_the_team_it_left():
@@ -226,18 +191,11 @@ def _filtering_for_the_match_shows_robot_module_and_inspection_lines(playing_mat
         "gameplay",
         "setup",
     }
+    data = _latest(inspection, CREATE)
+    assert (data["category"], data["involves"]["match_id"]) == ("gameplay", playing_match.pk)
     # A line from outside the game still shows for its team, not for the match.
     assert shown(unrelated, teams=(away.pk,))
     assert not shown(unrelated, match=playing_match.code)
-
-
-def test_context_only_changes_the_category_of_contextual_models():
-    from core.activity.tags import classify
-
-    assert classify("inspection.Robot", CREATE, {}, context="gameplay")[0] == "gameplay"
-    assert classify("inspection.Robot", CREATE, {})[0] == "setup"
-    assert classify("soccer.Module", CREATE, {}, context="gameplay")[0] == "setup"
-    assert classify("soccer.MatchCapabilityToken", CREATE, {}, context="setup")[0] == "access"
 
 
 def test_bad_context_markers_are_refused():
@@ -250,12 +208,10 @@ def test_robots_inspections_and_modules_are_tagged_by_the_game_around_them(playi
     _a_robot_is_setup_unless_written_from_a_game(playing_match)
     _an_inspection_on_a_tournament_day_is_gameplay(playing_match)
     _an_inspection_outside_the_event_days_is_setup(playing_match)
-    _an_inspection_in_the_game_context_involves_the_match(playing_match)
     _a_module_assigned_while_the_match_runs_involves_the_match(playing_match)
     _filtering_for_the_match_shows_robot_module_and_inspection_lines(playing_match)
     _a_module_assigned_outside_a_match_does_not(playing_match)
 
 
 def test_a_module_is_setup_and_detaching_it_still_involves_its_team():
-    _a_module_is_setup_and_carries_its_team()
     _detaching_a_module_still_involves_the_team_it_left()

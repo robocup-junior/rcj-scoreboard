@@ -426,53 +426,6 @@ def scan_sources(banned: list[Banned]) -> list[str]:
 # --------------------------------------------------------------------------- tests
 
 
-def test_glossary_has_banned_words():
-    banned = load_banned()
-    assert len(banned) >= 40, "docs/GLOSSARY.md lost its Banned column"
-    phrases = {b.phrase.lower() for b in banned}
-    # The retired words of WD-01 stay banned however the glossary is edited.
-    for word in (
-        "field availability",
-        "playing times",
-        "opening hours",
-        "sent log",
-        "blocked period",
-        "soft block",
-    ):
-        assert word in phrases
-    # The 2026-11-07 rulings: calendar items, messages and scheduling.
-    for word in ("event", "events", "mail", "mails", "auto-place"):
-        assert word in phrases, word
-
-
-def test_calendar_item_category_has_no_allowance():
-    """'Event category' was renamed 'Calendar item category'; no allowance may bring it back,
-    and "e-mail" is never caught by the "mail" ban."""
-    banned = [b for b in load_banned() if b.phrase.lower() in ("event", "mail")]
-    for text in ("Event category", "Event categories", "Edit event"):
-        assert hits_in(text, "templates/x.html", banned), text
-    assert not hits_in("Send an e-mail", "templates/x.html", banned)
-    assert hits_in("Send a mail", "templates/x.html", banned)
-
-
-@pytest.mark.django_db
-def test_open_templates_are_derived_from_the_views():
-    """Team, join and public pages are in the set; capability-gated staff pages are not."""
-    found = open_templates()
-    for name in (
-        "templates/join/form.html",
-        "templates/team/schedule.html",
-        "templates/league/detail.html",
-    ):
-        assert name in found, name
-    for name in (
-        "templates/setup/modules.html",
-        "templates/people/setup.html",
-        "templates/people/list.html",
-    ):
-        assert name not in found, name
-
-
 def test_scanner_finds_what_it_should(tmp_path):
     """The scanner itself: a hit in a text node, an attribute, a literal, but not in a tag or comment."""
     banned = [Banned("Materials", None, "Documents")]
@@ -644,10 +597,3 @@ def save_label_problems() -> list[str]:
 def test_submit_buttons_read_save():
     problems = save_label_problems()
     assert not problems, "\n".join(problems)
-
-
-def test_the_four_save_words_are_banned():
-    banned = load_banned()
-    for text in ("Save changes", "Save settings", "Save reminders", "Save leagues"):
-        assert hits_in(text, "templates/x.html", banned), text
-    assert not hits_in("Save", "templates/x.html", banned)

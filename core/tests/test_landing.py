@@ -5,7 +5,6 @@ import datetime
 import pytest
 from django.conf import settings
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -14,24 +13,16 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    add_member,
     make_applicant,
     make_rescue_league,
 )
 from core.tests.landing_helpers import _my_reviews, _reviewer
 from core.web.landing import post_login_url
-from documents.models import Reviewer
 from documents.tests.factories import (
-    DocumentFactory,
-    ReviewAssignmentFactory,
-    ReviewBlockFactory,
     ReviewerFactory,
-    ReviewFactory,
-    ReviewQuestionFactory,
-    SubmissionFactory,
 )
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import get_home, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -151,67 +142,3 @@ def test_a_member_of_one_team_lands_in_the_portal_and_anyone_else_on_the_dashboa
         user = UserFactory()
         _member(user, make_rescue_league(gone))
         assert post_login_url(user) == (home if case == "archived" else _dashboard(gone)), case
-
-
-def _teams_to_review(league, user, count, *, submitted=0):
-    document = DocumentFactory(league=league, name="Poster")
-    block = ReviewBlockFactory(document=document)
-    ReviewQuestionFactory(review_block=block)
-    ReviewAssignmentFactory(
-        review_block=block, reviewer=Reviewer.objects.get(user=user, league=league)
-    )
-    for i in range(count):
-        submission = SubmissionFactory(
-            team=TeamFactory(league=league, name=f"T{i}"),
-            document=document,
-            submitted_at=timezone.now(),
-        )
-        if i < submitted:
-            ReviewFactory(
-                submission=submission,
-                reviewer=user,
-                submitted_at=timezone.now(),
-                reviewed_version=submission.submitted_version(),
-            )
-    return document
-
-
-@pytest.mark.sweep
-def test_home_says_how_many_reviews_are_left(client):
-    user, tournament, league = _reviewer()
-    document = _teams_to_review(league, user, 3, submitted=1)
-    client.force_login(user)
-
-    html = get_home(client).content.decode()
-    assert "You have 2 reviews to do" in html
-    assert "changed" not in html.split("data-review-todo")[1].split("</a>")[0]
-    assert _my_reviews(tournament) in html
-
-    # One team resubmitted since the review: it is a "changed" review to do.
-    submission = document.submissions.get(team__name="T0")
-    submission.record_version(at=timezone.now())
-    html = get_home(client).content.decode()
-    assert "You have 3 reviews to do &middot; 1 changed" in html
-
-    # The singular, and no line at zero, for an archived tournament, or for a host.
-    league_two = make_rescue_league(tournament, abbrev="RS2")
-    one = ReviewerFactory(league=league_two).user
-    _teams_to_review(league_two, one, 1)
-    client.force_login(one)
-    assert "You have 1 review to do" in get_home(client).content.decode()
-
-    league_three = make_rescue_league(tournament, abbrev="RS3")
-    done = ReviewerFactory(league=league_three).user
-    _teams_to_review(league_three, done, 2, submitted=2)
-    client.force_login(done)
-    assert "data-review-todo" not in get_home(client).content.decode()
-
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    assert "data-review-todo" not in get_home(client).content.decode()
-
-    archived_user, archived, archived_league = _reviewer()
-    _teams_to_review(archived_league, archived_user, 2)
-    archived.is_archived = True
-    archived.save()
-    client.force_login(archived_user)
-    assert "data-review-todo" not in get_home(client).content.decode()

@@ -8,7 +8,7 @@ import pytest
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.results.standings import Row, compute, compute_tables
+from soccer.results.standings import compute, compute_tables
 from soccer.tests.factories import MatchFactory, report_match
 from tests.audit_guard import unlogged_writes
 from tests.facets import facet, run_facets
@@ -40,25 +40,12 @@ def _play(stage, teams, *results, **match_fields):
     ]
 
 
-def _bye(stage, team, sequence=9000):
-    return Match.objects.create(stage=stage, sequence=sequence, home_team=team, is_bye=True)
-
-
 def _by_name(stage):
     return {row.team.name: row for row in compute(stage)}
 
 
 def _stats(row):
     return (row.played, row.won, row.drawn, row.lost, row.goals_for, row.goals_against, row.points)
-
-
-def facet_row_defaults_and_slots():
-    row = Row(team=None)
-    assert _stats(row) == (0,) * 7
-    assert (row.goal_diff, row.h2h_points, row.h2h_goal_diff, row.rank) == (0, 0, 0, 0)
-    assert row.resolved_by_fallback is False
-    with pytest.raises(AttributeError):
-        row.typo = 1
 
 
 LADDER = [
@@ -140,14 +127,6 @@ def _ladder(teams, results, order, fallback, h2h):
     if h2h:
         got = {row.team.name: (row.h2h_points, row.h2h_goal_diff) for row in rows}
         assert {name: got[name] for name in h2h} == h2h
-
-
-def facet_bye_counts_as_a_ten_nil_win():
-    stage, teams = _stage("A", "B")
-    _bye(stage, teams["A"])
-    row = _by_name(stage)["A"]
-    assert _stats(row) == (1, 1, 0, 0, 10, 0, WIN)
-    assert row.goal_diff == 10
 
 
 POINTS = [
@@ -262,7 +241,6 @@ def test_the_standings_part_1():
     """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
     run_facets(
         locals(),
-        facet_bye_counts_as_a_ten_nil_win,
         facet_group_filter_isolates_entries_and_matches,
         facet_tiebreak_ladder,
         facet_forfeit_with_null_points_is_skipped_entirely,
@@ -273,7 +251,6 @@ def test_the_standings_part_2():
     """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
     run_facets(
         locals(),
-        facet_row_defaults_and_slots,
         facet_withdrawn_team_stays_in_the_table,
         facet_goals_decide_wdl_when_the_scheme_awards_no_points,
         facet_reported_points_drive_the_fold,

@@ -122,11 +122,15 @@ def _an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, stage,
     plan = _swap(tournament, broken, spare, apply=True)
     assert [r.status for r in plan.rows] == [NEEDS_CONFIRM, MOVED]
     assert not plan.applied
-    fine.refresh_from_db()
-    assert fine.field == broken
+    both = Match.objects.filter(pk__in=[warned.pk, fine.pk])
+    assert {m.field for m in both} == {broken}
     plan = _swap(tournament, broken, spare, apply=True, confirm_pks=[warned.pk])
     assert plan.applied
-    assert {m.field for m in Match.objects.filter(pk__in=[warned.pk, fine.pk])} == {spare}
+    assert {m.field for m in both.all()} == {spare}
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(warned.pk)).latest(
+        "timestamp"
+    )
+    assert "confirmed_soft_block" in entry.changes
 
 
 def _a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):
@@ -151,10 +155,13 @@ def _move_takes_the_playing_times_from_the_cut_over(tournament, stage):
     spare = open_field(
         tournament, name="Table 3", short_name="T3", start=datetime.time(13), end=datetime.time(14)
     )
+    day = tournament.start_date
+    FieldAvailability.objects.create(
+        field=broken, date=day, starts_at=datetime.time(15), ends_at=datetime.time(17)
+    )
     _on(stage, broken, 10)
     plan = _swap(tournament, broken, spare, apply=True)
     assert plan.availability
-    day = tournament.start_date
     windows = lambda f: sorted(  # noqa: E731
         (w.starts_at, w.ends_at) for w in FieldAvailability.objects.filter(field=f, date=day)
     )
@@ -162,6 +169,7 @@ def _move_takes_the_playing_times_from_the_cut_over(tournament, stage):
     assert windows(spare) == [
         (datetime.time(10), datetime.time(12)),
         (datetime.time(13), datetime.time(14)),
+        (datetime.time(15), datetime.time(17)),
     ]
 
 
@@ -175,31 +183,6 @@ def _move_also_closes_later_days_of_the_broken_table(tournament, stage):
     _swap(tournament, broken, spare, apply=True)
     assert not FieldAvailability.objects.filter(field=broken, date=next_day).exists()
     assert FieldAvailability.objects.filter(field=spare, date=next_day).exists()
-
-
-def _a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage, tables):
-    broken, spare = tables
-    warned = _on(stage, broken, 10)
-    make_event_block(
-        tournament=tournament,
-        name="Avoid",
-        date=tournament.start_date,
-        starts_at=datetime.time(10),
-        ends_at=datetime.time(10, 25),
-        kind="soft",
-    )
-    plan = _swap(tournament, broken, spare, apply=True)
-    assert plan.rows[0].status == NEEDS_CONFIRM
-    warned.refresh_from_db()
-    assert warned.field == broken
-    plan = _swap(tournament, broken, spare, apply=True, confirm_pks=[warned.pk])
-    assert plan.rows[0].status == MOVED
-    warned.refresh_from_db()
-    assert warned.field == spare
-    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(warned.pk)).latest(
-        "timestamp"
-    )
-    assert "confirmed_soft_block" in entry.changes
 
 
 def _every_move_and_the_swap_itself_are_audit_logged(tournament, stage, tables, host):
@@ -285,7 +268,6 @@ def test_table_swap(tournament, stage, host):
                     _preview_changes_nothing_but_judges_as_applying_would,
                     _a_hard_conflict_on_the_new_table_moves_nothing,
                     _an_unaccepted_warning_keeps_every_match_on_the_old_table,
-                    _a_soft_warning_needs_the_hosts_confirmation_per_match,
                     _every_move_and_the_swap_itself_are_audit_logged,
                     _a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes,
                     _an_archived_tournament_refuses,

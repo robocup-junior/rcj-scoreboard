@@ -80,13 +80,6 @@ def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(ho
     assert not state.is_eligible and state.reason == "target_frozen"
 
 
-def test_a_short_supply_seeds_the_teams_there_are(host_client, league):
-    """Under-supply never blocks: two teams for a bracket of four seed those two."""
-    target = _target(league, _ranked_source(league, 2)[0])
-    host_client.post(_url(target), follow=True)
-    assert target.entries.count() == 2
-
-
 def test_the_first_stage_resets_to_the_league_teams(host_client, league):
     first = StageFactory(league=league, order=1)
     quit_entry = StageEntryFactory(
@@ -107,6 +100,9 @@ def test_the_first_stage_resets_to_the_league_teams(host_client, league):
     assert set(first.entries.values_list("team__name", flat=True)) == {"Quit", "Missing", "Kept"}
     kept.refresh_from_db()
     assert (kept.group, kept.seed) == (2, 5), "a reset keeps groups and seeds"
+
+    assert host_client.post(_url(first)).status_code == 302
+    assert first.entries.count() == 3, "a second reset adds nothing"
 
     MatchFactory(stage=first)
     resp = host_client.get(_url(first), follow=True)

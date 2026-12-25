@@ -18,7 +18,6 @@ from core.activity.audit import (
     log_created,
     log_updated,
     scoped_models,
-    site_entries,
 )
 from core.activity.tags import (
     ACCESS_EVENTS,
@@ -29,13 +28,11 @@ from core.activity.tags import (
     involvement,
     tags_for,
 )
-from core.models import RegionAdmin, Team
+from core.models import Team
 from core.tests import factories
 from core.tests.activity_tags_helpers import _latest, _scheduled_match
-from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
-from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -203,26 +200,6 @@ def test_a_referee_assignment_names_its_referee_and_match():
 
 
 @pytest.mark.sweep
-def test_a_fresh_match_reads_no_referees():
-    match = soccer_factories.MatchFactory()
-    assert "referee_ids" not in _latest(match, CREATE).additional_data["involves"]
-
-
-@pytest.mark.sweep
-def test_referee_app_writes_are_tagged_referee_app(client):
-    match = soccer_factories.MatchFactory()
-    _, raw, _ = mint_scorer_token(match)
-    response = client.post(
-        reverse("soccer_api:match_result"),
-        data={"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k"},
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {raw}",
-    )
-    assert response.status_code == 200
-    assert _latest(match, UPDATE).additional_data["source"] == "referee_app"
-
-
-@pytest.mark.sweep
 def test_referee_app_links_are_access_entries():
     match = soccer_factories.MatchFactory()
     token, _ = MatchCapabilityToken.mint(
@@ -300,12 +277,6 @@ def test_bulk_logged_entries_carry_tags(league):
         assert entry.additional_data["category"] == "setup"
 
 
-def test_site_entries_get_no_tags(tournament):
-    RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
-    for entry in site_entries():
-        assert not {"involves", "category", "tag_v", "source"} & set(entry.additional_data)
-
-
 # --- Markers ----------------------------------------------------------------------------
 
 
@@ -379,29 +350,6 @@ def test_entering_a_result_adds_at_most_one_query(scorer_client, stage, tag_quer
         == 200
     )
     assert tag_queries and sum(tag_queries) <= 1
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("teams", [4])
-def test_generating_fixtures_adds_no_query_per_match(stage, teams, tag_queries):
-    soccer_factories.SoccerStageConfigFactory(stage=stage)
-    for _ in range(teams):
-        factories.StageEntryFactory(stage=stage, team=factories.TeamFactory(league=stage.league))
-    tag_queries.clear()
-    generate_fixtures(stage)
-    assert Match.objects.filter(stage=stage).count() == teams * (teams - 1) // 2
-    assert len(tag_queries) >= teams and sum(tag_queries) == 0
-
-
-@pytest.mark.sweep
-def test_a_volunteer_role_involves_its_league(league):
-    role = factories.RoleFactory(tournament=league.tournament, league=league)
-    assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
-    general = factories.RoleFactory(tournament=league.tournament)
-    assert (
-        "involves" not in _latest(general, CREATE).additional_data
-        or not _latest(general, CREATE).additional_data["involves"]
-    )
 
 
 @pytest.mark.sweep

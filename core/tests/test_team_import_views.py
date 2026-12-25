@@ -48,12 +48,8 @@ NARROW = tuple(
 
 
 def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_client, league):
-    page = host_client.get(_url("team_import", league)).content.decode()
-    assert _url("team_import_template", league) in page
-    assert "What goes in each column" in page
-    for column in ("contact_discord", "contact_phone", "contact_consent", "contact_keep"):
-        assert column in page
-
+    assert host_client.post(_url("team_import", league)).status_code == 400  # no file
+    assert _stash_key(league) not in host_client.session
     for kwargs, expected in (
         ({"body": b"country\nSK\n"}, b"Missing columns"),
         ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
@@ -63,15 +59,6 @@ def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_cli
         assert _stash_key(league) not in host_client.session, expected
     response = _upload(host_client, league, "Alice,SK,,,,,", "Bob,,x,,,,")
     assert b"Alice" in response.content and b"Bob" in response.content
-    assert b"Confirm import" not in response.content
-    assert _stash_key(league) not in host_client.session
-    # A contact line with an unknown kind blocks the whole import.
-    body = _contacts_body(
-        {"name": "Team", "contact_kind": "mentor", "contact_email": "pat@x.test"},
-        {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
-    )
-    response = _upload(host_client, league, body=body)
-    assert b"choose mentor or member." in response.content
     assert b"Confirm import" not in response.content
     assert _stash_key(league) not in host_client.session
     # Messaging cells (Discord, phone, consent) are checked row by row (#384).
@@ -251,7 +238,8 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
         "error": 0,
     }
 
-    # A contacts cell with Windows line endings still imports.
+    # A contacts cell with Windows line endings still imports and replaces the contacts.
+    TeamFactory(league=league, name="Winteam").contacts.create(email="old@example.org")
     contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
     body = _contacts_body({"name": "Winteam", "contacts": contacts}, columns=(*COLUMNS, "contacts"))
     assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends

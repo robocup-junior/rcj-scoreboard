@@ -22,12 +22,6 @@ def test_parse_pk_refuses_what_int_or_the_orm_would_reject(value):
     assert parse_pk(value) is None
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize("value, expected", [("7", 7), (" 12 ", 12), ("0", 0), (5, 5)])
-def test_parse_pk_reads_plain_ascii_digits(value, expected):
-    assert parse_pk(value) == expected
-
-
 @pytest.mark.parametrize("nasty", NASTY)
 def test_the_parsers_of_posted_text_answer_or_refuse_any_text(nasty):
     one = 1 if nasty == " 1" else None

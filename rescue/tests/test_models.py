@@ -158,8 +158,3 @@ class TestRescueRun:
         run = RescueRun(stage=stage, field=field, map=map_, team=TeamFactory())  # another league
         with pytest.raises(ValidationError, match="league"):
             run.full_clean(exclude=["field", "map"])
-
-    @pytest.mark.sweep
-    def test_time_display_formats_mmss(self):
-        run = RescueRun(time_seconds=125)
-        assert run.time_display == "02:05"

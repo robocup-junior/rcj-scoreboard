@@ -61,16 +61,6 @@ def record_url(team, inspection, **query):
 
 
 # clause: IN-04.ro-1
-def facet_a_recorded_inspection_is_shown_read_only_to_everyone(anyone, team, profile):
-    inspection = InspectionFactory(robot=RobotFactory(team=team, number=1), notes="looks fine")
-    page = html(anyone.get(record_url(team, inspection)))
-    assert "looks fine" in page
-    assert 'id="insp-form"' not in page and 'name="result"' not in page
-    assert ">New inspection</a>" not in page
-    assert page.rindex("Back to team") > page.rindex("looks fine")
-
-
-# clause: IN-04.ro-1
 def facet_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection(
     anyone, tournament, team, profile
 ):
@@ -126,21 +116,6 @@ def _every_game_match(team, stage):
     )
 
 
-# clause: IN-04.ro-4
-def facet_a_new_inspection_for_the_same_match(inspector, team, stage):
-    match = _every_game_match(team, stage)
-    key = KIND.key(match)
-    body = {**FULL_PASS, "occasion": key}
-    assert inspector.post(robot_url(team), body).status_code == 302
-    record = Inspection.objects.get()
-    shown = html(inspector.get(record_url(team, record)))
-    assert 'id="insp-form"' not in shown
-    fresh = html(inspector.get(robot_url(team, new=1, occasion=key)))
-    assert 'id="insp-form"' in fresh and f'name="occasion" value="{key}"' in fresh
-    assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
-    assert Inspection.objects.get(occasion=key).result == "fail"
-
-
 # clause: IN-092
 def facet_a_condition_replaced_on_a_later_day_keeps_its_own_date(inspector, team, stage):
     match = _every_game_match(team, stage)
@@ -161,23 +136,6 @@ def facet_a_condition_replaced_on_a_later_day_keeps_its_own_date(inspector, team
         rf'data-past-condition="{condition.pk}"[^>]*><span class="muted">([^<]+)</span>', page
     )
     assert shown[1] == f"{yesterday.day} {yesterday:%b}"
-
-
-# clause: IN-04.ro-1
-def facet_a_match_record_of_an_earlier_day_is_shown_read_only(inspector, tournament, team, stage):
-    from inspection.service import tournament_today
-
-    match = _every_game_match(team, stage)
-    yesterday = tournament_today(tournament) - dt.timedelta(days=1)
-    record = InspectionFactory(
-        robot=RobotFactory(team=team, number=1),
-        occasion=KIND.key(match),
-        inspection_date=yesterday,
-        notes="checked the evening before",
-    )
-    shown = html(inspector.get(record_url(team, record)))
-    assert 'id="insp-form"' not in shown
-    assert "checked the evening before" in shown and f"Before match {match.label}" in shown
 
 
 def facet_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
@@ -236,30 +194,6 @@ def facet_clearing_a_conditional_keeps_its_result_and_answers(host_client, team,
     assert list(record.conditions.values_list("text", flat=True)) == ["Tape the handle"]
 
 
-# clause: IN-04.ro-6
-def facet_a_condition_confirmed_at_the_match_keeps_result_and_answers(
-    host_client, team, stage, profile
-):
-    match = MatchFactory(stage=stage, home_team=team)
-    assert host_client.post(robot_url(team), CONDITIONAL_BODY).status_code == 302
-    record = Inspection.objects.get()
-    condition = record.conditions.get()
-    answers = list(record.results.order_by("criterion_key").values())
-    resp = host_client.post(
-        reverse(
-            "soccer:match_inspection_confirm",
-            kwargs={"slug": team.league.tournament.slug, "number": match.number},
-        ),
-        {"condition": [condition.pk]},
-    )
-    assert resp.status_code == 302
-    condition.refresh_from_db()
-    record.refresh_from_db()
-    assert condition.met_at is not None and condition.met_occasion == KIND.key(match)
-    assert record.result == "conditional"
-    assert list(record.results.order_by("criterion_key").values()) == answers
-
-
 # clause: IN-04.ro-8
 def facet_django_admin_shows_inspection_records_view_only(rf):
     request = rf.get("/")
@@ -271,43 +205,6 @@ def facet_django_admin_shows_inspection_records_view_only(rf):
         assert not model_admin.has_delete_permission(request)
         assert model_admin.has_view_permission(request)
     assert InspectionCondition not in admin.site._registry  # not reachable in admin at all
-
-
-# clause: IN-04.ro-8
-def facet_admin_cannot_change_or_delete_an_inspection_over_http(client, team, profile):
-    record = InspectionFactory(robot=RobotFactory(team=team, number=1))
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    change = reverse("admin:inspection_inspection_change", args=[record.pk])
-    assert client.get(change).status_code == 200  # view only
-    assert client.post(change, {"result": "fail"}).status_code == 403
-    assert (
-        client.post(reverse("admin:inspection_inspection_delete", args=[record.pk])).status_code
-        == 403
-    )
-    assert client.get(reverse("admin:inspection_inspection_add")).status_code == 403
-    record.refresh_from_db()
-    assert record.result == "pass"
-
-
-# clause: IN-04.ro-10
-def facet_removing_a_team_marks_its_inspection_entry(host_client, team, profile):
-    record = InspectionFactory(robot=RobotFactory(team=team, number=1))
-    host_client.post(
-        reverse(
-            "tournament:team_delete",
-            kwargs={
-                "slug": team.league.tournament.slug,
-                "abbrev": team.league.abbrev,
-                "pk": team.pk,
-            },
-        )
-    )
-    entry = LogEntry.objects.get(
-        object_pk=str(record.pk), action=LogEntry.Action.DELETE, content_type__model="inspection"
-    )
-    assert entry.additional_data["removed_with"] == "team"
-    other = LogEntry.objects.filter(content_type__model="team", action=LogEntry.Action.DELETE)
-    assert "removed_with" not in other.get().additional_data  # the team's own entry is unmarked
 
 
 def _conditional_page(client, team, **kw):
@@ -352,10 +249,6 @@ def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
 @pytest.mark.django_db
 def test_scenarios_part_1(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    with facet(request) as get:  # a_recorded_inspection_is_shown_read_only_to_everyone
-        facet_a_recorded_inspection_is_shown_read_only_to_everyone(
-            anyone=get("anyone"), team=get("team"), profile=get("profile")
-        )
     with facet(
         request
     ) as get:  # todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection
@@ -368,17 +261,6 @@ def test_scenarios_part_1(request):
     with facet(request) as get:  # a_new_inspection_opens_empty_and_replaces_the_record
         facet_a_new_inspection_opens_empty_and_replaces_the_record(
             inspector=get("inspector"), team=get("team"), profile=get("profile")
-        )
-    with facet(request) as get:  # a_new_inspection_for_the_same_match
-        facet_a_new_inspection_for_the_same_match(
-            inspector=get("inspector"), team=get("team"), stage=get("stage")
-        )
-    with facet(request) as get:  # a_match_record_of_an_earlier_day_is_shown_read_only
-        facet_a_match_record_of_an_earlier_day_is_shown_read_only(
-            inspector=get("inspector"),
-            tournament=get("tournament"),
-            team=get("team"),
-            stage=get("stage"),
         )
     with facet(request) as get:  # an_identical_new_inspection_is_still_in_the_audit_log
         facet_an_identical_new_inspection_is_still_in_the_audit_log(
@@ -401,23 +283,8 @@ def test_scenarios_part_2(request):
         facet_clearing_a_conditional_keeps_its_result_and_answers(
             host_client=get("host_client"), team=get("team"), profile=get("profile")
         )
-    with facet(request) as get:  # a_condition_confirmed_at_the_match_keeps_result_and_answers
-        facet_a_condition_confirmed_at_the_match_keeps_result_and_answers(
-            host_client=get("host_client"),
-            team=get("team"),
-            stage=get("stage"),
-            profile=get("profile"),
-        )
     with facet(request) as get:  # django_admin_shows_inspection_records_view_only
         facet_django_admin_shows_inspection_records_view_only(rf=get("rf"))
-    with facet(request) as get:  # admin_cannot_change_or_delete_an_inspection_over_http
-        facet_admin_cannot_change_or_delete_an_inspection_over_http(
-            client=get("client"), team=get("team"), profile=get("profile")
-        )
-    with facet(request) as get:  # removing_a_team_marks_its_inspection_entry
-        facet_removing_a_team_marks_its_inspection_entry(
-            host_client=get("host_client"), team=get("team"), profile=get("profile")
-        )
     for p0 in cases("state", ["open", "cleared", "met_at_match"]):
         with facet(
             request

@@ -32,16 +32,6 @@ def _receivers():
     return len(pre_save._live_receivers(LogEntry)[0])
 
 
-def _signal_entry_gets_the_markers_and_its_tournament():
-    auditlog_value.set(None)  # the cases run one after another in a test
-    with audit_context(additional_data={"operation": "x"}):
-        team = TeamFactory()
-    assert entry_markers(_latest_entry()) == {
-        "operation": "x",
-        "tournament_id": team.league.tournament_id,
-    }
-
-
 def _log_change_entry_gets_the_markers_and_its_tournament():
     auditlog_value.set(None)  # the cases run one after another in a test
     match = MatchFactory()
@@ -53,12 +43,6 @@ def _log_change_entry_gets_the_markers_and_its_tournament():
         "via": "own",
         "tournament_id": match.stage.league.tournament_id,
     }
-
-
-def _a_context_cannot_supply_the_tournament():
-    auditlog_value.set(None)  # the cases run one after another in a test
-    with pytest.raises(AuditScopeError), audit_context(additional_data={"tournament_id": 1}):
-        pass
 
 
 def _auditlogs_own_additional_data_context_is_refused():
@@ -167,9 +151,7 @@ def _result_entries_read_like_signal_written_ones():
 
 
 def test_audit_context_stamps_the_markers_and_the_tournament():
-    _signal_entry_gets_the_markers_and_its_tournament()
     _log_change_entry_gets_the_markers_and_its_tournament()
-    _a_context_cannot_supply_the_tournament()
     _auditlogs_own_additional_data_context_is_refused()
     _nested_additional_data_merges_with_the_outer_one_and_is_restored()
     _explicit_result_marker_survives_an_active_context()

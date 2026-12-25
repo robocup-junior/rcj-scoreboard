@@ -1,20 +1,11 @@
-// Runs the shipped static/js/inspection_form.js without a DOM: the limit check, the result
-// prefill and the rules for waiting on photo uploads. Prints the observations as JSON.
+// Runs the shipped static/js/inspection_form.js without a DOM: whether an item
+// passes and the result prefill. Prints the observations as JSON.
 const path = require('node:path');
 const form = require(path.resolve(__dirname, '../../static/js/inspection_form.js'));
 
 const number = (value, limit) => ({kind: 'number', value, limit});
 const bool = answer => ({kind: 'bool', answer});
 const out = {};
-
-out.limit = {
-  under: form.limitState('1000', 1100, 'g'),
-  atLimit: form.limitState('1100', 1100, 'g'),
-  over: form.limitState('1100.5', 1100, 'g'),
-  comma: form.limitState('1200,5', 1100, 'g'),
-  empty: form.limitState('', 1100, 'g'),
-  noUnit: form.limitState('', 12.5, ''),
-};
 
 out.itemPass = {
   numberUnder: form.itemPass(number('1000', 1100)),

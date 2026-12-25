@@ -56,16 +56,12 @@ def _outlook(points, remaining, qualifiers=2):
     return _Outlook(qualifiers, qualifiers, points, remaining, win=3, loss=0)
 
 
-def facet_a_team_that_has_clinched_is_not_flipped():
+def facet_a_team_that_has_clinched_or_is_eliminated_is_not_flipped():
     # A 9, B 9, C 0, D 0, one match each left. A: only B (ceiling 12) can reach 9: 1 < 2.
     o = _outlook({"A": 9, "B": 9, "C": 0, "D": 0}, dict.fromkeys("ABCD", 1))
     assert o.clinched("A") and o.clinched("B")
     assert not o.can_flip("A", "B") and not o.can_flip("B", "A")
-
-
-def facet_a_team_that_is_eliminated_is_not_flipped():
-    # Same table: C and D can reach 3 at most; A and B are already above that.
-    o = _outlook({"A": 9, "B": 9, "C": 0, "D": 0}, dict.fromkeys("ABCD", 1))
+    # C and D can reach 3 at most; A and B are already above that.
     assert o.eliminated("C") and o.eliminated("D")
     assert not o.can_flip("C", "D") and not o.can_flip("D", "C")
 
@@ -236,10 +232,8 @@ def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
     with facet(request):  # knockout_tiers_by_round_and_all_important
         facet_knockout_tiers_by_round_and_all_important()
-    with facet(request):  # a_team_that_has_clinched_is_not_flipped
-        facet_a_team_that_has_clinched_is_not_flipped()
-    with facet(request):  # a_team_that_is_eliminated_is_not_flipped
-        facet_a_team_that_is_eliminated_is_not_flipped()
+    with facet(request):  # a_team_that_has_clinched_or_is_eliminated_is_not_flipped
+        facet_a_team_that_has_clinched_or_is_eliminated_is_not_flipped()
     with facet(request):  # the_cut_line_teams_are_flipped_in_the_last_round
         facet_the_cut_line_teams_are_flipped_in_the_last_round()
     with facet(request):  # an_early_round_cannot_flip_anyone

@@ -17,6 +17,15 @@ def confirmation(host_client, tournament):
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    saved = post_reminders(
+        host_client,
+        tournament,
+        category="match",
+        level="everyone",
+        verb="replace",
+        rows=[{"before": 23}],
+    )
+    assert saved.status_code == 200
     page = host_client.get(url)
     navigation = next(
         f for f in Forms(page.content.decode()).forms if f["inputs"].get("action") == "continue"
@@ -26,6 +35,8 @@ def confirmation(host_client, tournament):
     assert "X-Wizard-Saved" not in response
     assert "Switch on notifications?" in response.content.decode()
     assert not NotificationSettings.objects.get(tournament=tournament).enabled
+    tournament.refresh_from_db()
+    assert wizard.status(tournament, "remind") != wizard.DONE
     return {
         "moveAttrs": navigation["attrs"],
         "action": navigation["inputs"]["action"],
@@ -37,7 +48,7 @@ def confirmation(host_client, tournament):
 
 
 def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_save_stops_it(
-    confirmation,
+    host_client, tournament, confirmation
 ):
     result = run_js(**confirmation, formDirty=True, reminderDirty=True)
     posts = [r for r in result["requests"] if r["method"] == "POST"]
@@ -69,37 +80,10 @@ def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_s
     assert result["html"] == confirmation["confirmationHtml"]
     assert result["moves"] == []
 
-
-@pytest.mark.sweep
-def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
-    """Slow: four posts through the confirmation of the notification settings."""
-
-    settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
-    wizard.enable(tournament)
-    wizard.go(tournament, wizard.Position("remind"))
-    response = post_reminders(
-        host_client,
-        tournament,
-        category="match",
-        level="everyone",
-        verb="replace",
-        rows=[{"before": 23}],
-    )
-    assert response.status_code == 200
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {**VALID, "enabled": "on"}, HTTP_X_REQUESTED_WITH="wizard")
-    assert response.status_code == 200
-    settings.refresh_from_db()
-    assert not settings.enabled
-    rule = ReminderRule.objects.get(
-        tournament=tournament, category="match", league=None, team=None, discipline=""
-    )
-    assert rule.reminders == [{"before": 23}]
-    tournament.refresh_from_db()
-    assert wizard.status(tournament, "remind") != wizard.DONE
-    response = host_client.post(url, {**VALID, "enabled": "on", "confirm_enable": "0"})
-    assert response.status_code == 302
-    settings.refresh_from_db()
-    assert settings.enabled
-    rule.refresh_from_db()
-    assert rule.reminders == [{"before": 23}]
+    # The confirmation switches the notifications on and keeps the saved rule.
+    done = {**VALID, "enabled": "on", "confirm_enable": "0"}
+    assert host_client.post(confirmation["formAction"], done).status_code == 302
+    assert NotificationSettings.objects.get(tournament=tournament).enabled
+    assert ReminderRule.objects.get(tournament=tournament, category="match").reminders == [
+        {"before": 23}
+    ]

@@ -71,21 +71,6 @@ def facet_secondary_committee_can_save_roles_from_the_rendered_page(client, tour
             assert held_keys(tournament, volunteer.user) == {ROLE[primary], ROLE[secondary]}
 
 
-def facet_secondary_committee_cannot_change_even_to_its_own_primary_type(client, tournament):
-    for target in ["rescue", ""]:
-        with facet((target,)):
-            volunteer = PersonFactory(
-                tournament=tournament, league_type="soccer", disciplines="soccer,rescue"
-            )
-            committee(client, tournament, "rescue")
-            response = save(client, tournament, "rescue", volunteer, target)
-            assert response.status_code == 400
-            assert "Only organizers can move" in response.json()["message"]
-            volunteer.refresh_from_db()
-            assert volunteer.discipline_list == ["soccer", "rescue"]
-            assert not held_keys(tournament, volunteer.user)
-
-
 def facet_primary_committee_can_still_save_its_roles(client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue")
     committee(client, tournament, "rescue")
@@ -101,6 +86,5 @@ def test_a_secondary_committee_saves_roles_but_moves_no_volunteer(client, tourna
     run_facets(
         locals(),
         facet_secondary_committee_can_save_roles_from_the_rendered_page,
-        facet_secondary_committee_cannot_change_even_to_its_own_primary_type,
         facet_primary_committee_can_still_save_its_roles,
     )

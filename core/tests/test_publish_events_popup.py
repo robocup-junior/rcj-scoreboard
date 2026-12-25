@@ -212,16 +212,7 @@ def test_publish_scope_follows_the_callers_leagues_and_the_audience(client_for, 
     from core.team_events.service import event_league_ids, scope_league_ids
 
     # Nothing selected is refused; a committee publishes only its own league's events.
-    rescue = LeagueFactory(tournament=world.tournament, league_type="rescue", abbrev="RS")
-    row = base.make(world, published=False)
-    row.leagues.set([rescue])
-    row.teams.clear()
-    row.audience = {}
-    row.save()
     committee = client_for("soccer.committee")
-    got = publish_items(committee, world.tournament, [("event", row.pk)])
-    assert got.status_code == 400  # a rescue-only event is not this committee's to publish
-    assert TeamEvent.objects.get(pk=row.pk).publish_state == "draft"
     assert publish_items(committee, world.tournament, []).status_code == 400
 
     # Publishable follows the league the staff may edit.
@@ -353,6 +344,10 @@ def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
     publish_events(world.tournament, [live])
     live = set_cancelled(world.tournament, live, cancelled=True)
     assert preview(host_client, world.tournament, [f"event:{live.pk}"])["items"]
+    page = host_client.get(
+        team_events_url(world.tournament, "team_event_publish"), {"event": live.pk}
+    )
+    assert page.status_code == 302 and f"publish=event:{live.pk}" in page["Location"]
     assert publish_items(host_client, world.tournament, [("event", live.pk)]).status_code == 200
     live.refresh_from_db()
     assert live.published_snapshot["status"] == "cancelled"

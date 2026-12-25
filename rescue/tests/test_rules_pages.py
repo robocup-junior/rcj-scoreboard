@@ -84,17 +84,9 @@ def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, s
 
 
 @pytest.mark.sweep
-def test_the_rules_page_is_one_page_of_three_cards_for_a_stage_with_or_without_a_rule_set(
-    client, world
-):
+def test_the_stage_page_opens_for_a_stage_without_a_rule_set(client, world):
     stage, host = world
     client.force_login(host)
-    for suffix in ("", "?tab=templates", "?tab=active"):  # an old tab link still works
-        page = client.get(templates_url(stage) + suffix)
-        assert page.status_code == 200
-        body = page.content.decode()
-        assert all(t in body for t in ("In use", "From this tournament", "From the library"))
-        assert "page-tab" not in body
     RescueStageRules.objects.filter(stage=stage).delete()
     assert client.get(stage_url("rescue:stage", stage)).status_code == 200
 
@@ -174,6 +166,7 @@ def test_the_editor_looks_the_rule_set_up_before_it_checks_the_action(client, wo
     client.force_login(host)
     maze = _run_stage(league=line.league, stage_type="maze")
     url = edit_url(maze, rule_set_for(line))  # another league type's stage: 404 whatever the action
+    assert client.get(url).status_code == 404
     assert client.post(url, {"action": "no-such-action"}).status_code == 404
     assert client.post(url, {"action": "check", "graph": "{}"}).status_code == 404
     url = edit_url(line, rule_set_for(line))

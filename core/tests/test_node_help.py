@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 
-from core.rule_graph.catalogue import NODE_TYPES, describe
+from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.evaluate import apply_node
 from core.rule_graph.node_help import HELP
 from core.rule_graph.nodes import Column, best_of
@@ -56,13 +56,3 @@ def test_an_example_shows_what_the_node_gives_for_its_rows(type, i, example):
     else:
         assert outs == [row.out for row in example.rows]
     assert example.out in [p.id for p in NODE_TYPES[type].ports({"settings": example.settings})]
-
-
-def test_the_palette_data_carries_each_kinds_help_with_its_tables():
-    types = {**describe("line")["types"], **describe("ranking")["types"]}
-    assert all(t["help"] for t in types.values())
-    table = types["normalize"]["help"]["examples"][0]
-    assert table["head"] == ["Team", "Value", "Scaled"]
-    assert table["rows"][1] == ["Team B", "30", "75"]
-    total = types["sum"]["help"]["examples"][0]
-    assert total["rows"][-1][-1] == "8" and total["rows"][0][-1] == ""

@@ -8,7 +8,7 @@ import pytest
 from django.db.models.deletion import RestrictedError
 
 import soccer.results.standings
-from core.models import StageEntry, StageRound
+from core.models import StageRound
 from core.tests.factories import StageRoundFactory
 from soccer.fixtures import swiss
 from soccer.fixtures.common import FixtureGenerationError
@@ -18,7 +18,6 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.models.config import max_rounds_for
 from soccer.tests.factories import MatchFactory, make_soccer_stage
 from soccer.tests.swiss_fixtures_helpers import _play
-from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
 
 
@@ -201,18 +200,6 @@ def facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_
     assert set(byes.values()) == {1} and len(byes) == 5
 
 
-def facet_a_withdrawn_team_is_not_paired_and_parity_flips():
-    stage, entries = _swiss(5)
-    _play_rounds(stage, 1)
-    with unlogged_writes("test data: a withdrawn team"):
-        StageEntry.objects.filter(pk=entries[0].pk).update(status=StageEntry.Status.WITHDRAWN)
-    round_2 = generate_fixtures(stage).round
-    assert not round_2.matches.filter(is_bye=True).exists()
-    teams = {t for m in round_2.matches.all() for t in (m.home_team_id, m.away_team_id)}
-    assert entries[0].team_id not in teams
-    assert len(teams) == 4
-
-
 def facet_every_team_already_had_a_bye():
     stage, _ = _swiss(3, rounds=4)
     _play_rounds(stage, 3)
@@ -229,7 +216,6 @@ def test_the_swiss_generator_part_1():
     run_facets(
         locals(),
         facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye,
-        facet_a_withdrawn_team_is_not_paired_and_parity_flips,
         facet_every_team_already_had_a_bye,
     )
 

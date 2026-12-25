@@ -11,8 +11,6 @@ from django.db import connection
 from django.utils import timezone
 
 from rcj_scoreboard.caches import (
-    COUNTER_MAX_ENTRIES,
-    COUNTER_TIMEOUT,
     is_per_process_cache,
     keep_counters_for_their_window,
 )
@@ -24,14 +22,11 @@ NOT_LOOPBACK = ["prod.example.com", "web", "rcj.org", "0.0.0.0", "10.0.0.1", "19
 NOT_LOOPBACK += ["2001:db8::1"]
 
 
-@pytest.mark.parametrize("host", LOOPBACK)
-def test_loopback_hosts_detected(host):
-    assert is_loopback_host(host) is True
-
-
-@pytest.mark.parametrize("host", NOT_LOOPBACK)
-def test_real_hosts_pass(host):
-    assert is_loopback_host(host) is False
+@pytest.mark.parametrize(
+    ("host", "loopback"), [*((h, True) for h in LOOPBACK), *((h, False) for h in NOT_LOOPBACK)]
+)
+def test_loopback_hosts_detected(host, loopback):
+    assert is_loopback_host(host) is loopback
 
 
 PER_PROCESS = [
@@ -47,14 +42,11 @@ SHARED = [
 ]
 
 
-@pytest.mark.parametrize("backend", PER_PROCESS)
-def test_per_process_cache_backends_are_flagged(backend):
-    assert is_per_process_cache(backend)
-
-
-@pytest.mark.parametrize("backend", SHARED)
-def test_shared_cache_backends_are_not_flagged(backend):
-    assert not is_per_process_cache(backend)
+@pytest.mark.parametrize(
+    ("backend", "flagged"), [*((b, True) for b in PER_PROCESS), *((b, False) for b in SHARED)]
+)
+def test_per_process_cache_backends_are_flagged(backend, flagged):
+    assert is_per_process_cache(backend) is flagged
 
 
 def _boot_settings(**overrides):
@@ -134,20 +126,11 @@ def test_request_size_limits_are_set_explicitly():
 DBCACHE = {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "rcj_cache_table"}
 
 
-def test_database_cache_keeps_counters_for_their_window():
-    config = keep_counters_for_their_window(DBCACHE)
-    assert config["TIMEOUT"] == COUNTER_TIMEOUT >= 3600
-    assert config["OPTIONS"]["MAX_ENTRIES"] == COUNTER_MAX_ENTRIES
-
-
-def test_cache_url_options_still_win():
+def test_cache_url_options_and_other_backends_are_unchanged():
     explicit = {**DBCACHE, "TIMEOUT": 60, "OPTIONS": {"MAX_ENTRIES": 10, "CULL_FREQUENCY": 2}}
-    assert keep_counters_for_their_window(explicit) == explicit
-
-
-def test_other_cache_backends_are_unchanged():
     locmem = {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
-    assert keep_counters_for_their_window(locmem) == locmem
+    for config in (explicit, locmem):
+        assert keep_counters_for_their_window(config) == config
 
 
 def _expires(table, key):

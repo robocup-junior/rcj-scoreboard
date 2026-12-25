@@ -61,20 +61,6 @@ def team(tournament):
     return team_in(tournament)
 
 
-def _host_sees_only_own_tournament(host_client, tournament, team):
-    other = TournamentFactory()
-    foreign = team_in(other, "Foreign Fox")
-    LogEntry.objects.all().delete()
-    log_team(team)
-    log_team(foreign)
-
-    response = host_client.get(activity_url(tournament))
-
-    assert response.status_code == 200
-    assert reprs(response) == [str(team)]
-    assert "Foreign Fox" not in response.content.decode()
-
-
 def _filters_by_actor_kind_and_dates(host_client, tournament, team, host):
     tz = ZoneInfo(tournament.timezone)
     anna = UserFactory(email="anna@example.test")
@@ -120,16 +106,6 @@ def _foreign_ids_in_filter_ignored(host_client, tournament, team):
     assert response.status_code == 200
     assert "Foreign Fox" not in response.content.decode()
     assert reprs(response) == [str(team)]
-
-
-def _deleted_team_still_listed(host_client, tournament, team):
-    LogEntry.objects.all().delete()
-    team.delete()
-
-    response = host_client.get(activity_url(tournament))
-
-    assert "Robo Raptors" in response.content.decode()
-    assert "deleted" in response.content.decode()
 
 
 def _update_shows_old_and_new_values_and_a_system_entry_says_so(host_client, tournament, team):
@@ -184,18 +160,6 @@ def _csv_matches_filtered_rows_and_neutralises_spreadsheet_formulas(
     assert obj == str(team)
     assert changes == "name: Old → New; city: A → B"
     assert datetime.datetime.fromisoformat(when).utcoffset() is not None
-
-
-def _csv_is_not_paged(host_client, tournament, team):
-    LogEntry.objects.all().delete()
-    for _ in range(55):
-        log_team(team)
-
-    page = host_client.get(activity_url(tournament))
-    response = host_client.get(activity_url(tournament, "activity_csv"))
-
-    assert len(page.context["page_obj"]) == 50
-    assert len(b"".join(response.streaming_content).decode().splitlines()) == 56
 
 
 def _pre_launch_entries_hidden(host_client, tournament, team):
@@ -415,6 +379,9 @@ def _created_and_deleted_rows_list_readable_values_on_the_page_and_in_the_csv(
         assert "created at" not in text
         assert "—" not in text
         assert "{}" not in text
+    # A deleted team is named without the entry of its creation, too.
+    LogEntry.objects.filter(action=LogEntry.Action.CREATE).delete()
+    assert "Doomed Team" in host_client.get(activity_url(tournament)).content.decode()
 
 
 def _created_referee_summary_skips_tournament(host_client, tournament):
@@ -555,7 +522,6 @@ def test_the_list_scopes_filters_and_labels_the_entries(
 ):
     # The deleted team goes last: the steps before use it.
     steps = [
-        _host_sees_only_own_tournament,
         _filters_by_actor_kind_and_dates,
         _foreign_ids_in_filter_ignored,
         _garbage_and_oversized_filter_values_are_ignored,
@@ -563,7 +529,6 @@ def test_the_list_scopes_filters_and_labels_the_entries(
         _pre_launch_entries_hidden,
         _deleted_actor_falls_back_to_stored_email,
         _sidebar_link_only_for_hosts,
-        _deleted_team_still_listed,
     ]
     _run(steps, locals())
 
@@ -574,7 +539,6 @@ def test_the_csv_matches_the_page_and_stays_bounded(
 ):
     steps = [
         _csv_matches_filtered_rows_and_neutralises_spreadsheet_formulas,
-        _csv_is_not_paged,
         _list_and_csv_query_counts_are_bounded,
         _created_and_deleted_rows_list_readable_values_on_the_page_and_in_the_csv,
         _created_referee_summary_skips_tournament,

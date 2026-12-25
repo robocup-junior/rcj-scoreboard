@@ -1,4 +1,4 @@
-"""static/js/inspection_form.js: limit check, result prefill and the upload wait (run with node)."""
+"""static/js/inspection_form.js: item pass and result prefill (run with node)."""
 
 from pathlib import Path
 
@@ -10,16 +10,6 @@ from tests.helpers import run_node
 @pytest.fixture(scope="module")
 def seen():
     return run_node(Path(__file__).with_name("inspection_form.cjs"))
-
-
-def test_limit_check_shows_the_limit_and_flags_a_value_over_it(seen):
-    limit = seen["limit"]
-    assert limit["under"] == {"text": "≤ 1100 g", "exceeded": False}
-    assert limit["atLimit"]["exceeded"] is False
-    assert limit["over"]["exceeded"] is True
-    assert limit["comma"]["exceeded"] is True  # a decimal comma is read as a point
-    assert limit["empty"]["exceeded"] is False
-    assert limit["noUnit"]["text"] == "≤ 12.5"
 
 
 def test_an_item_passes_fails_or_is_unanswered(seen):

@@ -200,6 +200,9 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     league = _other_league(league, "CUT")
     swiss, finals = _feeding_pair(league, cut=4)
     page = host_client.get(_url("stage_edit", league, finals)).content.decode()
+    rows = pick_rows(page, "seed_source_stage")
+    assert rows[0][0] == ""
+    assert [(value, "Swiss" in label) for value, label, on in rows if on] == [(str(swiss.pk), True)]
     assert "Teams come from" in page
     assert "Takes the teams the stage before left out" in page
     assert "Takes up to place" not in page and "Takes from place" not in page
@@ -259,14 +262,3 @@ def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_cli
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage == swiss
     assert finals.soccer_config.takes_to_place == 4
-
-    # A seeded stage can be set back to "entered by hand".
-    league = _other_league(league, "SEED")
-    source = StageFactory(league=league, league_app="soccer", order=1)
-    stage = StageFactory(league=league, league_app="soccer", order=2)
-    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=2, seed_source_stage=source)
-    page = host_client.get(_url("stage_edit", league, stage)).content.decode()
-    rows = pick_rows(page, "seed_source_stage")
-    assert rows[0][:2] == ("", "Entered by hand") and (str(source.pk), source.name, True) in [
-        (v, label.replace(" (" + league.name + ")", ""), on) for v, label, on in rows
-    ]

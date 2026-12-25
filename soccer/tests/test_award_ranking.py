@@ -146,20 +146,6 @@ def host(client, league):
     return user
 
 
-def _overall_url(league):
-    return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
-
-
-@pytest.mark.sweep
-def test_the_empty_ranking_row_spans_every_column(client, host, league):
-    import re
-
-    html = client.get(_overall_url(league)).content.decode()
-    head = html.split("<thead>")[1].split("</thead>")[0]
-    columns = len(re.findall(r"<th\b", head))
-    assert f'colspan="{columns}"' in html
-
-
 @pytest.mark.sweep
 def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
     ranked = TeamFactory(league=league, name="Ranked")

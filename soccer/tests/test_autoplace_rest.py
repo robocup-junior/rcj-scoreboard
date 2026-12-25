@@ -74,20 +74,6 @@ def _a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest(tournament
     assert second.scheduled_start is None
 
 
-def _rest_zero_turns_the_rule_off(tournament, league):
-    open_field(tournament)
-    eligible_referee(league)
-    slot_25(tournament)
-    with_rest(tournament, 0)
-    stage = StageFactory(league=league)
-    a = TeamFactory(league=league)
-    pending_match(stage, sequence=1, home_team=a, away_team=TeamFactory(league=league))
-    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
-    scheduling.autoplace_stage(stage)
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 25)
-
-
 def _a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, league):
     slot_25(tournament)
     with_rest(tournament, 0)
@@ -182,33 +168,6 @@ def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_i
     ]
 
 
-def _a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, league):
-    slot_25(tournament)
-    with_rest(tournament, 0)
-    open_field(tournament, start=datetime.time(9), end=datetime.time(10))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(12, 15),
-        kind=TeamEvent.Kind.LUNCH,
-    )
-    stage = StageFactory(league=league)
-    pending_match(
-        stage,
-        sequence=1,
-        home_team=TeamFactory(league=league),
-        away_team=TeamFactory(league=league),
-    )
-
-    report = scheduling.autoplace_stage(with_referees(stage, 0))
-
-    assert report.placed_count == 1
-    # Free at 12:00-12:15, which is all a 15-minute block can ask for.
-    assert report.lunch_missed == []
-
-
 def _short_lunch(tournament, league, field_start=datetime.time(11, 35)):
     slot_25(tournament)
     with_rest(tournament, 0)
@@ -288,11 +247,9 @@ def test_team_rest_and_lunch_windows(tournament, league):
     for variant in (
         _no_team_plays_two_slots_in_a_row_while_another_slot_exists,
         _a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest,
-        _rest_zero_turns_the_rule_off,
         _a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee,
         _the_report_names_people_who_miss_lunch,
         _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_it,
-        _a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length,
         _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot,
         _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last,
     ):

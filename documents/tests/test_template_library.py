@@ -46,15 +46,6 @@ def _site_count():
     return DocumentType.objects.filter(tournament__isnull=True).count()
 
 
-@pytest.mark.sweep
-def test_the_shipped_file_imports_whole_and_a_second_import_adds_nothing():
-    total = len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
-    assert import_bundled() == (total, 0)
-    assert _site_count() == total
-    assert import_bundled() == (0, total)
-    assert _site_count() == total
-
-
 def test_an_export_imports_back_as_the_same_library(client):
     ensure_site_library()
     _superuser(client)
@@ -65,23 +56,6 @@ def test_an_export_imports_back_as_the_same_library(client):
     response = client.post(SITE, _upload(exported.content), follow=True)
     assert f"{len(before['templates'])} added, 0 updated" in response.content.decode()
     assert export_library() == before
-
-
-@pytest.mark.sweep
-def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
-    ensure_site_library()
-    data = _bundled()
-    poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
-    poster["late_penalty_percent"] = 3
-    data["templates"].append({**poster, "uid": str(uuid.uuid4()), "name": "A brand new one"})
-    added, updated = import_library(json.dumps(data))
-    assert (added, updated) == (1, len(data["templates"]) - 1)
-    assert (
-        DocumentType.objects.get(
-            tournament__isnull=True, name="Poster (PDF upload)"
-        ).late_penalty_percent
-        == 3
-    )
 
 
 def _q(block_id="b", **fields):
@@ -155,8 +129,9 @@ def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
     poster["name"] = "Poster, renamed in the file"  # same uid: the same template
     other.pop("uid")  # an older file: matched by name, keeps its own uid
     other["late_penalty_percent"] = 3
+    data["templates"].append({**other, "uid": str(uuid.uuid4()), "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
-    assert (added, updated) == (0, len(data["templates"]))
+    assert (added, updated) == (1, len(data["templates"]) - 1)
     assert DocumentType.objects.get(uid=uid).name == "Poster, renamed in the file"
     assert DocumentType.objects.get(name=other["name"]).late_penalty_percent == 3
 
@@ -226,13 +201,6 @@ def test_a_file_that_is_not_json_or_missing_is_refused(client):
 
 def _types_url(tournament):
     return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-
-
-def test_a_tournament_copies_a_template_once(tournament):
-    ensure_site_library()
-    site = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
-    assert LIBRARY.copy_once(site, tournament).source == site
-    assert LIBRARY.copy_once(site, tournament) is None
 
 
 @pytest.mark.sweep

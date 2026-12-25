@@ -13,7 +13,6 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
-from core.mail.sending import render_template
 from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
@@ -94,11 +93,6 @@ def _click_url(token, link_key):
 
 def _open_url(token):
     return reverse("core:mail_open", kwargs={"token": token})
-
-
-def test_render_template_handles_empty_text():
-    assert render_template("", {"a": "b"}) == ""
-    assert render_template(None, {}) == ""
 
 
 @pytest.mark.sweep

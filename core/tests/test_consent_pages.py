@@ -186,10 +186,6 @@ def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     assert record["asked"]
     assert record["notice"].body == BUILT_IN_NOTICE
     assert [bool(since) for _label, since in record["boxes"]] == [True, False]
-    assert not record["newer"]
-
-    save_notice(tournament, NEW_WORDS, by=None)
-    assert host_client.get(url).context["consent"]["newer"]
 
 
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):

@@ -8,6 +8,7 @@ ones. Covers the knockout formats and Swiss rounds planned ahead.
 import datetime
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.models import StageRound, Team
@@ -15,6 +16,7 @@ from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.proposal import StaleProposal
 from soccer.fixtures.single_elim import plan_single_elim
+from soccer.fixtures.swiss import previous_round_status
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
@@ -208,12 +210,23 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         for index in (2, 3):
             rows = _rows(stage, index)
             assert len(rows) == 3 and all(m.is_pairing_pending for m in rows)
+            assert {m.home_placeholder for m in rows} == {f"Round {index} pairing"}
         assert StageRound.objects.get(stage=stage, index=2).paired_at is None
+        # The next round to generate is the first one that is not paired.
+        assert previous_round_status(stage, 3).state == "none"
+        # Every round is placed, round 2 after the whole of round 1.
+        assert not Match.objects.filter(stage=stage, scheduled_start=None).exists()
+        assert min(m.scheduled_start for m in _rows(stage, 2)) >= max(
+            m.scheduled_start + datetime.timedelta(minutes=25) for m in _rows(stage, 1)
+        )
 
         # The next round's preview names the planned rows it fills.
         planned_rows = _rows(stage, 2)
         planned = {m.pk: _kept(m) for m in planned_rows}
         assert all(start for _pk, start, _field in planned.values())
+        referees = MatchReferee.objects.filter(match__in=planned_rows)
+        seats = set(referees.values_list("match_id", "referee_id"))
+        assert seats
         total = Match.objects.filter(stage=stage).count()
         proposal = review_fixtures(stage).proposal
         assert proposal.round_index == 2 and proposal.later_rounds == 0
@@ -229,6 +242,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         assert Match.objects.filter(stage=stage).count() == total
         after = _rows(stage, 2)
         assert {m.pk: _kept(m) for m in after} == planned
+        assert set(referees.values_list("match_id", "referee_id")) == seats
         assert all(not m.is_pairing_pending for m in after)
         assert {frozenset((m.home_team_id, m.away_team_id)) for m in after} == {
             frozenset((proposal.team_at(m.home_seat).pk, proposal.team_at(m.away_seat).pk))
@@ -236,6 +250,15 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         }
         # Round 3 is still waiting to be paired.
         assert all(m.is_pairing_pending for m in _rows(stage, 3))
+
+    with undone():
+        # Without a proposal the direct path pairs the same.
+        proposal = review_fixtures(stage).proposal
+        generate_fixtures(stage)
+        assert {frozenset((m.home_team_id, m.away_team_id)) for m in _rows(stage, 2)} == {
+            frozenset((proposal.team_at(m.home_seat).pk, proposal.team_at(m.away_seat).pk))
+            for m in proposal.matches
+        }
 
     with undone():
         # A dropout shows the surplus row in the preview and deletes it on commit.
@@ -249,8 +272,14 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
 
         assert [row.pk for row in proposal.dropped] == [surplus.pk]
         assert any(m.is_bye for m in proposal.matches)
-        generate_fixtures(stage, fingerprint=proposal.fingerprint())
+        deletes = LogEntry.objects.filter(
+            content_type__model="match", action=LogEntry.Action.DELETE
+        )
+        before = deletes.count()
+        written = generate_fixtures(stage, fingerprint=proposal.fingerprint())
+        assert len(written.deleted) == 1 and deletes.count() == before + 1
         assert not Match.objects.filter(pk=surplus.pk).exists()
+        assert [m.is_bye for m in _rows(stage, 2)] == [False, False, True]  # the bye is last
 
     with undone():
         # The automatic round keeps surplus rows and referees (v1.5).
@@ -275,22 +304,3 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         assert written.deleted == [] and written.unassigned == 0
         assert MatchReferee.objects.filter(match__in=rows, referee=referee).count() == len(rows)
         assert {m.pk: _kept(m) for m in _rows(stage, 2) if m.pk in kept_slots} == kept_slots
-
-
-@pytest.mark.sweep
-def test_the_proposal_path_and_the_direct_path_pair_the_same():
-    via_proposal = _paired_round_one()
-    direct = _paired_round_one()
-
-    # Same teams are not shared across stages, so compare by seed position.
-    def pairing(stage, committed):
-        seeds = {e.team_id: e.seed for e in stage.entries.all()}
-        return sorted(
-            tuple(sorted((seeds[m.home_team_id], seeds[m.away_team_id]))) for m in committed
-        )
-
-    proposal = review_fixtures(via_proposal).proposal
-    generate_fixtures(via_proposal, fingerprint=proposal.fingerprint())
-    generate_fixtures(direct)
-
-    assert pairing(via_proposal, _rows(via_proposal, 2)) == pairing(direct, _rows(direct, 2))

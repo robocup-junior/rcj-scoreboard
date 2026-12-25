@@ -16,7 +16,7 @@ from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event, pick_rows, picked, publish_items, publish_keys
+from tests.helpers import as_edit_event, picked, publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -93,8 +93,6 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert (
         "data-when>" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
-    assert "data-item-day" in html and "data-item-from" in html and "data-item-to" in html
-    assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html
     assert f'data-hide-item="event:{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
     # One action row (the one-column layout: tests/browser/test_mini_calendar.py).
@@ -102,16 +100,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
     assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")
     assert "Not published" in html
-    # Scheduling is a select with Info only first, and names its category.
-    rows = pick_rows(html, "scheduling")
-    assert [label for _value, label, _checked in rows] == [
-        "Info only",
-        "Normal",
-        "Try to avoid",
-        "Avoid",
-    ]
     assert picked(html, "scheduling") == ""  # Normal
-    assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
         html.split('id="category-info" type="application/json">')[1].split("</script>")[0]
     )

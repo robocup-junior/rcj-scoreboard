@@ -292,19 +292,6 @@ def test_a_finished_knockout_seeds_by_bracket_placement_not_standings():
 
 @pytest.mark.sweep
 @pytest.mark.django_db
-def test_a_source_nobody_has_played_is_refused_and_so_is_a_selection():
-    source, teams = _source(4)
-    Match.objects.filter(stage=source).delete()
-    with pytest.raises(AutoSeedError, match=r"no results yet.*by hand"):
-        auto_seed_from_source(_target(source, size=2))
-    with pytest.raises(AutoSeedError, match="no results yet"):
-        auto_seed_from_source(
-            _target(source, size=2, order=3), selected_team_ids=[t.pk for t in teams[:2]]
-        )
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
 def test_a_stage_without_a_linked_source_takes_from_the_stage_before_it():
     from soccer.services.stage_source import default_source
 

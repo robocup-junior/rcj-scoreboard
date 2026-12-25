@@ -16,7 +16,6 @@ from core.models import PendingToast, RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
-from core.people.approvers import waiting_summary
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -262,21 +261,6 @@ class TestPendingDigest:
         assert f'href="https://scores.example.test{dashboard}"' in mail.html_body
         text = mail.subject + mail.html_body
         assert [name for pair in names for name in pair if name in text] == []
-
-    @pytest.mark.parametrize(
-        ("count", "waited", "said"),
-        [
-            (1, {"hours": 5}, "1 application is waiting for your approval. It has waited 5 hours."),
-            (
-                2,
-                {"minutes": 20},
-                "2 applications are waiting for your approval. "
-                "The oldest has waited less than an hour.",
-            ),
-        ],
-    )
-    def test_the_count_and_the_wait_read_as_sentences(self, count, waited, said):
-        assert waiting_summary(count, datetime.timedelta(**waited)) == said
 
     @pytest.mark.sweep
     def test_nobody_is_written_to_when_nothing_waits(self, international, host):

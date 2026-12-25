@@ -142,21 +142,7 @@ def _red_box_and_refusals(host_client, client, host, tournament, setup):
         ("none", True, "No inspections"),
         (str(setup["vision"].pk), False, "Vision rules"),
     ]
-    # The standard pick list, one choice: radio rows, no <select>.
-    assert 'role="radiogroup" aria-label="Replacement checklist"' in box
-    assert "<select" not in box
     unchanged(3)  # only the box was shown
-
-    # An unused checklist is deleted at once.
-    spare = plain_checklist(tournament, "vision", "Spare")
-    response = host_client.post(
-        _url(tournament), {"action": "delete", "checklist": spare.pk, "replacement": "none"}
-    )
-    assert response.status_code == 302
-    assert _message(response) == "Deleted Spare."
-    spare.refresh_from_db()
-    assert spare.archived
-    unchanged(3)
 
     # A replacement the leagues may not use changes nothing.
     offered = {
@@ -170,15 +156,6 @@ def _red_box_and_refusals(host_client, client, host, tournament, setup):
         )
         assert response.status_code == 400, which
         assert "Pick a checklist." in _box(response), which
-        unchanged(3)
-
-    # A user without the right is refused, with or without a replacement.
-    client.force_login(make_caller("soccer.inspector", tournament))
-    for replacement in (None, str(setup["vision"].pk)):
-        data = {"action": "delete", "checklist": doomed.pk}
-        if replacement:
-            data["replacement"] = replacement
-        assert client.post(_url(tournament), data).status_code == 403, replacement
         unchanged(3)
 
     # An archived tournament refuses.

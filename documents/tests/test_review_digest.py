@@ -146,16 +146,6 @@ def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_one
     assert plan_due(NOW, dry_run=True) == ([], "")
 
 
-def test_digest_is_in_the_tournament_zone_not_utc(world):
-    user = world.reviewer()
-    # 20:00 UTC on the 13th is 01:30 on the 14th in Kolkata: a change of the 14th, not the 13th.
-    when = datetime(2026, 3, 13, 20, 0, tzinfo=ZoneInfo("UTC"))
-    world.changed(user, "Alpha", "TDP", when)
-
-    assert queue_due(NOW) == 1
-    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 01:30 IST"]
-
-
 def test_no_email_when_nothing_changed_since_the_last_digest(world):
     user = world.reviewer()
     ReviewFactory(
@@ -172,47 +162,9 @@ def test_no_email_when_nothing_changed_since_the_last_digest(world):
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     assert queue_due(NOW) == 1
 
+    assert queue_due(at(DAY + timedelta(days=1), 0, 30)) == 0  # still the same day's 23:59
     assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 0  # nothing new since
     assert world.digests().count() == 1
-
-
-@pytest.mark.sweep
-def test_before_2359_nothing_planned(world):
-    user = world.reviewer()
-    world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
-
-    assert queue_due(at(DAY, 23, 58)) == 0
-    assert not world.digests().exists()
-    assert queue_due(at(DAY, 23, 59)) == 1
-
-
-@pytest.mark.sweep
-def test_second_pass_same_day_adds_nothing(world):
-    world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5))
-
-    assert queue_due(NOW) == 1
-    assert queue_due(NOW + timedelta(seconds=30)) == 0
-    assert queue_due(at(DAY + timedelta(days=1), 0, 30)) == 0  # still the 14th's 23:59
-    assert world.digests().count() == 1
-
-
-@pytest.mark.sweep
-def test_next_day_changes_get_next_digest(world):
-    user = world.reviewer()
-    world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
-    assert queue_due(NOW) == 1
-    world.changed(user, "Bravo", "Poster", at(DAY + timedelta(days=1), 11, 0))
-
-    tomorrow = at(DAY + timedelta(days=1), 23, 59)
-    assert queue_due(tomorrow) == 1
-
-    keys = set(world.digests().values_list("dedupe_key", flat=True))
-    assert keys == {
-        f"review-digest:{world.tournament.pk}:{user.pk}:{DAY}",
-        f"review-digest:{world.tournament.pk}:{user.pk}:{DAY + timedelta(days=1)}",
-    }
-    newest = world.digests().order_by("-id").first()
-    assert newest.payload["lines"] == ["Bravo · Poster · 11:00 IST"]  # not yesterday's Alpha again
 
 
 @pytest.mark.sweep
@@ -242,10 +194,12 @@ def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     world.changed(user, "Bravo", "Poster", at(DAY + timedelta(days=1), 0, 30))
 
+    assert queue_due(at(DAY, 23, 58)) == 0  # nothing before 23:59
     assert queue_due(at(DAY + timedelta(days=1), 2, 0)) == 1  # the pass was down
 
     row = world.digests().get()
     assert row.payload["lines"] == ["Alpha · TDP · 14:05 IST"]  # 00:30 is after the 14th's 23:59
+    assert row.dedupe_key == f"review-digest:{world.tournament.pk}:{user.pk}:{DAY}"
     # A failed send is retried later: the row's send_after moves, the window it covered does not.
     row.send_after = at(DAY + timedelta(days=1), 6, 0)
     row.save(update_fields=["send_after"])
@@ -275,16 +229,13 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
     world.changed(user, "Bravo", "Poster", at(DAY, 15, 0))
+    # A reviewer whose only change is resubmitted gets no empty digest.
+    world.changed(
+        world.reviewer(), "Charlie", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True
+    )
 
     assert queue_due(NOW) == 1
     assert world.digests().get().payload["lines"] == ["Bravo · Poster · 15:00 IST"]
-
-
-@pytest.mark.sweep
-def test_only_resubmitted_alone_means_no_email(world):
-    world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
-
-    assert queue_due(NOW) == 0
 
 
 @pytest.mark.sweep

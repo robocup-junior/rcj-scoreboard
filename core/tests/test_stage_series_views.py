@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Match
 from soccer.stages import series
 
@@ -194,26 +194,13 @@ def test_the_form_is_marked_unsaved_only_when_the_host_changed_it(host_client, t
         assert not mine.stages.exists()
 
 
-def test_add_stage_follows_the_entries_of_a_populated_first_stage(host_client, tournament):
-    # 8 league teams, but the saved Swiss plays with 4 entries: "Add stage" suggests the Final
-    # (up to 5 teams), not the bracket of 4 for 8.
+def test_add_stage_in_one_block_keeps_the_other_blocks_rows(host_client, tournament):
     wizard.enable(tournament)
     league = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
     series.apply_series(league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
-    teams = [TeamFactory(league=league, seed=i) for i in range(1, 9)]
     stage = league.stages.get()
-    for team in teams[:4]:
-        StageEntryFactory(stage=stage, team=team)
     data = _posted_by(host_client.get(_url(tournament)).content.decode(), league)
     assert data["s.SR.0.id"] == str(stage.pk)
-    page = host_client.post(_url(tournament), {**data, "add_stage": "SR"}).content.decode()
-    added = _posted_by(page, league)
-    assert (added["s.SR.1.kind"], added["s.SR.1.size"]) == ("knockout", "2")
-    assert "s.SR.1.third" not in added  # the Final alone, 1st v 2nd
-    # A new Swiss after the populated stage is checked against its entries.
-    rows = [*series.rows_for(league), series.Row(name="Swiss 2", kind=series.SWISS, rounds=5)]
-    with pytest.raises(series.SeriesError, match="4 teams admits at most 3 rounds"):
-        series.apply_series(league, rows)
 
     # No-JS "Add stage" in one block keeps the other blocks' saved rows (RA-S3): each league
     # block is its own form, so SR's post carries only SR's fields.

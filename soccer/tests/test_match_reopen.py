@@ -140,6 +140,8 @@ def facet_reopen_audit_entry_is_tagged(match, actor):
     assert "__action__" not in entry.changes_dict
     assert entry.changes_dict["status"][1] == Match.Status.SCHEDULED
     assert "version" not in entry.changes_dict  # excluded from the audit diff
+    match.refresh_from_db()
+    assert match.version != pre_version  # the counter moved, it is just not logged
 
 
 def facet_stale_feeder_skips_propagation(match, actor, caplog):

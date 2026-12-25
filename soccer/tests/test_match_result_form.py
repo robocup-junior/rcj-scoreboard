@@ -27,13 +27,6 @@ def _bound(match, **post):
     return MatchResultForm(data, instance=match)
 
 
-def facet_stepper_widget_attrs():
-    attrs = _NumericStepperWidget().build_attrs({})
-    assert attrs["inputmode"] == "numeric"
-    assert attrs["min"] == "0"
-    assert "match-stepper-input" in attrs["class"]
-
-
 def facet_unbound_form_fields(match):
     form = MatchResultForm(instance=match)
     # withdrawn_forfeit is auto-only and never offered.
@@ -76,8 +69,6 @@ def facet_validation_does_not_mutate_instance_and_save_is_forbidden(match):
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # stepper_widget_attrs
-        facet_stepper_widget_attrs()
     with facet(request) as get:  # unbound_form_fields
         facet_unbound_form_fields(match=get("match"))
     with facet(request) as get:  # invalid_submissions

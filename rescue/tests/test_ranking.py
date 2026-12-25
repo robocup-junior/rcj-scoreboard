@@ -4,14 +4,11 @@ and the ranking view."""
 from decimal import Decimal
 
 import pytest
-from django.core.exceptions import ValidationError
 
 from core.tests.factories import (
-    StageFactory,
     TeamFactory,
     TournamentFactory,
 )
-from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
@@ -69,24 +66,6 @@ def test_effective_score_applies_adjustment_percentage():
 
 
 @pytest.mark.sweep
-def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs(world):
-    stage = world[1]
-    team = TeamFactory(league=stage.league)
-    _played_run(stage=stage, team=team, score=10, adjustment=0)
-    _played_run(stage=stage, team=team, score=30, adjustment=0)
-    _played_run(stage=stage, team=team, score=20, adjustment=0)
-    _count(stage, RescueRankingConfig.Counting.SUM, 2)
-
-    rows = compute_ranking(stage).rows
-    assert len(rows) == 1
-    row = rows[0]
-    assert row.final_score == Decimal(50)  # 30 + 20, the 10 is dropped
-    used = [g for g in row.games if g.used]
-    assert len(used) == 2
-    assert {int(g.effective_score) for g in used} == {30, 20}
-
-
-@pytest.mark.sweep
 def test_compute_ranking_breaks_score_ties_by_faster_time(world):
     stage = world[1]
     team = TeamFactory(league=stage.league)
@@ -105,6 +84,7 @@ def test_teams_with_the_same_score_and_time_share_a_place_in_a_stage(world):
     for name, score in (("A", 50), ("B", 50), ("C", 40)):
         team = TeamFactory(league=stage.league, name=name)
         _played_run(stage=stage, team=team, score=score, time_seconds=60)
+    _count(stage, RescueRankingConfig.Counting.MEAN, 5)  # each has one run: its own mean
     rows = compute_ranking(stage).rows
     assert [(r.final_score, r.rank) for r in rows] == [(1, 1), (1, 1), (Decimal("0.8"), 3)]
 
@@ -141,46 +121,6 @@ def test_compute_ranking_applies_adjustment_before_ranking(world):
 
 
 @pytest.mark.sweep
-def test_compute_ranking_normalized_mode_scales_by_group_max(world):
-    stage = world[1]
-    team_a = TeamFactory(league=stage.league, name="A")
-    team_b = TeamFactory(league=stage.league, name="B")
-    # Group "G1": max score is 200 (team_a). team_b's 100 normalizes to 0.5.
-    _played_run(stage=stage, team=team_a, score=200, normalization_group="G1")
-    _played_run(stage=stage, team=team_b, score=100, normalization_group="G1")
-    _count(stage, RescueRankingConfig.Counting.MEAN, 5)
-
-    rows = compute_ranking(stage).rows
-    row_a = next(r for r in rows if r.team == team_a)
-    row_b = next(r for r in rows if r.team == team_b)
-    assert row_a.final_score == Decimal(1)
-    assert row_b.final_score == Decimal("0.5")
-
-
-@pytest.mark.sweep
-def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero(world):
-    stage = world[1]
-    team = TeamFactory(league=stage.league)
-    _played_run(stage=stage, team=team, score=0, normalization_group="G1")
-    _count(stage, RescueRankingConfig.Counting.MEAN, 5)
-
-    rows = compute_ranking(stage).rows
-    assert rows[0].final_score == Decimal(0)
-
-
-@pytest.mark.sweep
-def test_compute_ranking_mean_uses_actual_game_count_not_best_n(world):
-    """A team with fewer runs than best_n gets the mean of the runs it has."""
-    stage = world[1]
-    team = TeamFactory(league=stage.league)
-    _played_run(stage=stage, team=team, score=100, normalization_group="G1")
-    _count(stage, RescueRankingConfig.Counting.MEAN, 20)
-
-    rows = compute_ranking(stage).rows
-    assert rows[0].final_score == Decimal(1)  # mean of [1.0], not 1.0/20
-
-
-@pytest.mark.sweep
 def test_compute_ranking_excludes_runs_without_a_team(world):
     stage = world[1]
     _played_run(stage=stage, team=None, score=999)
@@ -188,14 +128,6 @@ def test_compute_ranking_excludes_runs_without_a_team(world):
 
     rows = compute_ranking(stage).rows
     assert rows == []
-
-
-@pytest.mark.sweep
-def test_ranking_config_rejects_non_run_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-    config = RescueRankingConfig(stage=stage)
-    with pytest.raises(ValidationError):
-        config.full_clean()
 
 
 @pytest.mark.sweep

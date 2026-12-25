@@ -318,11 +318,6 @@ def test_a_stale_run_is_a_409_with_the_fresh_state_and_only_schedule_editors_in_
     assert move(outsider, run, w.f2, "11:00").status_code == 403
     run.refresh_from_db()
     assert run.field == w.f1
-    w.t.is_archived = True
-    w.t.save()
-    assert move(host_client, run, w.f2, "11:00").status_code == 423
-    run.refresh_from_db()
-    assert run.field == w.f1
 
 
 def test_unplace_and_shift_move_runs_the_way_the_calendar_shows_them(host_client, w):

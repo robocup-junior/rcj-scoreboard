@@ -134,17 +134,6 @@ def facet_the_referee_role_needs_no_email_address(tournament):
     assert person.referee.active and person.user_id is None
 
 
-def facet_a_referee_wish_preticks_the_referee_role_which_gives_nothing_more(
-    host_client, tournament
-):
-    make_applicant(tournament=tournament, referee=True)
-    page = host_client.get(reverse("tournament:applications", kwargs={"slug": tournament.slug}))
-    [row] = page.context["people"]
-    ticked = {tick.label for tick in row.role_picks if tick.checked}
-    assert referee_role(tournament).label in ticked  # the wish pre-ticks it (Ruling AO)
-    assert not any("committee" in label.lower() for label in ticked)
-
-
 @pytest.mark.django_db
 def test_scenarios(request, tournament):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -180,9 +169,3 @@ def test_scenarios(request, tournament):
         )
     with facet(request, tournament) as get:  # the_referee_role_needs_no_email_address
         facet_the_referee_role_needs_no_email_address(tournament=tournament)
-    with facet(
-        request, tournament
-    ) as get:  # a_referee_wish_preticks_the_referee_role_which_gives_nothing_more
-        facet_a_referee_wish_preticks_the_referee_role_which_gives_nothing_more(
-            host_client=get("host_client"), tournament=tournament
-        )

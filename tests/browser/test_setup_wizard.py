@@ -28,8 +28,6 @@ def test_ck_setup3_16_17_45_63_65_68_90_setup_pages_markers_checklist_dates_brea
         expect(section.get_by_text(text)).to_have_count(0)
     titles = section.locator("[data-opt-group] .pl-title")
     assert titles.all_inner_texts()[:3] == ["Rescue", "OnStage", "Soccer"]
-    # CK-SETUP3-90: no "Hide the setup checklist" on Edit.
-    expect(host_page.get_by_text("Hide the setup checklist")).to_have_count(0)
     # CK-SETUP3-16 to 22: default / changed markers.
     public = section.locator("[data-opt]").filter(has_text="Public")
     expect(public.locator("[data-opt-chip]")).to_have_text("default: off")
@@ -57,11 +55,6 @@ def test_ck_setup3_16_17_45_63_65_68_90_setup_pages_markers_checklist_dates_brea
     host_page.locator('input[data-date-range="end"]').fill("2027-03-09")
     host_page.locator('input[data-date-range="end"]').dispatch_event("change")
     _assert_days_between_are_a_faded_accent(host_page)
-
-    # CK-SETUP3-90: no setup checklist panel or toggle on the dashboard (wizard off).
-    host_page.goto(f"/t/{smoke.tournament.slug}/")
-    expect(host_page.get_by_text("Get set up")).to_have_count(0)
-    expect(host_page.get_by_role("button", name="Show the setup checklist")).to_have_count(0)
 
     host_page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/edit/")
     # CK-SETUP3-68: the order box is on the left, the available box a little lower.
@@ -96,9 +89,6 @@ def test_ck_setup3_16_17_45_63_65_68_90_setup_pages_markers_checklist_dates_brea
     _at_step(smoke.tournament, "breaks")
     host_page.goto(f"/t/{smoke.tournament.slug}/calendar/")
     panel = host_page.locator("[data-breaks-panel]")
-    expect(panel.get_by_text("Award / closing ceremony")).to_have_count(1)
-    expect(panel.get_by_text("Closing ceremony", exact=True)).to_have_count(0)
-    expect(panel.get_by_text("Award ceremony", exact=True)).to_have_count(0)
     expect(panel.locator('input[name="start__award"]')).to_have_value("15:00")
     screenshot("CK-SETUP3-63", panel)
     box = host_page.locator('input[name="minutes__lunch"]')

@@ -43,10 +43,6 @@ def _judge_url(stage, run):
     )
 
 
-def _landing_url(tournament):
-    return reverse("rescue:landing", kwargs={"slug": tournament.slug})
-
-
 def _stage_url(tournament, league, stage):
     return reverse(
         "rescue:stage",

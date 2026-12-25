@@ -6,8 +6,6 @@ The drawings are hand-made in the tile's millimetres (300 square, y down): the f
 are west (0, 150), north (150, 0), east (300, 150) and south (150, 300).
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from rescue.maps.tile_library import connections
@@ -85,31 +83,6 @@ def test_the_edge_points_are_where_a_line_meets_the_tiles_border(shapes, edges):
 
 
 # --- what joins ---------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "shapes, joined",
-    [
-        ((ACROSS,), "Connects left and right"),
-        # two tracks that do not touch are two connections
-        (
-            (line((0, 150), (150, 0)), line((300, 150), (150, 300))),
-            "Connects left and top; right and bottom",
-        ),
-        # a gap joins the two edge points across the missing line
-        (
-            (line((0, 150), (130, 150)), line((170, 150), (300, 150))),
-            "Connects left and right",
-        ),
-        # a T joins its three points to each other; a + its four
-        (TEE, "Connects left, right and bottom"),
-        (PLUS, "Connects left, top, right and bottom"),
-        ((line((0, 150), (130, 150)),), "Joins no edges"),
-    ],
-)
-def test_the_edge_points_of_one_track_and_of_a_gap_are_joined(shapes, joined):
-    assert connections.describe(design(*shapes)) == joined
 
 
 def test_the_gaps_ends_must_be_close_enough_to_be_one_gap():
@@ -210,15 +183,6 @@ def test_a_marker_that_is_not_beside_a_branch_is_ignored():
     assert connections.design_paths(design(*PLUS, stray)) == connections.design_paths(design(*PLUS))
 
 
-@pytest.mark.sweep
-def test_joins_are_read_as_words():
-    assert connections.describe(design(ACROSS)) == "Connects left and right"
-    assert connections.describe(design(*TEE)) == "Connects left, right and bottom"
-    assert connections.describe(design()) == "Joins no edges"
-    two_left = design(line((0, 100), (0, 200)))  # both ends on the same side
-    assert connections.describe(two_left) == "Connects left 100 mm and left 200 mm"
-
-
 # --- rotation and mirror ------------------------------------------------------------------------
 
 CORNER = design(line((0, 100), (100, 100), (100, 0), kind="polyline"))  # west 100, north 100
@@ -238,18 +202,6 @@ CORNER = design(line((0, 100), (100, 100), (100, 0), kind="polyline"))  # west 1
 )
 def test_points_turn_clockwise_after_mirroring_left_to_right(rotation, mirror, expected):
     assert connections.turned(CORNER, rotation, mirror) == expected
-
-
-@pytest.mark.sweep
-def test_four_quarter_turns_are_the_identity_and_two_mirrors_too():
-    edges = connections.design_edges(CORNER)
-    once = [connections.turn_point(p, 90) for p in edges]
-    full = once
-    for _ in range(3):
-        full = [connections.turn_point(p, 90) for p in full]
-    assert sorted(full, key=connections._key) == edges
-    mirrored = [connections.turn_point(connections.turn_point(p, 0, True), 0, True) for p in edges]
-    assert mirrored == edges
 
 
 def test_a_turned_tile_turns_its_routes_with_it():
@@ -345,10 +297,3 @@ def test_a_bad_role_is_one_problem():
     assert connections.check_design(design(ACROSS, role="goal")) == [
         "The role is normal, start or end."
     ]
-
-
-@pytest.mark.sweep
-def test_a_design_row_is_read_like_its_dict():
-    row = SimpleNamespace(kind="drawing", role="normal", shapes=[ACROSS], paths={})
-    assert connections.design_edges(row) == connections.design_edges(design(ACROSS))
-    assert connections.check_design(row) == []

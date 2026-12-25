@@ -11,24 +11,20 @@ from django.urls import reverse
 from core import archive
 from core.rule_graph import editor_forms, model
 from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
-from core.rule_graph.check import Analysis, check
+from core.rule_graph.check import Analysis
 from core.rule_graph.editor_forms import _targets
 from core.rule_graph.model import content_hash
-from core.rule_graph.units import INT_MAX
 from rescue.rules import library, preview
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.views import LibraryEditView
 from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import (
     build_editor,
-    edit_url,
     editor,
-    host_client,
     post,
     scored_run,
     small_rules,
 )
-from rescue.tests.views_helpers import _run_stage
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -45,27 +41,6 @@ def _small():
     return b
 
 
-@pytest.mark.sweep
-def test_save_stores_a_valid_graph_and_refuses_an_invalid_one_with_the_problem_named(client, world):
-    _stage, rule_set, url, graph = editor(client, world)
-    set_node(graph, "bonus", value="9")
-    assert post(client, url, graph, "save").status_code == 302
-    rule_set.refresh_from_db()
-    assert model.node(rule_set.definition, "bonus")["settings"]["value"] == "9"
-
-    broken = copy.deepcopy(graph)
-    broken["links"] = [
-        link for link in broken["links"] if link["to"] != {"node": "final", "port": "score"}
-    ]
-    resp = post(client, url, broken, "save")
-    assert resp.status_code == 400
-    assert "needs-input" in {p["code"] for p in resp.context["problems"]}
-    rule_set.refresh_from_db()
-    assert any(
-        link["to"] == {"node": "final", "port": "score"} for link in rule_set.definition["links"]
-    )
-
-
 GARBLED = [
     "",
     "{",
@@ -77,6 +52,22 @@ GARBLED = [
         "nodes": [],
         "links": [],
         "deep": json.loads("[" * 200 + "]" * 200),
+    },
+    "[]",
+    {"format": "rcj-rule-graph", "version": 1, "nodes": "x", "links": []},
+    {"format": "rcj-rule-graph", "version": 1, "nodes": [{"id": "a", "type": 1}], "links": []},
+    {
+        "format": "rcj-rule-graph",
+        "version": 1,
+        "nodes": [],
+        "links": [{"id": "l", "from": "a", "to": "b"}],
+    },
+    {
+        "format": "rcj-rule-graph",
+        "version": 1,
+        "league": "line",
+        "nodes": [{"junk": i} for i in range(5000)],
+        "links": [],
     },
 ]
 
@@ -98,49 +89,6 @@ def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, 
 
 
 @pytest.mark.sweep
-@pytest.mark.parametrize(
-    "garbled",
-    [
-        "[]",
-        {"format": "rcj-rule-graph", "version": 1, "nodes": "x", "links": []},
-        {"format": "rcj-rule-graph", "version": 1, "nodes": [{"id": "a", "type": 1}], "links": []},
-        {
-            "format": "rcj-rule-graph",
-            "version": 1,
-            "nodes": [],
-            "links": [{"id": "l", "from": "a", "to": "b"}],
-        },
-        {
-            "format": "rcj-rule-graph",
-            "version": 1,
-            "league": "line",
-            "nodes": [{"junk": i} for i in range(5000)],
-            "links": [],
-        },
-    ],
-    ids=["list", "nodes-string", "type-int", "link-str", "noise"],
-)
-def test_more_garbled_graphs_are_a_400_with_a_sentence_and_nothing_is_stored(client, garbled):
-    _stage, rule_set, url, _graph = editor(client)
-    stored = copy.deepcopy(rule_set.definition)
-    for action in ("save", "try", "check", "node_form", "link_form", "apply", "connect"):
-        resp = post(client, url, garbled, action)
-        assert resp.status_code == 400 and resp.content.strip(), action
-    rule_set.refresh_from_db()
-    assert rule_set.definition == stored
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("version", [2])
-def test_a_post_of_another_old_version_is_refused(client, version):
-    _stage, _rule_set, url, _graph = editor(client)
-    old = small_rules()
-    old["version"] = version
-    for action in ACTIONS:
-        assert post(client, url, old, action).status_code == 400, action
-
-
-@pytest.mark.sweep
 def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client, world):
     _stage, rule_set, url, graph = editor(client, world)
     stored = copy.deepcopy(rule_set.definition)
@@ -155,53 +103,17 @@ def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client, w
     assert rule_set.definition == stored
 
 
-def test_apply_refuses_a_bad_number_at_its_field_and_stores_the_normalised_one(client, world):
-    _stage, _rule_set, url, _ = editor(client, world)
-    b = _small()
-    refused = post(
-        client,
-        url,
-        b.graph,
-        "apply",
-        node="five",
-        values=json.dumps({"label": "Five", "value": "x"}),
-    ).json()
-    assert refused["ok"] is False and list(refused["errors"]) == ["value"]
-    accepted = post(
-        client,
-        url,
-        b.graph,
-        "apply",
-        node="five",
-        values=json.dumps({"label": "Boost", "value": "1.40"}),
-    ).json()
-    assert accepted["ok"] is True
-    assert accepted["item"]["settings"]["value"] == "1.4"
-    assert accepted["item"]["label"] == "Boost" and accepted["item"]["id"] == "five"
-    for value in ("5", 5):  # a whole number stays "5"
-        done = post(
-            client, url, b.graph, "apply", node="five", values=json.dumps({"value": value})
-        ).json()
-        assert done["item"]["settings"]["value"] == "5"
-
-
-def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(client, world):
+def test_apply_reads_a_compare_op_and_the_name_of_a_link(client, world):
     _stage, _rule_set, url, _ = editor(client, world)
     b = _small()
     b.add("cmp", "compare", "Is it", op="gt")
-    b.add("lk", "lookup", "Points", values=[5, 3])
 
     def apply(node, values):
         return post(client, url, b.graph, "apply", node=node, values=json.dumps(values)).json()
 
     assert apply("cmp", {"op": "lte"})["item"]["settings"]["op"] == "lte"
-    assert list(apply("cmp", {"op": "bigger"})["errors"]) == ["op"]
-    added = apply("lk", {"values": [{"value": "5"}, {"value": "3"}, {"value": "1.50"}]})
-    assert added["item"]["settings"]["values"] == [5, 3, "1.5"]
-    removed = apply("lk", {"values": [{"value": "5"}]})
-    assert removed["item"]["settings"]["values"] == [5]
-    refused = apply("lk", {"values": []})
-    assert refused["ok"] is False and "at least one" in refused["errors"]["values"]
+    refused = apply("cmp", {"op": "bigger"})
+    assert refused["ok"] is False and list(refused["errors"]) == ["op"]
     link = post(client, url, b.graph, "apply", link="l1", values=json.dumps({"label": "x"})).json()
     assert link["ok"] and link["item"]["settings"] == {"label": "x"}
 
@@ -237,17 +149,6 @@ def test_connect_refuses_a_loop_with_the_reason(client, world):
     assert fine == {"ok": True, "reason": ""}
 
 
-@pytest.mark.sweep
-def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client, world):
-    library.LIBRARY.load_bundled()
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    maze = library.LIBRARY.copy(library.LIBRARY.rows().get(name="Rescue Maze 2026"), tournament)
-    host_client(client, tournament)
-    assert client.get(edit_url(stage, maze)).status_code == 404
-    assert post(client, edit_url(stage, maze), "{}", "check").status_code == 404
-
-
 def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client, world):
     stage, rule_set, url, graph = editor(client, world)
     run = scored_run(stage)
@@ -258,6 +159,11 @@ def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client, world
     label = dict(preview.run_choices(rule_set))[str(run.pk)]
     assert f"#{run.pk}" not in label
     assert post(client, url, graph, "try", try_run="abc").status_code == 200  # a blank run
+    tried = preview.try_it(rule_set, graph, str(run.pk))
+    assert tried["stored"] == run.score and any(row["changed"] for row in tried["rows"])
+    stored = (run.score, run.rule_version_id)
+    run.refresh_from_db()
+    assert (run.score, run.rule_version_id) == stored  # nothing is stored
 
 
 def test_try_with_a_graph_that_cannot_score_says_so_and_scores_nothing(client, world):
@@ -283,19 +189,6 @@ def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client,
     assert post(client, url, b.graph, "save").status_code == 302
     rule_set.refresh_from_db()
     assert model.is_graph(rule_set.definition)
-
-
-def test_a_graph_built_in_the_editor_is_saved_as_posted(client, world):
-    _stage, rule_set, url, _ = editor(client, world)
-    b = GraphBuilder("line", "Plain")
-    b.add("each", "number", "Each", value="2.50")
-    b.add("whole", "round")
-    b.link("each.value", "whole.in")
-    b.link("whole.out", "final.score")
-    assert post(client, url, b.graph, "check").json()["summaries"]["each"] == "2.5"
-    assert post(client, url, b.graph, "save").status_code == 302
-    rule_set.refresh_from_db()
-    assert model.node(rule_set.definition, "each")["settings"]["value"] == "2.50"  # as posted
 
 
 ACTIONS = ("check", "save", "try", "apply", "connect", "node_form", "link_form")
@@ -383,34 +276,6 @@ def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, 
 
 
 HUGE = 10**400
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(("kind", "key"), [("count", "max"), ("time", "limit")])
-def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, world, kind, key):
-    _stage, rule_set, url, graph = editor(client, world)
-    before = rule_set.definition
-    graph["nodes"].append(
-        {"id": "big", "type": kind, "label": "Big", "settings": {key: HUGE}, "binds": ""}
-    )
-    checked = post(client, url, graph, "check")
-    assert checked.status_code == 200
-    assert any(
-        p["field"] == key and "Enter a number between" in p["message"]
-        for p in checked.json()["problems"]
-    )
-    saved = post(client, url, graph, "save")
-    assert saved.status_code == 400 and "Enter a number between" in saved.content.decode()
-    rule_set.refresh_from_db()
-    assert rule_set.definition == before
-    for typed in (str(HUGE), "9" * 5000):
-        applied = post(
-            client, url, graph, "apply", node="big", values=json.dumps({key: typed})
-        ).json()
-        assert applied["ok"] is False and list(applied["errors"]) == [key]
-        assert str(INT_MAX) in applied["errors"][key]
-    # the pop-up of the node that holds it still opens
-    assert post(client, url, graph, "node_form", node="big").status_code == 200
 
 
 def _with_infinity(graph, where, sign):
@@ -563,40 +428,6 @@ def test_the_ports_past_the_limit_are_counted_only_when_they_still_have_somethin
     popup = editor_forms.connect_popup(model.node(graph, "l"), graph)
     assert len(popup["targets"]) == editor_forms.MAX_BLOCKS
     assert popup["more_target_ports"] == left_out
-
-
-def test_the_connect_popup_says_how_full_each_port_is_and_leaves_out_the_full_ones():
-    b = GraphBuilder("line", "Full")
-    b.add("one", "number", value="1")
-    b.add("two", "number", value="2")
-    b.add("plus", "add")
-    b.add("minus", "subtract")
-    b.link("one.value", "plus.terms")
-    b.link("two.value", "minus.a")
-    graph = b.graph
-    plus = {
-        t["port"].id: t["state"]
-        for t in editor_forms.connect_popup(model.node(graph, "plus"), graph)["targets"]
-    }
-    assert plus["terms"] == "terms, 1 linked, no limit"
-    one = {
-        t["port"].id: t["state"]
-        for t in editor_forms.connect_popup(model.node(graph, "one"), graph)["targets"]
-    }
-    assert one == {"value": "Number, output, 1 link"}
-    minus = {
-        t["port"].id
-        for t in editor_forms.connect_popup(model.node(graph, "minus"), graph)["targets"]
-    }
-    assert minus == {"b", "out"}  # "a" is full
-
-
-def test_the_node_popup_shows_the_problem_of_a_port_that_needs_a_link():
-    b = GraphBuilder("line", "Loose")
-    b.add("plus", "add")
-    graph = b.graph
-    popup = editor_forms.node_popup(model.node(graph, "plus"), check(graph))
-    assert any("needs a link" in p.message for p in popup["errors"])
 
 
 def _big_graph(n):

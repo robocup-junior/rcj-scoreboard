@@ -502,18 +502,6 @@ def _with_allowlist(server, settings, address, ids):
     return box, client.get(reverse("tournament:mail_enquiry_mailbox", args=[reader.slug]))
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize("ids", [[], "1", [True], ["1"]])
-def test_an_invalid_allowlist_never_enables_a_saved_address(server, settings, ids):
-    box, page = _with_allowlist(server, settings, ADDRESS, ids)
-
-    _fetch()
-
-    assert box.signed_in == 0
-    assert not Enquiry.objects.exists()
-    assert page.context["revoked"] and ADDRESS not in page.content.decode()
-
-
 def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
     server, tournament, host_client, host, settings
 ):
@@ -533,7 +521,7 @@ def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
 
     url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
     revoked_pages = []
-    for number, ids in enumerate([None, ["*"]]):  # the other shapes are in the sweep test below
+    for number, ids in enumerate([None, ["*"], [], "1", [True], ["1"]]):
         address = f"list{number}@example.org"
         box, page = _with_allowlist(server, settings, address, ids)
         boxes[address] = box

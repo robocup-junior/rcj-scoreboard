@@ -355,16 +355,6 @@ def _the_match_filter_ignores_case(world, host_client):
     assert upper and upper == entry_pks(world, host_client, match=code.lower())[0]
 
 
-def _several_leagues_and_teams_can_be_picked(world, host_client, host):
-    t = world["tournament"]
-    response = host_client.get(url(t), {"league": [world["a"].pk, world["b"].pk, 999999]})
-    flt = response.context["filter"]
-    assert set(flt.leagues) == {world["a"].pk, world["b"].pk}
-    assert "league=" in response.context["query"]
-    body = response.content.decode()
-    assert "data-pl-popover" in body and 'name="league"' in body
-
-
 def test_the_filters_narrow_the_lines_and_combine_page_and_are_remembered(world, host_client, host):
     """One world for all of it: building it (a result posted through the web, an inspection, an
     import) costs more than a facet."""
@@ -377,7 +367,6 @@ def test_the_filters_narrow_the_lines_and_combine_page_and_are_remembered(world,
     _chips_one_per_category_and_remove_links(world, host_client)
     _checkboxes_send_several_categories(world, host_client)
     _the_match_filter_ignores_case(world, host_client)
-    _several_leagues_and_teams_can_be_picked(world, host_client, host)
     _paging_links_and_csv_keep_every_filter(world, host_client)
     _the_choice_is_remembered_per_user(world, host_client, host)
     _the_csv_never_restores_or_saves(world, host_client, host)

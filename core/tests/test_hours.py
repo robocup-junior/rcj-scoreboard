@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
-from core.calendar import availability
 from core.calendar.hours import TournamentHours, league_window, move_text
 from core.tests.factories import FieldFactory, LeagueFactory
 from core.tests.hours_helpers import effective_windows
@@ -95,13 +94,6 @@ def test_the_hours_of_a_table(tournament, day):
     assert reading.placement(painted, sl, day) == [(T(13), T(18))]
 
 
-def test_intersect():
-    assert availability.intersect_windows([(T(8), T(12)), (T(13), T(18))], [(T(11), T(14))]) == [
-        (T(11), T(12)),
-        (T(13), T(14)),
-    ]
-
-
 # -- the scheduler reads it --------------------------------------------------------------
 
 
@@ -125,15 +117,6 @@ def test_the_scheduler_places_a_league_only_inside_its_own_hours(tournament, se,
     # An SE match is never placed at 14 on a table for SE and SL.
     spans = {(w[0].hour, w[1].hour) for _, ws in state.eligible_fields for w in ws}
     assert (13, 18) not in spans and (8, 12) in spans
-    stage_sl = _stage(sl)
-    spans_sl = {
-        (w[0].hour, w[1].hour) for _, ws in _build_preload(stage_sl).eligible_fields for w in ws
-    }
-    assert (13, 18) in spans_sl and (8, 12) not in spans_sl
-    # A table painted open beyond every league does not widen a league.
-    FieldAvailabilityFactory(field=table, date=tournament.start_date, starts_at=T(6), ends_at=T(22))
-    first = _build_preload(stage).eligible_fields[0][1][0]
-    assert first == (at(tournament, 8), at(tournament, 12))
 
 
 # -- painting on a day nobody decided ---------------------------------------------------

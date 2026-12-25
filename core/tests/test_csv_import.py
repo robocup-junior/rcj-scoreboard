@@ -39,11 +39,7 @@ def _parse(league, *rows):
 @pytest.mark.parametrize(
     "body, expected",
     [
-        (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
         (b"country,seed\n", "Missing columns: name"),
-        (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
-        (_csv(*[f"Team {i},SK,,,,," for i in range(2001)]).getvalue(), "2000"),
-        (_csv("Robo\x00nauts,SK,,,,,").getvalue(), "NUL"),
     ],
 )
 def test_whole_file_errors_short_circuit(league, body, expected):
@@ -142,14 +138,6 @@ def test_within_file_duplicates_flag_every_copy(league, rows, field):
     assert "2" in second.errors[field]
 
 
-@pytest.mark.sweep
-def test_blank_start_numbers_are_not_duplicates(league):
-    assert [r.action for r in _parse(league, "Alice,SK,,,,,", "Bob,US,,,,,").rows] == [
-        "create",
-        "create",
-    ]
-
-
 CONTACT_HEADER = HEADER + ",contact_kind,contact_name,contact_email"
 
 
@@ -176,13 +164,6 @@ def test_contact_lines_attach_to_the_team_row_above(league):
     assert bob.data["contacts"] == [{"kind": "member", "name": "Sam", "email": "sam@example.test"}]
     assert (alex.data, sam.data) == ({"team": "Alice"}, {"team": "Bob"})
     assert result.summary == {"create": 2, "update": 0, "error": 0}
-
-
-@pytest.mark.sweep
-def test_team_without_contact_lines_keeps_its_contacts(league):
-    row = _parse_contacts(league, "Robonauts,,,,,,,,,").rows[0]
-    assert row.action == "update"
-    assert "contacts" not in row.data
 
 
 @pytest.mark.parametrize(
@@ -241,17 +222,6 @@ def test_contact_lines_are_capped_per_team(league):
     assert alice.errors == {"contacts": "At most 100 contacts per team."}
 
 
-def test_old_region_header_is_read_as_regions(league):
-    body = f"{HEADER},region\nNew Team,SK,,,,,,Germany\n".encode()
-    (row,) = parse_teams_csv(io.BytesIO(body), league).rows
-    assert (row.errors, row.data["regions"]) == ({}, ["germany"])
-
-
-def test_old_region_header_next_to_regions_is_a_duplicate(league):
-    body = f"{HEADER},region,regions\nNew Team,SK,,,,,,Germany,Austria\n".encode()
-    assert "Duplicate" in " ".join(file_errors(parse_teams_csv, io.BytesIO(body), league))
-
-
 # --- the old country column (Q-COUNTRY): read as a region, never stored -----------------------
 
 
@@ -263,25 +233,12 @@ def test_country_column_maps_to_the_region_when_regions_is_blank(league):
     assert "country" not in row.data
 
 
-@pytest.mark.sweep
-def test_country_without_a_region_is_ignored_with_a_warning(league):
-    row = _parse(league, "Alice,CZ,,,,,").rows[0]
-    assert row.action == "create"
-    assert "regions" not in row.data
-    assert "CZ" in row.warnings["country"] and "ignored" in row.warnings["country"]
-
-
 def test_a_nonsense_country_is_ignored_with_a_warning_not_an_error(league):
-    row = _parse(league, "Alice,GRM,,,,,").rows[0]
-    assert (row.action, row.errors) == ("create", {})
-    assert "country" in row.warnings
-
-
-@pytest.mark.sweep
-def test_country_is_optional_and_the_file_needs_no_country_column(league):
-    header = "name,seed,start_number,mentor_name,mentor_email,members"
-    parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,,,,,\n".encode()), league)
-    assert parsed.rows[0].warnings == {}
+    for country in ("GRM", "CZ"):  # no country, and one without an RCJ region
+        row = _parse(league, f"Alice,{country},,,,,").rows[0]
+        assert (row.action, row.errors) == ("create", {})
+        assert "regions" not in row.data
+        assert country in row.warnings["country"] and "ignored" in row.warnings["country"]
 
 
 @pytest.mark.sweep
@@ -304,7 +261,7 @@ def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     assert result.summary == {"create": 1, "update": 0, "error": 0}
     row = result.rows[0]
     assert row.data["organizations"] == ["Gymnasium Nord"]
-    assert "country" not in row.data
+    assert "country" not in row.data and "country" not in row.warnings
     assert "city" in result.file_warnings[0]
 
 

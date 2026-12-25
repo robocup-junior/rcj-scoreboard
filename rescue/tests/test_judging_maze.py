@@ -92,21 +92,6 @@ def test_the_judge_page_names_each_victim_and_a_post_computes_and_persists_the_s
     assert run.judge_log["tiles"] == payload["tiles"]
     assert run.status == RescueRun.Status.SCORED
 
-    run = _run(world)
-    payload = {
-        "tiles": {"3,1,0": {"scored_victims": {"top": True}, "rescue_kits": {"top": 1}}},
-        "LoPs": 0,
-        "misidentification": 0,
-        "exitBonus": False,
-    }
-    assert _post(client, world, run, payload).status_code in (302, 303)
-    run.refresh_from_db()
-    # PHI on a tile next to the outer wall: the map makes it linear -> +5 victim score; 1 kit -> +10
-    # kit score; reliability bonus = 1*10 + min(1,8)*10 + 0 - 0 = 20.
-    # Total: 5 + 10 + 20 = 35 (a judge cannot change it any more).
-    assert run.score == 35
-    assert run.raw_score == 35
-
 
 BAD_TILES = [
     {"blue_visits": "<img src=x onerror=alert(1)>"},

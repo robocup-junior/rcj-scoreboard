@@ -8,7 +8,7 @@ import pytest
 
 from rescue.rules import library
 from rescue.rules.layout import model
-from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, NOTE, TODO, check, to_do_count
+from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, TODO, check, to_do_count
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.graph_builder import GraphBuilder
@@ -39,32 +39,6 @@ def test_a_ticks_input_is_entered_on_the_map_whatever_the_rules_call_it_and_name
     layout = starter(b.graph)
     assert layout["inputs"]["in_tunnel"] == {"enter": "map"}
     assert "element_types" not in layout
-
-
-@pytest.mark.sweep
-def test_a_layout_names_no_element_type_and_an_older_one_loses_them_on_read():
-    layout = starter(maze())
-    assert "element_types" not in layout
-    assert all("types" not in entry for entry in layout["inputs"].values())
-    older = {**layout, "element_types": [{"id": "phi"}]}
-    assert "element_types" not in model.read(older)
-
-
-@pytest.mark.sweep
-def test_the_inputs_whose_copies_each_count_are_marked_weighted():
-    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
-    inputs = starter(line)["inputs"]
-    assert {k for k, v in inputs.items() if v.get("weights")} == {
-        "in_intersection",
-        "in_obstacle",
-        "in_seesaw",
-    }
-    assert not any(v.get("weights") for v in starter(maze())["inputs"].values())
-
-
-@pytest.mark.sweep
-def test_the_graph_of_the_one_maze_set_is_what_the_layout_was_made_from():
-    assert model.graph_hash(maze()) == starter(maze())["graph_hash"]
 
 
 def broken(change):
@@ -115,13 +89,6 @@ def test_control_rules_are_checked_against_the_graph(rule, problem):
     layout["controls"] = {"reached": {"label": "Reached", "when": [rule]}}
     found = [c for c in codes(layout, maze()) if c.startswith("control")]
     assert found == ([problem] if problem else [])
-
-
-def test_two_controls_setting_one_input_are_a_note():
-    layout = starter(maze())
-    rule = {"is": True, "do": [{"op": "set", "input": "in_lop", "value": 3}]}
-    layout["controls"] = {"a": {"when": [rule]}, "b": {"when": [rule]}}
-    assert codes(layout, maze(), NOTE) == ["control-set-twice"]
 
 
 def test_a_newer_layout_version_is_refused():

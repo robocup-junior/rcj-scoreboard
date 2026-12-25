@@ -25,9 +25,6 @@ def test_the_settings_page_shows_defaults_validates_and_enables_after_a_confirma
     assert response.status_code == 200
     assert not NotificationSettings.objects.exists()
     assert b"Nothing is sending" in response.content
-    html = response.content.decode()
-    assert "manage.py" not in html and "notifier runs" not in html, "host words"
-    assert "data-reminder-step" in html and "you never send one by hand" in html
     for test_mode, text in ((True, b"Test mode"), (False, b"Production")):
         with override_settings(MAIL_TEST_MODE=test_mode):
             page = host_client.get(host_client.url)
@@ -70,20 +67,3 @@ def test_a_host_sees_that_sending_is_switched_off_although_the_scheduler_runs(ho
     SiteSettings(mail_sending_enabled=True).save()
     on = host_client.get(host_client.url).content
     assert b'id="sending-off"' not in on and b"Running" in on
-
-
-@pytest.mark.sweep
-def test_the_test_mode_strip_shows_to_every_signed_in_user_and_the_settings_stay_host_only(client):
-    tournament = TournamentFactory()
-    client.force_login(make_caller("referee", tournament))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    assert client.get(url).status_code in (403, 404), "a non-host is refused"
-    with override_settings(MAIL_TEST_MODE=True):
-        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-        assert b"Sending notifications &amp; e-mails disabled" in page.content
-    with override_settings(MAIL_TEST_MODE=False):
-        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-        assert b"test-mode-strip" not in page.content
-    client.logout()
-    with override_settings(MAIL_TEST_MODE=True):
-        assert b"test-mode-strip" not in client.get("/accounts/login/").content

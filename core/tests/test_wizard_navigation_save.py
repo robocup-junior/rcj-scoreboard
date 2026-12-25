@@ -70,14 +70,6 @@ def test_continue_saves_what_is_dirty_and_waits_for_it(continue_navigation):
     assert len(result["moves"]) == 1
 
 
-@pytest.mark.parametrize("close", [False, True])
-def test_form_save_uses_current_server_move_and_return_urls(close):
-    result = run_js(formDirty=True, close=close, action="close" if close else "continue")
-    assert result["moves"][0]["url"] == "/t/new/setup/move/"
-    if close:
-        assert result["moves"][0]["next"] == "/t/new/edit/"
-
-
 @pytest.mark.sweep
 def test_refused_form_save_still_opens_refusal_page_without_moving():
     result = run_js(formDirty=True, refused=True)

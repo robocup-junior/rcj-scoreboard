@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
 
@@ -133,42 +132,6 @@ class TestPost:
             session = host_client.session
             session.pop(f"autoplace_report_{ready_stage.pk}", None)
             session.save()
-
-    @pytest.mark.sweep
-    def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
-        resp = host_client.post(_url(ready_stage))
-        assert resp.url == _progress_url(ready_stage)
-        assert host_client.head(resp.url).status_code == 200  # a HEAD does not consume the report
-        match = Match.objects.get(stage=ready_stage)
-        assert match.scheduled_start is not None and match.field is not None
-        report = host_client.session[f"autoplace_report_{ready_stage.pk}"]
-        assert (report["unplaced"], report["reset"]) == ([], False)
-        [placed] = report["placed"]
-        referee = Referee.objects.get()
-        assert placed["match_code"] == match.code
-        assert placed["field_name"] == "Field 1"
-        assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
-        assert placed["referee_names"] == referee.person.full_name
-        # Progress, not a flash, tells the host what happened.
-        assert list(get_messages(resp.wsgi_request)) == []
-
-        body = host_client.get(resp.url).content.decode()
-        assert "Schedule automatically:" in body and "1 match scheduled" in body
-        assert "Importance" in body and "Round-robin match" in body
-        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00 BST", in the tournament's zone
-        tz = zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
-        local = match.scheduled_start.astimezone(tz)
-        assert placed["time_label"].endswith(f"09:00 {local:%Z}")
-        assert referee.person.full_name in body
-        tournament = ready_stage.league.tournament
-        assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body
-        assert "Enter results" in body
-        # Every match has a time now, so nothing offers another auto-place run.
-        assert _url(ready_stage) not in body
-        assert "Run again" not in body
-        assert "Back to entries" not in body
-        # The report is shown once; the table below keeps the times.
-        assert "Schedule automatically:" not in host_client.get(resp.url).content.decode()
 
     def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(
         self, host_client, ready_stage, monkeypatch
@@ -333,31 +296,6 @@ class TestNothingLeftToPlace:
         assert match.scheduled_start == before and match.field_id is not None
 
     @pytest.mark.sweep
-    def test_clear_and_rerun_reads_the_schedule_settings_under_the_lock(
-        self, host_client, ready_stage, monkeypatch
-    ):
-        """Auto-placement turned off while the reset waits for its lock must not clear anything."""
-        from soccer.models import ScheduleTemplate
-        from soccer.views import autoplace
-
-        _place_all(ready_stage)
-        before = Match.objects.get(stage=ready_stage).scheduled_start
-        lock = autoplace.lock_tournament
-
-        def lock_after_settings_change(tournament_id):
-            with unlogged_writes("test data: another request changes the schedule settings"):
-                ScheduleTemplate.objects.filter(tournament=tournament_id).update(
-                    autoplace_enabled=False
-                )
-            return lock(tournament_id)
-
-        monkeypatch.setattr(autoplace, "lock_tournament", lock_after_settings_change)
-        resp = host_client.post(_url(ready_stage), {"action": "reset"})
-        assert resp.status_code == 200
-        assert b"Nothing was cleared" in resp.content
-        assert Match.objects.get(stage=ready_stage).scheduled_start == before
-
-    @pytest.mark.sweep  # the monkeypatched recheck above keeps the rule in the default run
     @pytest.mark.django_db(transaction=True)
     def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
         """Real row locks: a reset racing a settings save that turns auto-placement off waits

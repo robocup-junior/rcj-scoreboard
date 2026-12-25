@@ -10,7 +10,7 @@ from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.grid import Block, Grid
-from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.schedule.problems import BLOCKED_PERIOD
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import (
@@ -18,7 +18,6 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
     scheduled_match,
-    slot_25,
     with_referees,
 )
 
@@ -139,15 +138,6 @@ def _an_info_block_does_not_stop_placement(tournament, league, stage):
     assert starts(match) == [at(tournament, 9)]
 
 
-def _a_lunch_block_is_avoided_but_never_stops_placement(tournament, league, stage):
-    # W-4: lunch 09:00-10:00 is a warning event. The first pass keeps matches out of it, so the
-    # match goes to the first grid point after it (10:20 on the 40-minute grid).
-    open_field(tournament)
-    block(tournament, T(9), T(10), kind="lunch")
-    (match,) = place(stage, 1)
-    assert starts(match) == [at(tournament, 10, 20)]
-
-
 def _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
     open_field(tournament, start=T(9), end=T(9, 40))
     block(tournament, T(9), T(9, 40), kind="lunch")
@@ -167,13 +157,6 @@ def _changing_grid_after_later_moves_nothing(tournament, league, stage):
     assert [Match.objects.get(pk=m.pk).version for m in matches] == versions
 
 
-def _a_block_with_no_room_left_leaves_the_match_unplaced(tournament, league, stage):
-    open_field(tournament, end=T(10))
-    block(tournament, T(9), T(9, 30))
-    (match,) = place(stage, 1)
-    assert starts(match) == [None]
-
-
 # --- the manual editor warns and lets the host confirm -------------------------------
 
 
@@ -181,20 +164,6 @@ def _move(match, field, hour, minute=0):
     return ScheduleChange(
         match, match.version, at(match.stage.league.tournament, hour, minute), field
     )
-
-
-def _manual_move_into_a_blocked_period_needs_confirmation(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 12))
-    block(tournament, T(9), T(9, 45))
-
-    with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)])
-    assert error.value.needs_confirm
-    assert f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})" in error.value.errors[0]
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 12)
 
 
 def _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
@@ -239,17 +208,6 @@ def _confirmed_move_is_saved_and_logged(stage, host):
     )
 
 
-def _other_conflicts_are_not_waved_through_by_the_confirmation(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 12))
-    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
-    block(tournament, T(9), T(9, 45))
-    with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], confirmed_kinds={BLOCKED_PERIOD})
-    assert not error.value.needs_confirm  # a real field clash stays refused
-
-
 def _blocks_that_do_not_apply_do_not_ask(stage, scope):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -264,38 +222,6 @@ def _blocks_that_do_not_apply_do_not_ask(stage, scope):
 
 
 # --- a confirmation covers only the warning kinds the host was shown (U019) ------------------
-
-
-def _rest_and_block_setup(stage):
-    """A match whose 09:25 slot breaks a team's rest, and a blocked period at 15:00."""
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    field = open_field(tournament, end=T(17))
-    team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
-    match = pending_match(stage, home_team=team)
-    block(tournament, T(15), T(16), name="Awards")
-    return tournament, field, match
-
-
-def _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage):
-    tournament, field, match = _rest_and_block_setup(stage)
-
-    with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule([_move(match, field, 9, 25)])
-    assert asked.value.confirm_kinds == {TEAM_REST}
-
-    # The host confirmed the rest warning, then moved the match into the Awards block.
-    with pytest.raises(ScheduleChangeError) as again:
-        change_schedule([_move(match, field, 15)], confirmed_kinds={TEAM_REST})
-    assert again.value.needs_confirm
-    assert "Avoid calendar item" in again.value.errors[0]
-    assert again.value.confirm_kinds == {TEAM_REST, BLOCKED_PERIOD}
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-
-    change_schedule([_move(match, field, 15)], confirmed_kinds={BLOCKED_PERIOD})
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 15)
 
 
 def test_event_block_scheduling_part_1(tournament, league, stage, host):
@@ -313,13 +239,9 @@ def test_event_block_scheduling_part_1(tournament, league, stage, host):
             ),
             _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs,
             _a_global_block_applies_to_every_league,
-            _a_lunch_block_is_avoided_but_never_stops_placement,
-            _a_block_with_no_room_left_leaves_the_match_unplaced,
-            _manual_move_into_a_blocked_period_needs_confirmation,
             _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation,
             _confirmed_move_is_saved_and_logged,
             (_blocks_that_do_not_apply_do_not_ask, {"scope": "info"}),
-            _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed,
         ],
         tournament=tournament,
         league=league,
@@ -355,7 +277,6 @@ def test_event_block_scheduling_part_2(tournament, league, stage, host):
             _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it,
             _changing_grid_after_later_moves_nothing,
             _a_changed_slot_length_in_a_blocked_period_still_asks,
-            _other_conflicts_are_not_waved_through_by_the_confirmation,
             (_blocks_that_do_not_apply_do_not_ask, {"scope": "other-league"}),
         ],
         tournament=tournament,

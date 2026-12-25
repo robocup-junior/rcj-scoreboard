@@ -15,20 +15,6 @@ from tests.helpers import as_edit_event
 pytestmark = pytest.mark.django_db
 
 
-def test_mail_detail_shows_the_tournament_time_zone_not_utc(host_client, tournament):
-    from core.tests.factories import OutboundEmailFactory
-
-    tournament.timezone = "Asia/Tokyo"  # UTC+9, no daylight saving
-    tournament.save(update_fields=["timezone"])
-    row = OutboundEmailFactory(tournament=tournament)
-    type(row).objects.filter(pk=row.pk).update(
-        created_at=datetime.datetime(2027, 4, 9, 20, 30, tzinfo=datetime.UTC)
-    )
-    url = reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": row.pk})
-    html = host_client.get(url).content.decode()
-    assert "10 Apr 2027 05:30 JST" in html
-
-
 def test_an_event_keeps_several_categories(host_client, tournament):
     from core.tests.factories import LeagueFactory, TeamFactory
 

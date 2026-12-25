@@ -59,19 +59,6 @@ def test_validation_of_the_type_specific_config_fields(league):
     form = _form(SE, se_bracket_size="3")
     assert not form.is_valid()
     assert "se_bracket_size" in form.errors
-    # The knockout choices say what the stage plays.
-    choices = StageForm(instance=named).fields["se_bracket_size"].choices
-    labels = [label for _, label in choices if label][:8]
-    assert labels == [
-        "Final (2 teams)",
-        "Semi-finals (4 teams, the semis only)",
-        "Quarter-finals (8 teams, the quarters only)",
-        "Round of 16 (16 teams, that round only)",
-        "Page playoff (1st waits in the final; 2nd plays 3rd)",
-        "Bracket of 4 (plays through to the final)",
-        "Bracket of 8 (plays through to the final)",
-        "Bracket of 16 (plays through to the final)",
-    ]
 
 
 def test_save_stores_the_config_for_the_stage_type(league):

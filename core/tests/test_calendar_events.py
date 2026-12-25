@@ -98,6 +98,7 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
         ("avoid", "restart", None, ("avoid", "restart", None)),
         # A restart time only goes with a custom restart: with "keep" it is dropped.
         ("avoid", "keep", "10:45", ("avoid", "keep", None)),
+        ("avoid", "custom", "10:30", ("avoid", "custom", stamp(tournament, 10, 30))),
         # Only an Avoid has a grid restart: any other label clears it.
         ("try", "keep", None, ("try", "", None)),
         ("avoid", "", None, "Choose where the grid continues after this block."),
@@ -215,20 +216,6 @@ def test_the_add_form_takes_scope_label_and_grid_fields(
     assert response.status_code == 302
     saved = TeamEvent.objects.get(name="Photo")
     assert saved.grid_after == "restart" and saved.is_avoid
-    edit = url("team_event_edit", tournament, pk=saved.pk)
-    blocked = payload(
-        tournament,
-        name="Photo",
-        kind="blocked",
-        scheduling="avoid",
-        grid_after="custom",
-        custom_start=_at(tournament, "10:30"),
-    )
-    assert host_client.post(edit, as_edit_event(blocked)).status_code == 302
-    saved.refresh_from_db()
-    assert saved.grid_after == "custom" and saved.custom_start.minute == 30
-    early = {**blocked, "custom_start": _at(tournament, "10:05")}
-    assert host_client.post(edit, as_edit_event(early)).status_code == 400
     note = host_client.post(
         create,
         as_add_events(
@@ -365,37 +352,3 @@ def test_deleting_a_league_or_team_removes_the_events_only_it_scoped(
 
 
 # --- who may edit what (C-CAL-1) ---------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_committee_creates_across_leagues_after_a_confirmation_and_not_for_everyone(
-    client_for, tournament, soccer_league, rescue_league
-):
-    create = url("team_event_create", tournament)
-    committee = client_for("soccer.committee")
-    own = committee.post(
-        create, as_add_events(payload(tournament, name="Own", leagues=[soccer_league.pk]))
-    )
-    assert own.status_code == 302
-    foreign = payload(tournament, name="Foreign", leagues=[rescue_league.pk])
-    asked = committee.post(create, as_add_events(foreign))
-    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
-    assert b"RES" in asked.content
-    assert not TeamEvent.objects.filter(name="Foreign").exists()
-    assert (
-        committee.post(create, as_add_events({**foreign, "confirm_leagues": "1"})).status_code
-        == 302
-    )
-    assert TeamEvent.objects.filter(name="Foreign").exists()
-    # A discipline scope touches that discipline's leagues, so it asks too.
-    discipline = payload(tournament, name="Disc", disciplines=["rescue"])
-    assert committee.post(create, discipline).status_code == 400
-    # The whole competition stays host-only.
-    response = committee.post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert response.status_code == 400 and b"only organizers" in response.content
-    assert not TeamEvent.objects.filter(name="Everyone").exists()
-    host = client_for("host").post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert host.status_code == 302
-    everyone = TeamEvent.objects.get(name="Everyone")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
-    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403

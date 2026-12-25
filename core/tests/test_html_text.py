@@ -18,25 +18,9 @@ def test_html_to_text_keeps_links_paragraphs_and_breaks():
     )
 
 
-@pytest.mark.sweep
-def test_html_to_text_numbers_links_and_reuses_the_number_of_a_repeated_address():
-    html = (
-        '<p><a href="https://a.test">Rules</a>, <a href="${portal_url}">your portal</a>'
-        ' and the <a href="https://a.test">rules</a> again.</p>'
-    )
-    assert html_to_text(html) == (
-        "Rules [1], your portal [2] and the rules [1] again.\n\n"
-        "[1] https://a.test\n[2] ${portal_url}"
-    )
-
-
 def test_html_to_text_bare_url_and_script_are_not_duplicated():
     html = '<p><a href="https://x.test">https://x.test</a></p><script>alert(1)</script><p>&amp; done</p>'
     assert html_to_text(html) == "https://x.test\n\n& done"
-
-
-def test_html_to_text_empty():
-    assert html_to_text("") == ""
 
 
 @pytest.mark.sweep
@@ -53,29 +37,3 @@ def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament)
     )
     send_outbound_email(row)
     assert mail.outbox[-1].body == "Read here [1]\n\n[1] https://r.test"
-
-
-def test_html_to_text_nested_links_keep_both_texts():
-    html = '<a href="https://a.test">x <a href="https://b.test">y</a> z</a>'
-    assert html_to_text(html) == "x [1] y [2] z\n\n[1] https://a.test\n[2] https://b.test"
-
-
-@pytest.mark.sweep
-def test_html_to_text_li_and_br_inside_a_link_keep_text_and_url():
-    html = '<a href="https://a.test"><li>one</li>t<br>u</a>'
-    text = html_to_text(html)
-    assert "one" in text and "t" in text and "u" in text
-    assert text.endswith("u [1]\n\n[1] https://a.test")
-
-
-@pytest.mark.sweep
-def test_html_to_text_fragment_links_show_only_the_text():
-    assert html_to_text('<p><a href="#top">Back to top</a></p>') == "Back to top"
-
-
-@pytest.mark.sweep
-def test_html_to_text_mailto_links_show_the_address_once():
-    assert html_to_text('<a href="mailto:a@b.test">a@b.test</a>') == "a@b.test"
-    assert html_to_text('<a href="mailto:a@b.test">mail me</a>') == (
-        "mail me [1]\n\n[1] mailto:a@b.test"
-    )

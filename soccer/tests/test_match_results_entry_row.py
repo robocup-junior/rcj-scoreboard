@@ -57,21 +57,6 @@ def facet_entry_row_fragment_for_a_scored_match(scorer_client, match):
     assert 'name="home_goals"' not in content
 
 
-def facet_entry_row_fragment_for_a_match_waiting_for_teams(scorer_client, match):
-    _update(
-        match,
-        home_team=None,
-        away_team=None,
-        home_placeholder="Winner A",
-        away_placeholder="Winner B",
-    )
-
-    content = _row(scorer_client, match).content.decode()
-
-    assert "Waiting for teams" in content and "Winner A" in content
-    assert "data-submit-url" not in content
-
-
 def facet_entry_row_fragment_is_read_only_on_an_archived_tournament(
     scorer_client, tournament, match
 ):
@@ -165,10 +150,6 @@ def facet_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
     assert body["unlocked"] == []
 
 
-def facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, match):
-    assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
-
-
 def facet_propagation_names_the_matches_it_made_playable(scorer, semis_and_final):
     sf1, sf2, final = semis_and_final
     for sf in (sf1, sf2):
@@ -194,18 +175,6 @@ def facet_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, 
     assert propagate_result(sf1, actor=scorer) == (False, [])
 
 
-def facet_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
-    sf1, sf2, final = semis_and_final
-    assert "Waiting for teams" in _row(scorer_client, final).content.decode()
-    _post(scorer_client, sf1, _score(sf1, 2, 0))
-    _post(scorer_client, sf2, _score(sf2, 1, 0))
-
-    content = _row(scorer_client, final).content.decode()
-
-    assert f'data-submit-url="{_json_url(final)}"' in content
-    assert "To score" in content
-
-
 def facet_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):
     stamp = "2026-11-03T14:05:09+01:00"
     assert _post(scorer_client, match, _score(match, device_submitted_at=stamp)).status_code == 200
@@ -229,10 +198,6 @@ def test_scenarios(request):
         )
     with facet(request) as get:  # entry_row_fragment_for_a_scored_match
         facet_entry_row_fragment_for_a_scored_match(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_for_a_match_waiting_for_teams
-        facet_entry_row_fragment_for_a_match_waiting_for_teams(
             scorer_client=get("scorer_client"), match=get("match")
         )
     with facet(request) as get:  # entry_row_fragment_is_read_only_on_an_archived_tournament
@@ -266,10 +231,6 @@ def test_scenarios(request):
             semis_and_final=get("semis_and_final"),
             monkeypatch=p.monkeypatch,
         )
-    with facet(request) as get:  # json_unlocked_is_empty_for_a_match_that_feeds_nothing
-        facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
     with facet(request) as get:  # propagation_names_the_matches_it_made_playable
         facet_propagation_names_the_matches_it_made_playable(
             scorer=get("scorer"), semis_and_final=get("semis_and_final")
@@ -282,10 +243,6 @@ def test_scenarios(request):
             scorer=get("scorer"),
             semis_and_final=get("semis_and_final"),
             monkeypatch=p.monkeypatch,
-        )
-    with facet(request) as get:  # unlocked_final_row_becomes_enterable_in_the_fragment
-        facet_unlocked_final_row_becomes_enterable_in_the_fragment(
-            scorer_client=get("scorer_client"), semis_and_final=get("semis_and_final")
         )
     with facet(request) as get:  # json_stores_the_device_time_and_ignores_a_bad_one
         facet_json_stores_the_device_time_and_ignores_a_bad_one(

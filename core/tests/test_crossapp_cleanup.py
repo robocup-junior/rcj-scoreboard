@@ -2,40 +2,12 @@
 setup note, the "Remind reviewers" scope and non-ASCII digits in ids."""
 
 import pytest
-from django.test import RequestFactory
-from django.urls import resolve, reverse
 
 from core.mail.compose_views import _limit_reviews
 from core.models import League
-from core.setup.leagues import setup_summary
-from core.tests.factories import LeagueFactory, TournamentFactory
-from core.web.saved_filters import leagues_cleaner
-from core.web.shell import nav
-from documents.tests.factories import DocumentFactory, ReviewerFactory
+from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def test_the_onstage_reviewer_nav_the_setup_note_and_the_league_id_cleaner():
-    tournament = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=tournament, league_type=League.Type.ONSTAGE)
-    # An OnStage-only reviewer gets "My reviews" in the nav.
-    user = ReviewerFactory(league=league).user
-    path = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    request = RequestFactory().get(path)
-    request.user = user
-    request.resolver_match = resolve(path)
-    assert nav(request)["nav_my_reviews_url"] == reverse(
-        "documents:my_reviews", kwargs={"slug": tournament.slug}
-    )
-    # The league setup note counts documents.
-    DocumentFactory(league=league, name="A")
-    DocumentFactory(league=league, name="B")
-    assert any("2 documents" in part for part in setup_summary(league))
-    # A non-ASCII digit is not a league id.
-    clean = leagues_cleaner(tournament)
-    assert clean("²") is None
-    assert clean(f"²,{league.pk}") == [league]
 
 
 class _View:

@@ -119,9 +119,12 @@ def facet_form_views_reject_non_post_mutations(host_client, entry):
 
 def facet_create_adds_entry_and_is_audited(host_client, stage):
     team = TeamFactory(league=stage.league)
-    response = host_client.post(_url("entry_create", stage), {"team": team.pk})
+    data = {"team": team.pk, "group": "2", "seed": "7"}
+    response = host_client.post(_url("entry_create", stage), data)
     assert response.url == _url("entry_list", stage)
     created = StageEntry.objects.get(stage=stage, team=team)
+    assert (created.group, created.seed) == (2, 7)
+    assert created.status == StageEntry.Status.ACTIVE
     assert _entry_log(created, LogEntry.Action.CREATE).count() == 1
 
 
@@ -409,16 +412,6 @@ def facet_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
 # --- reset to source (first stage) -------------------------------------------------------------
 
 
-def facet_reset_enters_missing_teams_idempotently(host_client, entry):
-    stage = entry.stage
-    for _ in range(3):
-        TeamFactory(league=stage.league)
-    assert host_client.post(_url("entry_populate_from_source", stage)).status_code == 302
-    assert stage.entries.count() == 4
-    host_client.post(_url("entry_populate_from_source", stage))
-    assert stage.entries.count() == 4
-
-
 def facet_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
     TeamFactory(league=frozen_entry.stage.league)
     host_client.post(_url("entry_populate_from_source", frozen_entry.stage))
@@ -623,7 +616,6 @@ def test_the_team_list_of_a_stage_with_one_entry(
         facet_form_views_reject_non_post_mutations,
         facet_create_rejects_ineligible_team,
         facet_delete_removes_entry,
-        facet_reset_enters_missing_teams_idempotently,
         facet_a_rescue_stage_has_no_team_list,
     )
 

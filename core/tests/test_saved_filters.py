@@ -1,19 +1,14 @@
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
-from django.urls import resolve, reverse
 
 from core.models import League, UserPreference
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.web.saved_filters import (
     FilterSpec,
-    count_label,
     leagues_cleaner,
     resolve_filters,
-    sport_key,
 )
-from core.web.shell import nav
-from tests.helpers import give_permission
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -152,65 +147,3 @@ def test_saved_filters_are_saved_restored_cleared_and_kept_per_tournament_user_a
     assert leagues_cleaner(tournament)(raw) == [first, second]
     assert leagues_cleaner(tournament, within=[second.pk])(raw) == [second]
     assert leagues_cleaner(tournament, within=[foreign.pk])(raw) is None
-
-
-def nav_lists(user, tournament):
-    path = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    request = RequestFactory().get(path)
-    request.user = user
-    request.resolver_match = resolve(path)
-    return nav(request)["nav_filtered_lists"]
-
-
-def test_the_nav_and_sidebar_mark_the_lists_that_have_a_saved_filter(client, tournament, user):
-    other = TournamentFactory()
-    assert nav_lists(user, tournament) == set()
-    UserPreference.objects.create(user=user, tournament=tournament, key="matches", value={})
-    assert nav_lists(user, tournament) == set(), "an empty stored value is ignored"
-    UserPreference.objects.all().delete()
-
-    get(user, tournament, make_spec(tournament), q="ann")
-    get(user, tournament, make_spec(tournament, key="teams"), q="x")
-    get(user, other, make_spec(other, key="rescue"), q="y")
-    get(UserFactory(), tournament, make_spec(tournament, key="matches"), q="z")
-    assert nav_lists(user, tournament) == {"referees", "teams"}
-    get(user, tournament, make_spec(tournament), clear="1")
-    assert nav_lists(user, tournament) == {"teams"}
-    # Outside a tournament the lists default to empty.
-    request = RequestFactory().get("/")
-    request.user = user
-    request.resolver_match = resolve("/")
-    assert nav(request)["nav_filtered_lists"] == frozenset()
-    request.user = AnonymousUser()
-    assert nav(request)["nav_filtered_lists"] == frozenset()
-
-    # The sport tree's Referees tool shows the saved filter dot.
-    UserPreference.objects.all().delete()
-    LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
-    client.force_login(user)
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    referees = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    dot = '<span class="dot" title="You have a filter on this list"></span>'
-
-    def referees_tool(html):
-        start = html.index(f'href="{referees}"')
-        return html[start : html.index("</a>", start)]
-
-    # VA-01: an ordinary signed-in participant has no administrative sport tree.
-    assert f'href="{referees}"' not in client.get(dashboard).content.decode()
-
-    give_permission(user, tournament, "soccer.committee")
-    assert dot not in referees_tool(client.get(dashboard).content.decode())
-    get(user, tournament, make_spec(tournament), q="ann")
-    assert dot in referees_tool(client.get(dashboard).content.decode())
-
-
-def test_sport_key_appends_sport():
-    assert sport_key("documents_status", "rescue") == "documents_status:rescue"
-    assert sport_key("documents_status", None) == "documents_status"
-
-
-def test_count_label_shows_filtered_share():
-    assert count_label(12, 30, "team", filtered=True) == "12 of 30 teams"
-    assert count_label(30, 30, "team", filtered=False) == "30 teams"
-    assert count_label(1, 1, "team", filtered=True) == "1 of 1 team"

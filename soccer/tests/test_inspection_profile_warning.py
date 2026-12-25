@@ -7,13 +7,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
-from inspection.models import Inspection, LeagueInspection
-from inspection.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionFactory,
-    RobotFactory,
-)
-from soccer.inspection_gate import KIND
+from inspection.models import LeagueInspection
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory
 
@@ -80,24 +74,6 @@ def _no_warning_without_matches(host_client, league, stage):
     assert LeagueInspection.objects.get(league=league).mode == "every_game"
 
 
-def _matches_already_inspected_or_not_today_are_not_counted(host_client, league, stage):
-    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    inspected, _other = _matches(stage, 2)
-    for team in (inspected.home_team, inspected.away_team):
-        robot = RobotFactory(team=team, number=1)
-        InspectionFactory(robot=robot, occasion=KIND.key(inspected))
-    assert Inspection.objects.filter(occasion=KIND.key(inspected)).count() == 2
-    MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=league),
-        away_team=TeamFactory(league=league),
-        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(days=3),
-    )
-    assert "1 match today needs a pre-game inspection." in _texts(
-        _add(host_client, league, "before_each")
-    )
-
-
 def test_inspection_profile_warning(host_client, league, stage, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking."""
@@ -107,7 +83,6 @@ def test_inspection_profile_warning(host_client, league, stage, host):
             _one_match_reads_singular,
             _other_moments_do_not_warn,
             _no_warning_without_matches,
-            _matches_already_inspected_or_not_today_are_not_counted,
         ],
         host_client=host_client,
         host=host,

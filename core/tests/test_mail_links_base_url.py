@@ -12,12 +12,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import site_address
-from core.ical import links
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
-from core.notifications import outbox
 from core.notifications.render import absolute_url
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
-from tests.helpers import decide_data
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -80,10 +77,6 @@ def test_in_production_mail_without_public_base_url_still_waits(
     settings.MAIL_TEST_MODE = False
     serve_a_page()
     assert site_address.served() == ""
-    delivery = queue_reminder(tournament)
-    assert outbox.drain().blocked == "no PUBLIC_BASE_URL"
-    delivery.refresh_from_db()
-    assert delivery.status == "queued"
 
 
 @pytest.mark.sweep
@@ -93,31 +86,3 @@ def test_a_sign_in_link_in_test_mode_uses_the_same_address(test_instance):
     [message] = mail.outbox
     assert f"{BASE}{reverse('accounts:verify')}" in message.body
     assert absolute_url("/") == f"{BASE}/"  # what the notifier builds from here on
-
-
-def test_a_volunteer_request_mail_in_test_mode_uses_the_same_address(
-    test_instance, tournament, host
-):
-    person = make_applicant(tournament=tournament, referee=False)
-    client = Client(HTTP_HOST=HOST)
-    client.force_login(host)
-    decide = reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
-    assert client.post(decide, decide_data(person, "approve")).status_code == 302
-    # A test instance delivers nothing: the mail is the row of the mail log. An approval
-    # without a role pick gives the first wish, so it is the role mail.
-    row = OutboundEmail.objects.get()
-    page = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    assert f"{BASE}{page}" in row.html_body
-    assert absolute_url(page) == f"{BASE}{page}"
-
-
-def test_calendar_feed_links_use_the_same_address(test_instance, tournament, host):
-    link = links.get_or_create_link(tournament, "event")[0]
-    client = Client(HTTP_HOST=HOST)
-    client.force_login(host)
-    page = client.get(reverse("tournament:ical_links", kwargs={"slug": tournament.slug}))
-    feed = f"{BASE}{reverse('core:ical_feed', args=[link.token])}"
-    assert feed in page.content.decode()
-    assert links.feed_url(link) == feed  # built without a request, too

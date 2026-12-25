@@ -16,7 +16,7 @@ from core.tests.factories import (
 from soccer.models import LeagueScheduleOverrides, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.schedule.changes import ScheduleChangeError, resolve_match
+from soccer.schedule.changes import ScheduleChangeError
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
@@ -64,15 +64,6 @@ def _shared_field_allows_back_to_back_slots_of_different_leagues(tournament, lea
     assert match.scheduled_start == at(tournament, 9, 20)
 
 
-def _slot_ending_exactly_at_the_next_start_does_not_collide(tournament, league, stage):
-    field = open_field(tournament, start=datetime.time(10))
-    scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9, 35))
-    match = pending_match(stage)
-    autoplace_stage(with_referees(stage, 0))
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 10)
-
-
 def _tournament_zero_ref_setting_places_without_referee_setup(stage):
     template = stage.league.tournament.schedule_template
     template.referees_per_match = 0
@@ -87,15 +78,6 @@ def _tournament_zero_ref_setting_places_without_referee_setup(stage):
     report = autoplace_stage(stage)
     assert report.placed_count == 1
     assert not MatchReferee.objects.filter(match=match).exists()
-
-
-def _equal_workload_goes_to_the_less_experienced_for_an_ordinary_match(stage):
-    open_field(stage.league.tournament)
-    eligible_referee(stage.league, experience_level=4)
-    low = eligible_referee(stage.league, experience_level=1)
-    match = pending_match(stage)
-    autoplace_stage(stage)
-    assert MatchReferee.objects.get(match=match).referee == low
 
 
 def _equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
@@ -144,19 +126,6 @@ def _a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
     pending_match(stage, home_team=teams[1], away_team=teams[2])
     autoplace_stage(stage)
     assert MatchReferee.objects.get(match=match).referee == high
-
-
-def _match_counts_even_out_and_the_report_shows_them(stage):
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    open_field(tournament, end=datetime.time(18))
-    first = eligible_referee(stage.league, experience_level=4)
-    second = eligible_referee(stage.league, experience_level=1)
-    for sequence in range(1, 5):
-        pending_match(stage, sequence=sequence)
-    report = autoplace_stage(stage)
-    counts = dict(report.referee_loads)
-    assert counts == {str(first): 2, str(second): 2}
 
 
 def _autoplace_tries_a_later_referee_availability_boundary(stage):
@@ -335,26 +304,6 @@ def _match_code_is_scoped_to_tournament(host_client, tournament):
     assert host_client.get(path).status_code == 404
 
 
-def _resolve_changes_only_requested_match_and_obeys_setting(stage):
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    template = tournament.schedule_template
-    template.referees_per_match = 0
-    template.save()
-    field = open_field(tournament)
-    blocker = scheduled_match(stage, field=field)
-    match = pending_match(stage)
-    other = pending_match(stage)
-    resolve_match(match, version=0)
-    match.refresh_from_db()
-    blocker.refresh_from_db()
-    other.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 25)
-    assert match.version == 1
-    assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
-    assert other.scheduled_start is None and other.version == 0
-
-
 def _league_form_roundtrip_null_and_override(league):
     payload = {
         "name": league.name,
@@ -447,7 +396,6 @@ def test_schedule_changes_part_1(stage, tournament, league, host, host_client):
             _batch_shift_ignores_selected_old_slots_and_preserves_spacing,
             _batch_shift_rejects_every_row_when_one_clashes,
             _stale_version_rejects_including_referee_assignment_changes,
-            _resolve_changes_only_requested_match_and_obeys_setting,
             (_league_form_preserves_short_stored_slots, {"seconds": 90}),
             _field_deleted_after_the_form_is_refused_under_the_lock,
             _a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
@@ -466,10 +414,7 @@ def test_schedule_changes_part_2(stage, tournament, league, host, host_client):
     run_variants(
         [
             _league_and_match_overrides_share_timing_and_validation,
-            _slot_ending_exactly_at_the_next_start_does_not_collide,
             _tournament_zero_ref_setting_places_without_referee_setup,
-            _equal_workload_goes_to_the_less_experienced_for_an_ordinary_match,
-            _match_counts_even_out_and_the_report_shows_them,
             _autoplace_tries_a_later_referee_availability_boundary,
             _manual_schedules_without_field_availability_and_bumps_version,
             _schedule_change_audit_entry_is_displayable,

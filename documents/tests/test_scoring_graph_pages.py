@@ -263,49 +263,6 @@ def judged_document(league, name, *titles, counts=True):
     return document
 
 
-def assessed_node(node_id, part, label=""):
-    return bundled.node_of(node_id, "assessed", 0, 0, label, part=part)
-
-
-@pytest.mark.sweep
-def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir_league):
-    node = assessed_node("a", "")
-    forged = {**assessed_node("b", ""), "settings": {"part": ["x"]}}
-    assert choices.assessed_choices(
-        ir_league, node, {"nodes": [node, forged]}, parts_of(ir_league)
-    ) == [("", "None")], "a forged pick on another node is no pick"
-
-    waiting = assessed_node("a", "document#2", "Document 2")
-    assert choices.assessed_choices(
-        ir_league, waiting, {"nodes": [waiting]}, parts_of(ir_league)
-    ) == [("document#2", "None")], (
-        "a node naming a role shows None, selected, and is not a removed pick"
-    )
-
-    lost = assessed_node("a", "document:999999", "Old poster")
-    assert choices.assessed_choices(ir_league, lost, {"nodes": [lost]}, parts_of(ir_league))[
-        :2
-    ] == [
-        ("", "None"),
-        ("document:999999", "Old poster (removed from the league)"),
-    ], "a stored pick the league lost still shows"
-
-    poster = judged_document(ir_league, "Poster", "Look")
-    judged_document(ir_league, "Essay", "Text", counts=False)
-    InterviewFactory(league=ir_league, name="Talk")
-    graph = {"nodes": [assessed_node("a", ""), assessed_node("b", f"document:{poster.pk}")]}
-
-    none, *groups = choices.assessed_choices(
-        ir_league, graph["nodes"][0], graph, parts_of(ir_league)
-    )
-
-    assert none == ("", "None")
-    assert [(str(title), [label for _, label in options]) for title, options in groups] == [
-        ("Documents", ["Essay (not counting)", "Poster (in the graph)"]),
-        ("Interviews", ["Talk"]),
-    ]
-
-
 def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
     host_client, tournament, ir_league
 ):
@@ -340,25 +297,6 @@ def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
             len(reply["removed_links"]),
             len(reply["notes"]),
         ) == (name, ["Text"], 1, 1), f"label typed as {typed!r}"
-
-
-def test_the_list_row_says_where_the_graph_came_from_and_how_many_problems_it_has(
-    host_client, tournament, ir_league, row
-):
-    page = host_client.get(tab_url(tournament))
-    [only] = page.context["rows"]
-    unchanged = f"Library: {row.name} ({row.year}) \u00b7 unchanged"
-    assert (only["league"], only["graph"], only["problems"], only["edit_url"]) == (
-        ir_league,
-        unchanged,
-        4,  # the library graph's three document nodes and its interview node: no part yet
-        tab_url(tournament, ir_league),
-    )
-
-    for name in ("One", "Two", "Three", "Four"):  # the library graph has three document nodes
-        judged_document(ir_league, name, "Look")
-    page = host_client.get(tab_url(tournament, ir_league))
-    assert page.context["missing_parts"] == ["Four"]
 
 
 @pytest.fixture

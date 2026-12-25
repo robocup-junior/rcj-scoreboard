@@ -13,7 +13,6 @@ from rescue.elements.icons_upload import (
     IconError,
     from_upload,
     sanitize_svg,
-    validate_icon,
 )
 from rescue.elements.schema import ElementTypeError, validate_type
 
@@ -45,12 +44,7 @@ def test_a_plain_drawing_is_rebuilt_canonically_and_sanitises_to_itself():
     )
     assert sanitize_svg(clean) == clean
     assert all(sanitize_svg(v) == v for v in icons.ICONS.values())
-
-
-@pytest.mark.sweep
-def test_a_rect_keeps_its_size_so_the_square_icon_draws_something():
-    clean = sanitize_svg(svg('<rect x="1" y="1" width="8" height="6"/>'))
-    assert 'height="6"' in clean and 'width="8"' in clean
+    # A rect keeps its size, so the square icon draws something.
     assert 'width="16"' in icons.ICONS["square"] and 'height="16"' in icons.ICONS["square"]
 
 
@@ -139,7 +133,3 @@ def test_the_schema_checks_an_embedded_icon_again_so_a_file_cannot_smuggle_scrip
     ):
         with pytest.raises(ElementTypeError):
             validate_type({**base, "icon": bad})
-
-
-def test_a_text_icon_passes_through_unchanged():
-    assert validate_icon({"kind": "text", "value": "Ω"}) == {"kind": "text", "value": "Ω"}

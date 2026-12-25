@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 
 from core.forms.roles import VolunteerRoleCreateForm, VolunteerRoleForm
-from core.models import League, Person, Role, RoleAssignment, TournamentMembership
+from core.models import League, Person, Role, TournamentMembership
 from core.people.default_roles import default_roles_for, ensure_builtin_roles
 from core.people.role_edit import may_edit_role
 from core.people.role_tokens import assign_roles
@@ -30,7 +30,6 @@ from core.tests.factories import (
     UserFactory,
 )
 from documents.models import Reviewer, sync_reviewer_rows
-from soccer.models import Referee
 from tests.facets import facet, run_facets
 from tests.helpers import give_permission, unchanged_post
 
@@ -63,12 +62,6 @@ def _referee_role(tournament):
 
 
 # -- the gate -----------------------------------------------------------------------
-
-
-def facet_committee_cannot_assign_committee_role(tournament, soccer_chair):
-    committee = permission_role(tournament, "soccer.committee")
-
-    assert committee not in assignable_roles(soccer_chair, tournament)
 
 
 def facet_committee_cannot_assign_role_of_other_sport(tournament, soccer_chair):
@@ -116,20 +109,13 @@ def facet_giving_the_referee_role_makes_a_referee_without_capabilities(tournamen
     assert person.referee.active
     assert list(person.referee.league_eligibilities.values_list("league", flat=True)) == [league.pk]
     assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
-
-
-def facet_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back(
-    tournament, host, person
-):
-    referee = referee_role(tournament)
-    give_role(person, referee, by=host)
-    shown = {str(referee.pk)}  # the page showed it held
-    take_role(person, referee)  # another tab takes it, and the record with it
-
-    assign_roles(person, [str(referee.pk)], by=host, shown=shown)
-
-    assert not RoleAssignment.objects.filter(person=person, role=referee).exists()
-    assert not Referee.objects.filter(person=person).exists()
+    # Approved, and whatever the card's Active switch says: a referee edits only their matches.
+    person.status = Person.Status.APPROVED
+    person.save()
+    for active in (True, False):
+        person.referee.active = active
+        person.referee.save()
+        assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
 
 
 def facet_committee_assigns_own_sport_and_general_roles_without_permission(
@@ -145,6 +131,7 @@ def facet_committee_assigns_own_sport_and_general_roles_without_permission(
     assert {role.permission for role in roles if role.permission} == {
         key for key, preset in ROLES.items() if preset.sport == "soccer" and not preset.committee
     }
+    assert "soccer.committee" not in {role.permission for role in roles}
 
 
 def facet_organizer_can_assign_every_role(tournament, host, person):
@@ -219,16 +206,6 @@ def facet_link_people_links_all_tournaments_once(tournament):
     stranger.refresh_from_db()
     assert stranger.user is None
     assert link_people(user) == []
-
-
-def facet_link_people_skips_a_tournament_where_the_account_has_a_person(tournament):
-    user = UserFactory(email="ada@example.org")
-    PersonFactory(tournament=tournament, user=user, email="")
-    unlinked = PersonFactory(tournament=tournament, email="ada@example.org")
-
-    assert link_people(user) == []
-    unlinked.refresh_from_db()
-    assert unlinked.user is None
 
 
 def facet_reviewer_assigned_before_first_sign_in_gets_reviewer_rows_on_link(tournament, host):
@@ -384,6 +361,12 @@ def facet_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournam
     assert client.get(delete).status_code == 404
     assert client.post(delete).status_code == 404
     assert Role.objects.filter(pk=referee.pk).exists()
+    # A role with a permission is as locked.
+    judge = permission_role(tournament, "rescue.judge")
+    kwargs = {"slug": tournament.slug, "pk": judge.pk}
+    edit = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
+    assert {f.name for f in edit.visible_fields()} == {f.name for f in form.visible_fields()}
+    assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 
 def facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
@@ -404,25 +387,6 @@ def facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
         {"name": "Soccer: Referee", "position": 0},
     )
     assert taken.status_code == 400 and "name" in taken.context["form"].errors
-
-
-def facet_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(
-    client, tournament, host
-):
-    judge = permission_role(tournament, "rescue.judge")
-    client.force_login(host)
-    kwargs = {"slug": tournament.slug, "pk": judge.pk}
-
-    edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
-    assert edit.status_code == 200
-    assert {field.name for field in edit.context["form"].visible_fields()} == {
-        "name",
-        "position",
-        "description",
-        "acceptance_subject",
-        "acceptance_body",
-    }
-    assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 
 def facet_a_sport_page_shows_only_that_sports_and_general_roles(client, tournament):
@@ -447,12 +411,10 @@ def test_who_gives_and_takes_which_role_and_how_the_role_pages_name_them(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_committee_cannot_assign_committee_role,
         facet_committee_cannot_assign_role_of_other_sport,
         facet_committee_can_assign_the_referee_role_in_own_sport,
         facet_the_referee_role_is_a_plain_role_without_permission,
         facet_giving_the_referee_role_makes_a_referee_without_capabilities,
-        facet_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back,
         facet_committee_assigns_own_sport_and_general_roles_without_permission,
         facet_organizer_can_assign_every_role,
         facet_nobody_else_assigns_anything,
@@ -460,7 +422,6 @@ def test_who_gives_and_takes_which_role_and_how_the_role_pages_name_them(
         facet_taking_the_last_permission_keeps_the_approved_person,
         facet_committee_edits_only_its_sports_roles,
         facet_link_people_links_all_tournaments_once,
-        facet_link_people_skips_a_tournament_where_the_account_has_a_person,
         facet_reviewer_assigned_before_first_sign_in_gets_reviewer_rows_on_link,
         facet_approving_gives_reviewer_rows_and_declining_takes_them,
         facet_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow,
@@ -472,6 +433,5 @@ def test_who_gives_and_takes_which_role_and_how_the_role_pages_name_them(
         facet_a_role_may_not_take_a_renamed_built_in_roles_name,
         facet_the_referee_role_is_renamed_but_never_moved_or_deleted,
         facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it,
-        facet_permission_roles_are_renamed_but_never_deleted_on_the_role_pages,
         facet_a_sport_page_shows_only_that_sports_and_general_roles,
     )

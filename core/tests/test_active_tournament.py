@@ -236,19 +236,10 @@ def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client
     second = _live()
     assert client.get(HOME)["Location"] == _dashboard(second)
     assert get_home(client).status_code == 200
-
-
-@pytest.mark.sweep
-def test_the_one_own_tournament_is_where_sign_in_and_root_land_unless_next_says_otherwise(client):
-    own = TournamentFactory()  # starts in 30 days
-    host = _member(own)
-    _live()  # an unrelated one running now doesn't change it
-    assert _sign_in(client, host) == _dashboard(own)
-    assert get_home(client).status_code == 200
+    # Someone's one own tournament, also before it starts, wins over the running one.
+    own = TournamentFactory()
+    assert _sign_in(client, _member(own)) == _dashboard(own)
     assert client.get(HOME)["Location"] == _dashboard(own)
-    client.logout()
-    other = _member(own)  # signing in again needs another account
-    assert _sign_in(client, other, next="/accounts/settings/") == "/accounts/settings/"
 
 
 def _cut(html):

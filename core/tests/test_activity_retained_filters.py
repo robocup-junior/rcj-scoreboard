@@ -31,16 +31,6 @@ class Inputs(HTMLParser):
             self.inputs.append(dict(attrs))
 
 
-def test_calendar_source_can_render_and_restore_saved_filter(host_client, tournament):
-    host_client.raise_request_exception = False
-    response = host_client.get(url(tournament), {"source": "ical"})
-    assert response.status_code == 200
-    assert response.context["filter"].source == "ical"
-    response = host_client.get(url(tournament))  # restored
-    assert response.status_code == 200
-    assert response.context["filter"].source == "ical"
-
-
 def make_object(kind, tournament, label):
     if kind == "league":
         return LeagueFactory(tournament=tournament, name=label)
@@ -56,12 +46,6 @@ def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client
     """Two kinds (a live-object filter and a person filter) in the default run: each kind costs
     three page loads and an export; the other two share the code and run in the sweep."""
     for kind in ("team", "referee"):
-        _deleted_object_selection_survives(host_client, tournament, kind)
-
-
-@pytest.mark.sweep
-def test_deleted_object_selection_survives_for_the_other_kinds(host_client, tournament):
-    for kind in ("league", "field"):
         _deleted_object_selection_survives(host_client, tournament, kind)
 
 
@@ -119,3 +103,8 @@ def test_mixed_live_deleted_and_foreign_selection_keeps_only_local_history(tourn
     ]
     resubmitted = host_client.get(url(tournament), {"team": checked})
     assert resubmitted.context["filter"].teams == response.context["filter"].teams
+    # Several leagues can be picked as well.
+    leagues = [live.league_id, deleted.league_id, foreign.league_id, 9223372036854775807]
+    response = host_client.get(url(tournament), {"league": leagues})
+    assert set(response.context["filter"].leagues) == {live.league_id, deleted.league_id}
+    assert "league=" in response.context["query"]

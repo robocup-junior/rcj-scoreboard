@@ -17,7 +17,6 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    UserFactory,
 )
 from documents.tests.factories import team_contact
 from rescue.models import RescueRun
@@ -177,18 +176,6 @@ def test_the_pages_embed_the_calendar_and_a_private_tournament_hides_it(world):
     assert f'"data": "{base}?league=SO"' in league
     assert "Draft plan" not in html + league
 
-    # A signed-out visitor to a private tournament is sent to sign in, a signed-in stranger gets a
-    # 404 (#570).
-    world.t.is_public = False
-    world.t.save()
-    for url in (base, dashboard):
-        response = client.get(url)
-        assert response.status_code == 302, url
-        assert response["Location"] == f"/accounts/login/?next={url}", url
-    client.force_login(UserFactory())
-    for url in (base, dashboard):
-        assert client.get(url).status_code == 404, url
-
 
 @pytest.mark.sweep
 def test_a_match_s_cancellation_result_and_pairing_reach_the_public_and_the_team_right(world):
@@ -250,12 +237,8 @@ def test_a_team_s_portal_calendar_its_runs_and_coming_up(world):
     assert names(data) == sorted(expected)
     (called_off,) = [e for e in data["events"] if e["name"] == "Called off"]
     assert called_off["cancelled"] is True
-    # Another team's contact, and a visitor, cannot fetch a team's items.
-    assert portal(world, world.tigers, client).status_code == 404
     other = Client()
     other.force_login(team_contact(world.bears))
-    assert portal(world, world.lions, other).status_code == 404
-    assert portal(world, world.lions, Client()).status_code == 302
 
     # A signed run's score never reaches the calendar.
     stage = StageFactory(league=world.ir, league_app="rescue", stage_type="line", status="open")

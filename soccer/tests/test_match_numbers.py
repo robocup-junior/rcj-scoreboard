@@ -69,6 +69,7 @@ def facet_find_match_takes_a_number_a_hash_number_or_a_code(stage):
     assert find_match(tournament, match.code.lower()) == match
     assert find_match(tournament, "999") is None
     assert find_match(TournamentFactory(), match.number) is None
+    assert find_match(TournamentFactory(), match.code) is None
     # A code that fits two matches when case is ignored finds neither.
     upper, lower = MatchFactory(stage=stage, code="ABC"), MatchFactory(stage=stage, code="abc")
     assert [find_match(tournament, code) for code in ("ABC", "abc", "Abc")] == [upper, lower, None]
@@ -95,16 +96,14 @@ def facet_the_jump_box_takes_a_number_and_says_so_in_place(stage, host_client):
     ok = host_client.get(url, {"code": str(match.number)})
     assert ok.status_code == 302
     assert ok["Location"] == _url("match_edit", match)
+    # Numbers are unique in the tournament: no league is needed to read one.
+    other_league = StageFactory(league__tournament=stage.league.tournament, league__abbrev="OTHER")
+    other = MatchFactory(stage=other_league)
+    assert other.number != match.number
+    hit = host_client.get(url, {"code": f"#{other.number}"})
+    assert hit["Location"] == _url("match_edit", other)
     miss = host_client.get(url, {"code": "9999"}, follow=True)
     assert "There is no match 9999" in miss.content.decode()
-
-
-def facet_the_entry_row_popup_takes_a_number_or_a_code(stage, host_client):
-    match = MatchFactory(stage=stage)
-    slug = stage.league.tournament.slug
-    for ref in (str(match.number), match.code):
-        url = reverse("soccer:match_entry_row", kwargs={"slug": slug, "ref": ref})
-        assert host_client.get(url).status_code == 200
 
 
 def facet_the_entry_row_popup_rejects_a_bye_code(stage, host_client):
@@ -127,6 +126,8 @@ def facet_the_legacy_entry_row_url_redirects_to_the_supported_popup(stage, host_
     assert response.redirect_chain == [(expected + "?from=legacy", 308)]
     assert response.status_code == 200
     assert match.code in response.content.decode()
+    by_code = reverse("soccer:match_entry_row", kwargs={"slug": slug, "ref": match.code})
+    assert host_client.get(by_code).status_code == 200
 
 
 def facet_the_display_is_number_first_with_the_global_identifier(stage):
@@ -197,10 +198,6 @@ def test_scenarios(request, stage):
         )
     with facet(request, stage) as get:  # the_jump_box_takes_a_number_and_says_so_in_place
         facet_the_jump_box_takes_a_number_and_says_so_in_place(
-            stage=stage, host_client=get("host_client")
-        )
-    with facet(request, stage) as get:  # the_entry_row_popup_takes_a_number_or_a_code
-        facet_the_entry_row_popup_takes_a_number_or_a_code(
             stage=stage, host_client=get("host_client")
         )
     with facet(request, stage) as get:  # the_entry_row_popup_rejects_a_bye_code

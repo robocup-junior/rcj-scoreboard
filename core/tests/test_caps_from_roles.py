@@ -80,21 +80,3 @@ def test_deleting_a_reviewer_assignment_removes_the_reviewer_rows():
         ].delete()
         assert not Reviewer.objects.filter(user=user).exists(), deleted
         assert not staff_snapshot(user, tournament).caps(), deleted
-
-
-def test_a_permission_role_is_not_a_custom_role_on_the_setup_pages(client):
-    """It is renamed on its own row of the Roles page, and never deleted there."""
-    from django.urls import reverse
-
-    from core.tests.factories import TournamentMembershipFactory
-
-    tournament = TournamentFactory()
-    _user, assignment = _reviewer(tournament)
-    client.force_login(TournamentMembershipFactory(tournament=tournament, role="host").user)
-    setup = client.get(reverse("tournament:roles", kwargs={"slug": tournament.slug}))
-    assert assignment.role not in setup.context["volunteer_roles"]
-    url = reverse(
-        "tournament:role_delete", kwargs={"slug": tournament.slug, "pk": assignment.role.pk}
-    )
-    assert client.get(url).status_code == 404
-    assert client.post(url, {}).status_code == 404

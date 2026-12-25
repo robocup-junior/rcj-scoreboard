@@ -7,7 +7,6 @@ import io
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
 from django.urls import reverse
 
 from core.forms.volunteer import PersonForm
@@ -271,11 +270,6 @@ def facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuse
     assert not form.is_valid()  # the Decide picker offers a Soccer committee no Rescue role
     assert "is not one of the available choices" in str(form.errors["assigned_roles"])
 
-    with pytest.raises(ValidationError, match=REFUSED_JUDGE), transaction.atomic():
-        assign_roles(volunteer, [JUDGE], by=soccer_chair)
-
-    assert not permission_assignments(tournament, key=JUDGE).exists()
-
 
 # -- the CSV import -------------------------------------------------------------------
 
@@ -353,6 +347,9 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     assert "out of date" in body
     assert "new@example.test" in body
     assert f'name="preview_id" value="{new_id}"' in body
+    # A post that names no preview is refused too.
+    confirm = _url("people_import_confirm", tournament)
+    assert host_client.post(confirm, {"confirm_staff": "on"}).status_code == 400
     assert not (
         Person.objects.filter(tournament=tournament)
         .exclude(assignments__role__permission="soccer.committee")
@@ -365,18 +362,6 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     post_confirm(host_client, tournament, {"confirm_staff": "on"})
     assert _held(tournament, "new@example.test") == {JUDGE}
     assert not Person.objects.filter(email="old@example.test").exists()
-
-
-def facet_confirm_without_a_preview_id_is_refused(host_client, tournament):
-    row = {"first_name": "A", "last_name": "B", "email": "a@example.test"}
-    host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
-    refused = host_client.post(_url("people_import_confirm", tournament))
-    assert refused.status_code == 400
-    assert not (
-        Person.objects.filter(tournament=tournament)
-        .exclude(assignments__role__permission="soccer.committee")
-        .exists()
-    )
 
 
 def test_the_volunteer_pages_give_and_take_roles_through_the_service(
@@ -398,5 +383,4 @@ def test_the_volunteer_pages_give_and_take_roles_through_the_service(
         facet_import_preview_flags_a_role_the_caller_may_not_give,
         facet_import_confirm_rechecks_the_caller,
         facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview,
-        facet_confirm_without_a_preview_id_is_refused,
     )

@@ -33,6 +33,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.services.advance import advance_state, placement_summary
+from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.services.stage_source import expected_team_ids, source_has_results, source_is_complete
 from soccer.tests.advance_wizard_helpers import (
     _advance,
@@ -44,6 +45,7 @@ from soccer.tests.advance_wizard_helpers import (
     _walk,
 )
 from soccer.tests.auto_seed_helpers import _source, _target
+from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
@@ -416,6 +418,14 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     assert 'id="advance-tie"' in html and "decided by start number" in html
     assert 'id="advance-tied"' in html and 'name="tie_ok"' in html
 
+    # The one-click Advance asks for the same decision.
+    resp = _advance(host_client, target)
+    assert resp.url == preview_url and not target.entries.exists()
+    with undone():
+        resp = _advance(host_client, target, tie_ok="1")
+        assert "/advance/report/" in resp.url
+        assert _seeded(target) == ["Team1", "Team2"]
+
     # "Next" with the pre-ticked teams and no decision: back to the page, nothing written.
     resp = _teams_step(host_client, target, "Team1", "Team2")
     assert resp.url == preview_url and not target.entries.exists()
@@ -470,7 +480,9 @@ def facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
-    html = host_client.get(url).content.decode()
+    page = host_client.get(url)
+    assert all(stage.next_step is None for stage in page.context["stages"])
+    html = page.content.decode()
     assert 'data-advance-reason="source_no_results"' in html
     assert "has no results yet" in html
     # The to-do list may name the step, marked as waiting; the stage row has no link.
@@ -480,6 +492,10 @@ def facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_
     state = advance_state(target)
     assert not state.is_eligible and state.reason == "source_no_results"
     assert "has no results yet" in state.reason_copy
+    everyone = [e.team_id for e in target.soccer_config.seed_source_stage.entries.all()]
+    for picked in ({}, {"selected_team_ids": everyone}):
+        with pytest.raises(AutoSeedError, match="no results yet"):
+            auto_seed_from_source(target, **picked)
     html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
     assert 'id="advance-no-results"' in html and 'id="advance-form"' not in html
     resp = _teams_step(host_client, target, "Team1", "Team2")

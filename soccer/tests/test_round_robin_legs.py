@@ -14,7 +14,6 @@ from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, SoccerStageConfig
 from soccer.stages import series
-from soccer.stages.forms import StageForm
 from soccer.stages.summary import fixture_summaries
 from soccer.tests.factories import make_soccer_stage
 from soccer.views.fixtures import build_plan
@@ -82,22 +81,6 @@ def facet_the_database_stores_three_legs_and_refuses_zero():
         SoccerStageConfig.objects.create(stage=StageFactory(stage_type=RR), rr_legs=0)
 
 
-@pytest.mark.django_db
-@pytest.mark.parametrize(("legs", "valid"), [(3, True), (11, False)])
-def test_the_stage_form_takes_a_number_of_legs(legs, valid):
-    data = {"name": "Groups", "stage_type": RR, "rr_legs": legs}
-    form = StageForm(data=data, instance=StageFactory())
-    assert form.is_valid() is valid
-    assert ("rr_legs" in form.errors) is not valid
-
-
-def facet_the_wizard_reads_a_typed_number_of_legs():
-    post = {"s.SR.0.name": "League", "s.SR.0.kind": series.ROUND_ROBIN, "s.SR.0.legs": "3"}
-    (row,) = series.parse_rows(post, "SR")
-    assert row.legs == 3
-    series.check([row])
-
-
 @pytest.mark.parametrize("legs", [0, 11])
 def test_the_wizard_refuses_legs_outside_the_bound(legs):
     row = series.Row(name="League", kind=series.GROUPS, groups=2, legs=legs)
@@ -129,6 +112,5 @@ def test_the_round_robin_legs(client, host, host_client, tournament):
         locals(),
         facet_a_triple_round_robin_generates_and_summarises_its_matches,
         facet_the_database_stores_three_legs_and_refuses_zero,
-        facet_the_wizard_reads_a_typed_number_of_legs,
         facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again,
     )

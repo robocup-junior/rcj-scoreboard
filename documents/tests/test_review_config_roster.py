@@ -226,11 +226,16 @@ def test_a_rejected_post_saves_nothing_and_reopens_the_tab_that_failed(client, w
 
     # A rubric the builder cannot load reopens in the raw editor: the saved seed stays and the
     # submitted text is kept, so saving again does not write ``[]``.
-    for rubric_json in ("[", '[{"client_key": "b", "title": "B", "questions": "x"}]'):
+    for rubric_json in (
+        "[",
+        "{}",
+        "[null]",
+        '[{"client_key": "b", "title": "B", "questions": "x"}]',
+    ):
         resp = client.post(url, data | {"rubric_json": rubric_json})
         assert resp.status_code == 400, rubric_json
-        assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
-        assert b"data-start-json" in resp.content
+        assert [block["client_key"] for block in resp.context["seed"]] == ["saved"], rubric_json
+        assert b"data-start-json" in resp.content, rubric_json
         assert html.unescape(_rubric_textarea(resp)) == "\n" + rubric_json
         if rubric_json == "[":
             assert any("Invalid JSON" in error for error in resp.context["rubric_errors"])
@@ -246,20 +251,3 @@ def test_a_rejected_post_saves_nothing_and_reopens_the_tab_that_failed(client, w
     assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
     assert html.unescape(_rubric_textarea(resp)) == "\n" + raw
     saved_only()
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("rubric_json", ["{}", "[null]"])
-def test_every_other_shape_the_builder_cannot_load_reopens_in_the_raw_editor(
-    client, world, rubric_json
-):
-    tournament, league = world["tournament"], world["league"]
-    config, url, data = _editor(tournament, league)
-    _saved_review_block(league, config)
-    login_host(client, tournament)
-
-    resp = client.post(url, data | {"rubric_json": rubric_json})
-
-    assert resp.status_code == 400
-    assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
-    assert html.unescape(_rubric_textarea(resp)) == "\n" + rubric_json

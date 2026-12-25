@@ -103,7 +103,9 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
     assert row.status == "ok"
     assert "1 match of withdrawn teams in round 1 is still open" in row.detail
     generate_fixtures(stage)
-    assert entry.team_id not in _teams_in(stage, 2)
+    active = stage.entries.exclude(status=StageEntry.Status.WITHDRAWN)
+    assert _teams_in(stage, 2) == set(active.values_list("team_id", flat=True))
+    assert Match.objects.filter(stage=stage, stage_round__index=2, is_bye=True).count() == 1
     open_match.refresh_from_db()
     assert open_match.status == Match.Status.SCHEDULED  # still the organizers' decision
 

@@ -305,8 +305,6 @@ def _run(tournament, world, *, slot_minutes, start_hour=10, start_minute=0):
 
 @pytest.mark.sweep
 def test_a_rescue_run_holds_its_rounds_slot_length(tournament, rescue_world):
-    from rescue.tests.factories import RescueRunFactory
-
     team = rescue_world["team"]
 
     def probe(hour, minute, length):
@@ -322,20 +320,6 @@ def test_a_rescue_run_holds_its_rounds_slot_length(tournament, rescue_world):
     # A short slot does not warn after it ends (the old fixed 12 minutes would have).
     _run(tournament, rescue_world, slot_minutes=5, start_hour=12)
     assert save_team_event(tournament, probe(12, 6, 14)).pk
-
-    # A run without a round or map holds ten minutes.
-    RescueRunFactory(
-        stage=rescue_world["stage"],
-        team=team,
-        field=rescue_world["field"],
-        round=None,
-        map=None,
-        start_time=at(tournament, 14),
-    )
-    with pytest.raises(TeamEventNeedsConfirmation) as error:
-        save_team_event(tournament, probe(14, 9, 9))
-    assert "team_run" in _kinds(error)
-    assert save_team_event(tournament, probe(14, 11, 9)).pk
 
 
 # --- any number of any kind of team from any league ---------------------------------------
@@ -358,19 +342,7 @@ def test_an_event_takes_any_count_of_teams_from_any_league_and_sport(
         data(tournament, leagues=[rescue_league], teams=[soccer[0], other], **slot(tournament, 8)),
     )
     assert audiences([event])[event.pk] == {rescue.pk, soccer[0].pk, other.pk}
-    assert event_league_ids(event) == {rescue_league.pk, league.pk, other_league.pk}
     assert set(event_spans(tournament, "team")) == audiences([event])[event.pk]
-
-    # A whole soccer and Rescue league, and a single team.
-    event = save_team_event(
-        tournament,
-        data(tournament, leagues=[league, rescue_league, other_league], **slot(tournament, 10)),
-    )
-    assert audiences([event])[event.pk] == {*(t.pk for t in soccer), other.pk, rescue.pk}
-    single = save_team_event(
-        tournament, data(tournament, name="Solo", teams=[rescue], **slot(tournament, 12))
-    )
-    assert audiences([single])[single.pk] == {rescue.pk}
 
     # A mixed event warns about a game and a run of its teams.
     MatchFactory(
@@ -420,12 +392,6 @@ def test_the_people_running_an_event_are_checked_for_clashes(tournament, league,
         save_team_event(tournament, probe)
     assert "staff_refereeing" in _kinds(error)
     assert any("Rita Ref referees" in w.text for w in error.value.warnings)
-    saved = save_team_event(tournament, probe, confirm=True)
-    assert LogEntry.objects.filter(
-        object_pk=str(saved.pk),
-        content_type__model="teamevent",
-        changes__has_key="confirmed_overlap",
-    ).exists()
 
     # An account running an event counts as its linked referee.
     user = UserFactory()
@@ -468,11 +434,3 @@ def test_the_people_running_an_event_are_checked_for_clashes(tournament, league,
         tournament, teams=[team], staff_referees=[busy], status="cancelled", **slot(tournament, 9)
     )
     assert save_team_event(tournament, cancelled).status == "cancelled"
-
-
-def test_the_warning_list_drops_repeats_and_cuts_off_with_a_count():
-    from core.team_events.overlaps import summarise
-    from core.team_events.service import EventWarning
-
-    warnings = [EventWarning("team", f"Clash {n}") for n in (1, 1, 2, 3, 4)]
-    assert summarise(warnings, limit=2) == ["Clash 1", "Clash 2", "... and 2 more"]

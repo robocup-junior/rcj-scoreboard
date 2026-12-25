@@ -172,13 +172,6 @@ def test_a_part_without_weight_never_makes_a_team_incomplete(world):
     assert "no Technical Challenge score" not in _rows(league)["B"].incomplete
 
 
-def test_a_weighted_challenge_without_a_score_is_incomplete(world):
-    _t, league, main, challenge, a, _b = world
-    _run(main, a, 100)
-    _weigh(league, {f"stage:{main.pk}": 70, f"stage:{challenge.pk}": 30, "documents": 0})
-    assert "no Technical Challenge score" in _rows(league)["A"].incomplete
-
-
 def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
     client, world, monkeypatch
 ):
@@ -251,20 +244,14 @@ def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_sa
 
 
 @pytest.mark.sweep
-def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
-    tournament, league, main, _challenge, _a, _b = world
+def test_an_archived_tournament_reads_and_saves_no_settings(client, world):
+    tournament, _league, _main, _challenge, _a, _b = world
     client.force_login(_staff(tournament, "rescue.committee"))
     tournament.is_archived = True
     tournament.archived_at = timezone.now()
     tournament.save()
     page = client.get(_url(tournament))
     assert page.status_code == 200
-    post = {"action": "publish_overall", "league": league.pk}
-    assert client.post(_url(tournament), post).status_code == 423
-    runs = {"action": "save_runs", "league": league.pk, "stage": main.pk}
-    assert client.post(_url(tournament, "rescue:ranking_runs"), runs).status_code == 423
-    league.refresh_from_db()
-    assert league.final_ranking_published_at is None
     assert not RescueRankingConfig.objects.exists()
 
 

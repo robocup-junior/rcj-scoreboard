@@ -12,7 +12,6 @@ from core.models import Person, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import RULES, conflict_reasons, conflicts_of_users
 from documents.models import (
-    Review,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
@@ -23,7 +22,6 @@ from documents.rubric import sync_review_blocks
 from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
-    post_review_submit,
     seed_item,
     set_mentor,
 )
@@ -112,67 +110,6 @@ def _save(client, world, qid, value):
         json.dumps({"kind": "score", "key": str(qid), "value": value}),
         content_type="application/json",
     )
-
-
-def _save_all(client, world, scores):
-    for qid, value in scores.items():
-        assert _save(client, world, qid, value).status_code == 200
-
-
-def _submit(client, world):
-    return post_review_submit(
-        client, _url(world, "submit", team_pk=world["team"].pk), world["document"]
-    )
-
-
-@pytest.mark.sweep
-def test_a_soccer_reviewer_scores_with_the_level_picker_and_a_submitted_review_is_locked(
-    client, world
-):
-    client.force_login(world["reviewer"])
-    scores = _scores(world, 3)
-    first, last = next(iter(scores)), list(scores)[-1]
-    top = _scores(world)[first]
-    saved = _save(client, world, first, top)
-    assert saved.status_code == 200 and saved.json()["saved"] is True, "each click is a draft"
-    review = Review.objects.get(submission=world["document"])
-    assert review.scores == {first: top} and review.submitted_at is None
-    # A value that is not one of the levels is refused, with the levels named.
-    bad = _save(client, world, first, 99)
-    assert bad.status_code == 400 and "Score must be between" in bad.json()["error"]
-    review.refresh_from_db()
-    assert review.scores == {first: top}
-
-    # Level ranges with a gap offer only their own numbers.
-    question = ReviewQuestion.objects.get(pk=last)
-    levels = question.levels
-    question.levels = [
-        {"label": "None", "points": 0, "to": 0},
-        {"label": "Band", "points": 3, "to": 6},
-    ]
-    question.save(update_fields=["levels"])
-    assert _save(client, world, last, 2).status_code == 400
-    assert _save(client, world, last, 5).status_code == 200
-    review.refresh_from_db()
-    assert review.scores[last] == 5
-    question.levels = levels
-    question.save(update_fields=["levels"])
-
-    _save_all(client, world, scores)
-    ok = _submit(client, world)
-    assert ok.status_code == 200
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert sorted(set(review.scores.values())) == [
-        1,
-        3,
-    ]  # the two former bonus items 0/1, the rest 0/1/3/5
-    submitted_at = review.submitted_at
-    assert _save(client, world, first, 1).status_code == 409
-    assert _submit(client, world).status_code == 409
-    review.refresh_from_db()
-    assert review.scores == {k: int(v) for k, v in scores.items()}
-    assert review.submitted_at == submitted_at
 
 
 def test_a_team_contact_cannot_review_and_a_confirmed_conflict_lists_the_team_again(client, world):

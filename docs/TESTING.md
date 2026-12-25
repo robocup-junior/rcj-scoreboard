@@ -29,8 +29,8 @@ deleting them: mark them `@pytest.mark.sweep` and they still run every night.
 ## Accepted trade-offs
 
 By decision, these guard tests run nightly in the `sweep` tier, not in the default run: login
-bypass, unlogged writes, unaudited models, route classification and audit migrations. A change
-that breaks one can merge before a test sees it.
+bypass, unlogged writes, unaudited models and audit migrations. A change that breaks one can merge
+before a test sees it.
 
 The audit guard (`tests/audit_guard.py`) also does not see bulk writes made while a module world
 is built.

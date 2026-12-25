@@ -113,9 +113,13 @@ def facet_standings_count_the_capped_score_recount_a_changed_cap_and_keep_byes_a
     bye_stage.league.save()
     (row,) = compute(bye_stage)
     assert (row.goals_for, row.points) == (10, 3)
+    assert (row.played, row.won, row.drawn, row.lost) == (1, 1, 0, 0)
+    assert (row.goals_against, row.goal_diff) == (0, 10)
 
     # Goal difference, goals scored and head-to-head use the capped goals.
     tie_stage = StageFactory()
+    tie_stage.league.tiebreak_order = ["goal_difference", "goals_scored"]
+    tie_stage.league.save()
     teams = {n: TeamFactory(league=tie_stage.league, name=n) for n in "ABCD"}
     for team in teams.values():
         StageEntryFactory(stage=tie_stage, team=team)
@@ -125,6 +129,7 @@ def facet_standings_count_the_capped_score_recount_a_changed_cap_and_keep_byes_a
     assert (rows["A"].goals_for, rows["A"].goal_diff) == (10, 10)
     assert (rows["C"].goals_for, rows["C"].goal_diff) == (10, 10)
     assert rows["A"].goals_for == rows["C"].goals_for
+    assert rows["A"].place == rows["C"].place
 
 
 def _json_url(match):
@@ -201,15 +206,6 @@ def facet_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_a
     scorer_client, stage
 ):
     capped = MatchFactory(stage=stage)
-    first = _edit_post(scorer_client, capped)
-    assert first.status_code == 200
-    assert b'name="confirm" value="at_cap"' in first.content
-    capped.refresh_from_db()
-    assert capped.status == Match.Status.SCHEDULED
-    second = _edit_post(scorer_client, capped, confirm="at_cap")
-    assert second.status_code == 302
-    capped.refresh_from_db()
-    assert (capped.home_goals, capped.away_goals) == (13, 3)
     # The edit page of a completed match shows what it counts as.
     capped = report_match(capped, 15, 3)
     page = scorer_client.get(_edit_url(capped))

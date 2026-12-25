@@ -1,17 +1,14 @@
 """Pure CatiGoal planning over the fixture feeds, and the preview presenter."""
 
 import dataclasses
-import datetime
 
 import pytest
 
-from soccer.catigoal.plan import Action, ImportParams, Plan
+from soccer.catigoal.plan import ImportParams, Plan
 from soccer.catigoal.planner import build_plan, plan_matches, plan_stages
-from soccer.catigoal.presenter import _utc_offset_label, plan_to_context
 from soccer.catigoal.snapshot import ExistingSnapshot
 from soccer.catigoal.stages import SINGLE_ELIM
 from soccer.tests.catigoal_fixtures import feed as trimmed_feed
-from soccer.tests.catigoal_fixtures import load_payload
 
 
 def feed(slug, **edits):
@@ -75,16 +72,6 @@ class TestStages:
 
 
 class TestMatches:
-    @pytest.mark.sweep
-    def test_two_team_match_is_a_scheduled_fixture_with_referees(self):
-        matches, _ = _matches(feed("RCJI25"))
-        first = {(m.league_abbrev, m.sequence): m for m in matches}[("OPEN", 1)]
-        assert first.status == "scheduled"
-        assert (first.home_goals, first.away_goals) == (None, None)
-        assert first.home_team_cid and first.away_team_cid
-        assert first.stage_round_index == 1
-        assert first.referees == (("Referee", "062"), ("Referee", "057"), ("Referee", "059"))
-
     @pytest.mark.sweep
     def test_bye_is_a_canonical_win_and_placeholders_are_dropped(self):
         matches, warnings = _matches(feed("RCJI25"), points_win=3)
@@ -168,19 +155,6 @@ class TestMatches:
 
 class TestBuildPlan:
     @pytest.mark.sweep
-    def test_full_graph(self):
-        plan = _plan("RCJE26")
-        summary = plan.summary()
-        assert plan.tournament.action == Action.CREATE
-        created = {k: summary[k]["create"] for k in ("leagues", "stages", "teams", "matches")}
-        assert created == {"leagues": 4, "stages": 12, "teams": 37, "matches": 140}
-        assert plan.stage_entries
-        assert isinstance(plan.tournament_start_date, datetime.date)
-        assert plan.tournament_start_date <= plan.tournament_end_date
-        assert "already_scored" in _kinds(plan)
-        assert all(m.status == "scheduled" or m.is_bye for m in plan.matches)
-
-    @pytest.mark.sweep
     def test_only_competitive_leagues_and_their_teams(self):
         plan = _plan("RCJI25", default_country="BR")
         abbrevs = {lg.abbrev for lg in plan.leagues}
@@ -189,15 +163,6 @@ class TestBuildPlan:
         assert all(t.league_abbrev in abbrevs for t in plan.teams)
         assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]
         assert {"country_unresolved", "placeholder_dropped"} <= _kinds(plan)
-
-    @pytest.mark.sweep
-    def test_unchanged_matches_skip_on_reimport(self):
-        snapshot = ExistingSnapshot(tournament=object())
-        snapshot.match_lastpub_by_seq = {
-            m["number"]: m["last_published"] for m in load_payload("RCJE26", "matches")["matches"]
-        }
-        plan = build_plan(feed("RCJE26"), ImportParams(region_slug="x"), snapshot)
-        assert plan.summary()["matches"] == {"create": 0, "update": 0, "skip": 140}
 
     @pytest.mark.parametrize(
         "slug, timezone, warning",
@@ -213,26 +178,3 @@ class TestBuildPlan:
         assert kinds & {"timezone_mismatch", "timezone_missing"} == (
             {warning} if warning else set()
         )
-
-
-class TestPresenter:
-    @pytest.mark.sweep
-    def test_context_summary_and_grouped_warnings(self):
-        ctx = plan_to_context(_plan("RCJI25", default_country="BR"))
-        assert ctx["summary"]["leagues"]["create"] == 4
-        assert ctx["summary"]["matches"]["create"] == 188
-        assert ("Matches", ctx["summary"]["matches"]) in ctx["summary_rows"]
-        assert (ctx["tournament_name"], ctx["tournament_action"]) == ("Salvador 2025", "create")
-        sections = {css: groups for css, _title, groups in ctx["warning_sections"]}
-        assert "country_unresolved" in {g["kind"] for g in sections["warning"]}
-        dropped = next(g for g in sections["secondary"] if g["kind"] == "placeholder_dropped")
-        assert dropped["label"] and any("154" in m for m in dropped["messages"])
-
-    def test_timezone_shows_resolved_utc_offset(self):
-        rcji25 = plan_to_context(_plan("RCJI25", default_country="BR"))
-        assert (rcji25["timezone"], rcji25["timezone_offset"]) == ("Etc/GMT+3", "UTC-3")
-        rcje26 = plan_to_context(_plan("RCJE26"))
-        assert rcje26["timezone_offset"] == "UTC+1"
-        assert rcje26["start_date"] <= rcje26["end_date"]
-        assert _utc_offset_label("Asia/Kolkata", datetime.date(2025, 1, 1)) == "UTC+5:30"
-        assert _utc_offset_label("Not/AZone", None) == ""

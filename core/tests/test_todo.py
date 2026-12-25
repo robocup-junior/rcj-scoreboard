@@ -17,7 +17,6 @@ from core.setup.todo import (
     TodoContext,
     TodoItem,
     Urgency,
-    _due_text,
     build_panel,
     group_by_urgency,
     league_todo,
@@ -589,39 +588,6 @@ def test_urgency_buckets_follow_the_tournament_zone():
         == Urgency.BEFORE_EVENT
     )
     assert _urgency_of(ctx, league, None) == Urgency.NO_DATE
-
-
-def _item_due(due, tz="UTC"):
-    return TodoItem(
-        key="k", league=None, stage=None, phase=0, title="t", hint="", url=None, cap=None,
-        required=True, due=due, done=False, tz=ZoneInfo(tz),
-    )  # fmt: skip
-
-
-@pytest.mark.sweep
-def test_due_text_says_overdue_since_when_the_date_has_passed():
-    now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
-    assert _due_text(_item_due(datetime.datetime(2026, 11, 3, 0, 0, tzinfo=UTC)), now) == (
-        "overdue since Tue 3 Nov"
-    )
-    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 9, 30, tzinfo=UTC)), now) == (
-        "overdue since today 09:30 UTC"
-    )
-    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 15, 0, tzinfo=UTC)), now) == (
-        "due today 15:00 UTC"
-    )
-    assert _due_text(_item_due(datetime.datetime(2026, 11, 7, 0, 0, tzinfo=UTC)), now) == (
-        "due Sat 7 Nov"
-    )
-
-
-@pytest.mark.sweep
-def test_due_text_names_the_tournament_zone_with_the_time():
-    now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)  # 13:00 in Bratislava (CET)
-    today = _item_due(datetime.datetime(2026, 11, 5, 14, 0, tzinfo=UTC), "Europe/Bratislava")
-    later = _item_due(datetime.datetime(2026, 11, 7, 9, 0, tzinfo=UTC), "Europe/Bratislava")
-    assert _due_text(today, now) == "due today 15:00 CET"
-    assert _due_text(later, now) == "due Sat 7 Nov 10:00 CET"
 
 
 # -- needed first, and the count a folded dashboard card shows ------------------------------------

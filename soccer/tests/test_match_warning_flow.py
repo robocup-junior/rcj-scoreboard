@@ -41,6 +41,8 @@ def _successive_warning_confirmation_retains_checked_codes(scorer_client, match)
     assert set(Inputs(first).confirm) == {"points_mismatch", "at_cap"}
     second = _post(scorer_client, match, **score, confirm=["points_mismatch"])
     assert second.status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
     inputs = Inputs(second)
     retained = [code for code, checked in inputs.confirm.items() if checked]
     third = _post(scorer_client, match, **score, confirm=[*retained, "at_cap"])

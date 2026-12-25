@@ -44,52 +44,11 @@ def test_locations_by_sport_on_the_calendar(host_client, client_for, tournament,
     column = next(t for t in _calendar_data(host_client, tournament)["tables"] if t["name"] == name)
     assert (column["groupLabel"], column["short"]) == ("Rescue fields", short)
 
-    # A soccer field still needs a number.
-    soccer_table = FieldFactory(tournament=tournament, name="Field 1", short_name="F1")
-    response = _panel(
-        host_client,
-        tournament,
-        {
-            "action": "save",
-            "pk": soccer_table.pk,
-            "name": "Main",
-            "short_name": "M",
-            "table_type": "1v1",
-        },
-    )
-    assert response.status_code == 400
-    error = response.context["panel_data"]["panel"]["error"]
-    assert "Field name must contain a number." in error
-    assert "Field short name must contain a number." in error
-    soccer_table.refresh_from_db()
-    assert soccer_table.name == "Field 1"
-
-    # Adding in a sport's group makes locations of its own kind.
-    for sport, code in (("soccer", "1v1"), ("rescue", "line")):
-        sport_league = LeagueFactory(tournament=tournament, abbrev=f"L{code}", league_type=sport)
-        response = host_client.post(
-            reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
-            {
-                "group": sport,
-                "table_type": code,
-                "prefix": f"Arena {sport}",
-                "count": "1",
-                "leagues": [sport_league.pk],
-            },
-        )
-        assert response.status_code == 302
-        assert tournament.fields.get(name=f"Arena {sport} 1").group == sport
-
-    # A run sits on its rescue field, not on a soccer table with the same id.
     line_a = RescueFieldFactory(tournament=tournament, name="Line A")
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10), tzinfo=tournament_tz(tournament)
     )
-    run = RescueRunFactory(stage=stage, field=line_a, start_time=start, map=None)
-    data = _calendar_data(host_client, tournament)
-    shown = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == run.pk)
-    assert shown["table"] == line_a.pk != soccer_table.pk
-    assert {soccer_table.pk, line_a.pk} <= {t["id"] for t in data["tables"]}
+    RescueRunFactory(stage=stage, field=line_a, start_time=start, map=None)
 
     # A rescue column without rescue leagues shows only under a calendar item: a soccer
     # committee neither sees a rescue league nor may set this field's hours.

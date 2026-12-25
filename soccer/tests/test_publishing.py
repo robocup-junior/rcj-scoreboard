@@ -273,10 +273,6 @@ def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, c
     assert [m.pk for m in anon.context["upcoming_matches"]] == [published.pk]
     assert anon.context["upcoming_total"] == 1
     assert list(upcoming_matches(world.t)) == [published]  # the public big-screen display
-    assert (
-        Client().get(reverse("soccer:next_matches", kwargs={"slug": world.t.slug})).status_code
-        == 200
-    )
     assert len(host_client.get(page).context["upcoming_matches"]) == 2  # staff still see it
 
     # Standings and results are public whatever the visibility.

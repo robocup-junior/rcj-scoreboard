@@ -502,6 +502,9 @@ def facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_b
         {"condition": [condition.pk]},
     )
     assert resp.status_code == 302
+    after = snapshot(first)
+    assert after["result"] == "conditional"
+    assert before["answers"] and after["answers"] == before["answers"]
     assert_same(rebuild(first.pk, at), before)  # the condition still unmet, the record open
     entry = LogEntry.objects.get(
         content_type=_ct(InspectionCondition), object_pk=str(condition.pk), action=UPDATE, pk__gt=at

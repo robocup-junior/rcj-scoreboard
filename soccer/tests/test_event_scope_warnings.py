@@ -5,18 +5,22 @@ hand edits."""
 import datetime
 
 import pytest
+from django.template.loader import render_to_string
 
-from core.models import TeamEvent
+from core.models import TeamEvent, tournament_tz
 from core.team_events.overlaps import conflict_count
 from core.team_events.service import TeamEventNeedsConfirmation
 from core.team_events.writes import save_team_event
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, make_event_block
+from soccer.importance import ImportanceContext
 from soccer.models import Match
 from soccer.schedule import problems as schedule_problems
+from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25, with_referees
+from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 from tests.helpers import scope_audience
 
 pytestmark = pytest.mark.django_db
@@ -197,25 +201,6 @@ def _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues(
     assert rescue.pk
 
 
-def _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament, world):
-    from core.team_events.service import audiences
-
-    onstage = LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
-    o1 = TeamFactory(league=onstage, name="O1")
-    soccer = TeamEvent.objects.create(
-        tournament=tournament,
-        name="Soccer briefing",
-        disciplines="soccer",
-        starts_at=at(tournament, 10),
-        ends_at=at(tournament, 10, 15),
-    )
-    assert audiences([soccer])[soccer.pk] == {world[k].pk for k in ("a1", "a2", "b1", "b2")}
-    assert (
-        world["r1"].pk not in audiences([soccer])[soccer.pk]
-        and o1.pk not in audiences([soccer])[soccer.pk]
-    )
-
-
 def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament, world):
     from core.tests.factories import make_event_block
 
@@ -234,6 +219,19 @@ def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament,
         match.code in note and "this overlaps a calendar item: Lunch" in note
         for note in report.event_overlaps
     )
+    shown = _AutoplaceReport(
+        placed=[
+            _proposed_row(p, tournament_tz(tournament), ImportanceContext())._asdict()
+            for p in report.placed
+        ],
+        event_overlaps=list(report.event_overlaps),
+    )
+    html = render_to_string("stage/autoplace_report.html", {"report": shown, "caps": []})
+    flag = render_to_string(
+        "soccer/_warning_confirm.html", {"part": "flag", "kind": registry.TEAM_EVENT_OVERLAP}
+    )
+    assert flag.strip() and flag in html
+    assert "this overlaps a calendar item: Lunch" in html
 
 
 def test_event_scope_warnings(tournament, league, stage):
@@ -252,7 +250,6 @@ def test_event_scope_warnings(tournament, league, stage):
                     _info_only_never_warns_and_does_not_count_as_a_conflict,
                     _the_problems_scan_flags_a_match_in_the_scope_amber,
                     _the_problems_scan_ignores_info_only_events,
-                    _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage,
                     _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event,
                 ],
             ),

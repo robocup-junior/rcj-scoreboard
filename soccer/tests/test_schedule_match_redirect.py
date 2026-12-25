@@ -141,6 +141,7 @@ def _schedule_automatically_places_only_this_match(host_client, stage):
     field = open_field(tournament)
     blocker = scheduled_match(stage, field=field)
     match = pending_match(stage)
+    other = pending_match(stage)
     response = resolve(host_client, match)
     assert response.status_code == 200
     assert response.json()["message"].startswith(f"Scheduled {match.code} automatically: ")
@@ -148,6 +149,9 @@ def _schedule_automatically_places_only_this_match(host_client, stage):
     blocker.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 25) and match.field == field
     assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
+    other.refresh_from_db()
+    assert match.version == 1
+    assert other.scheduled_start is None and other.version == 0
 
 
 def _a_refused_schedule_automatically_changes_nothing(host_client, stage):

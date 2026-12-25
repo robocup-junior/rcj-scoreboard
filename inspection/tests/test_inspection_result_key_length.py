@@ -12,14 +12,9 @@ pytestmark = pytest.mark.django_db
 LONG_LABEL = "The robot has no sharp or dangerous external edges"
 
 
-SWEEP = pytest.mark.sweep
-
-
 @pytest.mark.parametrize(
     ("key_kind", "answered"),
     [
-        pytest.param("short", False, marks=SWEEP),
-        pytest.param("short", True, marks=SWEEP),
         ("long", True),
         ("duplicate", False),
     ],
@@ -32,19 +27,17 @@ def test_supported_item_key_records_with_blank_or_answered_value(
         tournament=tournament, sport="soccer", name="Long item recording"
     )
     InspectionPointFactory(league=league, checklist=checklist)
-    label = "Tape" if key_kind == "short" else LONG_LABEL
     for _ in range(2 if key_kind == "duplicate" else 1):
         response = host_client.post(
             reverse(
                 "inspection:checklist_edit",
                 kwargs={"slug": tournament.slug, "pk": checklist.pk},
             ),
-            editor_data(checklist, add=[{"label": label, "kind": "bool"}]),
+            editor_data(checklist, add=[{"label": LONG_LABEL, "kind": "bool"}]),
         )
         assert response.status_code == 302
     keys = list(checklist.items.values_list("key", flat=True))
-    if key_kind != "short":
-        assert all(len(key) > 40 for key in keys)
+    assert all(len(key) > 40 for key in keys)
     if key_kind == "duplicate":
         assert keys[1] == keys[0] + "_2"
     team = TeamFactory(league=league)

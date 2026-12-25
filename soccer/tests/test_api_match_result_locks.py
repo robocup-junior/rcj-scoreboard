@@ -13,7 +13,7 @@ from django.utils import timezone
 from core.models import League
 from core.tests.factories import UserFactory
 from soccer.api import views as api_views
-from soccer.models import Match, MatchCapabilityToken
+from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from soccer.views import match_edit
@@ -148,6 +148,8 @@ class TestRevocationLocks:
         token.refresh_from_db()
         assert token.consumed_at is not None
         assert token.revoked_at is not None
+        assert ResultSubmission.objects.filter(token=token).count() == 1
+        assert submit().status_code == 401
 
     @pytest.mark.sweep
     def test_recovery_and_revocation_do_not_deadlock(

@@ -8,7 +8,6 @@ from django.urls import reverse
 from core.models import HiddenReadyDisplay, ScreenConfig, TeamEvent, tournament_tz
 from core.publish.state import set_published
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from core.tests.sidebar_helpers import sidebar_html
 from tests.helpers import get_home, pick_rows
 
 pytestmark = pytest.mark.django_db
@@ -16,18 +15,6 @@ pytestmark = pytest.mark.django_db
 
 def _url(tournament):
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-
-
-def _entries(html):
-    return {
-        name: f"<span>{label}</span>" in html
-        for name, label in (
-            ("Dashboard", "Dashboard"),
-            ("My schedule", "My schedule"),
-            ("Teams", "Teams"),
-            ("Fields", "Fields &amp; rooms"),
-        )
-    }
 
 
 def test_a_visitor_sees_the_hero_the_team_finder_and_the_public_displays(client, public_tournament):
@@ -93,20 +80,6 @@ def test_the_sidebar_and_home_below_the_committee_and_a_private_tournament_has_n
     client_for, public_tournament
 ):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    side = sidebar_html(client_for("referee"), _url(public_tournament))
-    assert _entries(side) == {
-        "Dashboard": True,
-        "My schedule": True,
-        "Teams": False,
-        "Fields": False,
-    }
-    side = sidebar_html(client_for("soccer.committee"), _url(public_tournament))
-    assert _entries(side) | {"My schedule": False} == {
-        "Dashboard": True,
-        "My schedule": False,
-        "Teams": True,
-        "Fields": True,
-    }
     assert '<aside class="sidebar"' not in get_home(client_for("referee")).content.decode()
     assert '<aside class="sidebar"' in get_home(client_for("host")).content.decode()
     ScreenConfig.objects.create(tournament=public_tournament, name="Hall")

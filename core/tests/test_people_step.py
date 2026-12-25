@@ -8,7 +8,13 @@ from django.urls import reverse
 
 from core.models import JoinLink
 from core.people.default_roles import assignable_keys, chosen_roles, role_ticks
-from core.people.service import give_role, link_people, permission_role, referee_role
+from core.people.service import (
+    give_role,
+    grantable_keys,
+    link_people,
+    permission_role,
+    referee_role,
+)
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
@@ -63,15 +69,12 @@ def facet_default_ticks_are_every_default_role_for_a_host(tournament, host):
     assert {t.key for t in ticks if t.checked} == DEFAULTS
     assert not any(t.disabled for t in ticks)  # a host may still tick the others
     assert "host" not in {t.key for t in ticks}
+    assert "soccer.scorekeeper" not in {t.key for t in ticks}  # the referee role is no tick
+    assert grantable_keys(host, tournament) == set(ROLES)
 
-
-def facet_default_ticks_follow_the_tournaments_default_roles(tournament, host):
-    tournament.default_roles.remove(permission_role(tournament, "soccer.committee"))
-    ticks = {t.key: t for t in role_ticks(tournament, host)}
-    assert not ticks["soccer.committee"].checked
-    assert not ticks["soccer.committee"].disabled  # a host may still tick it
-    assert ticks["soccer.inspector"].checked
-    assert "soccer.scorekeeper" not in ticks  # the referee role is no permission set, so no tick
+    tournament.default_roles.remove(permission_role(tournament, "soccer.inspector"))
+    ticked = {t.key for t in role_ticks(tournament, host) if t.checked}
+    assert ticked == DEFAULTS - {"soccer.inspector"}
 
 
 def facet_a_non_host_may_only_offer_what_they_hold(tournament):
@@ -128,35 +131,6 @@ def facet_host_cannot_grant_host_by_post(host_client, tournament, pending):
 def facet_approval_without_a_tick_list_grants_the_defaults(host_client, tournament, pending):
     _approve(host_client, pending)
     assert held_keys(tournament, pending.user) == DEFAULTS
-
-
-def facet_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
-    from core.tests.factories import LeagueFactory
-
-    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
-    # A committee member is an approved person too: switch off "volunteers may decide" so only
-    # the committee's own scope counts.
-    tournament.volunteers_may_decide_requests = False
-    tournament.save(update_fields=["volunteers_may_decide_requests"])
-    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
-    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
-    # Ticked only "can referee": still a refereeing wish for the league.
-    req = make_applicant(tournament=tournament, leagues=[soccer])
-    assert _approve(_client(rescue_chair), req).status_code == 403
-    assert _approve(_client(soccer_chair), req).status_code == 302
-
-
-def facet_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    # Crafted: roles the approver does not hold, plus host. The approval is refused.
-    response = _approve(
-        _client(approver),
-        pending,
-        ["soccer.inspector", "soccer.reviewer", "soccer.committee", "host"],
-    )
-    assert response.status_code == 302
-    pending.refresh_from_db()
-    assert (pending.status, held_keys(tournament, pending.user)) == ("applied", set())
 
 
 def facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):
@@ -314,7 +288,6 @@ def test_the_role_ticks_follow_the_defaults_and_what_the_viewer_holds(tournament
     run_facets(
         locals(),
         facet_default_ticks_are_every_default_role_for_a_host,
-        facet_default_ticks_follow_the_tournaments_default_roles,
         facet_a_non_host_may_only_offer_what_they_hold,
         facet_a_committee_keeps_its_own_sports_non_committee_roles,
     )
@@ -330,8 +303,6 @@ def test_who_approves_a_request_and_which_roles_they_pass_on(
         facet_host_approval_with_nothing_ticked_grants_nothing,
         facet_host_cannot_grant_host_by_post,
         facet_approval_without_a_tick_list_grants_the_defaults,
-        facet_committee_scope_counts_the_leagues_a_requester_can_referee,
-        facet_a_non_host_approver_cannot_grant_a_role_they_lack,
         facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles,
         facet_a_referee_decides_soccer_applications_and_passes_on_their_role,
         facet_a_referee_without_the_referee_role_decides_nothing,

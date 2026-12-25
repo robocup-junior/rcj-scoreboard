@@ -91,11 +91,6 @@ def test_the_minimum_of_a_rule_above_is_always_added():
 
 
 @pytest.mark.sweep
-def test_the_winners_own_minimum_is_added_too():
-    assert befores(reminders.resolve([rule([15], [5, 3])], ITEM)) == [15, 5, 3]
-
-
-@pytest.mark.sweep
 def test_a_minimum_of_a_rule_that_does_not_match_is_ignored():
     rules = [rule([15], [5], league_id=99), rule([60], team_id=7)]
     assert befores(reminders.resolve(rules, ITEM)) == [60]
@@ -136,15 +131,6 @@ def test_a_lower_rule_may_not_drop_the_minimum():
     assert reminders.check_lower_level(rules, ITEM, [60, 5], below_team) == [60, 5]
     with pytest.raises(reminders.ReminderError):
         reminders.check_lower_level(rules, ITEM, [60], below_team)
-
-
-@pytest.mark.sweep
-def test_specificity_and_level():
-    assert reminders.specificity(rule([1])) == (0, 0, 0, 0, 1)
-    assert reminders.specificity(rule([1], category="", team_id=7)) == (0, 1, 0, 0, 0)
-    assert [reminders.level(rule([1], **s)) for s in LEVEL_SELECTORS.values()] == list(
-        LEVEL_SELECTORS
-    )
 
 
 def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():

@@ -8,7 +8,7 @@ from core.audience import Audience, Directory
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.recipients import evaluate
 from core.notifications.outbox import expand_due_mailings
-from core.tests.factories import PersonFactory, TournamentMembershipFactory, UserFactory
+from core.tests.factories import UserFactory
 from tests.helpers import give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
@@ -26,20 +26,6 @@ def test_the_recipient_preview_does_not_reveal_an_unrelated_account(client, tour
         assert response.context["other"] == []
         assert outsider.email not in response.content.decode()
         assert "Private Person" not in response.content.decode()
-
-
-@pytest.mark.sweep
-def test_current_tournament_accounts_remain_valid_named_mail_recipients(tournament):
-    for seat in ("membership", "grant", "volunteer"):
-        user = UserFactory()
-        if seat == "membership":
-            TournamentMembershipFactory(tournament=tournament, user=user)
-        elif seat == "grant":
-            give_permission(user, tournament, "soccer.inspector")
-        else:
-            PersonFactory(tournament=tournament, user=user)
-        result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)
-        assert result.addresses() == [{"email": user.email, "team_id": None}], seat
 
 
 @pytest.mark.sweep

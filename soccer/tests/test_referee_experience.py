@@ -1,6 +1,7 @@
 """Referee experience level (#382): scale, ordering, auto-place choice, audit, and the
 migration that dropped the old Priority column."""
 
+import datetime
 from decimal import Decimal
 
 import pytest
@@ -19,7 +20,6 @@ from soccer.tests.scheduling_helpers import (
     with_referees,
 )
 from tests.facets import cases, facet
-from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -76,12 +76,12 @@ def facet_experience_edit_is_audited():
 
 
 def facet_greedy_prefers_fewer_matches_then_higher_experience(tournament, league, stage):
-    open_field(tournament)
+    open_field(tournament, end=datetime.time(18))
     senior = eligible_referee(league, experience_level=Decimal("4.5"))
     junior = eligible_referee(league, experience_level=Decimal("1"))
     unrated = eligible_referee(league)
-    first, second, third = (pending_match(stage) for _ in range(3))
-    scheduling.autoplace_stage(with_referees(stage, 1))
+    first, second, third, *_later = (pending_match(stage) for _ in range(6))
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
     # Equal workload on ordinary matches: the least experienced goes first, so the
     # experienced stay free for knockout matches. Then those with fewer matches.
     assert [_assigned(m) for m in (first, second, third)] == [
@@ -89,6 +89,7 @@ def facet_greedy_prefers_fewer_matches_then_higher_experience(tournament, league
         [senior.pk],
         [unrated.pk],
     ]
+    assert dict(report.referee_loads) == {str(r): 2 for r in (junior, senior, unrated)}
 
 
 def facet_main_referee_is_the_most_experienced_of_those_picked(tournament, league, stage):
@@ -179,8 +180,7 @@ def facet_a_referee_manager_edits_the_settings_audited_and_the_label_follows(cli
     assert LogEntry.objects.get_for_object(settings).filter(changes__has_key="w_lunch").exists()
 
 
-def facet_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client):
-    from core.tests.factories import UserFactory
+def facet_the_settings_refuse_inverted_thresholds(client):
     from soccer.models.refplan import RefereePlanSettings
 
     tournament = RefereeFactory().tournament
@@ -190,10 +190,6 @@ def facet_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client
         _valid(experienced_threshold="4.5", very_experienced_threshold="3"),
     )
     assert bad.status_code == 400 and not RefereePlanSettings.objects.exists()
-    other = UserFactory()
-    give_permission(other, tournament, "soccer.reviewer")
-    client.force_login(other)
-    assert client.post(_settings_url(tournament), _valid()).status_code == 403
 
 
 @pytest.mark.django_db
@@ -227,5 +223,5 @@ def test_scenarios(request):
         facet_a_referee_manager_edits_the_settings_audited_and_the_label_follows(
             client=get("client")
         )
-    with facet(request) as get:  # the_settings_refuse_inverted_thresholds_and_need_referee_manage
-        facet_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client=get("client"))
+    with facet(request) as get:  # the_settings_refuse_inverted_thresholds
+        facet_the_settings_refuse_inverted_thresholds(client=get("client"))

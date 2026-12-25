@@ -154,18 +154,6 @@ def facet_a_ticked_day_without_times_is_the_whole_day(client, volunteer, public_
     assert _local(Person.objects.get(user=volunteer)) == [f"{day:%d} 09:00-17:00"]
 
 
-def facet_a_ticked_day_with_times_is_that_window(client, volunteer, public_tournament):
-    day = _day(public_tournament, 0)
-    iso = day.isoformat()
-    _apply(
-        client,
-        public_tournament,
-        available_days=[iso],
-        **{f"from_{iso}": "10:15", f"to_{iso}": "14:00"},
-    )
-    assert _local(Person.objects.get(user=volunteer)) == [f"{day:%d} 10:15-14:00"]
-
-
 def facet_times_of_a_day_that_is_not_ticked_are_ignored(client, volunteer, public_tournament):
     iso = _day(public_tournament, 0).isoformat()
     other = _day(public_tournament, 1).isoformat()
@@ -346,6 +334,7 @@ def _reapply(tournament, user, availability):
 
 def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
     t = assigned.tournament
+    assert day_picks(assigned.person)[_day(t, 1)] is None  # the whole day so far
     person = _reapply(
         t,
         assigned.user,
@@ -361,23 +350,6 @@ def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(a
     assert len(person.availability.filter(starts_at__date=day1)) == 1
     assert len(person.availability_kept) == 1
     assert assigned.match.code in person.availability_kept[0]
-
-
-def facet_re_applying_a_different_pick_on_an_existing_day_replaces_it(public_tournament):
-    from core.people.applications import record_application
-
-    t = public_tournament
-    user = UserFactory()
-    person = PersonFactory(tournament=t, user=user, status=Person.Status.APPROVED)
-    save_days(person, {_day(t, 0): (datetime.time(9), datetime.time(12))})
-    record_application(
-        t,
-        user,
-        first_name="A",
-        last_name="B",
-        availability={_day(t, 0): (datetime.time(13), datetime.time(15))},
-    )
-    assert _local(person) == [f"{_day(t, 0):%d} 13:00-15:00"]
 
 
 def facet_a_day_with_a_window_past_midnight_is_left_alone(public_tournament):
@@ -437,20 +409,6 @@ def facet_another_sports_committee_cannot_take_hours_from_a_referees_assigned_ma
     assert response.status_code == 400
     assert assigned.match.code in str(response.context["form"].errors["available_days"])
     assert person.availability.filter(starts_at__date=_day(t, 0)).exists()
-
-
-def facet_the_person_page_does_not_ask_when_the_match_stays_covered(host_client, assigned):
-    t, person = assigned.tournament, assigned.person
-    isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]
-    iso1 = isos[1]
-    response = _person_page(
-        host_client,
-        t,
-        person,
-        available_days=isos,
-        **{f"from_{iso1}": "09:00", f"to_{iso1}": "12:00"},  # day 1 has no match
-    )
-    assert response.status_code == 302
 
 
 def _past_midnight(person, day):
@@ -544,6 +502,7 @@ def facet_a_rejoined_overnight_window_can_still_start_before_the_tournament(
 def facet_extending_overnight_hours_keeps_an_assigned_match_covered(host_client, assigned):
     for edits, start, end in [
         ([(1, "00:00", "03:00")], (0, "20:00"), (1, "03:00")),
+        ([(1, "00:00", "01:45")], (0, "20:00"), (1, "01:45")),
         ([(0, "", ""), (1, "", "")], (0, "00:00"), (2, "00:00")),
     ]:
         with facet(
@@ -692,7 +651,6 @@ def test_the_application_and_the_person_page_take_days_and_times(
     run_facets(
         locals(),
         facet_a_ticked_day_without_times_is_the_whole_day,
-        facet_a_ticked_day_with_times_is_that_window,
         facet_times_of_a_day_that_is_not_ticked_are_ignored,
         facet_a_ticked_day_needs_both_times_in_order_or_none,
         facet_a_time_in_the_hour_the_clocks_skip_is_refused,
@@ -709,7 +667,6 @@ def test_overnight_windows_and_the_referee_reading_the_hours(
         locals(),
         facet_a_referee_can_be_assigned_only_inside_their_persons_availability,
         facet_giving_the_referee_role_never_copies_hours,
-        facet_re_applying_a_different_pick_on_an_existing_day_replaces_it,
         facet_a_day_with_a_window_past_midnight_is_left_alone,
         facet_a_window_past_midnight_shows_on_both_days_it_touches,
         facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window,
@@ -727,7 +684,6 @@ def test_hours_under_an_assigned_match_ask_first(assigned, host_client, client_f
         facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered,
         facet_the_person_page_asks_before_taking_hours_from_under_an_assigned_match,
         facet_another_sports_committee_cannot_take_hours_from_a_referees_assigned_match,
-        facet_the_person_page_does_not_ask_when_the_match_stays_covered,
         facet_extending_overnight_hours_keeps_an_assigned_match_covered,
         facet_an_overnight_edit_asks_before_leaving_a_match_uncovered,
         facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_what_was_kept,

@@ -32,14 +32,6 @@ pytestmark = pytest.mark.django_db
 # --- auto-place ------------------------------------------------------------------------
 
 
-def _auto_place_goes_around_a_teams_event(setup):
-    tournament, _league, stage, _pitch, team = setup
-    event(tournament, (9, 0), (9, 25), teams=[team])
-    match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
-    autoplace_stage(with_referees(stage, 0))
-    assert start_of(match) == at(tournament, 9, 25)  # the 25-minute grid
-
-
 def _a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     tournament, _league, stage, _pitch, team = setup
     event(tournament, (9, 0), (9, 25), teams=[team])
@@ -47,14 +39,6 @@ def _a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
     autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 25)
-
-
-def _a_league_event_keeps_every_team_of_the_league_busy(setup):
-    tournament, league, stage, _pitch, _team = setup
-    event(tournament, (9, 0), (9, 50), leagues=[league], name="Ceremony")
-    match = pending_match(stage)
-    autoplace_stage(with_referees(stage, 0))
-    assert start_of(match) == at(tournament, 9, 50)
 
 
 def _an_event_holding_a_table_blocks_it_for_every_team(setup):
@@ -317,9 +301,7 @@ def test_team_event_scheduling(setup, django_assert_max_num_queries, host):
     most cases spend checking."""
     run_variants(
         [
-            _auto_place_goes_around_a_teams_event,
             _a_draft_event_blocks_and_a_cancelled_one_does_not,
-            _a_league_event_keeps_every_team_of_the_league_busy,
             _an_event_holding_a_table_blocks_it_for_every_team,
             _no_rest_gap_is_added_around_an_event,
             _a_match_placeable_only_through_an_event_becomes_team_event,

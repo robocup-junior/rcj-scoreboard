@@ -12,7 +12,7 @@ from core.setup.todo import TodoContext, league_todo
 from soccer.schedule import problems
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
-from soccer.tests.calendar_moves_helpers import api, post, run_variants
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
@@ -75,25 +75,6 @@ def _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
     assert "confirmed_team_overlap" in entry.changes
 
 
-def _red_and_amber_together_need_the_red_confirmation_once(host_client, stage):
-    tournament, field, _first, second = _double_booking(stage)
-    # 09:10 is off the league's grid (amber) and the team already plays then (red).
-    url = api("calendar_move", tournament)
-    payload = {
-        "match": second.pk,
-        "version": second.version,
-        "start": f"{tournament.start_date.isoformat()}T09:10",
-        "table": field.pk,
-    }
-    asked = post(host_client, url, payload).json()
-    assert asked["needs_confirm"] and asked["strong"] and asked["kinds"]
-    assert registry.TEAM_OVERLAP in {key.split(":", 1)[1] for key in asked["accepted"]}
-    payload["confirm"] = {"kinds": asked["kinds"], "accepted": asked["accepted"]}
-    assert post(host_client, url, payload).status_code == 200
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 10)
-
-
 # --- The to-do item ------------------------------------------------------------------------
 
 
@@ -110,6 +91,8 @@ def _a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
         [ScheduleChange(second, second.version, at(tournament, 9, 10), field)],
         confirmed_kinds={registry.TEAM_OVERLAP},
     )
+    assert {p.kind for p in problems.detect(tournament)} == {problems.TEAM_OVERLAP}
+    assert [p.kind for p in problems.team_clashes(tournament)] == [problems.TEAM_OVERLAP]
     (item,) = items()
     where = f"{stage.league.abbrev} {stage.name}"
     assert item.title == f"Resolve 1 match of {where} that puts a team in two places at once"
@@ -139,16 +122,6 @@ def _the_include_renders_amber_and_red_buttons_from_one_template():
     assert f"Schedule it anyway{registry.RED_BUTTON_SUFFIX}" in red
     legend = render_to_string("soccer/_warning_confirm.html", {"part": "legend"})
     assert html.escape(registry.legend()) in legend
-
-
-def _a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
-    tournament, field, _first, second = _double_booking(stage)
-    change_schedule(
-        [ScheduleChange(second, second.version, at(tournament, 9, 10), field)],
-        confirmed_kinds={registry.TEAM_OVERLAP},
-    )
-    assert {p.kind for p in problems.detect(tournament)} == {problems.TEAM_OVERLAP}
-    assert [p.kind for p in problems.team_clashes(tournament)] == [problems.TEAM_OVERLAP]
 
 
 def _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
@@ -183,10 +156,8 @@ def test_warning_registry(stage, host_client, host):
         [
             _every_kind_has_a_name_a_level_and_its_sentences,
             _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it,
-            _red_and_amber_together_need_the_red_confirmation_once,
             _a_double_booked_team_is_a_to_do_until_it_is_resolved,
             _the_include_renders_amber_and_red_buttons_from_one_template,
-            _a_confirmed_red_override_is_found_in_the_stored_schedule_scan,
             _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash,
             _the_red_button_names_its_own_reason,
         ],

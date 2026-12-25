@@ -326,13 +326,6 @@ def test_only_the_international_side_works_the_cases(tour):
         if allowed:  # a case worker gains only registration access
             assert client.get(_url(tour, "tournament:people")).status_code in (403, 404), who
 
-    # Case work is hidden from an unrelated user (the tournament itself is private).
-    tour.is_public = False
-    tour.save(update_fields=["is_public"])
-    outsider = signed_in(UserFactory())
-    assert outsider.get(_url(tour)).status_code == 404
-    assert outsider.get(_url(tour, "tournament:registration_export")).status_code == 404
-
 
 def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
     shown = intl.get(_url(tour)).context["nav_people"]

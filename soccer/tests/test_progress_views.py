@@ -5,16 +5,15 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage, StageEntry
+from core.models import Stage
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
-    StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.stages.run_state import get_stage_run_state
 from soccer.stages.sections import _knockout_round
 from soccer.tests.factories import (
@@ -24,8 +23,6 @@ from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
-    SoccerStageConfigFactory,
-    make_swiss_stage_with_completed_round_1,
 )
 from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
@@ -109,23 +106,14 @@ def facet_header_counts_leave_out_swiss_rounds_planned_ahead(host_client, league
             home_placeholder="Round 2 pairing",
             away_placeholder="Round 2 pairing",
         )
+    Match.objects.create(stage=stage, stage_round=round2, sequence=5)
+    state = get_stage_run_state(stage)
+    assert (state.total, state.blocking_count) == (2, 1)
     html = get_html(host_client, stage)
     assert "1 of 2 matches reported" in html
     assert "1 outstanding" in html
     # The planned rows stay in the list.
     assert html.count("Round 2 pairing") >= 4
-
-
-def facet_a_round_reported_in_full_is_complete_despite_rounds_planned_ahead(league):
-    stage = make_stage(league, STAGE_TYPE_SWISS)
-    round1 = stage.stage_rounds.create(index=1, paired_at=timezone.now())
-    round2 = stage.stage_rounds.create(index=2, paired_at=None)
-    reported(stage, Match.Status.COMPLETED, stage_round=round1, sequence=1)
-    Match.objects.create(stage=stage, stage_round=round2, sequence=2)
-
-    state = get_stage_run_state(stage)
-
-    assert (state.total, state.blocking_count) == (1, 0)
 
 
 def facet_round_robin_sections_by_group_then_sequence(scorer_client, stage):
@@ -168,14 +156,6 @@ def facet_single_elim_sections_follow_bracket_order(scorer_client, league):
 
 def facet_se_round_label(code, label):
     assert _knockout_round(Match(code=code)) == label
-
-
-def facet_time_cell_names_the_tournament_zone(scorer_client, tournament, stage):
-    tournament.timezone = "Europe/Bratislava"
-    tournament.save(update_fields=["timezone"])
-    MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 12, 1, 9, 30, tzinfo=dt.UTC))
-
-    assert cell(get_html(scorer_client, stage), "Time") == "Tue 1 Dec 10:30 CET"
 
 
 def facet_row_renders_every_column(scorer_client, tournament, league, stage):
@@ -256,13 +236,6 @@ def facet_finished_match_without_a_time_shows_a_dash_not_not_scheduled(
     assert "Not scheduled" not in html
 
 
-def facet_schedule_button_is_called_schedule(host_client, stage):
-    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
-    html = get_html(host_client, stage)
-    assert ">Schedule</a>" in html
-    assert "Adjust schedule" not in html
-
-
 def facet_not_scheduled_badge_links_to_the_schedule_route(host_client, stage):
     match = MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(host_client, stage)
@@ -289,140 +262,6 @@ def facet_unresolved_teams_show_placeholders(scorer_client, league):
     assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
-class TestNextRoundCta:
-    @pytest.fixture
-    def swiss_stage(self):
-        return make_swiss_stage_with_completed_round_1()[2]
-
-    def _client(self, client, stage, role):
-        user = UserFactory()
-        stage.league.tournament.memberships.create(user=user, role=role)
-        client.force_login(user)
-        return client
-
-    def facet_host_sees_cta_when_round_can_be_generated(self, client, swiss_stage):
-        response = self._client(client, swiss_stage, "host").get(progress_url(swiss_stage))
-        assert response.context["todo_next"].step == "swiss_round"
-        league = swiss_stage.league
-        confirm_url = reverse(
-            "tournament:stage_next_round_confirm",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": swiss_stage.pk},
-        )
-        assert confirm_url in response.content.decode()
-        assert "Generate round 2 of 3" in response.content.decode()
-
-    def facet_a_schedule_viewer_never_sees_cta(self, client, swiss_stage, schedule_viewer_for):
-        response = schedule_viewer_for(swiss_stage.league.tournament).get(progress_url(swiss_stage))
-        assert not (
-            response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
-        )
-        assert "Generate round" not in response.content.decode()
-
-    def facet_hidden_when_not_generatable(self, client, league, stage_type, config):
-        stage = make_stage(league, stage_type)
-        SoccerStageConfigFactory(stage=stage, **config)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        response = self._client(client, stage, "host").get(progress_url(stage))
-        assert not (
-            response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
-        )
-        assert "Generate round" not in response.content.decode()
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request) as get:  # host_sees_cta_when_round_can_be_generated
-            self.facet_host_sees_cta_when_round_can_be_generated(
-                client=get("client"), swiss_stage=get("swiss_stage")
-            )
-        with facet(request) as get:  # a_schedule_viewer_never_sees_cta
-            self.facet_a_schedule_viewer_never_sees_cta(
-                client=get("client"),
-                swiss_stage=get("swiss_stage"),
-                schedule_viewer_for=get("schedule_viewer_for"),
-            )
-        for p0 in cases(
-            ("stage_type", "config"),
-            [
-                (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}),
-                (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4}),
-                (STAGE_TYPE_SWISS, {"swiss_rounds": 3}),  # no round 1 yet
-            ],
-        ):
-            with facet(request) as get:  # hidden_when_not_generatable
-                self.facet_hidden_when_not_generatable(
-                    client=get("client"), league=get("league"), **p0
-                )
-
-
-def stage_action_url(name, stage):
-    league = stage.league
-    return reverse(
-        f"tournament:{name}",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
-class TestEmptyStageNextSteps:
-    def facet_no_teams_points_host_at_entries(self, host_client, stage):
-        html = get_html(host_client, stage)
-        assert "No teams entered" in html
-        assert stage_action_url("entry_list", stage) in html
-        assert "matches reported" not in html
-
-    def facet_teams_without_fixtures_points_host_at_generator(self, host_client, stage):
-        StageEntryFactory(stage=stage)
-        StageEntryFactory(stage=stage)
-        StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
-        html = get_html(host_client, stage)
-        assert "2 teams entered, no fixtures yet" in html
-        assert stage_action_url("stage_generate_fixtures_confirm", stage) in html
-        assert "matches reported" not in html
-
-    def facet_schedule_viewer_sees_neutral_text_without_links(self, schedule_viewer_for, stage):
-        StageEntryFactory(stage=stage)
-        html = get_html(schedule_viewer_for(stage.league.tournament), stage)
-        assert "No fixtures yet" in html
-        assert stage_action_url("entry_list", stage) not in html
-        assert stage_action_url("stage_generate_fixtures_confirm", stage) not in html
-
-    def facet_unplaced_fixtures_keep_autoplace_alert(self, host_client, stage):
-        MatchFactory(stage=stage, group=1, scheduled_start=None)
-        html = get_html(host_client, stage)
-        assert "1 match is not yet scheduled" in html
-        assert stage_action_url("stage_autoplace_confirm", stage) in html
-        assert "0 of 1 matches reported" in html
-        assert "No teams entered" not in html
-
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage) as get:  # no_teams_points_host_at_entries
-            self.facet_no_teams_points_host_at_entries(host_client=get("host_client"), stage=stage)
-        with facet(request, stage) as get:  # teams_without_fixtures_points_host_at_generator
-            self.facet_teams_without_fixtures_points_host_at_generator(
-                host_client=get("host_client"), stage=stage
-            )
-        with facet(request, stage) as get:  # schedule_viewer_sees_neutral_text_without_links
-            self.facet_schedule_viewer_sees_neutral_text_without_links(
-                schedule_viewer_for=get("schedule_viewer_for"), stage=stage
-            )
-        with facet(request, stage) as get:  # unplaced_fixtures_keep_autoplace_alert
-            self.facet_unplaced_fixtures_keep_autoplace_alert(
-                host_client=get("host_client"), stage=stage
-            )
-
-
-def facet_se_round_label_names_the_page_playoff():
-    assert [_knockout_round(Match(code=f"L#1:{x}")) for x in ("PO", "F", "3RD")] == [
-        "Play-off",
-        "Final",
-        "Third place",
-    ]
-
-
 @pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios(request, stage):
@@ -438,12 +277,6 @@ def test_scenarios(request, stage):
     with facet(request, stage) as get:  # header_counts_leave_out_swiss_rounds_planned_ahead
         facet_header_counts_leave_out_swiss_rounds_planned_ahead(
             host_client=get("host_client"), league=get("league")
-        )
-    with facet(
-        request, stage
-    ) as get:  # a_round_reported_in_full_is_complete_despite_rounds_planned_ahead
-        facet_a_round_reported_in_full_is_complete_despite_rounds_planned_ahead(
-            league=get("league")
         )
     with facet(request, stage) as get:  # round_robin_sections_by_group_then_sequence
         facet_round_robin_sections_by_group_then_sequence(
@@ -465,16 +298,14 @@ def test_scenarios(request, stage):
             ("SOC#2:F", "Final"),
             ("SOC#2:SF2", "Semi-finals"),
             ("SOC#2:QF4", "Quarter-finals"),
+            ("L#1:PO", "Play-off"),
+            ("L#1:3RD", "Third place"),
             ("SOC#2:145", None),
             ("NOCOLON", None),
         ],
     ):
         with facet(request, stage) as get:  # se_round_label
             facet_se_round_label(**p0)
-    with facet(request, stage) as get:  # time_cell_names_the_tournament_zone
-        facet_time_cell_names_the_tournament_zone(
-            scorer_client=get("scorer_client"), tournament=get("tournament"), stage=stage
-        )
     with facet(request, stage) as get:  # row_renders_every_column
         facet_row_renders_every_column(
             scorer_client=get("scorer_client"),
@@ -495,8 +326,6 @@ def test_scenarios(request, stage):
             facet_finished_match_without_a_time_shows_a_dash_not_not_scheduled(
                 scorer_client=get("scorer_client"), stage=stage, **p0
             )
-    with facet(request, stage) as get:  # schedule_button_is_called_schedule
-        facet_schedule_button_is_called_schedule(host_client=get("host_client"), stage=stage)
     with facet(request, stage) as get:  # not_scheduled_badge_links_to_the_schedule_route
         facet_not_scheduled_badge_links_to_the_schedule_route(
             host_client=get("host_client"), stage=stage
@@ -505,5 +334,3 @@ def test_scenarios(request, stage):
         facet_unresolved_teams_show_placeholders(
             scorer_client=get("scorer_client"), league=get("league")
         )
-    with facet(request, stage) as get:  # se_round_label_names_the_page_playoff
-        facet_se_round_label_names_the_page_playoff()

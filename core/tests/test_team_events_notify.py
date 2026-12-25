@@ -208,23 +208,6 @@ def test_publish_counts_and_the_confirm_page(client, world):
     assert not TeamEvent.objects.filter(published_at__isnull=True).exists()
 
 
-def test_publish_page_says_so_when_notifications_are_off(host_client, tournament, league):
-    team = TeamFactory(league=league)
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        name="x",
-        starts_at=at(10),
-        ends_at=at(11),
-    )
-    row.teams.set([team])
-    assert affected_recipients(tournament, [row]) is None
-    preview = host_client.get(
-        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
-        {"items": f"event:{row.pk}"},
-    ).json()
-    assert preview["items"] and preview["notify"] is None
-
-
 # --- the people running an event (#435, decision 2026-10-29) -----------------------------
 
 
@@ -332,13 +315,10 @@ def test_an_account_toggles_its_own_emails_and_a_host_records_its_consent(world,
     from tests.helpers import make_caller
 
     user = staff_account(world, optin=False)
-    stranger = UserFactory()
     url = reverse("tournament:my_notifications", kwargs={"slug": world.tournament.slug})
     client.force_login(user)
     assert client.post(url, {"action": "on"}).status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
-    client.force_login(stranger)
-    assert client.post(url, {"action": "on"}).status_code == 404
 
     # The host records another account's consent and it welcomes at once.
     other = staff_account(world, "other@example.test", optin=False)

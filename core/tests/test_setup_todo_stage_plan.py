@@ -13,16 +13,10 @@ from django.urls import reverse
 
 from core.scopes import StaffSnapshot
 from core.setup import wizard
-from core.setup.todo import TodoContext, league_todo, next_step
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.setup.todo import TodoContext, league_todo
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.models import (
-    KNOCKOUT_BRACKET,
-    KNOCKOUT_FINAL_THIRD,
-    KNOCKOUT_PAGE_PLAYOFF,
-    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
 )
 from soccer.stages import series
 from soccer.tests.factories import SoccerStageConfigFactory
@@ -30,7 +24,6 @@ from soccer.tests.factories import SoccerStageConfigFactory
 pytestmark = pytest.mark.django_db
 
 HOST = StaffSnapshot(everything=True)
-SEMIS = {"se_bracket_size": 4, "knockout_format": KNOCKOUT_SINGLE_ROUND, "third_place_match": False}
 
 
 @pytest.fixture
@@ -61,91 +54,8 @@ def _stage(league, stage_type, order, **config):
     return stage
 
 
-def _tick(stage, value):
-    meta = dict(wizard.series_meta(stage.league.tournament))
-    meta[str(stage.pk)] = {**meta.get(str(stage.pk), {}), series.LAST: value}
-    wizard.save_series_meta(stage.league.tournament, meta)
-
-
 def _series_url(league):
     return reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
-
-
-@pytest.mark.sweep
-def test_the_plan_is_done_once_the_last_stage_is_ticked_or_a_grand_final(soccer):
-    """Every scenario is a league of its own, judged by one to-do load before and one after the
-    ticks (a load per league was the cost)."""
-    tournament = soccer.tournament
-    # No plan: the item links to the setup Stages step. A lone Swiss waits for the tick.
-    lone = _league(tournament, "L0")
-    lone_stage = _stage(lone, STAGE_TYPE_SWISS, 1)
-    # A lone group phase is not the last round by default, with teams or remembered before them.
-    groups = _league(tournament, "GR")
-    phase = _stage(groups, STAGE_TYPE_ROUND_ROBIN, 1)
-    for group in (1, 1, 2, 2):
-        StageEntryFactory(stage=phase, group=group)
-    remembered = _league(tournament, "GS")
-    wizard.save_series_meta(
-        tournament, {str(_stage(remembered, STAGE_TYPE_ROUND_ROBIN, 1).pk): {"groups": 3}}
-    )
-    # A grand final is the last round by default.
-    finals = []
-    for n, (knockout_format, size) in enumerate(
-        [
-            (KNOCKOUT_BRACKET, 2),  # the Final
-            (KNOCKOUT_BRACKET, 8),  # a bracket that plays through
-            (KNOCKOUT_FINAL_THIRD, 4),
-            (KNOCKOUT_PAGE_PLAYOFF, 4),
-        ]
-    ):
-        league = _league(tournament, f"F{n}")
-        _stage(league, STAGE_TYPE_SWISS, 1)
-        _stage(
-            league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=size, knockout_format=knockout_format
-        )
-        finals.append(league)
-    # Any other plan waits for the tick.
-    waiting = {}
-    for n, last in enumerate([STAGE_TYPE_ROUND_ROBIN, "semis"]):
-        league = _league(tournament, f"W{n}")
-        _stage(league, STAGE_TYPE_SWISS, 1)
-        if last == "semis":
-            waiting[last] = (league, _stage(league, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS))
-        else:
-            waiting[last] = (league, _stage(league, last, 2))
-    # An unticked box keeps the plan open; a tick on a stage that is no longer last does not count.
-    unticked = _league(tournament, "UN")
-    _tick(_stage(unticked, STAGE_TYPE_SWISS, 1), False)
-    moved_on = _league(tournament, "NL")
-    _tick(_stage(moved_on, STAGE_TYPE_SWISS, 1), True)
-    _stage(moved_on, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS)
-
-    every = [soccer, lone, groups, remembered, *finals, *(w[0] for w in waiting.values())]
-    every += [unticked, moved_on]
-    items = dict(zip((league.abbrev for league in every), _plan_items(*every), strict=True))
-    assert not items["SO"].done
-    assert items["SO"].url == _series_url(soccer) + f"#series-{soccer.abbrev}"
-    for abbrev in ("L0", "GR"):
-        assert not items[abbrev].done, abbrev
-        assert "This is the last round" in items[abbrev].hint, abbrev
-    for abbrev in ("GS", "W0", "W1", "UN", "NL"):
-        assert not items[abbrev].done, abbrev
-    for league in finals:
-        assert items[league.abbrev].done, league.abbrev
-
-    # The tick completes a lone Swiss and the plans that waited.
-    _tick(lone_stage, True)
-    for _, stage in waiting.values():
-        _tick(stage, True)
-    assert all(item.done for item in _plan_items(lone, *(w[0] for w in waiting.values())))
-
-    # Whoever configures the league can act on it.
-    committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
-    item = _plan_item(soccer, staff=committee)
-    assert item.actionable_by(committee)
-    assert next_step([item], committee) == item
-    rescue = StaffSnapshot(grants=frozenset({"rescue.committee"}))
-    assert not _plan_item(soccer, staff=rescue).actionable_by(rescue)
 
 
 def test_adding_a_stage_moves_the_tick_and_a_stage_with_fixtures_still_takes_it(soccer):

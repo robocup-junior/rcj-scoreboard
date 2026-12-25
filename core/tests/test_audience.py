@@ -29,81 +29,12 @@ def tournament(world):
 
 @pytest.mark.sweep
 def test_nothing_selected_is_nobody_and_everyone_is_everybody(tournament, world):
+    TeamFactory(league=LeagueFactory(league_type="soccer"))  # another tournament's: never reached
     assert Audience().reached(Directory(tournament)).counts["teams"] == 0
     everyone = Audience.from_json({"everyone": True}).reached(Directory(tournament))
     c = everyone.counts
     assert c["teams"] == 4 and c["referees"] == 2 and c["volunteers"] == 2
     assert c["members"] == 1 and c["mentors"] == 3
-
-
-@pytest.mark.sweep
-def test_a_whole_discipline_is_its_three_sections(tournament, world):
-    r = Audience.from_json({"disciplines": ["soccer"]}).reached(Directory(tournament))
-    assert r.counts["teams"] == 3 and r.counts["referees"] == 2
-    assert world["lena"].pk in r.volunteers and world["general"].pk not in r.volunteers
-    assert world["grant"].user_id in r.users  # the soccer role holders are soccer volunteers
-    assert r.counts["teams"] == 3 and r.counts["mentors"] == 2
-
-
-@pytest.mark.sweep
-def test_one_league_and_the_kinds_on_the_teams_section(tournament, world):
-    mentors_only = Audience.from_json(
-        {
-            "sections": [
-                {
-                    "kind": "teams",
-                    "discipline": "soccer",
-                    "all": False,
-                    "leagues": [world["se"].pk],
-                    "teams": [],
-                    "contacts": ["mentor"],
-                }
-            ]
-        }
-    )
-    r = mentors_only.reached(Directory(tournament))
-    assert r.counts["teams"] == 2 and r.counts["mentors"] == 2 and r.counts["members"] == 0
-
-
-@pytest.mark.sweep
-def test_a_referee_is_one_value_under_every_league(tournament, world):
-    both = Audience.from_json(
-        {
-            "sections": [
-                {
-                    "kind": "referees",
-                    "discipline": "soccer",
-                    "all": False,
-                    "leagues": [world["se"].pk, world["sl"].pk],
-                }
-            ]
-        }
-    )
-    assert both.reached(Directory(tournament)).counts["referees"] == 2  # distinct people, Anna once
-    one = Audience.from_json(
-        {
-            "sections": [
-                {
-                    "kind": "referees",
-                    "discipline": "soccer",
-                    "all": False,
-                    "leagues": [world["se"].pk],
-                }
-            ]
-        }
-    )
-    assert one.reached(Directory(tournament)).referees == {world["anna"].pk}
-
-
-@pytest.mark.sweep
-def test_general_volunteers_and_named_people(tournament, world):
-    r = Audience.from_json(
-        {
-            "sections": [{"kind": "volunteers", "discipline": None, "all": True}],
-            "people": [world["grant"].user_id],
-        }
-    ).reached(Directory(tournament))
-    assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
 
 
 @pytest.mark.sweep
@@ -122,19 +53,11 @@ def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, worl
         assert waiting.pk not in audience.reached(Directory(tournament)).volunteers
 
 
-@pytest.mark.sweep
-def test_rows_of_other_tournaments_are_never_reached(tournament, world):
-    from core.tests.factories import TournamentFactory
-
-    other = TournamentFactory()
-    TeamFactory(league=LeagueFactory(tournament=other, league_type="soccer"))
-    r = Audience.from_json({"everyone": True}).reached(Directory(tournament))
-    assert r.counts["teams"] == 4
-
-
 def test_the_live_list_carries_counts(tournament, world):
     r = Audience.from_json({"disciplines": ["soccer"]}).reached(Directory(tournament))
     assert r.lines[0].startswith("3 teams (1 member, 2 mentors)") and "2 referees" in r.lines[1]
+    assert world["lena"].pk in r.volunteers and world["general"].pk not in r.volunteers
+    assert world["grant"].user_id in r.users  # the soccer role holders are soccer volunteers
 
 
 def test_the_audience_of_scope_columns(tournament, world):

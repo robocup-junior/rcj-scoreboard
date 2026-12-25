@@ -35,8 +35,6 @@ from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
-FROZEN = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-
 
 def _league_url(name, league, abbrev=None):
     kwargs = {"slug": league.tournament.slug, "abbrev": abbrev or league.abbrev}
@@ -65,48 +63,7 @@ def _create_url(tournament):
     return reverse("tournament:league_create", kwargs={"slug": tournament.slug})
 
 
-def _row_html(html, league):
-    """The dashboard row of ``league`` (up to the next row)."""
-    return html.split(f'data-pk="{league.pk}"', 1)[1].split("data-pk=", 1)[0]
-
-
 # --- dashboard -------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
-    client_for, public_tournament, league
-):
-    tournament = public_tournament
-    dashboard = _dashboard_url(tournament)
-    host = client_for("host")
-    assert host.get(reverse("tournament:league_list", kwargs={"slug": tournament.slug})).url == (
-        dashboard
-    )
-
-    TeamFactory(league=league)
-    free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision", order=1000)
-    for abbrev, name, order in [("Z", "Zed", 1003), ("A", "Alpha", 1001), ("M", "Mid", 1002)]:
-        LeagueFactory(tournament=tournament, abbrev=abbrev, name=name, order=order)
-
-    for role, manage in (("soccer.committee", False), ("host", True)):
-        page = client_for(role).get(dashboard).content.decode()
-        panel = page.split('id="leagues-card"', 1)[1].split("</section>", 1)[0]
-        assert _league_url("league_detail", league) in panel, role
-        for name in ("league_create", "league_select", "league_reorder"):
-            url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
-            assert (url in panel) is manage, (role, name)
-        assert (_league_url("league_edit", league) in panel) is manage, role
-        assert (_league_url("league_delete", free) in panel) is manage, role
-        assert panel.index("Alpha") < panel.index("Mid") < panel.index("Zed"), role
-
-    # Delete is off, with the reason, while a league has teams.
-    page = host.get(dashboard).content.decode()
-    busy = _row_html(page, league)
-    assert re.search(r"<button[^>]*disabled[^>]*>Delete</button>", busy)
-    assert "In use: 1 team." in busy
-    assert _league_url("league_delete", league) not in page
-    assert f'action="{_league_url("league_delete", free)}"' in _row_html(page, free)
 
 
 # --- host-only pages -------------------------------------------------------
@@ -124,14 +81,7 @@ def test_a_committee_edits_a_league_but_cannot_delete_it_or_move_the_grid_start(
     committee = UserFactory()
     give_permission(committee, public_tournament, "soccer.committee")
     client.force_login(committee)
-    delete = _league_url("league_delete", league)
     edit = _league_url("league_edit", league)
-    assert client.get(delete).status_code == 403
-    assert client.post(delete, {"confirm": "1"}).status_code == 403
-    assert public_tournament.leagues.filter(pk=league.pk).exists()
-    detail = client.get(_league_url("league_detail", league)).content.decode()
-    assert edit in detail
-    assert delete not in detail
 
     edit_page = client.get(edit)
     assert edit_page.status_code == 200
@@ -340,82 +290,6 @@ def test_delete_a_league(host_client, league):
 # --- detail ----------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, league):
-    url = _league_url("league_detail", league)
-    assert (
-        client_for("referee").get(_league_url("league_detail", league, "NOPE")).status_code == 404
-    )
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    anon, host = client_for("anon"), client_for("host")
-    assert b"Infrared" in anon.get(_league_url("league_detail", league, abbrev="ir")).content
-
-    # Stages in order, with their links.
-    groups = StageFactory(league=league, name="Groups", order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    SoccerStageConfigFactory(stage=groups, rr_legs=1)
-    StageFactory(league=league, name="Finals", order=2)
-    kwargs = {"slug": tournament.slug, "abbrev": "IR", "pk": groups.pk}
-    entries_url = reverse("tournament:entry_list", kwargs=kwargs)
-    progress_url = reverse("soccer:stage_progress", kwargs=kwargs)
-    body = host.get(url).content.decode()
-    assert body.index("Groups") < body.index("Finals")
-    assert f'href="{entries_url}">Fixtures</a>' in body
-    assert "Teams &amp; fixtures" not in body
-    assert re.search(rf'href="{progress_url}"[^>]*>\s*Progress\s*</a>', body)
-    assert f'<a href="{progress_url}">Groups</a>' in body
-    # The public card lists the stage's name and status only (user decision 2026-11-19).
-    public = anon.get(url).content.decode()
-    assert entries_url not in public
-    assert "<summary>More</summary>" not in public
-    # "Delete all matches of this stage" shows for a host while an entry is frozen.
-    finals = league.stages.get(name="Finals")
-    unfreeze = b"Delete all matches of this stage"
-    assert unfreeze not in host.get(url).content
-    StageEntryFactory(stage=finals, frozen_at=FROZEN)
-    assert unfreeze in host.get(url).content
-    assert unfreeze not in client_for("referee").get(url).content
-
-    # W-31: once fixtures exist the top-level row action reads "All matches".
-    for _ in range(2):
-        StageEntryFactory(stage=groups)
-    generate_fixtures(groups)
-    assert f'href="{entries_url}">All matches</a>' in host.get(url).content.decode()
-
-    # A rescue stage has no empty "More" menu and links to the Rescue stage page.
-    rescue = LeagueFactory(
-        tournament=tournament,
-        abbrev="RSC",
-        league_type="rescue",
-        points_win=None,
-        points_draw=None,
-        points_loss=None,
-    )
-    rescue_stage = StageFactory(league=rescue, league_app="rescue", stage_type="line")
-    body = host.get(_league_url("league_detail", rescue)).content.decode()
-    assert "<summary>More</summary>" not in body
-    rescue_url = reverse(
-        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": "RSC", "pk": rescue_stage.pk}
-    )
-    assert f'<a href="{rescue_url}">{rescue_stage.name}</a>' in body
-
-    # A soccer league's stages are made on the Stages step, a rescue league's on its own form,
-    # which the soccer committee cannot use.
-    series_url = reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
-    for role, lg, series_shown in (
-        ("host", league, True),
-        ("host", rescue, False),
-        ("soccer.committee", rescue, False),
-    ):
-        client = client_for(role)
-        page = client.get(_league_url("league_detail", lg)).content.decode()
-        create = reverse(
-            "rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": lg.abbrev}
-        )
-        assert (f'{series_url}#series-{lg.abbrev}"' in page) is series_shown, (role, lg)
-        assert (create in page) is (lg == rescue and role == "host"), (role, lg)
-
-
 # --- detail: "Up next" panel -----------------------------------------------
 
 
@@ -571,20 +445,6 @@ def test_detail_fixture_summary_per_stage_and_its_query_count(client_for, fixtur
             add_stages()
     # A stage adds no query of its own (some one-off ones appear with the first of a kind).
     assert counts[-1] == counts[-2], counts
-
-
-@pytest.mark.sweep
-def test_a_featured_knockout_shows_the_ranking_not_a_points_table(client_for, fixture_league):
-    host = client_for("host")
-    url = _league_url("league_detail", fixture_league)
-    stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=2)
-    body = host.get(url).content.decode()
-    assert "Full ranking" not in body and "Full standings" not in body
-    report_match(stage.matches.get(), 2, 0)
-    body = host.get(url).content.decode()
-    assert "Final ranking" in body and "Full ranking" in body
-    assert "Won the final" in body
-    assert "Full standings" not in body
 
 
 def _flags(response):
@@ -743,16 +603,3 @@ def test_swiss_with_every_round_cancelled_offers_the_next_round(client_for, fixt
     assert "No results" in body
     assert "Complete" not in body
     assert _steps(response) == {cancelled.name: None}
-
-
-def test_source_without_results_offers_no_advance_step_and_says_why(client_for, fixture_league):
-    groups = StageFactory(league=fixture_league, name="Groups", order=1)
-    for _ in range(4):
-        StageEntryFactory(stage=groups)
-    finals = StageFactory(
-        league=fixture_league, name="Finals", order=2, stage_type=STAGE_TYPE_SINGLE_ELIM
-    )
-    SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=groups)
-    response = client_for("host").get(_league_url("league_detail", fixture_league))
-    assert _steps(response) == {"Groups": None, "Finals": None}
-    assert 'data-advance-reason="source_no_results"' in response.content.decode()

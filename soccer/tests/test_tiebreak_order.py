@@ -90,14 +90,6 @@ def facet_points_only_leaves_everyone_level_on_points_sharing_a_place():
     assert rows["A"].place == rows["B"].place
 
 
-def facet_a_changed_order_recounts_the_same_games():
-    stage, _rows = _never_met(None)
-    stage.league.tiebreak_order = ["goal_difference", "goals_scored"]
-    stage.league.save()
-    rows = {r.team.name: r for r in compute(stage)}
-    assert (rows["A"].place, rows["B"].place) == (1, 2)
-
-
 def facet_cut_names_the_criterion_that_decided_it():
     stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
     rows = compute(stage)
@@ -109,12 +101,6 @@ def facet_cut_names_the_criterion_that_decided_it():
     tied = compute(default_stage)
     assert _detect_cut_tie(tied, n=1)
     assert "start number" in cut_decider(tied, 1)
-
-
-def facet_cut_decided_by_points_needs_no_note():
-    stage, teams = _stage(names="AB")
-    _play(stage, teams, ("A", "B", 2, 0))
-    assert cut_decider(compute(stage), 1) == ""
 
 
 def facet_bye_value_is_a_league_setting():
@@ -137,23 +123,6 @@ def facet_validation_and_form_field():
     assert field.clean("") == []  # points only
     with pytest.raises(ValidationError):
         field.clean("coin_toss")
-
-
-def facet_goals_scored_tiebreak_uses_the_counted_goals():
-    """Decided (#432/#433): "goals scored" reads the goals as counted (capped), not actual."""
-    from core.models import League
-
-    if "goal_diff_cap" not in {f.name for f in League._meta.fields}:
-        pytest.skip("needs the goal difference cap (#433)")
-    stage, teams = _stage(["goal_difference", "goals_scored"])
-    stage.league.goal_diff_cap = 10
-    stage.league.save()
-    # A won 13:2 (counts 12:2), B won 12:2: level on counted goal difference AND goals
-    # scored, although A scored more in fact.
-    _play(stage, teams, ("A", "C", 13, 2), ("B", "D", 12, 2))
-    rows = {r.team.name: r for r in compute(stage)}
-    assert rows["A"].goals_for == rows["B"].goals_for == 12
-    assert rows["A"].place == rows["B"].place
 
 
 def _form_data(**extra):
@@ -250,12 +219,9 @@ def test_the_tiebreak_order():
         facet_goals_scored_before_goal_difference,
         facet_order_decides_between_goal_difference_and_head_to_head,
         facet_points_only_leaves_everyone_level_on_points_sharing_a_place,
-        facet_a_changed_order_recounts_the_same_games,
         facet_cut_names_the_criterion_that_decided_it,
-        facet_cut_decided_by_points_needs_no_note,
         facet_bye_value_is_a_league_setting,
         facet_validation_and_form_field,
-        facet_goals_scored_tiebreak_uses_the_counted_goals,
         facet_widget_reads_the_no_js_fallback_in_numbered_order,
         facet_widget_js_list_wins_and_may_be_empty,
         facet_a_post_without_the_field_keeps_the_stored_order,

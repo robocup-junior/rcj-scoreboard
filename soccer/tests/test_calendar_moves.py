@@ -62,12 +62,6 @@ def _dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tourn
     amber = found[(w.f2.pk, minutes(10, 15))]
     lunch = f"Overlaps Lunch (10:00-{at(tournament, 10, 40):%H:%M %Z})"
     assert amber["level"] == "amber" and lunch in amber["reasons"]
-    url = api("calendar_move", tournament)
-    payload = move_payload(w, w.m, "10:15", w.f2)
-    asked = post(host_client, url, payload)
-    assert asked.status_code == 409 and "team_event_overlap" in asked.json()["kinds"]
-    payload["confirm"] = {"kinds": asked.json()["kinds"]}
-    assert post(host_client, url, payload).status_code == 200  # confirmed, so it saves
 
 
 # --- moving a match ----------------------------------------------------------------------------
@@ -92,6 +86,7 @@ def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tou
     assert r.status_code == 409
     asked = r.json()
     assert asked["needs_confirm"] and not asked["strong"] and "team_event_overlap" in asked["kinds"]
+    assert any("Interview" in line for line in asked["warnings"])
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(tournament, 9)  # nothing written yet
     payload["confirm"] = {"kinds": asked["kinds"]}
@@ -106,15 +101,17 @@ def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tou
 def _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
     url = api("calendar_move", w.t)
     f3 = open_field(w.t, name="Table 3")
-    payload = move_payload(w, w.m, "09:50", f3)
+    # 09:55 is off the league's grid (amber) and the team already plays then (red).
+    payload = move_payload(w, w.m, "09:55", f3)
     first = post(host_client, url, payload).json()
-    assert first["strong"] and first["accepted"]
+    assert first["strong"] and first["kinds"]
+    assert registry.TEAM_OVERLAP in {key.split(":", 1)[1] for key in first["accepted"]}
     # A bare "strong" flag no longer passes.
     payload["confirm"] = {"kinds": first["kinds"], "strong": True}
     assert post(host_client, url, payload).status_code == 409
     # Another red clash appears after the question: table 3 stops serving the league.
     f3.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
-    payload = move_payload(w, w.m, "09:50", f3)
+    payload = move_payload(w, w.m, "09:55", f3)
     payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
     again = post(host_client, url, payload)
     assert again.status_code == 409 and again.json()["strong"]
@@ -124,7 +121,7 @@ def _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_cli
     payload["confirm"] = {"kinds": again.json()["kinds"], "accepted": again.json()["accepted"]}
     assert post(host_client, url, payload).status_code == 200
     w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 9, 50)
+    assert w.m.scheduled_start == at(w.t, 9, 55)
     log = LogEntry.objects.filter(object_pk=str(w.m.pk), changes__has_key="accepted_problems")
     assert log.exists()  # the accepted clash is on the audit trail
 

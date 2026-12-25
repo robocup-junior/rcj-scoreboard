@@ -61,13 +61,6 @@ def test_an_unticked_league_never_matches_and_none_ticked_matches_nothing():
     assert run_js("T.matchTeams(TEAMS, {leagues: ['RL']}).map(t => t.name)") == ["RL team"]
 
 
-def test_region_organization_and_name_narrow_the_list():
-    assert run_js("T.matchTeams(TEAMS, {leagues: ['SE','SL'], region: 'Porto'}).length") == 10
-    assert run_js("T.matchTeams(TEAMS, {leagues: ['SE','SL'], organization: 'kiel'}).length") == 4
-    assert run_js("T.matchTeams(TEAMS, {leagues: ['SE'], name: 'team 3'}).map(t => t.id)") == [4]
-    assert run_js("T.regionList(TEAMS)") == ["Kiel", "Lisbon", "Porto"]
-
-
 def test_replace_drops_the_old_list_and_add_skips_what_is_there():
     both = run_js(
         """(() => {
@@ -83,45 +76,3 @@ def test_replace_drops_the_old_list_and_add_skips_what_is_there():
     assert both["added"]["options"][10]["label"] == "By hand"
     # Replace: everything before, hand option included, is gone.
     assert both["replaced"]["added"] == 10 and len(both["replaced"]["options"]) == 10
-
-
-def test_the_hint_counts_teams_added_since_the_import():
-    line = run_js(
-        """(() => {
-          const filter = {leagues: ['SE', 'SL'], region: '', organization: '', name: ''};
-          const matched = T.matchTeams(TEAMS, filter);
-          const meta = T.makeMeta(filter, matched, new Date(2026, 10, 5, 14, 20), 20);
-          const later = TEAMS.concat([
-            {id: 300, name: 'New SE', league: 'SE', regions: [], organizations: []},
-            {id: 301, name: 'New SL', league: 'SL', regions: [], organizations: []},
-            {id: 302, name: 'New RL', league: 'RL', regions: [], organizations: []},
-          ]);
-          return {
-            since: T.addedSince(later, meta),
-            none: T.addedSince(TEAMS, meta),
-            line: T.infoLine(20, meta, T.addedSince(later, meta)),
-            quiet: T.infoLine(20, meta, 0),
-            empty: T.infoLine(0, null, 0),
-          };
-        })()"""
-    )
-    assert line["since"] == 2 and line["none"] == 0
-    assert line["line"] == (
-        "20 teams imported from SE, SL on 5 Nov 14:20 CET. 2 teams were added to the tournament since:"
-    )
-    assert line["quiet"] == "20 teams imported from SE, SL on 5 Nov 14:20 CET."
-    assert line["empty"] == 'No options yet. Use "Import teams…".'
-
-
-def test_the_hint_names_the_filters_it_was_made_with():
-    line = run_js(
-        """(() => {
-          const filter = {leagues: ['SE'], region: 'Porto', organization: 'Aurora', name: ''};
-          const meta = T.makeMeta(filter, T.matchTeams(TEAMS, filter), new Date(2026, 10, 5, 9, 5), 1);
-          return T.infoLine(1, meta, 0);
-        })()"""
-    )
-    assert (
-        line
-        == '1 team imported from SE on 5 Nov 09:05 CET, region Porto, organization containing "Aurora".'
-    )

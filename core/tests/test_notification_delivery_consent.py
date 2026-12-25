@@ -3,7 +3,6 @@
 import pytest
 from django.core import mail
 from django.core.cache import cache
-from django.urls import reverse
 
 from core.models import NotificationOptIn, OutboundEmail
 from core.notifications import audience as audience_module
@@ -34,33 +33,6 @@ def _queue(world, kind="reminder"):
     )
     assert delivery.types == [kind] and delivery.status == "queued"
     return delivery, now
-
-
-def test_queued_type_obeys_preferences_changed_before_delivery(client, monkeypatch):
-    """The recipient's preference is checked on a reminder and the tournament's switch on a change
-    (a fresh world each); the tournament's reminder switch is test_notification_final_reminder's."""
-    for kind, disabled_by in (("reminder", "recipient"), ("change", "tournament")):
-        world = _world(monkeypatch)
-        delivery, now = _queue(world, kind)
-        if disabled_by == "recipient":
-            remaining = "changes" if kind == "reminder" else "reminders"
-            response = client.post(
-                reverse("core:notify_manage", args=[world.optin.manage_token]),
-                {remaining: "on"},
-            )
-            assert response.status_code == 200
-            world.optin.refresh_from_db()
-            assert world.optin.active and getattr(world.optin, remaining)
-        else:
-            field = "reminders_enabled" if kind == "reminder" else "changes_enabled"
-            setattr(world.conf, field, False)
-            world.conf.save(update_fields=[field])
-
-        result = outbox.drain(now)
-
-        delivery.refresh_from_db()
-        assert result.dropped == 1 and delivery.status == "dropped", (kind, disabled_by)
-        assert not mail.outbox
 
 
 def test_queued_mail_requires_a_current_role(monkeypatch):

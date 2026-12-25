@@ -356,8 +356,10 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
     # An upcoming match is listed and unassigned at confirm.
     mia, match, row = referee_with_match("Mia")
     response = _upload(host_client, tournament, row)
-    assert f"{match.code}" in response.content.decode()
-    assert "when imported" in response.content.decode()
+    preview = response.content.decode()
+    assert "1 assigned referee would conflict with a team" in preview
+    assert f"in {match.code}: can't referee {match.home_team.name}" in preview
+    assert 'name="confirm_unassign"' in preview and "when imported" in preview
     version = Match.objects.get(pk=match.pk).version
     _commit(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]

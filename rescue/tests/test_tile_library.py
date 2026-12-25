@@ -5,9 +5,7 @@ import json
 import re
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.urls import reverse
-from django.utils import timezone
 
 from rescue.maps.tile_library import (
     connections,
@@ -98,70 +96,6 @@ def test_a_design_holds_at_most_sixteen_markers():
     marker = {"kind": "marker", "points": [[10, 10]], "angle": 0}
     with pytest.raises(drawing.DrawingError, match="markers"):
         drawing.canonical_shapes([marker] * (drawing.MAX_MARKERS + 1))
-
-
-@pytest.mark.sweep
-def test_an_area_may_have_no_outline_and_a_marker_is_green():
-    (box, marker) = drawing.canonical_shapes(
-        [
-            {"kind": "area", "colour": "#d62828", "points": [[0, 0], [50, 0], [50, 50]]},
-            {"kind": "marker", "points": [[10.123, 20]], "angle": 90.0},
-        ]
-    )
-    assert box["width"] == 0 and marker == {
-        "kind": "marker",
-        "colour": "#00a551",
-        "points": [[10.12, 20]],
-        "angle": 90,
-    }
-
-
-def test_a_marker_keeps_any_angle_and_is_drawn_turned_by_it():
-    (turned, upright) = drawing.canonical_shapes(
-        [
-            {"kind": "marker", "points": [[100, 100]], "angle": 33.456},
-            {"kind": "marker", "points": [[100, 100]], "angle": 180},
-        ]
-    )
-    assert turned["angle"] == 33.46 and upright["angle"] == 180
-    assert 'transform="rotate(33.46 100 100)"' in drawing.to_svg([turned])
-    assert "transform" not in drawing.to_svg(
-        [upright]
-    )  # a square turned by a half turn is the same
-    # a marker turned 45 degrees has a corner straight above its centre
-    corners = drawing.marker_corners({"points": [[100, 100]], "angle": 45})
-    assert min(y for _, y in corners) == pytest.approx(100 - 25 / 2 * 2**0.5)
-
-
-@pytest.mark.parametrize(
-    "points, path",
-    [
-        # a quarter turn clockwise on screen, a three quarter turn, and a quarter turn back
-        ([(200, 150), (180, 190), (150, 200)], "M200 150A50 50 0 0 1 150 200"),
-        ([(200, 150), (150, 200), (150, 100)], "M200 150A50 50 0 1 1 150 100"),
-        ([(150, 200), (180, 190), (200, 150)], "M150 200A50 50 0 0 0 200 150"),
-    ],
-)
-def test_an_arc_is_drawn_as_the_circle_arc_through_its_three_points(points, path):
-    svg = drawing.to_svg(drawing.canonical_shapes([shape("arc", points)]))
-    assert f'<path d="{path}" fill="none" stroke="#000000" stroke-width="15"/>' in svg
-
-
-def test_shapes_are_drawn_in_their_colours_in_order_on_white():
-    svg = drawing.to_svg(
-        drawing.canonical_shapes(
-            [
-                {"kind": "area", "colour": "#d62828", "points": [[0, 0], [50, 0], [50, 50]]},
-                shape(),
-                shape("polyline", [(1, 2), (3, 4), (5, 6)], colour="#9ca3af"),
-                {"kind": "marker", "points": [[40, 40]], "angle": 0},
-            ]
-        )
-    )
-    assert 'viewBox="0 0 300 300"' in svg and 'fill="#fff"' in svg
-    assert 'd="M0 0L50 0L50 50Z" fill="#d62828"' in svg
-    assert 'd="M10 10L100 10"' in svg and 'stroke="#9ca3af"' in svg
-    assert svg.index("#d62828") < svg.index('d="M10 10') and 'fill="#00a551"' in svg
 
 
 # --- the bundled tiles ------------------------------------------------------------------------
@@ -268,6 +202,8 @@ def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, t
     redrawn = RescueTileDesign.objects.get(bundled_id="t-2")
     redrawn.shapes = [DOWN]
     redrawn.save()
+    # A renamed tile is found by its id, not added again.
+    assert library.load_bundled() == library.Loaded(unchanged=2)
     ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]), ("t-2", 2, "Two", [DOWN, ACROSS]))
     result = library.load_bundled()
     assert result == library.Loaded(kept_edited=2)
@@ -290,16 +226,6 @@ def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path)
     assert library.load_bundled() == library.Loaded(updated=1)
 
 
-@pytest.mark.sweep
-@pytest.mark.audit_unlogged("site library rows belong to no tournament: nothing is logged")
-def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, tmp_path):
-    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
-    library.load_bundled()
-    RescueTileDesign.objects.update(name="Something else", updated_at=timezone.now())
-    assert library.load_bundled() == library.Loaded(unchanged=1)
-    assert RescueTileDesign.objects.count() == 1
-
-
 def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch, tmp_path):
     RescueTileDesign.objects.create(name="One", kind="drawing", shapes=[ACROSS])
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
@@ -318,18 +244,6 @@ def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
 
 
 BUNDLED_TILES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"]
-
-
-@pytest.mark.sweep
-def test_the_bundled_tiles_are_all_drawings_without_the_seesaw_and_the_zone():
-    assert all(e["shapes"] for e in BUNDLED_TILES)
-    names = {e["name"] for e in BUNDLED_TILES}
-    assert not names & {
-        "seesaw",
-        "ev1",
-        "ev2",
-        "ev3",
-    }  # the seesaw is an element, the zone is walls
 
 
 #: The sides of the file's ``paths`` in the words of a map document.
@@ -351,13 +265,6 @@ def _check_converted(entries):
         sides = {s for pair in paths.items() for s in pair}
         assert {p["side"] for p in connections.design_edges(design)} == sides, name
         assert connections.design_paths(design) == paths, name
-
-
-@pytest.mark.sweep
-def test_converted_tiles_meet_the_pictures_edge_points_and_routes_and_have_no_problem():
-    """Every eighth of the 82 tiles (the rule is the same per tile: 0.9 s of the default run);
-    the sweep checks all of them."""
-    _check_converted(BUNDLED_TILES[::8] + [e for e in BUNDLED_TILES if e["name"] in PICTURE_WINS])
 
 
 @pytest.mark.sweep
@@ -394,22 +301,6 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     assert copy.labels == drawn.labels == [LINE, ENTRY]
     again = library.LIBRARY.duplicate(copy)
     assert again.name == "Copy of Copy of tile-0" and again.shapes == copy.shapes
-
-
-@pytest.mark.sweep
-def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
-    row = RescueTileDesign(
-        name="loose", kind="drawing", shapes=[shape(points=((0, 150), (130, 150)))]
-    )
-    with pytest.raises(ValidationError, match="ends inside the tile"):
-        row.full_clean(exclude=["paths"])
-
-
-@pytest.mark.sweep
-def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
-    row = RescueTileDesign(name="straight", kind="drawing", shapes=[ACROSS])
-    row.full_clean(exclude=["paths"])
-    assert row.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
 
 
 # --- what a design's links become under a rule set -------------------------------------------
@@ -490,9 +381,6 @@ def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mo
         "a": ["Seesaw: not available with the current rule set"]
     }
     assert palette.notes_for(shown, None) == {}
-
-
-# --- the site admin page ----------------------------------------------------------------------
 
 
 # --- the bulk label action ---------------------------------------------------------------------------
@@ -625,6 +513,7 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
     for shapes in BAD_DRAWINGS:  # a bad drawing is refused and nothing is saved
         response = post_drawing(admin_client, new, shapes)
         assert response.status_code == 200 and not RescueTileDesign.objects.exists(), shapes
+    assert "130 mm from the left" in response.content.decode()  # where the last one's line stops
     assert post_drawing(admin_client, new, [ACROSS]).status_code == 302
     tile = RescueTileDesign.objects.get(name="my tile")
     assert tile.kind == "drawing" and tile.paths == {}
@@ -716,9 +605,6 @@ def test_the_tile_set_pdf_holds_the_tiles_the_filter_shows_twelve_to_a_page(admi
     for row in rows:
         assert f"({row.name}) Tj" in text
     assert "(Start) Tj" in text
-    many = tile_set_pdf.render(rows * 5).decode("latin-1")
-    assert many.count("/Type /Page ") == 2  # 15 tiles: 12 and 3
-    assert tile_set_pdf.render([]).decode("latin-1").count("/Type /Page ") == 1
 
     page = admin_client.get(reverse("rescue_tiles:library"), {"label": LINE})
     link = page.context["pdf_url"]

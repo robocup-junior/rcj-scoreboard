@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from core.affiliation import split_organizations
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
 from core.tests.referee_import_parser_helpers import vis as vis
@@ -250,6 +251,7 @@ def test_experience_events_organizations_regions_and_consent_cells(tournament):
         "first_name,last_name,organizations",
     )
     assert (row.errors, row.data["organizations"]) == ({}, ["Gymnasium Nord", "robo club"])
+    assert split_organizations("Robo Club \n Zilina") == ["Robo Club", "Zilina"]
     json.dumps(row.data)
     many = "; ".join(f"School {i}" for i in range(11))
     result = _parse(
@@ -329,6 +331,8 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
     for cell in ("03.03.2027 09:00-17:00", "2027-03-04T09:00-12:00", "2027-03-04 22:00-24:30"):
         row = _one(tournament, f'Mia,Schulz,"{cell}"', header)
         assert "Expected" in row.errors["available_windows"], cell
+    row = _one(tournament, 'Mia,Schulz,"2027-03-04 17:00-09:00"', header)
+    assert "ends before it starts" in row.errors["available_windows"]
 
     # Overlapping windows warn but do not block.
     row = _one(tournament, 'Mia,Schulz,"2027-03-04 09:00-13:00; 2027-03-04 12:00-16:00"', header)
@@ -371,6 +375,9 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
         datetime.datetime.fromisoformat(v) for v in row.data["windows"][2]
     )
     assert overnight_end - overnight_start == datetime.timedelta(hours=7)
+    row = _one(tournament, 'Mia,Schulz,"2027-03-28 02:30-04:00"', header)
+    assert row.action == "error"
+    assert "doesn't exist in Europe/Berlin" in row.errors["available_windows"]
 
 
 @pytest.mark.sweep

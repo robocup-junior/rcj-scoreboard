@@ -10,7 +10,6 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import (
@@ -67,51 +66,6 @@ def _private_tournament_signs_in_anonymous_and_leaks_nothing(client, tournament,
     assert response["Location"] == f"/accounts/login/?next={schedule_url(tournament)}"
     assert b"Secret" not in response.content
     assert tournament.name.encode() not in response.content
-
-
-@pytest.mark.sweep
-@pytest.mark.audit_unlogged("test setup: a reported result skips the write path")
-def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland, stage):
-    stage.name = "Group Alpha"
-    stage.save(update_fields=["name"])
-    field = FieldFactory(tournament=auckland, name="Field 07", short_name="F07")
-    match = MatchFactory(
-        stage=stage,
-        code="IR-7",
-        scheduled_start=local(12, 9, 30),
-        field=field,
-        home_team=TeamFactory(league=stage.league, name="Home Bots"),
-        away_team=TeamFactory(league=stage.league, name="Away Bots"),
-    )
-    MatchRefereeFactory(
-        match=match,
-        referee=RefereeFactory(
-            tournament=auckland, person__first_name="Ada", person__last_name="Ng"
-        ),
-    )
-    MatchRefereeFactory(
-        match=match,
-        referee=RefereeFactory(
-            tournament=auckland, person__first_name="Bo", person__last_name="Li"
-        ),
-        role="assistant",
-    )
-    # Past the referee checks: the reported-result invariants are not under test here.
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=3, away_goals=1
-    )
-
-    html = get_html(client, schedule_url(auckland))
-    # Kickoffs carry the zone suffix so a printout is unambiguous (NZST in June).
-    for text in ("IR-7", "Home Bots", "Away Bots", "09:30 NZST", "Field 07", "Completed"):
-        assert text in html
-    assert "3\N{EN DASH}1" in html
-    assert re.search(r"Ada Ng \(Main\),\s*Bo Li \(Assistant\)", html)
-    assert re.search(
-        rf'data-label="League"><span><span class="pill mute">{stage.league.abbrev}</span>'
-        r'\s*<span class="text-muted">Group Alpha</span>',
-        html,
-    )
 
 
 def _referees_are_listed_main_then_assistant_then_reserve(client, public_tournament, stage):

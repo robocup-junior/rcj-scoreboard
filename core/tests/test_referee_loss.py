@@ -84,8 +84,14 @@ def test_the_last_referee_role_is_not_taken_without_the_person_page_asking(
     assert "1 match(es), played or still to play" in " ".join(errors["assigned_roles"])
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert seat.__class__.objects.filter(pk=seat.pk).exists()
+    refused = host.post(url, {**page, "confirm_referee": "on"})  # nor does the confirm help
+    assert refused.status_code == 400
+    assert Referee.objects.filter(pk=referee.pk).exists()
+    assert RoleAssignment.objects.filter(person=person, role=role).exists()
     seat.delete()
 
     response = host.post(url, {**page, "confirm_referee": "on"})
     assert response.status_code == 302
     assert not Referee.objects.filter(pk=referee.pk).exists()
+    assert person.__class__.objects.filter(pk=person.pk).exists()
+    assert not RoleAssignment.objects.filter(person=person).exists()

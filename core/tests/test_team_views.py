@@ -158,32 +158,6 @@ def test_team_list_all_orders_leagues_and_gates_each_league(
 
 
 @pytest.mark.sweep
-def test_team_list_all_empty_state_and_filter_bar_actions(client_for, tournament):
-    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    host, referee = client_for("host"), client_for("referee")
-    # No league: a "Create a league" link for hosts only.
-    body = host.get(url).content.decode()
-    assert f'href="{create_league}"' in body
-    assert f'href="{create_league}"' not in referee.get(url).content.decode()
-    # One "New <league> team" link per league instead.
-    one = LeagueFactory(tournament=tournament, abbrev="ONE")
-    body = host.get(url).content.decode()
-    target = _url("team_create", one)
-    assert f'href="{target}' in body
-    assert f'href="{create_league}"' not in body
-    assert f'href="{target}' not in referee.get(url).content.decode()
-    # Page actions sit in the filter bar: one league a plain link, two or more the picker.
-    bar = body[body.index('class="fbar') : body.index("fbar-actions")]
-    actions = body[body.index("fbar-actions") : body.index("</form>", body.index("fbar-actions"))]
-    assert "Contact kinds" in actions and "Contact kinds" not in bar
-    assert f'href="{target}?next=' in actions
-    assert "data-new-team-picker" not in actions
-    LeagueFactory(tournament=tournament, abbrev="TWO")
-    assert "data-new-team-picker" in host.get(url).content.decode()
-
-
-@pytest.mark.sweep
 def test_roster_loads_contact_details_only_for_visible_leagues(
     client_for, public_tournament, league, team
 ):

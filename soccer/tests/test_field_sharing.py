@@ -164,17 +164,6 @@ def _the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis, sto
     assert set(table.leagues.all()) == {league, vis}
 
 
-def _narrowing_an_any_league_field_checks_every_league_it_drops(
-    host_client, tournament, league, vis
-):
-    table = FieldFactory(tournament=tournament, name="Table 1")
-    match = scheduled_match(StageFactory(league=vis), field=table)
-    response = _save(host_client, table, league)
-    assert response.status_code == 400
-    assert match.code in _error(response)
-    assert not table.leagues.exists()
-
-
 def _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed(
     host_client, tournament, league, vis
 ):
@@ -303,7 +292,6 @@ def test_field_sharing(host_client, tournament, league, client_for, monkeypatch,
                         {"stored": "Not/A/Real_Zone"},
                     ),
                     (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": ""}),
-                    _narrowing_an_any_league_field_checks_every_league_it_drops,
                     _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed,
                     _league_changes_are_audit_logged_and_shown_in_activity,
                     _only_field_managers_may_share_a_field,

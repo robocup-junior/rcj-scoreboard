@@ -164,17 +164,6 @@ def facet_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
     assert recorded["withdrawn_picked"] == []
 
 
-def facet_a_tie_at_the_cut_warns_and_only_keeping_the_order_advances(host_client, advanceable):
-    target = advanceable(size=2, draws=True)
-    html = _preview(host_client, target)
-    assert "decided by start number" in html and 'name="tie_ok"' in html
-    resp = _advance(host_client, target)
-    assert resp.url == _url(target, "soccer:advance_preview")
-    assert not target.entries.exists()
-    _report(host_client, _advance(host_client, target, tie_ok="1"))
-    assert target.entries.count() == 2
-
-
 def facet_an_incomplete_source_links_its_progress_and_hides_the_form(
     host_client, advanceable, league
 ):
@@ -425,6 +414,5 @@ def test_the_advance_stage_preview_and_confirm_part_3(
             pre_ticked=4,
             withdrawn_leaves_ok=False,
         ),
-        facet_a_tie_at_the_cut_warns_and_only_keeping_the_order_advances,
         facet_an_incomplete_source_links_its_progress_and_hides_the_form,
     )

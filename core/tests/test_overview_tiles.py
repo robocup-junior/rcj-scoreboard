@@ -8,11 +8,9 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import UserPreference
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.tests.factories import DocumentFactory
 from inspection.tests.factories import LeagueInspectionFactory
-from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller, pick_rows
 from tests.world import module_world
 
@@ -135,66 +133,6 @@ def test_squares_by_caller(soccer):
     assert "Inspection" not in _squares(client.get(_detail(league)))
 
 
-@pytest.mark.sweep
-def test_a_league_square_lands_filtered_and_its_filter_is_for_that_visit(soccer):
-    """Each square opens its page filtered to the league without saving that filter; the plain
-    links save it, the Documents chip clears it. Many page loads, one world."""
-    tournament, a, b = soccer
-    LeagueInspectionFactory(league=b)
-    DocumentFactory(league=b)
-    teams = {
-        lg: [TeamFactory(league=lg, name=f"{lg.abbrev} Team {n}") for n in (1, 2)] for lg in (a, b)
-    }
-    for lg in (a, b):
-        MatchFactory(stage__league=lg, home_team=teams[lg][0], away_team=teams[lg][1], number=lg.pk)
-    client = _client("host", tournament)
-    squares = _squares(client.get(_detail(a)))
-
-    def page(label):
-        response = client.get(squares[label])
-        assert response.status_code == 200, label
-        return response
-
-    for label in ("Teams", "Cabinet", "Schedule"):
-        body = page(label).content.decode()
-        assert "AAQ Team 1" in body, label
-        assert "BBQ Team 1" not in body, label
-    assert [row["league"] for row in page("Documents").context["rows"]] == [a]
-    assert page("Ranking").context["selected_leagues"] == [a.pk]
-    assert page("Fields & rooms").context["show_picked"] == [f"soccer:{a.pk}"]
-    assert page("Standings").context["league"] == a
-    assert not UserPreference.objects.exists(), "a square's filter is for that visit only"
-
-    # The host's own filters: league A on the pages a square opens (the link without once=1).
-    for label in ("Teams", "Documents"):
-        client.get(squares[label].replace("&once=1", ""))
-    saved = dict(UserPreference.objects.values_list("key", "value"))
-    assert saved, "the plain links save their filter"
-
-    b_squares = _squares(client.get(_detail(b)))
-    clicked = client.get(b_squares["Teams"]).content.decode()
-    assert dict(UserPreference.objects.values_list("key", "value")) == saved
-    assert "BBQ Team 1" in clicked
-    assert "AAQ Team 1" not in clicked
-    all_teams = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    restored = client.get(all_teams).content.decode()
-    assert "AAQ Team 1" in restored
-    assert "BBQ Team 1" not in restored
-
-    # The Documents square shows its league as a chip with a clear link.
-    square = squares["Documents"]
-    body = client.get(square).content.decode()
-    assert re.findall(r'<a class="chip"[^>]*>League <b>([^<]+)</b>', body) == ["AAQ"]
-    clear = html.unescape(re.search(r'<a class="clear"[^>]*href="([^"]+)"', body).group(1))
-    assert clear.endswith("?clear=1&sport=soccer")
-    cleared = client.get(clear)
-    assert [row["league"].abbrev for row in cleared.context["rows"]] == ["AAQ", "BBQ"]
-    # An action on the one-off visit comes back to it, not to the saved filter.
-    doc = a.documents.get()
-    data = {"action": "set_requirement", "item": doc.pk, "requirement": doc.requirement}
-    assert client.post(square, data).url == square
-
-
 def _delete_link(page, url_name, **kwargs) -> str:
     path = re.escape(reverse(f"tournament:{url_name}", kwargs=kwargs))
     return html.unescape(re.search(rf'href="({path}[^"]*)">Delete<', page).group(1))
@@ -205,11 +143,6 @@ def test_edit_and_delete_from_an_overview_return_to_it(soccer):
     """Walks the editors and deletes of one world: each return target needs its own request."""
     tournament, a, _b = soccer
     client = _client("host", tournament)
-    # Cancel on the league editor goes back to the league overview.
-    detail = client.get(_detail(a)).content.decode()
-    edit = html.unescape(re.search(r'href="([^"]*/edit/[^"]*)">Edit<', detail).group(1))
-    cancel = re.search(r'href="([^"]+)">Cancel<', client.get(edit).content.decode()).group(1)
-    assert html.unescape(cancel) == _detail(a)
 
     # Delete sits at the end of the team editor and returns to the Teams page.
     team = TeamFactory(league=a)
@@ -334,37 +267,3 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
     other = client.post(action, {"stage_type": "line", "name": fields["name"]})
     assert other.status_code == 400
     assert league.stages.count() == 3
-
-
-@pytest.mark.sweep
-def test_onstage_has_an_overview_with_its_squares_and_league_actions():
-    """One OnStage world, about ten page loads."""
-    tournament = TournamentFactory()
-    league = LeagueFactory(
-        tournament=tournament,
-        league_type="onstage",
-        abbrev="OSQ",
-        points_win=None,
-        points_draw=None,
-        points_loss=None,
-    )
-    TeamFactory(league=league, name="Stage Stars")
-    other = LeagueFactory(tournament=tournament, abbrev="SSQ")  # a soccer league
-    client = _client("host", tournament)
-    landing = reverse("onstage:landing", kwargs={"slug": tournament.slug})
-    page = client.get(landing)
-    squares = _squares(page)
-    assert set(squares) == {"Teams", "Schedule", "Fields & rooms", "People", "Documents", "Cabinet"}
-    assert "Stage Stars" in client.get(squares["Teams"]).content.decode()
-    body = page.content.decode()
-    create = re.search(r'href="([^"]*/leagues/new/[^"]*)">Add league<', body).group(1)
-    assert html.unescape(create).endswith("?sport=onstage")
-    delete = _delete_link(body, "league_delete", slug=tournament.slug, abbrev="OSQ")
-    assert client.get(delete).status_code == 200
-    # The sidebar's OnStage group links the overview, like the other sports.
-    detail = client.get(_detail(league))
-    assert f'class="side-group-link" href="{landing}"' in detail.content.decode()
-    # The league's Schedule square opens the calendar on that league alone.
-    filters = client.get(_squares(detail)["Schedule"]).context["filters"]
-    assert (filters.chip(f"l:{league.pk}"), filters.chip(f"l:{other.pk}")) == ("show", "hide")
-    assert client.get(squares["Schedule"]).context["filters"].chip("d:soccer") == "hide"

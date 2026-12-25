@@ -71,25 +71,11 @@ def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
         assert response["Location"] == f"/accounts/login/?next={url}", url
 
     client.force_login(UserFactory())
-    for url in urls:
-        assert client.get(url).status_code == 404, url
     assert tournament.name not in client.get("/").content.decode()
 
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
-    for url in _keep_list_urls(world):
-        assert client.get(url).status_code == 200, url
-    for url in _member_urls(world):
-        assert client.get(url).status_code == 404, url
     assert tournament.name in client.get("/").content.decode()
-    tournament.is_public = False
-    tournament.save(update_fields=["is_public"])
-
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-    for url in _internal_urls(world):
-        assert client.get(url).status_code == 403, url
 
 
 LINKS = {

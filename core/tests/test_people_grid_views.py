@@ -6,7 +6,8 @@ from django.contrib.auth import get_user_model
 
 from core.models import OutboundEmail, Person, Role
 from core.people.service import permission_role, referee_role
-from core.roles import ROLES
+from core.roles import ROLES, Cap
+from core.scopes import can
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -36,13 +37,17 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
     base = _url("people_inline_assign", tournament)
 
     # Each forged role on one of the two URLs of the grid's save (one request per rule).
-    for url, forged in ((f"{base}?sport=rescue", "rescue.committee"), (base, "soccer.inspector")):
+    for url, forged in (
+        (f"{base}?sport=rescue", ["rescue.judge", "rescue.committee"]),
+        (base, ["rescue.judge", "soccer.inspector"]),
+        (f"{base}?sport=rescue", [str(referee_role(tournament).pk)]),
+    ):
         response = client.post(
             url,
             {
                 "row": [person.pk],
                 f"row_type_{person.pk}": "rescue",
-                f"row_roles_{person.pk}": ["rescue.judge", forged],
+                f"row_roles_{person.pk}": forged,
                 f"shown_{person.pk}": ["rescue.judge"],
             },
             headers=FETCH,
@@ -63,23 +68,6 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
 
 
 def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabulary):
-    response = host_client.post(
-        _url("person_create", tournament),
-        {
-            "first_name": "Ada",
-            "last_name": "Lovelace",
-            "email": "Ada@Example.org",
-            "assigned_roles": ["rescue.judge", "rescue.committee"],
-            "link_account": "on",
-        },
-    )
-    assert response.status_code == 302
-    ada = Person.objects.get(tournament=tournament, email="ada@example.org")
-    assert ada.status == Person.Status.APPROVED
-    assert ada.user.email == "ada@example.org"
-    assert held_keys(tournament, ada.user) == {"rescue.judge", "rescue.committee"}
-    assert OutboundEmail.objects.get().to_email == "ada@example.org"
-
     # A sport committee adds people too, with the roles it may give.
     chair = _committee(client, tournament, "rescue")
     form = client.get(_url("person_create", tournament)).context["form"]
@@ -326,6 +314,8 @@ def facet_the_grid_gives_and_takes_a_reviewer_role_with_its_league_rows(
     )
     rows = Reviewer.objects.filter(user=person.user)
     assert set(rows.values_list("league", flat=True)) == {vocabulary["rescue"].pk}
+    assert held_keys(tournament, person.user) == {"rescue.judge", "rescue.reviewer"}
+    assert can(person.user, tournament, Cap.DOCS_REVIEW, league=vocabulary["rescue"])
 
     _grid_save(
         host_client, tournament, person, ["rescue.judge"], shown=["rescue.judge", "rescue.reviewer"]
@@ -545,19 +535,6 @@ def facet_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tour
     give_permission(rescue, tournament, "rescue.committee")
     assert referee in assignable_roles(soccer, tournament)
     assert referee not in assignable_roles(rescue, tournament)
-    person = PersonFactory(tournament=tournament, email="", league_type="rescue")
-    client.force_login(rescue)
-    response = client.post(
-        f"{_url('people_inline_assign', tournament)}?sport=rescue",
-        {
-            "row": [person.pk],
-            f"row_type_{person.pk}": "rescue",
-            f"row_roles_{person.pk}": [str(referee.pk)],
-        },
-        headers=FETCH,
-    )
-    assert response.status_code == 403
-    assert not person.assignments.exists()
 
 
 def facet_the_inline_save_takes_the_tournament_lock(host_client, tournament, monkeypatch):

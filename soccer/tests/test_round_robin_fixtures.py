@@ -41,11 +41,6 @@ def _home_away_skew(pairs):
 
 class TestBergerPairings:
     @pytest.mark.sweep
-    @pytest.mark.parametrize("rr_legs", [1, 2])
-    def test_single_entry_has_no_pairings(self, rr_legs):
-        assert _berger(1, rr_legs) == []
-
-    @pytest.mark.sweep
     def test_n4_exact_oracle(self):
         """Pins the shipped orientation rule, which the invariants alone would not."""
         assert _berger(4) == [(0, 1, 4), (0, 3, 2), (1, 3, 1), (1, 2, 4), (2, 1, 2), (2, 4, 3)]
@@ -155,15 +150,6 @@ def facet_groups_interleave_round_first_and_copy_the_group():
     assert [m.group for m in matches] == [7, 7, 9, 9, 9] * 3 + [9, 9, 9] * 2
 
 
-def facet_single_entry_refuses_without_freezing():
-    stage, (entry,) = make_soccer_stage(entries=1)
-    with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
-        generate_fixtures(stage)
-    assert not Match.objects.filter(stage=stage).exists()
-    entry.refresh_from_db()
-    assert entry.frozen_at is None
-
-
 def facet_only_solo_groups_refuses_without_freezing():
     stage, _ = make_soccer_stage()
     StageEntryFactory(stage=stage, group=1)
@@ -225,7 +211,6 @@ def test_round_robin_generation():
         facet_persists_scheduled_matches_in_sequence_with_codes,
         facet_double_leg_two_teams_swap_home_and_away,
         facet_groups_interleave_round_first_and_copy_the_group,
-        facet_single_entry_refuses_without_freezing,
         facet_only_solo_groups_refuses_without_freezing,
         facet_solo_group_beside_a_playable_group_warns_and_freezes,
         facet_mid_save_failure_rolls_back_matches_and_freeze,

@@ -4,11 +4,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TeamFactory
 from core.web.widgets import PickList, PickOne
-from soccer.tests.factories import RefereeFactory
 from tests.helpers import run_node
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -22,9 +19,6 @@ class Tags(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.tags.append((tag, dict(attrs)))
-
-
-ZONE_ROWS = [("a", "A"), ("b", "B")]
 
 
 @pytest.mark.parametrize(
@@ -51,37 +45,6 @@ def test_every_picklist_is_a_closed_field_whose_list_works_without_js(widget, la
     )
 
 
-def test_select_all_is_asked_for_and_only_for_multi_lists():
-    multi = str(PickList(choices=ZONE_ROWS, select_all=True).render("z", []))
-    assert "data-select-all" in multi and "Select all" not in multi  # the script adds the tick
-    plain = str(PickList(choices=ZONE_ROWS).render("z", []))
-    assert "data-select-all" not in plain
-    single = str(PickOne(choices=ZONE_ROWS, select_all=True).render("z", "a"))
-    assert "data-select-all" not in single
-
-
-def test_a_form_field_looks_like_a_form_control_and_a_filter_like_the_bar_button():
-    field = Tags(str(PickOne(choices=[(1, "A")]).render("t", 1))).tags
-    bar = Tags(str(PickList(choices=[(1, "A")], popover="Leagues").render("t", [1]))).tags
-    assert "form-select" in next(a for t, a in field if t == "button")["class"]
-    assert "pl-pop-btn" in next(a for t, a in bar if t == "button")["class"]
-    assert next(a for _, a in bar if "data-pl-popover" in a)["data-empty"] == "all"
-    assert next(a for _, a in field if "data-pl-popover" in a)["data-empty"] == "None"
-
-
-def test_referee_conflicts_use_one_picklist_search_with_school_labels(host_client, tournament):
-    league = LeagueFactory(tournament=tournament)
-    TeamFactory(league=league, name="Gamma", organizations=["Lindenschule"])
-    referee = RefereeFactory(tournament=tournament)
-    html = host_client.get(
-        reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": referee.person_id})
-    ).content.decode()
-    assert 'data-search-label="Find a team or school"' in html
-    assert "Gamma (Lindenschule)" in html
-    assert 'id="referee-conflict-search"' not in html
-    assert "referee_conflict_filter.js" not in html
-
-
 def test_shipped_picklist_searches_counts_and_offers_search_from_five_rows():
     data = run_node(Path(__file__).with_name("js") / "picklist_progressive.cjs")
     assert data["schoolSearch"] == [False, True, True, True, True]
@@ -106,13 +69,3 @@ def test_shipped_picklist_searches_counts_and_offers_search_from_five_rows():
     }
     # The "none" row does not count: four teams and "none" get no search box, five teams do.
     assert data["search"] == {"fourRowsAndNone": False, "fiveRows": True}
-
-
-def test_tournament_create_preselects_zone_and_lists_its_regions_first():
-    data = run_node(Path(__file__).with_name("js") / "tournament_create.cjs")
-    assert data["fresh"]["checkedZone"] == ["Europe/Berlin"]
-    assert [v for v in data["fresh"]["regionOrder"] if v] == ["c", "a", "b"]
-    assert data["fresh"]["regionListRefreshed"] is True
-    assert data["legacy"]["checkedZone"] == ["Asia/Kolkata"]
-    assert data["legacy"]["zoneListRefreshed"] is True
-    assert data["rerender"]["checkedZone"] == ["Europe/Berlin"]

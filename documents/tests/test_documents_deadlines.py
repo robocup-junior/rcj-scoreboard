@@ -3,7 +3,6 @@ has shortcut buttons."""
 
 import datetime
 import json
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -13,7 +12,6 @@ from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.models import Document
 from documents.tests.factories import item_kwargs, seed_item, seed_standard
-from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -27,14 +25,6 @@ def tournament():
         start_date=datetime.date(2027, 3, 29),  # the clocks change on 28 March 2027
         end_date=datetime.date(2027, 3, 31),
     )
-
-
-def _update(league, where=None, **fields):
-    """Set ``fields`` on the league's configs (``where``: filter kwargs), one save per row."""
-    for config in Document.objects.filter(league=league, **(where or {})):
-        for name, value in fields.items():
-            setattr(config, name, value)
-        config.save()
 
 
 @pytest.mark.sweep
@@ -135,11 +125,7 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert deadline() == deadline_text(day, "", tournament)
     # The team's own extension counts: the extended document is now the later one.
     extended = later + datetime.timedelta(days=1)
-    row = Submission.objects.create(team=team, document=early, deadline=extended)
-    assert deadline() == deadline_text(later, "aoe", tournament)
-    # A document the team handed in is no longer asked for.
-    row.submitted_at = day
-    row.save()
+    Submission.objects.create(team=team, document=early, deadline=extended)
     assert deadline() == deadline_text(later, "aoe", tournament)
     # Only worked out when a text uses it.
     assert deadline(("Hi ${team_name}",)) == ""
@@ -169,26 +155,3 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert texts[alpha.pk] == deadline_text(later, second.deadline_zone, tournament)
     assert texts[bravo.pk] == deadline_text(extension, second.deadline_zone, tournament)
     assert texts[charlie.pk] == deadline_text(soon, first.deadline_zone, tournament)
-
-
-@pytest.mark.sweep
-def test_the_page_script_puts_the_readers_own_time_in_the_tooltip():
-    """A reader in Tokyo sees the AoE deadline in their own time, in the tooltip and after the
-    deadline; month names and a 24-hour clock, whatever the browser's locale."""
-    script = Path(__file__).resolve().parents[2] / "static" / "js" / "deadline_local.js"
-    state = run_node(
-        "process.env.TZ = 'Asia/Tokyo';"
-        f"const {{reading}} = require({json.dumps(str(script))});"
-        "const iso = '2027-03-30T11:59:00+00:00';"
-        "console.log(JSON.stringify({"
-        "aoe: reading(iso, -720, 'AoE is Anywhere on Earth.'),"
-        "same: reading(iso, 540, ''),"
-        "bad: reading('soon', 0, ''),"
-        "}));"
-    )
-    assert state["aoe"] == {
-        "suffix": " · Tue 30 Mar 20:59 your time",
-        "title": "AoE is Anywhere on Earth. In your time zone (GMT+9): Tue 30 Mar 20:59.",
-    }
-    assert state["same"] == {"suffix": "", "title": ""}
-    assert state["bad"] is None

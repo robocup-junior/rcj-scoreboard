@@ -8,6 +8,7 @@ from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from core.affiliation import home_region
 from core.models import Team
 from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
@@ -16,18 +17,11 @@ from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import Referee
 from soccer.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
 SCHOOL = "Gymnasium Nordlicht"
 OTHER_SCHOOL = "Robo Club Zilina"
-BLANK = {
-    "contacts-TOTAL_FORMS": "0",
-    "contacts-INITIAL_FORMS": "0",
-    "start_number": "",
-    "seed": "",
-}
 
 
 def _team_url(name, league, **kwargs):
@@ -103,27 +97,6 @@ def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, leagu
 # --- forms through the views ----------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_host_edits_a_team_affiliation_through_the_form(host_client, league, team):
-    response = host_client.post(
-        _team_url("team_edit", league, pk=team.pk),
-        {
-            "token": team_edit_token(team),
-            "name": "Blue Comets",
-            "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
-            "home_region": "usa",
-            "other_regions": ["canada", "usa"],
-            **BLANK,
-        },
-    )
-    assert response.status_code == 302
-    team.refresh_from_db()
-    assert team.organizations == [SCHOOL, "New School"]
-    assert team.regions == ["usa", "canada"]
-    entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
-    assert entry is not None and "organizations" in entry.changes
-
-
 def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, tournament):
     referee = RefereeFactory(tournament=tournament)
     response = post_person_page(
@@ -140,6 +113,7 @@ def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, t
     referee.refresh_from_db()
     assert referee.organizations == [SCHOOL, OTHER_SCHOOL]
     assert referee.regions == ["slovakia", "japan"]
+    assert home_region(referee.regions) == "slovakia"
 
 
 # --- team CSV import ------------------------------------------------------------------------
@@ -167,7 +141,7 @@ def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_one
         {
             "name": "Robo Wölfe",
             "organizations": f" {SCHOOL} ;{OTHER_SCHOOL}; {SCHOOL.upper()}",
-            "regions": "New Zealand; germany; new-zealand",
+            "regions": "New Zealand; ; germany; new-zealand;",
         },
     )
     assert "Import complete: 1 created, 0 updated." in [
@@ -253,21 +227,6 @@ def _ref_confirm(client, tournament, **data):
     stash = client.session.get(f"referee_import:{tournament.pk}") or {}
     data.setdefault("preview_id", stash.get("preview_id", ""))
     return client.post(_tournament_url("referee_import_confirm", tournament), data, follow=True)
-
-
-def test_referee_import_round_trips_several_organizations_and_regions(host_client, tournament):
-    header = "first_name,last_name,organizations,regions"
-    row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}","Slovakia; germany"'
-    _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
-    _ref_confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    tim = Referee.objects.get(tournament=tournament, person__first_name="Tim")
-    assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["slovakia", "germany"])
-    assert (tim.organizations, tim.regions) == ([], [])
-
-    # Same file again: nothing to import.
-    response = _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
-    assert b"Nothing to import" in response.content
 
 
 def test_referee_import_updates_keep_absent_columns_and_refuse_unknown_regions(

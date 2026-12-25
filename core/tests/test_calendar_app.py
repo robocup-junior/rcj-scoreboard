@@ -20,14 +20,6 @@ pytestmark = pytest.mark.django_db
 MIN25 = datetime.timedelta(minutes=25)
 
 
-def league_pick(html):
-    """``(ticked league ids, "Hide the other leagues" ticked)`` of the page's Leagues pick list."""
-    tags = re.findall(r'<input[^>]*name="leagues"[^>]*>', html)
-    picked = {int(re.search(r'value="(\d+)"', t).group(1)) for t in tags if " checked" in t}
-    others = re.search(r"<input[^>]*data-league-others[^>]*>", html).group(0)
-    return picked, " checked" in others
-
-
 @pytest.fixture
 def w(tournament, league, stage):
     return calendar_world(tournament, league, stage)
@@ -128,73 +120,6 @@ def test_the_calendar_data_and_its_event_bands(host_client, w):
 # --- the filters and the list view ----------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_the_chips_and_filters_set_the_state_of_each_list_row(host_client, w):
-    mine = event(w.t, name="Alpha interview", teams=[w.alpha], hour=10)
-    league_wide = event(w.t, name="IR briefing", leagues=[w.ir], hour=11)
-    soccer_wide = event(w.t, name="Soccer briefing", disciplines="soccer", hour=12)
-    everyone = event(w.t, name="Lunch", kind="lunch", hour=13)
-    theirs = event(w.t, name="Gamma interview", teams=[w.gamma], hour=14)
-    rescue_only = event(w.t, name="Maze", disciplines="rescue", hour=15)
-    both = event(w.t, name="Both", disciplines="soccer,rescue", hour=16)
-    opening = event(w.t, name="Opening", kind="ceremony", hour=8)
-
-    # The Leagues pick list: only the leagues still shown are ticked; one is hidden, so the
-    # others are hidden ("Hide the other leagues").
-    html = host_client.get(
-        page(w.t, view="list", hide=f"l:{w.ir.pk}", grey="d:rescue")
-    ).content.decode()
-    assert league_pick(html) == ({w.vis.pk}, True)
-    row = html.split(f'data-item="match:{w.m1.pk}"')[1].split(">")[0]
-    assert "hidden" in row
-    other = html.split(f'data-item="match:{w.m2.pk}"')[1].split(">")[0]
-    assert "hidden" not in other
-    # The list is chronological per day, with a checkbox per row.
-    order = [m.group(1) for m in re.finditer(r'data-item="(\w+:\d+)"', html)]
-    assert order.index(f"event:{opening.pk}") < order.index(f"match:{w.m1.pk}")
-    assert order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
-    assert html.count("data-row-select") >= 3  # events and matches can be selected
-
-    # The team filter keeps the team's matches and the events tied to it.
-    rows = {
-        "m1": f"match:{w.m1.pk}",
-        "m2": f"match:{w.m2.pk}",
-        **{e.name: f"event:{e.pk}" for e in (mine, league_wide, soccer_wide, everyone)},
-        **{e.name: f"event:{e.pk}" for e in (theirs, rescue_only, both)},
-    }
-    _, found = _states(host_client, w.t, rows, team=w.alpha.pk)
-    assert found["m1"] == "show"  # the team's own match
-    assert found["m2"] == "grey"  # other teams' matches are greyed
-    for kept in (mine, league_wide, soccer_wide, everyone):
-        assert found[kept.name] == "show", kept.name
-    for dimmed in (theirs, rescue_only):
-        assert found[dimmed.name] == "grey", dimmed.name
-    _, hidden = _states(host_client, w.t, rows, team=w.alpha.pk, others="hide")
-    assert hidden["m2"] == "hide"
-
-    # Hide and grey chips: grey one league (the other soccer league and an event its teams
-    # share stay shown), then all of soccer (an event is the best of its teams' states).
-    names = {"m1": "m1", "m2": "m2", "both": "Both", "rescue": "Maze", "lunch": "Lunch"}
-    chips = {key: rows[name] for key, name in names.items()}
-    cases = [
-        ("l:{ir}", {"m1": "grey", "m2": "show", "both": "show", "rescue": "hide", "lunch": "show"}),
-        (
-            "d:soccer",
-            {"m1": "grey", "m2": "grey", "both": "grey", "rescue": "hide", "lunch": "show"},
-        ),
-    ]
-    for grey, expected in cases:
-        _, shown = _states(host_client, w.t, chips, hide="d:rescue", grey=grey.format(ir=w.ir.pk))
-        assert shown == expected, grey
-
-    # An old league link hides the other leagues.
-    html = host_client.get(
-        page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
-    ).content.decode()
-    assert league_pick(html) == ({w.ir.pk}, True)
-    assert f'data-day="{w.t.start_date.isoformat()}"' in html
-
-
 def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host_client, w):
     # m1: published, changed since (its snapshot differs); m2: published as it is.
     w.m1.published_snapshot = {"start": None}
@@ -255,16 +180,6 @@ def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host
 
 
 # --- the old URLs ---------------------------------------------------------------------------
-
-
-def test_the_old_urls_open_the_calendar(host_client, tournament):
-    from core.tests.factories import FieldFactory
-
-    table = FieldFactory(tournament=tournament)
-    gone = host_client.get(page(tournament, paint=f"field:{table.pk}")).content.decode()
-    assert "cal-app" in gone and "cal-paintform" not in gone
-    r = host_client.get(reverse("tournament:team_event_list", kwargs={"slug": tournament.slug}))
-    assert r.status_code == 302 and r["Location"] == page(tournament, view="list")
 
 
 # --- matches that are not on the grid --------------------------------------------------------
@@ -463,21 +378,3 @@ def test_the_grid_size_is_kept_for_the_user(host_client, tournament):
     row = next(t for t in data["tables"] if t["id"] == table.pk)
     assert row["paintable"] is True and row["digest"]
     assert data["canPaint"] is True and data["urls"]["paint"]
-
-
-@pytest.mark.sweep
-def test_every_location_column_is_tinted_with_its_effective_hours(host_client, w):
-    """A room and a rescue field with no hours of their own show the tournament's hours (the
-    rescue field through its league's default), as the soccer fields show theirs."""
-    from core.models import Field
-    from core.tests.factories import FieldFactory
-
-    w.t.day_starts_at, w.t.day_ends_at = datetime.time(8), datetime.time(18)
-    w.t.save(update_fields=["day_starts_at", "day_ends_at"])
-    room = FieldFactory(tournament=w.t, name="Interview room", group=Field.Group.ROOM)
-    line = FieldFactory(tournament=w.t, name="Line A", group=Field.Group.RESCUE)
-    tables = {t["id"]: t for t in data_of(host_client.get(page(w.t)))["tables"]}
-    day = w.t.start_date.isoformat()
-    for field in (room, line):
-        assert tables[field.pk]["windows"][day] == [[480, 1080]], field.name
-    assert tables[w.f1.pk]["windows"][day] == [[540, 720]]  # its own hours

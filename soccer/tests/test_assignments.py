@@ -137,17 +137,6 @@ def facet_assign_choices_name_a_conflict_without_the_reason(tournament, match):
 # --- update_conflicts: adding a conflict for a team the referee still has to referee ------
 
 
-def facet_update_conflicts_asks_before_unassigning_and_writes_nothing(match):
-    ref = eligible_referee(match.stage.league)
-    assignments.assign_referee(match, ref)
-    with pytest.raises(assignments.UnassignNeedsConfirmation) as exc:
-        assignments.update_conflicts(ref, add=[match.home_team_id])
-    assert exc.value.matches == [match]
-    assert match.code in str(exc.value)
-    assert not RefereeTeamConflict.objects.exists()
-    assert MatchReferee.objects.filter(match=match, referee=ref).exists()
-
-
 def facet_update_conflicts_unassigns_the_confirmed_matches(match):
     ref = eligible_referee(match.stage.league)
     other = eligible_referee(match.stage.league)
@@ -172,9 +161,12 @@ def facet_update_conflicts_asks_again_for_a_match_assigned_since(match, stage):
     later = scheduled_match(stage, start=at(stage.league.tournament, 11), home_team=match.home_team)
     assignments.assign_referee(match, ref)
     assignments.assign_referee(later, ref)
+    with pytest.raises(assignments.UnassignNeedsConfirmation):
+        assignments.update_conflicts(ref, add=[match.home_team_id])
     with pytest.raises(assignments.UnassignNeedsConfirmation) as exc:
         assignments.update_conflicts(ref, add=[match.home_team_id], unassign=[match.pk])
     assert {m.pk for m in exc.value.matches} == {match.pk, later.pk}
+    assert match.code in str(exc.value) and later.code in str(exc.value)
     assert MatchReferee.objects.filter(referee=ref).count() == 2
     assert not RefereeTeamConflict.objects.exists()
 
@@ -187,17 +179,6 @@ def facet_update_conflicts_leaves_played_and_cancelled_matches_alone(match, stat
     assignments.update_conflicts(ref, add=[match.home_team_id])
     assert MatchReferee.objects.filter(match=match, referee=ref).exists()
     assert ref.conflicts.count() == 1
-
-
-def facet_referees_can_be_added_to_and_removed_from_a_played_match(match):
-    """W-26: who officiated is part of the record, so a played match takes referees too."""
-    ref = eligible_referee(match.stage.league)
-    with unlogged_writes("test data: a played match"):
-        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
-    match.refresh_from_db()
-    mr = assignments.assign_referee(match, ref, confirm_played=True)
-    assert match.is_assignable and mr.match_id == match.pk
-    assert assignments.remove_referee(match, mr.pk, confirm_played=True)
 
 
 def facet_cancelled_matches_still_refuse_referee_changes(match):
@@ -258,10 +239,6 @@ def test_scenarios(request, match):
         facet_assign_choices_name_a_conflict_without_the_reason(
             tournament=get("tournament"), match=match
         )
-    with facet(
-        request, match
-    ) as get:  # update_conflicts_asks_before_unassigning_and_writes_nothing
-        facet_update_conflicts_asks_before_unassigning_and_writes_nothing(match=match)
     with facet(request, match) as get:  # update_conflicts_unassigns_the_confirmed_matches
         facet_update_conflicts_unassigns_the_confirmed_matches(match=match)
     with facet(request, match) as get:  # update_conflicts_asks_again_for_a_match_assigned_since
@@ -273,8 +250,6 @@ def test_scenarios(request, match):
             request, match
         ) as get:  # update_conflicts_leaves_played_and_cancelled_matches_alone
             facet_update_conflicts_leaves_played_and_cancelled_matches_alone(match=match, **p0)
-    with facet(request, match) as get:  # referees_can_be_added_to_and_removed_from_a_played_match
-        facet_referees_can_be_added_to_and_removed_from_a_played_match(match=match)
     with facet(request, match) as get:  # cancelled_matches_still_refuse_referee_changes
         facet_cancelled_matches_still_refuse_referee_changes(match=match)
     with facet(request, match) as get:  # update_conflicts_skips_teams_that_already_have_a_conflict

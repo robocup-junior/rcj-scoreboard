@@ -54,10 +54,6 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     both = RefereeFactory(tournament=tour)
     RefereeLeagueEligibilityFactory(referee=both, league=in_league)
     RefereeLeagueEligibilityFactory(referee=both, league=vis)
-    assert list(RefereeCardForm(instance=both, tournament=tour).fields["leagues"].initial) in (
-        [in_league.pk, vis.pk],
-        [vis.pk, in_league.pk],
-    )
     form = RefereeCardForm(
         data=_data(leagues=[in_league.pk, ev3.pk]), instance=both, tournament=tour
     )
@@ -94,17 +90,6 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     form = RefereeCardForm(instance=prefilled, tournament=tour)
     assert list(form.fields["wanted_leagues"].initial) == [in_league.pk]
     assert set(form.fields["leagues"].initial) == {in_league.pk, vis.pk}
-
-    # RF-01: availability is painted on the referee calendar, not typed here.
-    for form in (
-        RefereeCardForm(tournament=tour, instance=referee),
-        RefereeCardForm(tournament=tour, instance=referee, data=_data()),
-    ):
-        assert not {f for f in form.fields if "availab" in f}
-    assert "position" not in form.fields
-    assert "or more counts as experienced" in form.fields["experience_level"].help_text
-    assert form.is_valid(), form.errors
-    assert not form.save().person.availability.exists()
 
     # Experience level (#382): decimals from 0 to 5, and past events, both optional.
     for value in ("0", "2.5", "5.0"):

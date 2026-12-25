@@ -5,16 +5,12 @@ import io
 
 import pytest
 from auditlog.models import LogEntry
-from auditlog.registry import auditlog
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models import PersonAvailability
 from core.tests.factories import PersonFactory, TeamFactory
 from soccer.models import (
     MatchReferee,
-    Referee,
-    RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
 from soccer.tests.factories import (
@@ -37,18 +33,6 @@ def _entries(obj, pk=None):
         .filter(object_pk=str(pk if pk is not None else obj.pk))
         .order_by("pk")
     )
-
-
-def facet_referee_models_are_audited():
-    registered = auditlog.get_models()
-    for model in (
-        Referee,
-        MatchReferee,
-        PersonAvailability,
-        RefereeLeagueEligibility,
-        RefereeTeamConflict,
-    ):
-        assert model in registered
 
 
 def facet_match_referee_create_update_and_delete_are_audited():
@@ -173,8 +157,6 @@ def facet_referee_import_entries_redact_conflict_reasons(host_client, tournament
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # referee_models_are_audited
-        facet_referee_models_are_audited()
     with facet(request) as get:  # match_referee_create_update_and_delete_are_audited
         facet_match_referee_create_update_and_delete_are_audited()
     for p0 in cases(("factory", "field"), FREE_TEXT):

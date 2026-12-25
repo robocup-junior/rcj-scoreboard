@@ -125,6 +125,11 @@ def test_admin_deletes_a_robot_team_or_match_with_its_inspections(request, clien
         change = superuser.get(reverse("admin:inspection_inspection_change", args=[record.pk]))
         assert change.status_code == 200
         assert "deletelink" not in change.content.decode()  # no delete button
+        result = record.result
+        changed = reverse("admin:inspection_inspection_change", args=[record.pk])
+        assert superuser.post(changed, {"result": "fail"}).status_code == 403
+        record.refresh_from_db()
+        assert record.result == result != "fail"
         for name in ("inspection_inspection", "inspection_inspectionresult"):
             changelist = superuser.get(reverse(f"admin:{name}_changelist"))
             assert "delete_selected" not in changelist.content.decode()  # no delete action

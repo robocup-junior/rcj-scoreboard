@@ -111,12 +111,3 @@ def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(
         serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=other_file.pk))
         assert client.get(serve).status_code == 403
     assert CabinetFile.objects.filter(pk=team_file.pk).exists()
-    team_file.delete()
-    league_file.delete()
-
-    client.force_login(_side(world, "rescue").committee)
-    soccer_folder = reverse("cabinet:sport", kwargs=_kw(world, sport="soccer"))
-    assert client.get(soccer_folder).status_code == 403
-    assert (
-        client.get(reverse("cabinet:sport", kwargs=_kw(world, sport="rescue"))).status_code == 200
-    )

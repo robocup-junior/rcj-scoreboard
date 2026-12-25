@@ -8,9 +8,9 @@ import pytest
 from django.urls import reverse
 
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
 from soccer.stages import series
-from soccer.stages.forms import STAGE_NAME_HELP, StageForm
+from soccer.stages.forms import STAGE_NAME_HELP
 from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
@@ -76,12 +76,6 @@ def facet_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
     series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
     html = host_client.get(_url(league.tournament)).content.decode()
     assert "data-stage-name-default" not in _input(html, "s.SR.0.name")
-
-
-def facet_the_stage_form_explains_the_name(league):
-    assert (
-        StageForm(instance=StageFactory(league=league)).fields["name"].help_text == STAGE_NAME_HELP
-    )
 
 
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
@@ -324,7 +318,6 @@ def test_the_stages_step(client, host, host_client, league, client_for):
         facet_a_new_stage_with_an_empty_name_is_refused_not_dropped,
         facet_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is,
         facet_a_saved_stage_keeps_its_name_and_is_not_swapped,
-        facet_the_stage_form_explains_the_name,
         facet_the_wizard_suggests_5_rounds_without_teams,
         facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes,
         facet_wizard_uses_active_entries_in_a_saved_source,

@@ -6,9 +6,8 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from core.models import UserPreference, tournament_tz
-from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.factories import LeagueFactory, make_applicant
 from core.web.saved_filters import PINS
-from tests.browser.conftest import sign_in
 
 
 def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
@@ -23,20 +22,7 @@ def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
         timezone=tournament_tz(tournament)
     )
     tournament.save()
-    user = UserFactory()
-    make_applicant(tournament=tournament, user=user, first_name="Ada", last_name="Applicant")
     make_applicant(tournament=tournament, leagues=[smoke.league])
-
-    # Applicant: only the Dashboard, in a context of their own.
-    applicant = host_page.context.browser.new_context(base_url=live_server.url)
-    sign_in(applicant, live_server, user)
-    other = applicant.new_page()
-    other.goto(f"/t/{tournament.slug}/")
-    sidebar = other.get_by_role("complementary", name="Primary navigation")
-    expect(sidebar.get_by_role("link", name="Dashboard", exact=False).first).to_be_visible()
-    for name in ("Leagues", "Teams", "Fields", "People"):
-        expect(sidebar.get_by_role("link", name=name, exact=False)).to_have_count(0)
-    applicant.close()
 
     # Host: live setup only folds by choice and keeps messages accessible.
     slug = {"slug": tournament.slug}

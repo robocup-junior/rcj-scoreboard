@@ -39,33 +39,6 @@ def test_untrusted_by_default_ignores_forwarded_for(rf):
 
 
 @pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=1)
-def test_one_trusted_hop_uses_last_forwarded_entry(rf):
-    """One proxy appends the address it accepted the connection from,
-    so the real client is the right-most entry."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="203.0.113.7",
-    )
-    assert client_ip("", request) == "203.0.113.7"
-
-
-@pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=1)
-def test_one_trusted_hop_ignores_client_supplied_prefix(rf):
-    """A client that sends its own X-Forwarded-For gets it appended to,
-    not replaced. Only the right-most hop is proxy-written and trusted;
-    everything left of it is forged."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="1.1.1.1, 2.2.2.2, 203.0.113.7",
-    )
-    assert client_ip("", request) == "203.0.113.7"
-
-
-@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=2)
 def test_two_trusted_hops_walks_back_two_entries(rf):
     """CDN -> nginx -> app: the CDN records the client, nginx appends
@@ -76,13 +49,6 @@ def test_two_trusted_hops_walks_back_two_entries(rf):
         HTTP_X_FORWARDED_FOR="203.0.113.7, 198.51.100.2",
     )
     assert client_ip("", request) == "203.0.113.7"
-
-
-@pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=1)
-def test_missing_forwarded_for_falls_back_to_remote_addr(rf):
-    request = rf.post("/accounts/login/", REMOTE_ADDR="10.0.0.9")
-    assert client_ip("", request) == "10.0.0.9"
 
 
 @pytest.mark.sweep
@@ -102,10 +68,11 @@ def test_forwarded_for_shorter_than_hop_count_fails_closed(rf):
 @pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_forwarded_for_entries_are_stripped(rf):
+    """Only the right-most hop is written by the proxy; a client forges what is left of it."""
     request = rf.post(
         "/accounts/login/",
         REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="1.1.1.1,   203.0.113.7   ",
+        HTTP_X_FORWARDED_FOR="1.1.1.1,  2.2.2.2,   203.0.113.7   ",
     )
     assert client_ip("", request) == "203.0.113.7"
 
@@ -117,6 +84,8 @@ def test_blank_forwarded_for_falls_back_to_remote_addr(rf):
         REMOTE_ADDR="10.0.0.9",
         HTTP_X_FORWARDED_FOR="   ,  ",
     )
+    assert client_ip("", request) == "10.0.0.9"
+    request = rf.post("/accounts/login/", REMOTE_ADDR="10.0.0.9")  # no header at all
     assert client_ip("", request) == "10.0.0.9"
 
 

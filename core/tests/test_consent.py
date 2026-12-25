@@ -137,7 +137,7 @@ class TestLater:
 
     @pytest.mark.parametrize("page", ["volunteer_form", "join_link"])
     def test_someone_an_organizer_entered_must_tick_to_send_the_form(
-        self, client, volunteer, public_tournament, runner, page
+        self, client, volunteer, public_tournament, page
     ):
         """Found by e-mail, not by account: the tick is required all the same."""
         person = make_applicant(
@@ -146,6 +146,7 @@ class TestLater:
             email=volunteer.email,
             last_name="Entered",
             status="approved",
+            referee=False,
         )
         Person.objects.filter(pk=person.pk).update(user=None)
         if page == "join_link":
@@ -154,7 +155,8 @@ class TestLater:
             )
             url, extra = reverse("core:join_code", args=[link.code]), {}
         else:
-            url, extra = volunteer_url(public_tournament), wishes(runner)
+            wanted = wishes(referee_role(public_tournament))
+            url, extra = volunteer_url(public_tournament), wanted
         names = {"first_name": "Grace", "last_name": "Hopper", **extra}
 
         refused = client.post(url, names)
@@ -166,11 +168,17 @@ class TestLater:
             "Entered",
             None,
         )
+        assert not person.offers_to_referee
 
         client.post(url, {**names, **TICK})
         person.refresh_from_db()
         assert person.user_id == volunteer.pk
         assert person.privacy_notice.body == BUILT_IN_NOTICE
+        # Someone a host already added keeps their status and name; the wishes are updated.
+        assert (person.status, person.last_name) == ("approved", "Entered")
+        assert public_tournament.people.count() == 1
+        if page == "volunteer_form":
+            assert person.offers_to_referee
 
 
 class TestNoticeText:

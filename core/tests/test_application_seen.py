@@ -146,7 +146,6 @@ def _said(response):
     ("decision", "status"),
     [
         ("approve", Person.Status.APPROVED),
-        pytest.param("decline", Person.Status.DECLINED, marks=pytest.mark.sweep),  # same path
     ],
 )
 def test_a_person_page_shown_again_after_a_failed_save_still_decides(

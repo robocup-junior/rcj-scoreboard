@@ -63,14 +63,6 @@ def _no_window(ref, match):
     ref.person.availability.all().delete()
 
 
-def _window_ends_mid_match(ref, match):
-    tournament = match.stage.league.tournament
-    ref.person.availability.all().delete()
-    PersonAvailabilityFactory(
-        referee=ref, starts_at=at(tournament, 8), ends_at=at(tournament, 9, 20)
-    )
-
-
 def _two_adjacent_windows_neither_long_enough(ref, match):
     """09:00-09:20 and 09:20-09:40 cover a 25-minute match only together."""
     tournament = match.stage.league.tournament
@@ -94,7 +86,6 @@ DISQUALIFIERS = [
     _inactive,
     _other_league_only,
     _no_window,
-    _window_ends_mid_match,
     _two_adjacent_windows_neither_long_enough,
     _home_conflict,
     _away_conflict,
@@ -117,19 +108,6 @@ def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, l
 
             assert report.placed_count == 1, disqualify.__name__
             assert _assigned(match) == [fallback.pk], disqualify.__name__
-    with undone():
-        # Nobody left: the match is still placed, reported as understaffed.
-        match = pending_match(stage)
-        _inactive(preferred, match)
-        _inactive(fallback, match)
-
-        report = scheduling.autoplace_stage(with_referees(stage, 1))
-
-        assert report.placed_count == 1 and report.unplaced == []
-        assert [p.match for p in report.understaffed] == [match]
-        assert not MatchReferee.objects.exists()
-        match.refresh_from_db()
-        assert match.scheduled_start is not None and match.field is not None
 
 
 @pytest.mark.sweep

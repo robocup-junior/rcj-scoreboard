@@ -130,24 +130,34 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
 
 
 @pytest.mark.sweep
-def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
-    admin_client, admin_user
+@pytest.mark.parametrize(
+    ("field", "reader"),
+    [
+        ("mail_sending_enabled", SiteSettings.sends_mail),
+        ("archive_deletes_data", SiteSettings.deletes_data),
+    ],
+)
+def test_a_site_admin_switches_a_setting_in_django_admin_and_each_change_is_logged(
+    admin_client, admin_user, field, reader
 ):
-    assert not SiteSettings.sends_mail()
+    add_url = reverse("admin:core_sitesettings_add")
+    assert not reader()
 
-    admin_client.post(reverse("admin:core_sitesettings_add"), {"mail_sending_enabled": "on"})
+    admin_client.post(add_url, {field: "on"})
 
-    assert SiteSettings.sends_mail()
+    assert reader()
     (entry,) = site_entries().filter(content_type__model="sitesettings")
     assert entry.actor == admin_user
-    assert entry.changes_dict["mail_sending_enabled"][1] == "True"
+    assert entry.changes_dict[field][1] == "True"
+    # The one row is changed from now on, never added again.
+    assert admin_client.get(add_url).status_code == 403
 
     admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
 
-    assert not SiteSettings.sends_mail()
+    assert not reader()
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
-    assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
+    assert latest.changes_dict[field] == ["True", "False"]
 
 
 @pytest.mark.sweep

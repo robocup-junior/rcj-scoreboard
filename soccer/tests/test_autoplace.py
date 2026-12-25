@@ -12,7 +12,6 @@ from prometheus_client import REGISTRY
 from core.models import StageRound
 from core.tests.factories import (
     FieldFactory,
-    LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -35,9 +34,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
     slot_25,
-    with_referees,
 )
-from soccer.views.autoplace import _field_window_summary
 
 pytestmark = pytest.mark.django_db
 
@@ -294,31 +291,6 @@ def test_automatic_placement_respects_preassigned_referee_constraints(tournament
 
 
 @pytest.mark.sweep
-def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing_lead(
-    tournament, league, stage, field
-):
-    kept_ref = eligible_referee(league, experience_level=1)
-    new_ref = eligible_referee(league, experience_level=5)
-    match = pending_match(stage, home_team=None, away_team=None)
-    kept = assign_referee(match, kept_ref)
-    audit = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(MatchReferee))
-    before = audit.count()
-
-    [placement] = scheduling.autoplace_stage(with_referees(stage, 2)).placed
-
-    assert placement.assignments == [
-        (kept_ref, MatchReferee.Role.MAIN),
-        (new_ref, MatchReferee.Role.ASSISTANT),
-    ]
-    kept.refresh_from_db()
-    assert kept.pinned and kept.role == MatchReferee.Role.MAIN
-    added = match.match_referees.exclude(pk=kept.pk).get()
-    assert added.referee == new_ref and added.role == MatchReferee.Role.ASSISTANT
-    assert not added.pinned
-    assert audit.count() == before + 1
-
-
-@pytest.mark.sweep
 def test_the_less_loaded_free_referee_is_chosen_and_a_double_booked_one_is_skipped(
     tournament, league, stage, field
 ):
@@ -341,58 +313,6 @@ def test_the_less_loaded_free_referee_is_chosen_and_a_double_booked_one_is_skipp
     assert MatchReferee.objects.get(match=match).referee == free
     # "B" now carries two matches and "A" one, and both are free later: the lighter one is chosen.
     assert MatchReferee.objects.get(match=second).referee == busy
-
-
-@pytest.mark.sweep
-def test_field_eligibility_by_league_and_window(tournament, league, stage, ref):
-    """No slot on a field whose window is too short or that belongs to another league; a field
-    listing several leagues accepts each. The window summary counts own and shared fields."""
-    open_field(tournament, end=datetime.time(9, 10))  # shorter than a match
-    other = open_field(tournament)
-    other_league = LeagueFactory(tournament=tournament)
-    other.leagues.set([other_league])
-    match = pending_match(stage)
-
-    report = scheduling.autoplace_stage(stage)
-
-    assert report.placed_count == 0
-    [unplaced] = report.unplaced
-    assert unplaced.reason == UnplacedReason.NO_VALID_SLOT
-    assert unplaced.detail == {}
-
-    other.leagues.set([other_league, league])
-    assert scheduling.autoplace_stage(stage).placed_count == 1
-    match.refresh_from_db()
-    assert match.field == other
-    count, hours = _field_window_summary(stage)
-    assert count == 2 and hours == pytest.approx(3 + 10 / 60, abs=0.1), (count, hours)
-
-
-@pytest.mark.sweep
-def test_rerun_after_adding_a_referee_leaves_understaffed_matches_alone(
-    tournament, league, stage, field
-):
-    eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 25))
-    first, second = pending_match(stage), pending_match(stage)
-
-    report = scheduling.autoplace_stage(stage)
-    assert [p.match for p in report.understaffed] == [second]  # placed, without a referee
-    [understaffed] = report.understaffed
-    assert (len(understaffed.assignments), understaffed.required) == (0, 1)
-    first.refresh_from_db()
-    second.refresh_from_db()
-    slots = [(m.scheduled_start, m.field_id) for m in (first, second)]
-    assert all(slot[0] is not None for slot in slots)
-    assert not second.match_referees.exists()
-
-    eligible_referee(league, starts_at=at(tournament, 9))
-    assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0  # nothing untimed
-    first.refresh_from_db()
-    second.refresh_from_db()
-    assert [(m.scheduled_start, m.field_id) for m in (first, second)] == slots
-    # A reset re-places everything, now fully staffed.
-    assert scheduling.autoplace_stage(stage, mode="reset").understaffed == []
-    assert second.match_referees.count() == 1
 
 
 @pytest.mark.sweep

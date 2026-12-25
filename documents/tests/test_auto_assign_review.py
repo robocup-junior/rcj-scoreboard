@@ -237,6 +237,7 @@ def test_a_conflicted_reviewer_is_left_out_a_short_team_says_why_and_no_reviewer
     proposal = build_proposal(document)
 
     assert proposal.pairs == [] and len(proposal.short) == len(teams)
+    assert all(s.have == 0 for s in proposal.short)
     assert "No eligible reviewer" in proposal.short[0].reason
 
 

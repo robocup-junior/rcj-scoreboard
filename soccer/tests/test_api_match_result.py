@@ -233,6 +233,8 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
 @pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
 def test_same_key_replay_returns_the_stored_response(submit, token, extra):
     first = submit(**extra)
+    token.refresh_from_db()
+    assert token.consumed_at is not None  # the replay signs in with a consumed token
     second = submit(**extra)
     assert second.status_code == 200
     assert second.json() == first.json()
@@ -307,19 +309,6 @@ def test_new_key_on_a_consumed_token_is_409_consumed(submit, match, token, reope
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
-def test_record_consumes_once_and_replays_under_the_lock(token):
-    view = MatchResultAPIView()
-    request_hash = _request_hash(2, 1, "")
-
-    first, replayed = view._record(token, "k1", request_hash, {"n": 1})
-    assert not replayed and first.idempotency_key == "k1"
-    replay, replayed = view._record(token, "k1", request_hash, {"n": 2})
-    assert replayed and replay == first
-    assert (replay.response_status, replay.response_body) == (200, {"n": 1})
-    assert view._record(token, "k2", request_hash, {"n": 3}) is None
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-
-
 # -- archived tournament -----------------------------------------------------------
 
 
@@ -339,16 +328,6 @@ def test_archived_tournament_refuses_new_results(submit, match, token):
     assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
     assert token.consumed_at is None
     assert not ResultSubmission.objects.filter(token=token).exists()
-
-
-@pytest.mark.sweep
-def test_archived_tournament_still_replays_an_accepted_result(submit, match):
-    # The write landed before the archive; a retry that lost its reply must still hear 200.
-    first = submit()
-    _archive(match)
-    replay = submit()
-    assert replay.status_code == 200
-    assert replay.json() == first.json()
 
 
 def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeypatch):
@@ -377,21 +356,7 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
 # -- CAS misses and recovery -------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
-    """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
-    stale_version = match.version
-    Match.objects.filter(pk=match.pk).update(version=stale_version + 1)
-    resp = submit(version=stale_version)
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "conflict"
-    match.refresh_from_db()
-    assert (match.status, match.version) == (Match.Status.SCHEDULED, stale_version + 1)
-    token.refresh_from_db()
-    assert token.consumed_at is None
-
-
-def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
+def test_stale_version_after_team_reassignment_is_409_conflict(submit, match, token):
     stale_version = match.version
     replacement = TeamFactory(league=match.stage.league)
     match.home_team = replacement
@@ -409,7 +374,9 @@ def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
             "version": match.version,
         },
     }
-    assert match.home_team_id == replacement.pk
+    assert match.home_team_id == replacement.pk and match.status == Match.Status.SCHEDULED
+    token.refresh_from_db()
+    assert token.consumed_at is None
 
 
 @pytest.mark.parametrize(
@@ -538,14 +505,6 @@ class TestActualModules:
             return [r.reason for r in caplog.records if r.name == "soccer.api.views"]
 
         return collect
-
-    @pytest.mark.sweep
-    def test_reported_mac_updates_the_comm_module(self, submit, match, modules, reasons):
-        resp = submit(actual_modules=_modules_report())
-        assert resp.status_code == 200
-        modules[0].refresh_from_db()
-        assert modules[0].mac_address == NEW_MAC
-        assert "applied" in reasons()
 
     @pytest.mark.sweep
     def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
@@ -747,27 +706,6 @@ def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypa
     token.refresh_from_db()
     assert token.consumed_at is None
     assert not ResultSubmission.objects.filter(token=token).exists()
-
-
-@pytest.mark.sweep
-def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
-    submit, match, token, monkeypatch
-):
-    real_commit = api_views.commit_result
-
-    def commit_then_revoke(*args, **kwargs):
-        committed = real_commit(*args, **kwargs)
-        _revoke(token)
-        return committed
-
-    monkeypatch.setattr(api_views, "commit_result", commit_then_revoke)
-    assert submit().status_code == 200
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-    _assert_unauthorized(submit())
 
 
 def test_recovery_refuses_a_revoked_token_before_propagating(

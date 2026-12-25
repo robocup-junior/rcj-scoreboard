@@ -110,7 +110,9 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     save(later)
     room_f = Field.objects.get(tournament=t, name="Room F")
     expect(page.locator(f'[data-loc-pick] input[value="{room_f.pk}"]')).to_be_checked()
-    expect(page.locator("[data-check-error]")).to_be_visible()
+    unreached = "The server could not be reached. Try again in a moment."
+    expect(page.locator("[data-check-error]")).to_have_text(unreached)
+    expect(page.locator("[data-place-status]")).to_have_text(unreached)
     add = page.get_by_role("button", name="Add calendar items")
     add.click()
     assert not TeamEvent.objects.filter(tournament=t).exclude(pk__in=known).exists()

@@ -48,14 +48,3 @@ def test_existing_referee_can_join_rescue(client, auto):
     assert "rescue" in person.discipline_list
     assert held_keys(tournament, user) == (set(link_keys(link)) if auto else set())
     assert list(Referee.objects.filter(tournament=tournament, person__user=user)) == [referee]
-
-
-def test_existing_referee_still_redirects_from_soccer_link(client):
-    tournament, _, _, link, user = setup_link(client, "soccer", True)
-    referee = _referee(tournament, user)
-    response = client.get(reverse("core:join_code", args=[link.code]))
-    assert response.status_code == 302
-    assert response["Location"] == reverse(
-        "tournament:my_matches", kwargs={"slug": tournament.slug}
-    )
-    assert list(Person.objects.filter(tournament=tournament, user=user)) == [referee.person]

@@ -82,25 +82,6 @@ def line(html):
 
 
 @pytest.mark.sweep
-@pytest.mark.parametrize(
-    "state, words, tone",
-    [
-        ("draft", "Not published", "mute"),
-        ("internal", "Not published", "mute"),
-        ("published", "Published", "ok"),
-        ("changed", "Published, changed since", "warn"),
-    ],
-)
-def test_one_pill_says_the_state_of_a_match_or_calendar_item_in_sentence_case(state, words, tone):
-    assert pill(state) == f'<span class="pill {tone}" data-publish-state="{state}">{words}</span>'
-
-
-@pytest.mark.sweep
-def test_the_pill_takes_a_tooltip():
-    assert 'title="Differs: start time"' in pill("changed", title="Differs: start time")
-
-
-@pytest.mark.sweep
 def test_matches_show_the_one_pill_and_the_publish_status_line(
     host_client, tournament, soccer, match
 ):
@@ -118,8 +99,10 @@ def test_matches_show_the_one_pill_and_the_publish_status_line(
     html = host_client.get(calendar + query).content.decode()
     assert 'data-publish-state="draft">Not published<' in row(html, f"event:{new.pk}")
     assert 'data-publish-state="published">Published<' in row(html, f"event:{seen.pk}")
-    assert ">Published, changed since<" in row(html, f"event:{moved.pk}")
-    assert 'data-publish-state="internal">Not published<' in row(html, f"match:{match.pk}")
+    changed = 'data-publish-state="changed">Published, changed since<'
+    assert changed in row(html, f"event:{moved.pk}")
+    internal = 'class="pill mute" data-publish-state="internal">Not published<'
+    assert internal in row(html, f"match:{match.pk}")
     rows = re.search(r"<section [^>]*data-list-host.*?</section>\s*</section>", html, re.S).group(0)
     words = re.sub(r"<[^>]+>", " ", rows).lower()  # what the rows say, without the markup
     assert "cal2-pill" not in rows and "draft" not in words and "internal" not in words

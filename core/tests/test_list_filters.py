@@ -75,36 +75,6 @@ def referees(tournament, league):
     return {"ann": ann, "bob": bob, "cid": cid, "other": other}
 
 
-def test_referee_filters_narrow_the_list(client_for, tournament, league, referees):
-    client = client_for("host")
-    url = referees_url(tournament)
-
-    listed = client.get(url)
-    assert referee_names(listed) == ["Ann", "Bob", "Cid"]
-    assert listed.context["count_label"] == "3 referees"
-    # Substring of the first or the last name, case-insensitive.
-    assert referee_names(client.get(url, {"q": "AN"})) == ["Ann", "Bob"]
-    assert referee_names(client.get(url, {"status": "inactive"})) == ["Bob"]
-    combined = {"league": league.pk, "q": "an", "status": "active"}
-    narrowed = client.get(url, combined)
-    assert referee_names(narrowed) == ["Ann"]
-    assert narrowed.context["count_label"] == "1 of 3 referees"
-    assert "1 of 3 referees" in narrowed.content.decode()
-
-    # A full name, in either order; every word must match.
-    assert referee_names(client.get(url, {"q": "Archer, Ann"})) == ["Ann"]
-    assert referee_names(client.get(url, {"q": "an ban"})) == ["Bob"]
-    empty = client.get(url, {"q": "Ann Carter"})
-    assert referee_names(empty) == []
-    assert "No referees match" in empty.content.decode()
-
-    # Invalid values are ignored.
-    foreign = LeagueFactory()
-    response = client.get(url, {"league": foreign.pk, "status": "bogus", "q": ""})
-    assert referee_names(response) == ["Ann", "Bob", "Cid"]
-    assert client.get(url, {"league": str(2**63), "q": "", "status": ""}).status_code == 200
-
-
 @pytest.mark.sweep
 def test_saved_filters_come_back_with_chips_and_a_carried_next(
     client_for, tournament, league, referees

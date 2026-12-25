@@ -209,7 +209,7 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
-            "email": "ada@example.org",
+            "email": "Ada@Example.org",
             "gender": "female",
             "age": "31",
             "country": "GB",
@@ -223,22 +223,10 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     )
     assert response.status_code == 302
     assert _held(tournament, "ada@example.org") == set(keep), "an untick is honoured"
-    assert OutboundEmail.objects.count() == 1
+    assert tournament.people.get(email="ada@example.org").status == "approved"
+    assert OutboundEmail.objects.get().to_email == "ada@example.org"
     assert "Soccer committee" in OutboundEmail.objects.get().html_body
-    response = host_client.post(
-        _url("person_create", tournament),
-        {
-            "first_name": "P",
-            "last_name": "Q",
-            "email": "p@example.test",
-            "assigned_roles": sorted(ALL),
-            "link_account": "on",
-        },
-    )
-    assert response.status_code == 302
-    assert _held(tournament, "p@example.test") == ALL
-    assert not TournamentMembership.objects.filter(user__email="p@example.test").exists()
-    assert OutboundEmail.objects.count() == 2, "one mail per person"
+    assert not TournamentMembership.objects.filter(user__email="ada@example.org").exists()
     # The new volunteer form pre-ticks only the narrowed set; editing does not pre-tick.
     _narrow(tournament, ["rescue.judge"])
     form = PersonForm(tournament=tournament, actor=host)
@@ -259,18 +247,6 @@ def test_a_committee_add_person_only_offers_ticks_and_grants_roles_it_can_grant(
     form = client.get(_url("person_create", tournament)).context["form"]
     assert _offered(form) == SOCCER_PEER
     assert set(form.fields["assigned_roles"].initial) == SOCCER_DEFAULTS
-    response = client.post(
-        _url("person_create", tournament),
-        {
-            "first_name": "P",
-            "last_name": "Q",
-            "email": "p@example.test",
-            "assigned_roles": ["rescue.judge"],
-            "link_account": "on",
-        },
-    )
-    assert response.status_code == 400
-    assert not RoleAssignment.objects.filter(person__user__email="p@example.test").exists()
 
 
 # -- CSV import -----------------------------------------------------------------

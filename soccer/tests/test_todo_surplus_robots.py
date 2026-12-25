@@ -81,13 +81,6 @@ def _title_hint_and_url_for_several_robots(soccer, team):
     )
 
 
-def _title_for_one_robot(soccer, team):
-    RobotFactory(team=team, number=3)
-    (item,) = _surplus(soccer)
-    assert item.title == TITLE_ONE
-    assert item.hint == HINT
-
-
 def _dismissing_hides_it_and_is_logged(host_client, soccer, team):
     from auditlog.models import LogEntry
 
@@ -157,6 +150,7 @@ def _others_cannot_act_on_it(client_for, soccer, team, role):
 def _other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
     first = RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
+    assert (item.title, item.hint) == (TITLE_ONE, HINT)
     _post(host_client, "todo_dismiss", soccer.tournament, item.key)
     first.delete()
     assert _surplus(soccer) == []
@@ -218,7 +212,6 @@ def test_todo_surplus_robots(soccer, public_tournament, host_client, client_for,
                 [
                     _present_only_with_surplus_robots,
                     _title_hint_and_url_for_several_robots,
-                    _title_for_one_robot,
                     _dismissing_hides_it_and_is_logged,
                     _it_comes_back_when_the_number_changes,
                     _it_goes_when_the_surplus_is_removed_or_the_number_raised,

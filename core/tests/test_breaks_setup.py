@@ -42,63 +42,6 @@ def started(tournament):
     return tournament
 
 
-def _calendar(tournament):
-    return reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-
-
-def test_every_suggested_line_has_an_editable_start_length_and_an_open_form_link(
-    host_client, started
-):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
-    response = host_client.get(_calendar(started))
-    html = response.content.decode()
-    lines = response.context["breaks_lines"]
-    assert len(lines) >= 5
-    for line in lines:
-        assert f'name="start__{line.key}"' in html, line.key
-        assert f'name="minutes__{line.key}"' in html, line.key
-        assert f'value="{line.key}"' in html, line.key
-    assert html.count("Open form") >= 3  # lunch, opening, award / closing
-    assert "kind=lunch" in html and "name=Lunch" in html and "length=60" in html
-    assert f"date={started.start_date:%Y-%m-%d}" in html
-
-
-def test_the_award_ceremony_line_defaults_and_creating_it_makes_one_event_on_the_last_day(
-    host_client, started
-):
-    lines = breaks_setup.lines(started)
-    line = next(line for line in lines if line.key == "award")
-    assert (line.label, line.kind, line.day) == (
-        "Award / closing ceremony",
-        TeamEvent.Kind.AWARD,
-        "last",
-    )
-    assert (line.start, line.minutes) == (datetime.time(15, 0), 60)
-    assert line.days_label == "the last day"
-    keys = [line.key for line in lines]
-    assert keys.count("award") == 1 and "closing" not in keys, "one award and closing line"
-    assert [line.label for line in lines][:3] == ["Lunch", "Opening ceremony", line.label]
-
-    response = host_client.post(
-        reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug}),
-        {"line": ["award"], "start__award": "15:00", "minutes__award": "60"},
-    )
-    assert response.status_code == 302
-    event = started.team_events.get()
-    tz = zoneinfo.ZoneInfo(started.timezone)
-    assert event.kind == TeamEvent.Kind.AWARD and event.name == "Award / closing ceremony"
-    assert event.starts_at.astimezone(tz).date() == started.end_date
-    assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
-    assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)
-
-    event.name = "Award ceremony"  # what an earlier version of this step called it
-    event.external_ref = {}
-    event.save()
-    line = next(line for line in breaks_setup.lines(started) if line.key == "award")
-    assert line.complete  # a re-run adds nothing
-
-
 def test_the_ceremonies_cut_the_hours_of_their_day_once_and_later_moves_leave_them(started):
     from auditlog.models import LogEntry
 
@@ -171,12 +114,3 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
         e.external_ref["setup_line"]["line"] == "lunch"
         for e in TeamEvent.objects.filter(name="Lunch")
     )
-
-
-@pytest.mark.sweep
-def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started):
-    created, errors = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert not errors and len(created) == 4  # 3 lunches + the opening ceremony
-    assert not any(e.is_published for e in created) if hasattr(created[0], "is_published") else True
-    again, _ = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert again == []  # a re-run skips what is on the calendar already

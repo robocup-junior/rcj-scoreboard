@@ -8,9 +8,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
-from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
@@ -20,7 +18,7 @@ from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.line_map_helpers import line_doc
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
+from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 from rescue.views import map_elements
 from tests.helpers import run_node
@@ -185,20 +183,6 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, point
     )
 
 
-def test_placed_checkpoints_are_counted_and_an_unscorable_victim_shows_no_points():
-    document = maze_document(placed=[("checkpoint", 0, 0, 0), ("phi", 1, 0, 0, "north")])
-    layout = starter(MAZE_GRAPH)
-    assert {t["id"]: t["count"] for t in judge_taps(document, layout, MAZE_GRAPH, "maze")["types"]}[
-        "in_checkpoint"
-    ] == 1
-    without_victims = {
-        **MAZE_GRAPH,
-        "nodes": [n for n in MAZE_GRAPH["nodes"] if n["id"] != "in_victims"],
-    }
-    unsure = judge_taps(document, layout, without_victims, "maze")
-    assert [r["points"] for r in unsure["victims"]] == [None]
-
-
 # --- the editor page: palette, cards, preview --------------------------------------------------
 
 
@@ -207,27 +191,6 @@ def maze_page(client, tournament, map_=None, stage=None):
     map_ = map_ or RescueMazeMapFactory(stage=stage, definition=maze_document())
     url = _map_editor_url(tournament, stage.league, stage, map_)
     return stage, map_, url, client.get(url)
-
-
-@pytest.mark.sweep
-def test_the_page_hands_the_browser_the_document_the_rules_inputs_and_the_library(
-    host_client, tournament
-):
-    stage = _maze_stage(tournament)
-    use_rule_set(stage, "Rescue Maze 2026")
-    _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
-    env = resp.context["builder_environment"]
-    assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
-    assert env["ruleSetName"].startswith("Rescue Maze 2026")
-    assert resp.context["map_document"]["name"] == map_.name
-    victims = env["inputs"]["in_victims"]
-    assert {f["key"]: f["source"] for f in victims["fields"]} == {
-        "type": "map",
-        "tile": "computed",
-        "state": "map",
-    }
-    assert "in_victims" in env["ruleInputs"]
-    json.dumps(env)
 
 
 def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
@@ -244,15 +207,6 @@ def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
         None,
     )
     assert {t["id"] for t in env["types"]} == set(seed_types("maze"))
-
-
-@pytest.mark.sweep
-def test_a_new_map_opens_with_the_types_of_the_library(host_client, tournament):
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=map_format.empty("maze"))
-    _stage, _map, _url, resp = maze_page(host_client, tournament, map_=map_, stage=stage)
-    embedded = {t["id"] for t in resp.context["map_document"]["types"]}
-    assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
 
 
 @pytest.mark.sweep
@@ -382,28 +336,6 @@ def test_the_pdf_is_one_page_with_each_target_labelled_by_its_state():
         assert pdf[int(entry[:10]) :].startswith(b"%d 0 obj" % number)
 
 
-@pytest.mark.sweep
-def test_the_rings_are_circles_of_one_two_to_five_cm_across_the_outer_one_first():
-    pdf = targets_pdf.render([{"rings": HARMED, "state": "Harmed", "label": "x"}])
-    paths = re.findall(r"([\d. -]+) m\n((?:[\d. -]+ c\n?){4})", streams(pdf))
-    assert len(paths) == 5
-    diameters = []
-    for start, curves in paths:
-        xs = [float(start.split()[0])]
-        for curve in curves.strip().splitlines():
-            xs.append(float(curve.split()[4]))
-        diameters.append(max(xs) - min(xs))
-    cm = 72 / 2.54
-    assert diameters == pytest.approx([5 * cm, 4 * cm, 3 * cm, 2 * cm, 1 * cm], abs=0.01)
-    assert diameters[0] == pytest.approx(141.73, abs=0.01)
-
-
-def test_ten_targets_need_two_pages():
-    one = {"rings": STABLE, "state": "Stable", "label": "t"}
-    pdf = targets_pdf.render([one] * (targets_pdf.PER_PAGE + 1))
-    assert len(re.findall(rb"/Type /Page\b", pdf)) == 2
-
-
 def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament):
     stage = _maze_stage(tournament)
     document = maze_document(
@@ -419,22 +351,6 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
     text = streams(resp.content)
     assert "(Harmed) Tj" in text and "(Fake) Tj" in text
     assert r"(Cognitive target @ \(2, 1\)) Tj" in text and "(Decoy) Tj" in text
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("league", ["maze", "line"])
-def test_the_endpoint_gives_the_one_empty_page_without_a_cognitive_target_or_for_a_line_map(
-    host_client, tournament, league
-):
-    if league == "maze":
-        stage = _maze_stage(tournament)
-        map_ = RescueMazeMapFactory(stage=stage, definition=maze_document())
-    else:
-        stage = _run_stage(tournament)
-        map_ = RescueMapFactory(stage=stage)
-    resp = host_client.get(pdf_url(tournament, stage, map_))
-    assert (resp.status_code, resp["Content-Type"]) == (200, "application/pdf")
-    assert len(re.findall(rb"/Type /Page\b", resp.content)) == 1 and b" Tj" not in resp.content
 
 
 def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():

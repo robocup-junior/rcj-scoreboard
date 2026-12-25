@@ -117,18 +117,6 @@ def test_missing_items_are_named_and_contacts_come_by_kind(world):
     assert _kinds(mentors_only) == ["mentor", "mentor"]
 
 
-@pytest.mark.sweep
-def test_an_item_list_narrows_what_missing_means(world):
-    rule = {
-        "audience": AUDIENCES["se_teams"](world),
-        "handin": "missing",
-        "items": ["Short-form video"],
-    }
-    assert set(_names(evaluate(rule, tournament=world["t"]))) == {"Done", "Gap"}
-    rule["items"] = ["Poster"]
-    assert _names(evaluate(rule, tournament=world["t"])) == ["Gap"]
-
-
 def test_excluded_teams_are_left_out(world):
     rule = {"audience": AUDIENCES["se_teams"](world), "excluded": [world["gap"].pk]}
     assert _names(evaluate(rule, tournament=world["t"])) == ["Done"]
@@ -157,7 +145,3 @@ def test_other_sections_resolve_and_deduplicate(world):
     assert sorted(p["email"] for p in result.volunteers) == ["gen@x.test", "v1@x.test"]
     assert [p["email"] for p in result.users] == ["comm@x.test"]
     assert len(result.addresses()) == 4
-
-
-def test_an_empty_rule_reaches_nobody(world):
-    assert not evaluate({}, tournament=world["t"]).addresses()

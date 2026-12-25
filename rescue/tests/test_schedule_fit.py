@@ -90,14 +90,9 @@ def test_a_team_in_a_timed_item_gets_no_run_during_it(world):
 
 
 @pytest.mark.sweep
-def test_with_nothing_on_the_calendar_the_times_are_the_plain_grid(world):
-    s = world
-    assert s.generate() == s.generate(fit=False)
-
-
-@pytest.mark.sweep
-def test_a_round_of_twelve_minute_runs_stays_back_to_back_off_the_five_minute_grid(world):
-    runs = world.generate(slot=12)
+@pytest.mark.parametrize("fit", [True, False])
+def test_a_round_of_twelve_minute_runs_stays_back_to_back_off_the_five_minute_grid(world, fit):
+    runs = world.generate(slot=12, fit=fit)
     r1 = sorted({r.start for r in runs if r.round == "R1"})
     assert [t.strftime("%H:%M") for t in r1] == ["09:00", "09:12"]
     # R1 ends 09:24; + 15 = 09:39, rounded up to 09:40.
@@ -108,20 +103,8 @@ def _round_two_start(runs):
     return min(r.start for r in runs if r.round == "R2")
 
 
-@pytest.mark.sweep
-def test_round_two_follows_round_one_after_the_break(world):
-    s = world  # R1 09:00-09:40, then the break
-    assert _round_two_start(s.generate()) == s.at(9, 40 + BREAK)
-
-
-@pytest.mark.sweep
-def test_a_break_ending_inside_an_avoid_item_starts_the_round_at_its_end(world):
-    s = world
-    s.item(s.at(9, 50), s.at(10, 10), scheduling="avoid")
-    assert _round_two_start(s.generate()) == s.at(10, 10)
-
-
-def test_a_round_that_would_overlap_an_avoid_item_after_the_break_starts_after_it(world):
-    s = world  # the break ends 09:55; a 20-minute run would reach into 10:00-10:20
-    s.item(s.at(10), s.at(10, 20), scheduling="avoid")
+@pytest.mark.parametrize("starts", [(10, 0), (9, 45)], ids=["ahead", "running"])
+def test_a_round_that_would_overlap_an_avoid_item_after_the_break_starts_after_it(world, starts):
+    s = world  # the break ends 09:55: the item is on, or a 20-minute run would reach into it
+    s.item(s.at(*starts), s.at(10, 20), scheduling="avoid")
     assert _round_two_start(s.generate()) == s.at(10, 20)

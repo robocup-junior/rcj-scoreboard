@@ -20,16 +20,6 @@ from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
-_LEAGUE_FORM = {
-    "name": "Soccer Open",
-    "abbrev": "SOC",
-    "league_type": "soccer",
-    "points_win": 3,
-    "points_draw": 1,
-    "points_loss": 0,
-    "bye_home_goals": 10,
-}
-
 
 def build():
     tournament = TournamentFactory()

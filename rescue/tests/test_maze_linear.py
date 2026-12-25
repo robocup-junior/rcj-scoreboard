@@ -17,7 +17,6 @@ import pytest
 
 from core.rule_graph.evaluate import evaluate
 from rescue.elements.seeds import seed_types
-from rescue.maps import legacy_editor
 from rescue.maps.maze_linear import analyse
 from rescue.rules import library
 from rescue.rules.adapters import maze
@@ -106,45 +105,6 @@ def linear_rows(doc):
 
 
 @pytest.mark.sweep
-def test_tiles_along_the_outer_wall_are_linear_and_the_middle_is_floating():
-    # The start tile counts as walled on all sides, which also makes its diagonal neighbour linear.
-    assert linear_rows(doc_of([OPEN_5x5])) == [
-        "LLLLL",
-        "LL..L",
-        "L...L",
-        "L...L",
-        "LLLLL",
-    ]
-
-
-@pytest.mark.sweep
-def test_walls_joined_to_the_outer_wall_make_the_tiles_next_to_them_linear():
-    rows = list(OPEN_5x5)
-    rows[1], rows[3], rows[4] = "|S  |     |", "|   |     |", "+ + +-+ + +"
-    assert linear_rows(doc_of([rows])) == ["LLLLL", "LLLLL", "LLLLL", "L...L", "LLLLL"]
-
-
-@pytest.mark.sweep
-def test_walls_that_do_not_touch_the_outer_wall_stay_floating():
-    rows = list(OPEN_5x5)
-    rows[5], rows[6] = "|   |     |", "+ + +-+ + +"
-    assert linear_rows(doc_of([rows])) == linear_rows(doc_of([OPEN_5x5]))
-
-
-@pytest.mark.sweep
-def test_a_black_tile_counts_as_walled_so_it_extends_the_linear_area():
-    rows = list(OPEN_5x5)
-    rows[1] = "|S   B    |"
-    assert linear_rows(doc_of([rows])) == [
-        "LLLLL",
-        "LLLLL",
-        "L...L",
-        "L...L",
-        "LLLLL",
-    ]
-
-
-@pytest.mark.sweep
 def test_tiles_closed_off_by_walls_are_not_reachable():
     rows = list(OPEN_5x5)
     rows[8], rows[9] = "+ + + + +-+", "|       | |"
@@ -160,14 +120,6 @@ def test_an_elevator_makes_the_other_floor_reachable():
 
 
 @pytest.mark.sweep
-def test_nothing_is_calculated_before_a_start_tile_is_set():
-    rows = list(OPEN_5x5)
-    rows[1] = "|         |"
-    analysis = analyse(doc_of([rows]))
-    assert not analysis.linear and not analysis.reachable
-
-
-@pytest.mark.sweep
 def test_a_large_maze_does_not_run_out_of_recursion():
     side = 40  # 1,600 tiles on each of 3 floors; the chain of walls and the flood are 1,000+ deep
     open_row, wall = "|" + " " * (2 * side - 1) + "|", "+-" * side + "+"
@@ -177,13 +129,6 @@ def test_a_large_maze_does_not_run_out_of_recursion():
     analysis = analyse(doc_of([start_floor, rows, rows], {"3,1,0": 1, "5,1,1": 2}))
     assert len(analysis.reachable) == 3 * side * side
     assert len(analysis.linear) >= 4 * (side - 1)  # at least the ring of tiles along the outer wall
-
-
-@pytest.mark.sweep
-def test_the_editor_gets_isLinear_from_the_walls():
-    shown = legacy_editor.to_editor(doc_of([OPEN_5x5]))
-    assert shown["cells"]["5,5,0"]["isLinear"] is False
-    assert shown["cells"]["1,3,0"]["isLinear"] is True
 
 
 #: The fixtures whose border walls are complete: a document's border is implicit, so these are the
@@ -240,14 +185,6 @@ def test_a_hole_takes_a_tile_out_and_the_border_runs_round_it():
     assert found.reachable == plain.reachable - {"4,2,0"}
 
 
-@pytest.mark.sweep
-def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_it():
-    doc = maze_document(size=(3, 1, 2), start=(0, 0, 0), tiles=[(2, 0, 0, 1)])
-    found = analyse(doc)
-    assert "2,0,1" in found.reachable  # the partner on the other floor is derived, not stored
-    assert [e["type"] for e in doc["elements"]] == ["start", "floor_change"]
-
-
 def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():
     # next to the outer wall, and in the middle
     document = doc_of([OPEN_5x5], placed=[("phi", 0, 2, 0, "north"), ("phi", 2, 2, 0, "north")])
@@ -277,25 +214,26 @@ MAZE_2026 = next(
 
 
 @pytest.mark.parametrize(
-    "victim, key, score",
+    "victim, key, kits, score",
     [
         # Bundled Maze 2026: a letter victim pays 5 on a linear tile and 15 on a floating one, a
         # cognitive one 10 and 30, plus 10 for being identified (reliability bonus). "1,5,0" is next
         # to the outer wall of the open 5x5 maze, "5,5,0" is in the middle.
-        ("phi", "1,5,0", 5 + 10),
-        ("phi", "5,5,0", 15 + 10),
-        ("YYYYY", "1,5,0", 10 + 10),
-        ("YYYYY", "5,5,0", 30 + 10),
+        ("phi", "1,5,0", 0, 5 + 10),
+        ("phi", "1,5,0", 1, 5 + 10 + 20),  # a kit pays 10, and 10 more reliability
+        ("phi", "5,5,0", 0, 15 + 10),
+        ("YYYYY", "1,5,0", 0, 10 + 10),
+        ("YYYYY", "5,5,0", 0, 30 + 10),
     ],
 )
-def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
+def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, kits, score):
     x, y, _ = (int(part) for part in key.split(","))
     if victim == "phi":
         placed = ("phi", (x - 1) // 2, (y - 1) // 2, 0, "north")
     else:
         attrs = {"rings": list(victim)}
         placed = ("cognitive", (x - 1) // 2, (y - 1) // 2, 0, "north", attrs)
-    payload = {"tiles": {key: {"scored_victims": {"top": True}}}}
+    payload = {"tiles": {key: {"scored_victims": {"top": True}, "rescue_kits": {"top": kits}}}}
     values, _log = maze.observe(
         SimpleNamespace(definition=doc_of([OPEN_5x5], placed=[placed])), payload
     )

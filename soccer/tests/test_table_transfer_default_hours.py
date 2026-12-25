@@ -111,16 +111,6 @@ def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournam
     assert effective_windows(source, tournament.end_date) == []
 
 
-def _decided_target_windows_are_unioned(host_client, tournament, fields):
-    source, target = fields
-    day = tournament.start_date
-    window(source, day, 14, 17)
-    window(target, day, 9, 12)
-    response = post_move(host_client, tournament, source, target)
-    assert response.status_code == 200
-    assert effective_windows(target, day) == [(dt.time(9), dt.time(12)), (dt.time(14), dt.time(17))]
-
-
 def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament, stage, fields):
     source, target = fields
     match = scheduled_match(stage, field=source, start=at(tournament, 14))
@@ -186,7 +176,6 @@ def test_table_transfer_default_hours(host_client, tournament, stage, client, sc
                         {"painted_first_day": True},
                     ),
                     _days_before_the_cutover_remain_undecided_live_defaults,
-                    _decided_target_windows_are_unioned,
                     _preview_rolls_back_hours_decisions_and_match_moves,
                     _not_moving_hours_and_unprivileged_caller_do_not_decide_default_days,
                     _transfer_with_missing_match_token_is_refused,

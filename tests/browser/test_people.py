@@ -249,37 +249,3 @@ def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_ro
     expect(dialog.get_by_label("Rescue judge", exact=True)).to_be_checked()
     page.keyboard.press("Escape")
     expect(dialog.locator(".form-label", has_text="Accommodation block")).to_be_visible()
-
-
-def test_the_new_wish_pill_sits_inside_its_line_and_clear_of_the_text_below(host_page, smoke):
-    """The "New" pill after a wish never overlaps the line under the wishes (it once sat on the
-    edge of a box pulled up under the list)."""
-    from django.utils import timezone
-
-    first = {"role_name": "Referee", "league": None, "rank": 1}
-    second = {"role_name": "Soccer: Document reviewer", "league": None, "rank": 2}
-    person = PersonFactory(
-        tournament=smoke.tournament,
-        status="approved",
-        applied_at=timezone.now(),
-        decided_at=timezone.now(),
-        preferred_roles=[first, second],
-        application_decided={"wishes": [first], "note": ""},
-        wishes_changed_at=timezone.now(),
-    )
-    page = host_page
-    page.goto(_url("person_edit", smoke.tournament, pk=person.pk))
-
-    pill = page.locator(".person-wishes .pill")
-    expect(pill).to_have_count(1)
-    expect(page.locator(".person-wishes li").first).to_contain_text("Soccer: Referee")
-    for width in (1600, 1000, 390):  # the layout follows a resize: no reload needed
-        page.set_viewport_size({"width": width, "height": 900})
-        line = pill.locator("xpath=ancestor::li").bounding_box()
-        mark = pill.bounding_box()
-        below = page.locator("#upd-wishes").bounding_box()
-        assert (
-            line["y"] <= mark["y"]
-            and mark["y"] + mark["height"] <= line["y"] + line["height"] + 0.5
-        ), (width, line, mark)
-        assert mark["y"] + mark["height"] <= below["y"] + 0.5, (width, mark, below)

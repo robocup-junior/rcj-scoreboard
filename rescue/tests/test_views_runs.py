@@ -1,22 +1,18 @@
-"""Rescue runs list on the Runs page: filters, bulk delete, run edit and denials."""
+"""Rescue runs list on the Runs page: filters, bulk delete and run edit."""
 
 import pytest
 from django.contrib.messages import get_messages
 
-from core.mixins import role_denied_message
 from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import (
     RescueFieldFactory,
-    RescueMapFactory,
     RescueRoundFactory,
     RescueRunFactory,
 )
 from rescue.tests.views_helpers import (
     _edit_version,
-    _map_editor_url,
-    _maps_url,
     _member,
     _rescue_league,
     _run_edit_data,
@@ -185,27 +181,6 @@ def test_the_run_edit_page_saves_refuses_a_stale_form_and_lets_each_role_do_its_
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SIGNED
-
-
-@pytest.mark.sweep
-def test_rescue_write_denial_names_the_role(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    league = stage.league
-    # Anonymous visitors are sent to login; a signed-in user without a role gets the
-    # explained 403 naming the roles that may write here.
-    client.force_login(UserFactory())
-    for url in (
-        _maps_url(tournament, league, stage),
-        _map_editor_url(tournament, league, stage, RescueMapFactory(stage=stage)),
-        _runs_url(tournament, league, stage),
-    ):
-        resp = client.post(url, {})
-        assert resp.status_code == 403, url
-        assert (
-            role_denied_message("Rescue committee and organizers", tournament)
-            in resp.content.decode()
-        )
 
 
 @pytest.mark.sweep

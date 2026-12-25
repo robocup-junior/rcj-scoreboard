@@ -37,20 +37,9 @@ _SEMANTIC_TAGS_HTML = (
 
 
 @pytest.mark.sweep
-def test_semantic_tags_survive_sanitize_answer_html():
-    out = sanitize_answer_html(_SEMANTIC_TAGS_HTML)
-    for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
-        assert f"<{tag}>" in out and f"</{tag}>" in out
-    assert "<blockquote>" in out
-    assert "<ol>" in out and "<li>" in out
-    assert "<p>" in out
-    assert "<br>" in out
-    assert '<a href="https://example.com"' in out
-
-
-@pytest.mark.sweep
-def test_semantic_tags_survive_sanitize_host_html():
-    out = sanitize_host_html(_SEMANTIC_TAGS_HTML)
+@pytest.mark.parametrize("sanitize", [sanitize_answer_html, sanitize_host_html])
+def test_semantic_tags_survive(sanitize):
+    out = sanitize(_SEMANTIC_TAGS_HTML)
     for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
         assert f"<{tag}>" in out and f"</{tag}>" in out
     assert "<blockquote>" in out
@@ -145,14 +134,6 @@ def test_data_list_attribute_injection_attempt_is_dropped():
 
 
 @pytest.mark.sweep
-def test_safe_color_style_values_survive():
-    for style in ("color: rgb(230, 0, 0)", "color:#ff0000"):
-        out = sanitize_answer_html(f'<span style="{style}">x</span>')
-        assert style in out or style.replace(" ", "") in out.replace(" ", "")
-        assert "style=" in out
-
-
-@pytest.mark.sweep
 def test_unsafe_style_values_are_stripped():
     for style in (
         "color: expression(alert(1))",
@@ -173,6 +154,8 @@ def test_quill_color_and_background_declarations_survive_together():
         sanitize_host_html(f'<span style="{style}">x</span>'),
     ):
         assert f'style="{style}"' in out
+    hexed = sanitize_answer_html('<span style="color:#ff0000">x</span>')
+    assert 'style="color:#ff0000' in hexed.replace(" ", "")
 
 
 @pytest.mark.sweep
@@ -187,40 +170,27 @@ def test_style_with_one_unsafe_declaration_is_dropped_entirely():
 
 
 @pytest.mark.sweep
-def test_script_tag_is_stripped():
-    payload = "<script>alert(1)</script>"
+@pytest.mark.parametrize(
+    ("payload", "gone"),
+    [
+        ("<script>alert(1)</script>", ("<script", "</script>")),
+        ('<img src=x onerror="alert(1)">', ("onerror",)),
+        ("<svg onload=alert(1)>", ("<svg", "onload")),
+        ('<iframe src="evil.com"></iframe>', ("<iframe", "evil.com")),
+    ],
+)
+def test_active_content_is_stripped(payload, gone):
     for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "<script" not in out
-        assert "</script>" not in out
-
-
-def test_onerror_attribute_does_not_survive():
-    payload = '<img src=x onerror="alert(1)">'
-    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "onerror" not in out
+        assert not [part for part in gone if part in out], out
 
 
 @pytest.mark.sweep
-def test_javascript_protocol_link_is_neutralized():
-    payload = '<a href="javascript:alert(1)">x</a>'
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://evil.com"])
+def test_a_disallowed_protocol_link_is_neutralized(url):
+    payload = f'<a href="{url}">x</a>'
     for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "javascript:" not in out
-
-
-@pytest.mark.sweep
-def test_svg_onload_is_fully_stripped():
-    payload = "<svg onload=alert(1)>"
-    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "<svg" not in out
-        assert "onload" not in out
-
-
-@pytest.mark.sweep
-def test_iframe_is_fully_stripped():
-    payload = '<iframe src="evil.com"></iframe>'
-    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "<iframe" not in out
-        assert "evil.com" not in out
+        assert url not in out
+        assert "href=" not in out
 
 
 class _AttrCollector(HTMLParser):
@@ -273,14 +243,6 @@ def test_sanitized_output_never_parses_to_event_handler_attributes(payload):
 
 
 @pytest.mark.sweep
-def test_surviving_links_get_rel_and_target_forced():
-    payload = '<a href="https://example.com">text</a>'
-    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert 'rel="noopener noreferrer nofollow"' in out
-        assert 'target="_blank"' in out
-
-
-@pytest.mark.sweep
 @pytest.mark.parametrize(
     "payload",
     [
@@ -300,46 +262,26 @@ def test_rel_and_target_are_forced_whatever_the_link_carries(payload):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_disallowed_protocol_href_is_stripped():
-    payload = '<a href="ftp://evil.com">x</a>'
-    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
-        assert "ftp://evil.com" not in out
-        assert "href=" not in out
-
-
 # ---------------------------------------------------------------------------
 # 8. Round-trip fidelity -- sanitizing already-sanitized content is a
 #    no-op, never lossy on repeated saves.
 # ---------------------------------------------------------------------------
 
 
-def test_sanitize_answer_html_is_idempotent():
+@pytest.mark.parametrize("sanitize", [sanitize_answer_html, sanitize_host_html])
+def test_sanitizing_is_idempotent(sanitize):
     combo = (
         '<p class="ql-align-center"><strong>Bold</strong> and '
         '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
         '<ol><li data-list="bullet">One</li><li data-list="bullet">Two</li></ol>'
         '<a href="https://example.com">link</a>'
     )
-    first_pass = sanitize_answer_html(combo)
-    second_pass = sanitize_answer_html(first_pass)
+    first_pass = sanitize(combo)
+    second_pass = sanitize(first_pass)
     assert first_pass == second_pass
     # Sanity: the first pass actually kept the interesting content, so the
     # idempotency check isn't trivially true over an empty string.
     assert "Bold" in first_pass and "red" in first_pass and "One" in first_pass
-
-
-@pytest.mark.sweep
-def test_sanitize_host_html_is_idempotent():
-    combo = (
-        '<p class="ql-align-center"><strong>Bold</strong> and '
-        '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
-        '<a href="https://example.com">link</a>'
-    )
-    first_pass = sanitize_host_html(combo)
-    second_pass = sanitize_host_html(first_pass)
-    assert first_pass == second_pass
-    assert "Bold" in first_pass and "red" in first_pass
 
 
 # ---------------------------------------------------------------------------
@@ -353,16 +295,6 @@ def test_empty_and_none_input_returns_empty_string():
     assert sanitize_answer_html(None) == ""
     assert sanitize_host_html("") == ""
     assert sanitize_host_html(None) == ""
-
-
-@pytest.mark.sweep
-def test_whitespace_only_input_carries_no_markup_or_executable_content():
-    # Whitespace-only text has nothing for bleach to strip, so it is
-    # passed through unchanged -- but it must never grow tags/scripts,
-    # and stripping it yields nothing of substance.
-    for raw in ("   ", "\t\n  \n"):
-        answer_out = sanitize_answer_html(raw)
-        host_out = sanitize_host_html(raw)
-        assert answer_out.strip() == ""
-        assert host_out.strip() == ""
-        assert "<" not in answer_out and "<" not in host_out
+    for blank in ("   ", "\t\n  \n"):
+        assert sanitize_answer_html(blank).strip() == ""
+        assert sanitize_host_html(blank).strip() == ""

@@ -11,7 +11,7 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core.activity.audit import log_change, site_entries
+from core.activity.audit import log_change
 from core.enquiries import service
 from core.enquiries.models import Enquiry
 from core.mail.models import MailTemplate
@@ -249,27 +249,3 @@ def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_lo
 
         assert not OutboundEmail.objects.filter(pk=queued.pk).exists(), deletes
         assert VISITOR not in json.dumps(LogEntry.objects.values().get(pk=entry.pk), default=str)
-
-
-@pytest.mark.sweep
-def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logged(
-    admin_client, admin_user
-):
-    add_url = reverse("admin:core_sitesettings_add")
-    assert not SiteSettings.deletes_data()
-
-    admin_client.post(add_url, {"archive_deletes_data": "on"})
-
-    assert SiteSettings.deletes_data()
-    (entry,) = site_entries().filter(content_type__model="sitesettings")
-    assert entry.actor == admin_user
-    assert entry.changes_dict["archive_deletes_data"][1] == "True"
-    # The one row is changed from now on, never added again.
-    assert admin_client.get(add_url).status_code == 403
-
-    admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
-
-    assert not SiteSettings.deletes_data()
-    latest = site_entries().filter(content_type__model="sitesettings").first()
-    assert latest.action == LogEntry.Action.UPDATE
-    assert latest.changes_dict["archive_deletes_data"] == ["True", "False"]

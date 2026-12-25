@@ -86,15 +86,6 @@ class TestPregame:
         inspector_client.get(form_url(team, first))
         assert not Inspection.objects.exists()
 
-    def facet_a_plain_save_records_no_match(self, inspector_client, stage, team):
-        first, _ = two_matches(stage, team)
-        add_daily_point(stage.league)
-        inspector_client.post(robot_url(team), FULL_PASS)
-        inspection = Inspection.objects.get()
-        assert inspection.occasion == ""
-        # a plain inspection never counts for the match (the daily point may still ask its own)
-        assert "pregame_inspection" in match_needs(first)
-
     def facet_a_before_each_only_league_refuses_a_save_without_a_match(
         self, inspector_client, stage, team
     ):
@@ -187,6 +178,11 @@ class TestPregame:
         add_daily_point(stage.league)
         key = KIND.key(first)
         inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
+        saved = Inspection.objects.get()
+        shown = inspector_client.get(robot_url(team, inspection=saved.pk)).content.decode()
+        assert 'id="insp-form"' not in shown
+        fresh = inspector_client.get(robot_url(team, new=1, occasion=key)).content.decode()
+        assert 'id="insp-form"' in fresh and f'name="occasion" value="{key}"' in fresh
         inspector_client.post(
             robot_url(team),
             {**FULL_PASS, "occasion": key, "result": "fail", "crit_handle": "false"},
@@ -195,21 +191,6 @@ class TestPregame:
         today = tournament_today(stage.league.tournament)
         assert Inspection.objects.filter(inspection_date=today).count() == 2
         assert Inspection.objects.get(occasion=key).result == "fail"
-
-    def facet_a_conditional_pregame_inspection_blocks_until_met(
-        self, inspector_client, stage, team
-    ):
-        first, _ = two_matches(stage, team)
-        inspector_client.post(
-            robot_url(team),
-            {
-                **FULL_PASS,
-                "occasion": KIND.key(first),
-                "result": "conditional",
-                "conditions": "Tape it",
-            },
-        )
-        assert match_needs(first) == ["conditions"]
 
     def facet_refused_matches(self, inspector_client, stage, team, case):
         first, _ = two_matches(stage, team)
@@ -259,10 +240,6 @@ class TestPregame:
             self.facet_nothing_is_created_by_opening_the_page(
                 inspector_client=get("inspector_client"), stage=stage, team=team
             )
-        with facet(request, stage, team) as get:  # a_plain_save_records_no_match
-            self.facet_a_plain_save_records_no_match(
-                inspector_client=get("inspector_client"), stage=stage, team=team
-            )
         with facet(
             request, stage, team
         ) as get:  # a_before_each_only_league_refuses_a_save_without_a_match
@@ -303,12 +280,6 @@ class TestPregame:
             request, stage, team
         ) as get:  # resaving_updates_the_same_record_and_a_plain_one_coexists
             self.facet_resaving_updates_the_same_record_and_a_plain_one_coexists(
-                inspector_client=get("inspector_client"), stage=stage, team=team
-            )
-        with facet(
-            request, stage, team
-        ) as get:  # a_conditional_pregame_inspection_blocks_until_met
-            self.facet_a_conditional_pregame_inspection_blocks_until_met(
                 inspector_client=get("inspector_client"), stage=stage, team=team
             )
         for p0 in cases("case", ["third_team", "reported"]):
@@ -370,6 +341,7 @@ class TestHistoryAndCorrections:
         assert "Checklist saved for the robot (Pass)." in page
         assert "does not count" not in page and "Extra inspection" not in page
         assert resp.context["entry"]["inspection"] == Inspection.objects.get()
+        assert Inspection.objects.get().occasion == ""
         assert "pregame_inspection" in match_needs(first)  # the plain record is the daily point's
 
     def facet_the_history_lists_pregame_inspections_with_their_match(
@@ -503,6 +475,12 @@ def facet_the_pregame_count_needs_every_fielded_robot_inspected(profile, league,
     RobotFactory(team=rival, number=2)
     kickoff = dt.datetime(2026, 6, 10, 12, tzinfo=dt.UTC)
     match = MatchFactory(stage=stage, home_team=team, away_team=rival, scheduled_start=kickoff)
+    MatchFactory(  # not today: never counted
+        stage=stage,
+        home_team=TeamFactory(league=league),
+        away_team=TeamFactory(league=league),
+        scheduled_start=kickoff + dt.timedelta(days=3),
+    )
     day = dt.date(2026, 6, 10)
     InspectionFactory(
         robot=rival.robots.get(number=1), occasion=KIND.key(match), inspection_date=day
@@ -564,6 +542,15 @@ class TestPlainRobotLink:
         assert f'href="{new_url}">Inspect for this match</a>' in page.replace("&amp;", "&")
         assert f'occasion={quote(KIND.key(first))}"' not in page  # passed: nothing more to do
 
+        # Without a record today the page still opens no form.
+        record.inspection_date -= dt.timedelta(days=1)
+        record.save(update_fields=["inspection_date"])
+        resp = inspector_client.get(robot_url(team))
+        page = resp.content.decode()
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
+        assert [h["today"] for h in resp.context["sections"][0]["history"]] == [False]
+        assert f"?robot=1&amp;inspection={record.pk}" in page
+
     # clause: IN-04.q37-2
     def facet_new_inspection_opens_the_form_for_the_next_match(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
@@ -578,23 +565,6 @@ class TestPlainRobotLink:
         page = inspector_client.get(resp["Location"]).content.decode()
         assert 'id="insp-form"' in page
         assert f'name="occasion" value="{KIND.key(first)}"' in page
-        inspector_client.post(robot_url(team), FULL_PASS)
-        assert Inspection.objects.filter(occasion="").count() == 0
-
-    # clause: IN-04.q37-3
-    def facet_without_a_record_today_the_page_still_opens_no_form(
-        self, inspector_client, stage, team
-    ):
-        first, _ = two_matches(stage, team)
-        yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
-        record = InspectionFactory(
-            robot=team.robots.get(), occasion=KIND.key(first), inspection_date=yesterday
-        )
-        resp = inspector_client.get(robot_url(team))
-        page = resp.content.decode()
-        assert 'id="insp-form"' not in page and 'name="result"' not in page
-        assert [h["today"] for h in resp.context["sections"][0]["history"]] == [False]
-        assert f"?robot=1&amp;inspection={record.pk}" in page
 
     def facet_hiding_the_comparison_without_javascript_keeps_the_record(
         self, inspector_client, stage, team
@@ -605,14 +575,17 @@ class TestPlainRobotLink:
         inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(first)})
         record = Inspection.objects.get(occasion=KIND.key(first))
         record.inspection_date = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
-        record.save(update_fields=["inspection_date"])
+        record.notes = "checked the evening before"
+        record.save(update_fields=["inspection_date", "notes"])
         page = inspector_client.get(
             robot_url(team, inspection=record.pk, compare=record.pk)
         ).content.decode()
         hide = robot_url(team, inspection=record.pk).replace("&", "&amp;")
         assert f'href="{hide}" data-compare-toggle' in page and "Hide the comparison" in page
         resp = inspector_client.get(robot_url(team, inspection=record.pk))
-        assert 'id="insp-form"' not in resp.content.decode()
+        shown = resp.content.decode()
+        assert 'id="insp-form"' not in shown
+        assert "checked the evening before" in shown and f"Before match {first.label}" in shown
         assert resp.context["entry"]["inspection"] == record
 
     @pytest.mark.sweep
@@ -627,12 +600,6 @@ class TestPlainRobotLink:
             )
         with facet(request, stage, team) as get:  # new_inspection_opens_the_form_for_the_next_match
             self.facet_new_inspection_opens_the_form_for_the_next_match(
-                inspector_client=get("inspector_client"), stage=stage, team=team
-            )
-        with facet(
-            request, stage, team
-        ) as get:  # without_a_record_today_the_page_still_opens_no_form
-            self.facet_without_a_record_today_the_page_still_opens_no_form(
                 inspector_client=get("inspector_client"), stage=stage, team=team
             )
         with facet(

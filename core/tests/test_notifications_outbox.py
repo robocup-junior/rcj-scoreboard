@@ -91,6 +91,7 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     assert result.sent == 1
     delivery.refresh_from_db()
     assert delivery.status == "sent" and delivery.sent_at and delivery.attempts == 1
+    assert delivery.reason == "", "a real send is not marked as test mode"
     sent = delivery
     assert sent.kind == OutboundEmail.Kind.REMINDER and sent.status == "sent"
     message = mail.outbox[0]
@@ -369,13 +370,6 @@ def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
         result = outbox.drain()
         delivery.refresh_from_db()
         assert result.blocked == "" and delivery.status == "sent", "test mode needs no base URL"
-    reset()
-
-    with override_settings(MAIL_TEST_MODE=False):
-        delivery = queue(tourney)
-        outbox.drain()
-        delivery.refresh_from_db()
-        assert len(mail.outbox) == 1 and delivery.reason == ""
 
 
 def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_planner(tourney):
@@ -394,8 +388,6 @@ def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_plan
 
     queue(tourney, email="two@example.test")
     run_pass()
-    run_pass()
-    assert len(mail.outbox) == 2, "two passes in a row send once"
 
     def broken(tournament, now):
         raise RuntimeError("planner broke")

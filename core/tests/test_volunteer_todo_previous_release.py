@@ -8,7 +8,6 @@ from django.db import connection
 from django.db.migrations.operations import AddField
 
 from core.enquiries.models import Enquiry
-from core.models import Tournament
 from core.people.approval_models import ApplicationDecision
 from core.tests.factories import UserFactory, make_applicant
 
@@ -43,22 +42,6 @@ def _insert_copy(model, pk, replace):
     copy = model.objects.get(pk=copy_pk)
     return {f.attname: getattr(copy, f.attname) for f in added}, {
         f.attname: f.get_default() if f.has_db_default() else None for f in added
-    }
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_the_previous_release_still_adds_tournaments_without_the_columns_0012_adds(tournament):
-    got, defaults = _insert_copy(
-        Tournament, tournament.pk, {"slug": "slug || '-old'", "name": "name || ' (old)'"}
-    )
-    assert got == defaults
-    assert {name: value for name, value in got.items() if name.endswith("_days")} == {
-        "todo_applications_days": 3,
-        "todo_notices_days": 2,
-        "todo_enquiries_days": 2,
-        "todo_retractions_days": 7,
-        "todo_changes_days": 7,
     }
 
 

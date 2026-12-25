@@ -110,6 +110,7 @@ def facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
     before = _assignments(match)
     _make_non_scheduled(match, Match.Status.COMPLETED)
     match.refresh_from_db()
+    assert match.is_assignable  # who officiated is part of the record (W-26)
     score = (match.home_goals, match.away_goals, match.status)
     post = {"referee": referee.pk, "role": "main"} if action == "assign" else {}
     url = _assign_url(match) if action == "assign" else _remove_url(match, mr)
@@ -177,19 +178,12 @@ def facet_remove_other_matchs_assignment_is_noop(host_client, match, referee):
     assert MatchReferee.objects.filter(pk=other_mr.pk).exists()
 
 
-def facet_match_edit_shows_referee_section_for_host(host_client, match, referee):
-    # Assigned via the service so no flash message can supply the markers.
-    mr = assignments.assign_referee(match, referee)
-    body = host_client.get(_url("match_edit", match)).content.decode()
-    assert _assign_url(match) in body
-    assert _remove_url(match, mr) in body
-    assert "No availability window" in body
-
-
 def facet_invalid_result_preserves_referee_section(client_for, match, referee, who, validation):
     mr = assignments.assign_referee(match, referee, MatchReferee.Role.ASSISTANT)
     match.refresh_from_db()  # an assignment bumps the match version
     available = RefereeFactory(tournament=referee.tournament)
+    page = client_for(who).get(_url("match_edit", match)).content.decode()
+    assert _assign_url(match) in page and _remove_url(match, mr) in page
     data = {
         "version": match.version,
         "status": Match.Status.COMPLETED,
@@ -208,7 +202,7 @@ def facet_invalid_result_preserves_referee_section(client_for, match, referee, w
     error = "Required for this status." if validation == "form" else "winner"
     assert error in body
     assert "No referees assigned yet." not in body
-    assert _remove_url(match, mr) in body
+    assert _assign_url(match) in body and _remove_url(match, mr) in body
     assert "No availability window" in body
     assert f'type="radio" name="referee" value="{available.pk}"' in body and str(available) in body
     for value, label in MatchReferee.Role.choices:
@@ -237,6 +231,7 @@ def facet_picker_names_a_conflict_without_the_reason(host_client, match, referee
     body = host_client.get(_url("match_edit", match)).content.decode()
     why = f"conflict of interest with the home team ({match.home_team.name})"
     assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
+    assert "<select" not in body
     assert f"{referee} — {why}" in body
     assert f"{referee}: {why}. Assigning them asks you to confirm." in body
     assert "Private reason" not in body
@@ -313,16 +308,6 @@ def facet_the_stages_own_referee_count_decides_whether_a_match_needs_one(
     assert "1 of 2 assigned." in body
 
 
-def facet_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
-    host_client, match, referee
-):
-    body = host_client.get(_url("match_edit", match)).content.decode()
-    assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
-    assert "<select" not in body
-    host_client.post(_assign_url(match), {"referee": referee.pk, "role": MatchReferee.Role.MAIN})
-    assert MatchReferee.objects.filter(match=match, referee=referee).exists()
-
-
 @pytest.mark.django_db
 def test_scenarios(request, match):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -366,10 +351,6 @@ def test_scenarios(request, match):
         facet_remove_other_matchs_assignment_is_noop(
             host_client=get("host_client"), match=match, referee=get("referee")
         )
-    with facet(request, match) as get:  # match_edit_shows_referee_section_for_host
-        facet_match_edit_shows_referee_section_for_host(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
     for p0 in cases("who", ["host", "soccer.committee"]):
         for p1 in cases("validation", ["form", "model"]):
             with facet(request, match) as get:  # invalid_result_preserves_referee_section
@@ -410,11 +391,5 @@ def test_scenarios(request, match):
         request, match
     ) as get:  # the_stages_own_referee_count_decides_whether_a_match_needs_one
         facet_the_stages_own_referee_count_decides_whether_a_match_needs_one(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(
-        request, match
-    ) as get:  # referee_picker_is_a_single_choice_pick_list_that_posts_the_referee
-        facet_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
             host_client=get("host_client"), match=match, referee=get("referee")
         )

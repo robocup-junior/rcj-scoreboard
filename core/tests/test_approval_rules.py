@@ -65,47 +65,20 @@ def _held():
 
 
 @pytest.mark.sweep
-def test_regular_approval_accepts_a_waiting_application():
-    move = _plan(_person(), A.APPROVE)
-    assert (move.status, move.held_side, move.hold_until) == (S.APPROVED, "", None)
-    assert (move.action, move.side) == (A.APPROVE, "")
-
-
-@pytest.mark.sweep
-def test_international_approval_holds_it_for_the_other_side():
-    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
-    assert (move.status, move.held_side, move.hold_until) == (S.HELD, INTL, LATER)
-    assert (move.action, move.side) == (A.APPROVE, INTL)
-
-
-@pytest.mark.sweep
-def test_someone_holding_both_sides_holds_it_for_the_local_side():
-    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH)
-    assert (move.status, move.held_side) == (S.HELD, LOCAL)
-
-
-@pytest.mark.sweep
 def test_someone_who_holds_no_side_decides_nothing():
     for mode in (REGULAR, INTERNATIONAL):
         for action in (A.APPROVE, A.VETO, A.LIFT_VETO):
             with pytest.raises(Refused, match="Only the approvers"):
                 _plan(_person(), action, mode=mode, sides=frozenset())
-
-
-@pytest.mark.sweep
-def test_the_other_side_confirms_a_hold():
-    move = _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
-    assert (move.status, move.action, move.side) == (S.APPROVED, A.CONFIRM, INTL)
-    assert (move.held_side, move.hold_until) == ("", None)
-
-
-@pytest.mark.sweep
-def test_the_side_that_held_it_cannot_confirm_it():
-    with pytest.raises(Refused, match="other side"):
-        _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
+    # Nor does an approver take the peer step.
+    with pytest.raises(Refused, match="Only the approvers"):
+        _plan(_person(), A.PEER_APPROVE)
 
 
 def test_the_volunteer_who_held_it_cannot_confirm_it_even_holding_both_sides():
+    # Someone holding both sides holds it for the local one.
+    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH)
+    assert (move.status, move.held_side) == (S.HELD, LOCAL)
     with pytest.raises(Refused, match="cannot confirm"):
         _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH, same_user=True)
     # Another volunteer holding both sides confirms it, for the side that has not approved.
@@ -125,18 +98,6 @@ def test_a_hold_accepts_once_it_runs_out_and_not_before():
     for person in (_held(), _person()):
         with pytest.raises(Refused, match="not run out"):
             plan(person, A.HOLD_EXPIRED, mode=INTERNATIONAL, now=NOW, hold_hours=48)
-
-
-@pytest.mark.sweep
-def test_a_regular_veto_rejects_with_no_side():
-    move = _plan(_person(), A.VETO)
-    assert (move.status, move.vetoed_side, move.hold_until) == (S.DECLINED, "", None)
-
-
-@pytest.mark.sweep
-def test_an_international_veto_records_the_vetoing_side():
-    move = _plan(_person(), A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
-    assert (move.status, move.held_side, move.vetoed_side) == (S.DECLINED, "", INTL)
 
 
 @pytest.mark.sweep
@@ -209,12 +170,6 @@ def test_a_peer_only_approves_a_waiting_application_in_either_mode():
         for person, action in refused:
             with pytest.raises(Refused, match="only approve"):
                 plan(person, action, mode=mode, peer=True, now=NOW, hold_hours=48)
-
-
-@pytest.mark.sweep
-def test_an_approver_cannot_take_the_peer_step():
-    with pytest.raises(Refused, match="Only the approvers"):
-        _plan(_person(), A.PEER_APPROVE)
 
 
 @pytest.mark.django_db

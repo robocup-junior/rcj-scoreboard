@@ -133,11 +133,6 @@ def test_review_rubric_models_enforce_their_uniqueness_constraints():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_validate_payload_accepts_well_formed_tree():
-    assert validate_review_blocks_payload(_valid_payload()) == []
-
-
 def _without(*path):
     def mutate(payload):
         target = payload[path[0]]
@@ -425,6 +420,7 @@ def test_a_document_score_is_absolute_points_of_the_counted_reviews_less_the_pen
     # 10 * (100 - 20) / 100 == 8
     assert scores[penalised.id]["score"] == Decimal("8.00")
     assert scores[revoked.id]["score"] == Decimal(0), "a revoked reviewer's review"
+    assert scores[team_a.id]["reviewed"] is True and scores[revoked.id]["reviewed"] is False
     assert scores[draft.id]["score"] == Decimal(0), "a draft review"
     assert scores[without.id]["score"] == Decimal(0), "a team without any document, no crash"
 

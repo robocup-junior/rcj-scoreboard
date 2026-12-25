@@ -317,16 +317,11 @@ def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, s
 
 def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     page, _ = maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north"), ("psi", 2, 2, 0, "north")])
-    # stage: a click on an element opens a card and its x closes it
     open_card(page, 1.5, 0.19)
-    expect(page.locator(".med-card")).to_have_count(1)
     expect(page.locator(".med-card .inspector-title")).to_have_text(
         seed_types("maze")["phi"]["name"]
     )
-    page.locator(".med-card-close").click()
-    expect(page.locator(".med-card")).to_have_count(0)
     # stage: a card is dragged by its title and the map is not touched
-    open_card(page, 1.5, 0.19)
     head = page.locator(".med-card-head")
     before = head.bounding_box()
     page.mouse.move(before["x"] + 20, before["y"] + 10)

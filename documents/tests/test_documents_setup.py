@@ -102,28 +102,6 @@ def test_a_malformed_question_is_rejected(question, message):
 
 
 @pytest.mark.sweep
-@pytest.mark.parametrize(
-    "question",
-    [
-        {"type": "file", "formats": ["pdf", "png"], "max_file_mb": 5, "max_files": 3},
-        {"type": "file", "formats": ["pdf"]},
-        {"type": "choice", "options": [], "teams_as_options": True},
-        {"type": "input", "hint": "Your idea"},
-        {"type": "url", "hint": "https://youtu.be/..."},
-    ],
-)
-def test_a_wellformed_new_question_is_accepted(question):
-    blocks = [
-        {
-            "block_id": "b",
-            "title": "B",
-            "questions": [{"question_id": "q", "title": "Q", **question}],
-        }
-    ]
-    assert validate_blocks_shape(blocks) == []
-
-
-@pytest.mark.sweep
 def test_the_host_seeds_lists_edits_and_switches_off_a_leagues_documents(
     client, host, tournament, league, hub_url
 ):

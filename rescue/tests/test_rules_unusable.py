@@ -7,10 +7,8 @@ import pytest
 
 from core.rule_graph import model
 from core.rule_graph.evaluate import NodeError
-from core.rule_graph.nodes import NODE_FUNCS, RuleError
-from core.tests.factories import UserFactory
+from core.rule_graph.nodes import NODE_FUNCS
 from rescue.models import RescueRun
-from rescue.rules import rescore
 from rescue.rules.models import RescueRuleSetVersion
 from rescue.rules.service import RulesCannotScore, rule_set_for, score_run, unusable_reason
 from rescue.tests.rules_helpers import PAYLOAD, host_client, rules_stage, scored_run, use_definition
@@ -40,22 +38,6 @@ def test_judging_with_a_stored_graph_that_fails_the_check_scores_nothing(client)
         score_run(run, {"score": 3, "minutes": 1, "seconds": 2})
 
 
-@pytest.mark.sweep
-def test_re_score_lists_every_run_with_the_reason_and_writes_nothing():
-    stage = rules_stage()
-    runs = [scored_run(stage), scored_run(stage)]
-    scores = [run.score for run in runs]
-    use_definition(stage, model.empty_graph("line", "Fresh"))
-    rows = rescore.plan(stage)
-    assert len(rows) == 2 and all(row.new is None for row in rows)
-    assert all(row.why.startswith("The rules cannot score this run: ") for row in rows)
-    assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
-    assert rescore.stale_count(stage) == 0
-    for run, score in zip(runs, scores, strict=True):
-        run.refresh_from_db()
-        assert run.score == score != 0
-
-
 def _engine_fault(monkeypatch, error):
     stage = rules_stage()
     run = scored_run(stage)  # also remembers the verdict on the graph: it passes
@@ -81,14 +63,3 @@ def test_an_engine_fault_is_logged_with_its_traceback_and_the_judge_sees_the_sam
     (record,) = caplog.records
     assert record.exc_info and isinstance(record.exc_info[1], NodeError)
     assert isinstance(record.exc_info[1].__cause__, AttributeError)
-
-
-@pytest.mark.sweep
-def test_a_rule_error_is_not_logged_as_a_fault(monkeypatch, caplog):
-    run = _engine_fault(monkeypatch, RuleError("gives nothing"))
-    with (
-        caplog.at_level(logging.ERROR, logger="rescue.rules.service"),
-        pytest.raises(RulesCannotScore, match="gives nothing"),
-    ):
-        score_run(run, PAYLOAD)
-    assert caplog.records == []

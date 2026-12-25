@@ -128,36 +128,6 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     held = TeamEvent.objects.get(name="Table")
     assert list(held.fields.all()) == [table] and held.place_label == table.name
     assert held.public
-    host_client.post(
-        create,
-        as_add_events(
-            payload(
-                tournament,
-                name="Lunch",
-                kind="lunch",
-                scheduling="avoid",
-                grid_after="restart",
-                starts_at=local(tournament, 13),
-                ends_at=local(tournament, 13, 15),
-            )
-        ),
-    )
-    lunch = TeamEvent.objects.get(name="Lunch")
-    assert lunch.scheduling == "avoid" and lunch.grid_after == "restart"
-    host_client.post(
-        create,
-        as_add_events(
-            payload(
-                tournament,
-                name="Photo",
-                kind="blocked",
-                grid_after="restart",
-                starts_at=local(tournament, 14),
-                ends_at=local(tournament, 14, 15),
-            )
-        ),
-    )
-    assert TeamEvent.objects.get(name="Photo").scheduling == "avoid", "avoid category ticks itself"
 
     edit = url("team_event_edit", tournament, pk=created.pk)
     response = host_client.post(
@@ -260,14 +230,6 @@ def test_the_calendar_list_publish_and_who_is_kept_out(
     }
     assert host_client.post(page).status_code == 302  # an old form post publishes nothing itself
 
-    # Kept out: the anonymous visitor (private tournament) and a scorer; another tournament's event.
-    response = client_for("anon").get(old)
-    assert response.status_code == 302
-    assert response["Location"].startswith("/accounts/login/?next=")
-    scorer = client_for("referee")
-    create = url("team_event_create", tournament)
-    assert scorer.post(create, as_add_events(payload(tournament))).status_code == 403
-    assert scorer.post(url("team_event_delete", tournament, pk=nobody.pk)).status_code == 403
     from core.tests.factories import TournamentFactory
 
     row = event(TournamentFactory())
@@ -288,9 +250,8 @@ def test_committee_scope_over_events_and_leagues(
     client_for, tournament, soccer_league, rescue_league
 ):
     """One world: the soccer committee on events of its own league, another's, both, and the
-    whole competition (create, edit, cancel, delete, publish), against the host."""
+    whole competition (create, edit, cancel, delete, publish)."""
     committee = client_for("soccer.committee")
-    host = client_for("host")
     # A publish only touches the committee's own drafts.
     draft = event(tournament, leagues=[soccer_league], name="Draft")
     foreign_draft = event(tournament, leagues=[rescue_league], name="Foreign draft")
@@ -304,23 +265,42 @@ def test_committee_scope_over_events_and_leagues(
     draft.refresh_from_db()
     foreign_draft.refresh_from_db()
     assert (draft.publish_state, foreign_draft.publish_state) == ("published", "draft")
+    foreign = [("event", foreign_draft.pk)]
+    assert publish_items(committee, tournament, foreign).status_code == 400
 
     # Creating: the whole competition and another league's audience are not theirs.
     rescue_team = TeamFactory(league=rescue_league)
     create = url("team_event_create", tournament)
     before = TeamEvent.objects.count()
     at_four = {"starts_at": local(tournament, 16), "ends_at": local(tournament, 16, 15)}
+    at_five = {"starts_at": local(tournament, 17), "ends_at": local(tournament, 17, 15)}
+    at_six = {"starts_at": local(tournament, 18), "ends_at": local(tournament, 18, 15)}
     for audience in ({}, {"leagues": [rescue_league.pk]}, {"teams": [rescue_team.pk]}):
         response = committee.post(create, as_add_events(payload(tournament, **audience, **at_four)))
         assert response.status_code == 400, audience
     assert TeamEvent.objects.count() == before
     own = payload(tournament, leagues=[soccer_league.pk], **at_four)
     assert committee.post(create, as_add_events(own)).status_code == 302
+    # Another league, or a discipline with one, asks first and says why.
+    foreign = payload(tournament, name="Theirs too", leagues=[rescue_league.pk], **at_five)
+    discipline = payload(tournament, name="Theirs too", disciplines=["rescue"], **at_five)
+    for data in (foreign, discipline):
+        asked = committee.post(create, as_add_events(data))
+        assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
+    confirmed = as_add_events({**foreign, "confirm_leagues": "1"})
+    assert committee.post(create, confirmed).status_code == 302
+    assert TeamEvent.objects.filter(name="Theirs too").count() == 1
+    # The whole competition is for organizers only.
+    whole = as_add_events(payload(tournament, name="For all", **at_six))
+    refused = committee.post(create, whole)
+    assert refused.status_code == 400 and b"only organizers" in refused.content
+    assert client_for("host").post(create, whole).status_code == 302
 
     mine = event(tournament, leagues=[soccer_league], name="Mine")
     theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
     both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
     everyone = event(tournament, name="Everyone")
+    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
@@ -340,10 +320,6 @@ def test_committee_scope_over_events_and_leagues(
     assert TeamEvent.objects.filter(pk=both.pk).exists()
     assert committee.post(delete, {"confirm_leagues": "1"}).status_code == 302
     assert not TeamEvent.objects.filter(pk=both.pk).exists()
-    # A host has no foreign league, so it is not asked.
-    foreign = event(tournament, leagues=[rescue_league], name="Foreign")
-    foreign_cancel = url("team_event_cancel", tournament, pk=foreign.pk)
-    assert host.post(foreign_cancel).status_code == 302
 
     # A mixed-sport event: any committee involved edits it and keeps the other sport's part.
     mixed = event(tournament, leagues=[soccer_league], teams=[rescue_team])

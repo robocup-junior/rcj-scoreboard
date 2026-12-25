@@ -10,8 +10,9 @@ import pytest
 from core.rule_graph.evaluate import evaluate
 from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
-from rescue.maps import line_route, line_zone, model
+from rescue.maps import line_route, line_zone
 from rescue.rules import library
+from rescue.rules.adapters.line import build_line_path_tiles
 from rescue.rules.models import RescueRuleSet
 from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import (
@@ -41,19 +42,6 @@ def end(doc):
 # --- the walk -------------------------------------------------------------------------------
 
 
-def test_a_straight_course_ends_at_the_goal_tile():
-    doc = line_doc(["h* h goal"])
-    assert route_of(doc) == [(0, 0, "west", "east"), (1, 0, "west", "east"), (2, 0, "west", "east")]
-    assert end(doc) == "goal"
-
-
-def test_a_curve_turns_the_direction_with_it():
-    doc = line_doc(["h* ws .", ". goal ."])
-    assert route_of(doc)[1] == (1, 0, "west", "south")
-    assert route_of(doc)[2][:3] == (1, 1, "north")
-    assert end(doc) == "goal"
-
-
 def test_a_tile_turns_with_its_rotation():
     doc = line_doc(["h* h goal"])
     doc["tiles"][1]["rotation"] = 90  # now joins north and south: the line is left
@@ -65,30 +53,6 @@ def test_a_tile_turns_with_its_rotation():
 def test_the_start_side_is_the_one_whose_line_leads_on_to_a_tile():
     doc = line_doc([". goal h*"])  # the start tile's only neighbour is to the west
     assert route_of(doc)[0] == (2, 0, "east", "west")
-
-
-def test_an_intersection_gives_one_exit_per_entry_side():
-    """Without a marker the robot goes straight on; a marker baked into the design turns it."""
-    straight = line_doc([". goal .", "h* cross h"])
-    assert route_of(straight)[1] == (1, 1, "west", "east")
-    marked = line_doc(
-        [". goal .", "h* cross h"],
-        extra_designs={"cross": design({"west": "north", "north": "south"})},
-    )
-    assert route_of(marked)[1] == (1, 1, "west", "north")
-    assert end(marked) == "goal"
-
-
-def test_two_markers_turn_the_robot_round_at_a_dead_end_and_the_stretch_is_listed_again():
-    doc = line_doc(["h* h dead_w"])
-    assert route_of(doc) == [
-        (0, 0, "west", "east"),
-        (1, 0, "west", "east"),
-        (2, 0, "west", "west"),  # turned round
-        (1, 0, "east", "west"),  # the same tiles again, reversed
-        (0, 0, "east", "west"),
-    ]
-    assert end(doc) == "left"  # the line behind the start tile leads nowhere
 
 
 def test_the_walk_stops_when_it_would_repeat_a_passage():
@@ -103,12 +67,6 @@ def test_the_walk_stops_when_it_would_repeat_a_passage():
 # the entrance on the south edge of the tile (1, 0), where the line comes in. The cells hold no tile.
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
 ENTRANCE = {(1, 0): {"zone_entrance": "south"}}
-
-
-def test_a_map_with_walls_but_no_entrance_has_no_zone():
-    doc = line_doc(["h* ws .", ". goal .", ". . ."], walls=SMALL_WALLS)
-    assert end(doc) == "goal"
-    assert not any(p["zone"] for p in doc["route"]["passages"])
 
 
 def test_with_an_entrance_only_the_line_ends_at_the_entrance():
@@ -147,12 +105,6 @@ def test_on_an_entry_map_the_run_ends_in_the_zone_and_the_exit_never_begins_the_
     assert line_zone.tiles(entry) == line_zone.tiles(standard)  # the zone itself is the same
 
 
-def test_an_exit_without_an_entrance_is_no_zone():
-    doc = line_doc(["h* h goal", ". . ."], {(1, 1): {"zone_exit": "north"}})
-    assert end(doc) == "goal"
-    assert line_zone.tiles(doc) == frozenset()
-
-
 def test_the_restart_enters_the_exit_tile_by_the_first_side_when_the_door_side_has_no_line():
     """The exit's door faces west but the tile's line joins south and east: a call, the first side
     in order north, east, south, west."""
@@ -186,16 +138,6 @@ def tick_all(doc):
     return values, evaluate(LINE, values).score
 
 
-def test_a_dead_end_out_and_back_scores_a_hazard_twice():
-    """The obstacle is driven over west to east, then back east to west: two directions, two rows."""
-    on_the_line = line_doc(["h* h dead_w"], OBSTACLE)
-    values, with_it = tick_all(on_the_line)
-    _, without = tick_all(line_doc(["h* h dead_w"]))
-    assert values["in_obstacle"] == [{"done": True}, {"done": True}]
-    assert [r["id"] for r in obstacle_rows(on_the_line)] == ["obstacle@1,0,0#0", "obstacle@1,0,0#1"]
-    assert with_it - without == 2 * 20
-
-
 def test_a_repeat_in_the_same_direction_scores_once():
     """After the evacuation zone the line runs over the same tile the same way again."""
     rows = ["ws_e* h ws", ". . ."]
@@ -207,6 +149,9 @@ def test_a_repeat_in_the_same_direction_scores_once():
     passes = [p for p in doc["route"]["passages"] if p["tile"] == [1, 0, 0]]
     assert len(passes) == 2
     assert (passes[0]["enter"], passes[0]["exit"]) == (passes[1]["enter"], passes[1]["exit"])
+    path = build_line_path_tiles(doc)
+    assert [e["key"] for e in path] == ["0,0,0", "1,0,0", "2,0,0"] * 2
+    assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [1]
     values, with_it = tick_all(doc)
     _, without = tick_all(
         line_doc(rows, {k: v for k, v in zoned.items() if k != (1, 0)}, walls=[(1, 1, "north")])
@@ -221,6 +166,7 @@ def test_a_tile_crossed_on_two_branches_scores_twice():
     doc = line_doc(rows, {(1, 1): {"obstacle": 1}})
     crossing = [(p["enter"], p["exit"]) for p in doc["route"]["passages"] if p["tile"] == [1, 1, 0]]
     assert crossing == [("west", "east"), ("south", "north")]
+    assert [r["id"] for r in obstacle_rows(doc)] == ["obstacle@1,1,0#0", "obstacle@1,1,0#1"]
     values, with_it = tick_all(doc)
     _, without = tick_all(line_doc(rows))
     assert values["in_obstacle"] == [{"done": True}, {"done": True}]
@@ -317,9 +263,3 @@ ZONES = fixture_io.load("line_zone")
 def test_the_zone_is_the_flood_from_the_entrance_the_fixtures_say(case):
     """The same cases the browser twin must give (tests/browser/test_rescue_editor_parity.py)."""
     assert sorted(f"{x},{y},{z}" for x, y, z in line_zone.tiles(case["doc"])) == case["tiles"]
-
-
-def test_directions_number_each_distinct_way_over_a_tile():
-    doc = line_doc(["h* h dead_w"])
-    assert line_route.directions(doc["route"]["passages"]) == [0, 0, 0, 1, 1]
-    assert model.line_path(doc)[3]["key"] == "1,0,0"

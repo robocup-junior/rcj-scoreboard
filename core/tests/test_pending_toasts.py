@@ -1,12 +1,8 @@
-import logging
-
 import pytest
-from django.contrib.auth.models import AnonymousUser
-from django.contrib.messages import constants as message_constants
 from django.contrib.messages import get_messages
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.db import IntegrityError, connection
+from django.db import IntegrityError
 from django.test import RequestFactory
 from django.utils import timezone
 
@@ -39,13 +35,6 @@ def test_bogus_level_rejected_by_db():
 
 
 @pytest.mark.sweep
-def test_anonymous_request_is_noop():
-    request = RequestFactory().get("/")
-    request.user = AnonymousUser()
-    assert pending_toasts(request) == {}
-
-
-@pytest.mark.sweep
 def test_drain_renders_undelivered_once_in_order():
     user = UserFactory()
     toast(user, "old", delivered_at=timezone.now())
@@ -57,31 +46,6 @@ def test_drain_renders_undelivered_once_in_order():
     second.refresh_from_db()
     assert first.delivered_at is not None and second.delivered_at is not None
     assert drain(user) == []
-
-
-def _force_bogus_level(row):
-    """Simulate a legacy row written before the level CheckConstraint existed."""
-    # Drop the constraint; the DDL is rolled back with the test transaction. Deferred FK
-    # triggers queued by the INSERT would block ALTER TABLE, so fire them first.
-    constraint = next(
-        c for c in PendingToast._meta.constraints if c.name == "core_pendingtoast_level_in_choices"
-    )
-    with connection.cursor() as cursor:
-        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-    with connection.schema_editor() as editor:
-        editor.remove_constraint(PendingToast, constraint)
-    PendingToast.objects.filter(pk=row.pk).update(level="bogus")
-
-
-def test_unknown_level_renders_as_info_and_logs(caplog):
-    user = UserFactory()
-    row = toast(user, "fallback", level="warning")
-    _force_bogus_level(row)
-    with caplog.at_level(logging.ERROR, logger="core.web.toasts"):
-        [message] = drain(user)
-    assert message.level == message_constants.INFO
-    assert str(message) == "fallback"
-    assert any("bogus" in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.sweep

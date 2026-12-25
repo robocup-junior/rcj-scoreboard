@@ -22,10 +22,10 @@ from rescue.maps import format as map_format
 from rescue.maps.checks import RULES_TODO
 from rescue.models import RescueElementType, RescueMap, RescueTileDesign
 from rescue.public import views
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
-from rescue.tests.line_map_helpers import library_designs, line_doc
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
-from rescue.tests.views_helpers import _map_import_url, _member, _run_stage
+from rescue.tests.factories import RescueMazeMapFactory
+from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.maze_map_editor_helpers import _maze_stage
+from rescue.tests.views_helpers import _map_import_url, _member
 from rescue.views.map_elements import public_builder_context
 
 POSTS = ("cards", "check", "png", "targets_pdf")
@@ -107,14 +107,6 @@ def test_the_site_library_is_offered_as_it_is_and_never_a_tournaments_copy():
     page = public_builder_context("maze")
     assert {t["id"]: t for t in page["builder_environment"]["types"]} == site
     assert all(t["source"].startswith("library:") for t in site.values())
-
-
-@pytest.mark.django_db
-def test_the_line_page_offers_every_tile_of_the_library_with_no_notes():
-    made = library_designs()  # the site library's tiles
-    env = public_builder_context("line")["builder_environment"]
-    assert (env["tileLabels"], env["notes"]) == ([], {})
-    assert {f"lib-{d.pk}" for d in made.values()} <= set(env["palette"])
 
 
 @pytest.mark.django_db
@@ -215,14 +207,6 @@ def test_a_picture_is_of_a_floor_the_map_has_and_of_a_size_that_can_be_drawn(cli
 
 @pytest.mark.sweep
 @pytest.mark.django_db
-def test_the_checks_without_rules_still_find_what_needs_no_rules(client):
-    body = post(client, "cards", maze_document(size=(3, 1, 1), start=None)).content.decode()
-    assert 'data-code="no-start"' in body
-    assert f'data-code="{RULES_TODO}"' not in body
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
 def test_a_maze_made_in_the_public_builder_imports_into_a_stage_with_its_own_type(
     client, tournament
 ):
@@ -237,21 +221,3 @@ def test_a_maze_made_in_the_public_builder_imports_into_a_stage_with_its_own_typ
     cone = next(t for t in stored["types"] if t["id"] == "my-cone")
     assert (cone["link"], cone["fields"][0]["key"]) == (None, "note")
     assert [e["type"] for e in stored["elements"]] == ["my-cone"]
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_their_ids(
-    client, tournament
-):
-    doc = json.loads(json.dumps(line_doc(["h* h"])))
-    stage = _run_stage(tournament)
-    target = RescueMapFactory(stage=stage, name="Blank", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    upload = io.BytesIO(json.dumps(doc).encode())
-    upload.name = "mine.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, target), {"file": upload})
-    assert resp.status_code in (302, 303)
-    stored = map_format.read(RescueMap.objects.get(pk=target.pk).definition)
-    assert set(stored["tile_set"]["designs"]) == set(doc["tile_set"]["designs"])
-    assert [t["design"] for t in stored["tiles"]] == ["h", "h"]

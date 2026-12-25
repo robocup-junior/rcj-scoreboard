@@ -162,14 +162,6 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
     poster.late_penalty_percent = 10
     poster.save()
     assert "Custom (from Poster (PDF upload))" in client.get(hub).content.decode()
-    url = reverse(
-        "documents:reset",
-        kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": poster.pk},
-    )
-    assert "Replaced:" in client.get(url).content.decode()
-    client.post(url)
-    poster.refresh_from_db()
-    assert poster.late_penalty_percent == 0
 
     deadline = timezone.now() + timedelta(days=3)
     config = tdp

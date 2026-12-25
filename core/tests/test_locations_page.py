@@ -237,11 +237,12 @@ def test_saving_a_location(host_client, rescue_committee, tournament, league, re
     # A refused save shows the panel again with the reason.
     FieldFactory(tournament=tournament, name="Field 2", short_name="F2")
     other = FieldFactory(tournament=tournament, name="Field 3", short_name="F3")
-    response = _save(host_client, other, name="Main")
+    response = _save(host_client, other, name="Main", short_name="M")
     assert response.status_code == 400
     panel = response.context["panel_data"]["panel"]
     assert (panel["mode"], panel["id"], panel["values"]["name"]) == ("edit", other.pk, "Main")
     assert "Field name must contain a number." in panel["error"]
+    assert "Field short name must contain a number." in panel["error"]
     other.refresh_from_db()
     assert other.name == "Field 3"
 
@@ -284,9 +285,6 @@ def test_saving_a_location(host_client, rescue_committee, tournament, league, re
     assert _messages(response) == ["You may not change Room 1."]
     room.refresh_from_db()
     assert room.name == "Room 1"
-    assert _save(rescue_committee, line, rescue_league, name="Line B").status_code == 302
-    line.refresh_from_db()
-    assert line.name == "Line B"
 
     # Another tournament's field and league are refused.
     theirs = FieldFactory(tournament=TournamentFactory(), name="Their field")

@@ -8,13 +8,11 @@ from inspection.models import (
     ChecklistTemplate,
     Inspection,
     InspectionPoint,
-    LeagueInspection,
     Photo,
 )
 from inspection.tests.factories import (
     ChecklistTemplateFactory,
     InspectionFactory,
-    InspectionPointFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
@@ -64,15 +62,6 @@ def test_the_site_library_has_no_tournament_and_its_names_are_unique_per_sport()
     ChecklistTemplate.objects.create(name="Line", sport="soccer")
     with pytest.raises(IntegrityError), transaction.atomic():
         ChecklistTemplate.objects.create(name="Line", sport="rescue")
-
-
-@pytest.mark.sweep
-def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(league):
-    setup = LeagueInspectionFactory(league=league, mode=None)
-    assert setup.on_missing == LeagueInspection.OnMissing.BLOCK
-    assert setup.mode is None
-    InspectionPointFactory(league=league, name="Entry", moment="before_each")
-    assert LeagueInspection.objects.get(pk=setup.pk).mode == "every_game"
 
 
 @pytest.mark.sweep

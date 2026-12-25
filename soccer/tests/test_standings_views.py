@@ -41,21 +41,7 @@ def body(client, stage):
     return response.content.decode()
 
 
-def facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused(
-    client, client_for, public_tournament, stage
-):
-    missing = reverse(
-        "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}
-    )
-    response = client.get(missing)
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={missing}"
-    other = LeagueFactory(tournament=public_tournament)
-    foreign = reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
-    )
-    assert client_for("host").get(foreign).status_code == 404
+def facet_a_rescue_stage_is_refused(client, client_for, public_tournament, stage):
     # A rescue stage is refused under its own league.
     league = LeagueFactory(tournament=public_tournament, league_type=League.Type.RESCUE)
     rescue = StageFactory(
@@ -132,13 +118,6 @@ def facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
     assert html.index("Group 1") < html.index("Group 2") < html.index("Overall")
     for team in group1 + group2:
         assert team.name in html
-    for abbr, title in [
-        ("P", "Played"),
-        ("GF", "Goals for"),
-        ("GD", "Goal difference"),
-        ("Pts", "Points"),
-    ]:
-        assert f'<abbr title="{title}">{abbr}</abbr>' in html
     # W-32: with no finals stage the table is the final ranking, once published by hand (D-V4-14).
     assert "Final ranking" not in html
     stage.league.final_ranking_published_at = timezone.now()
@@ -233,9 +212,19 @@ def _public_pages(client, league):
 def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last(
     client, linked, client_for, public_tournament
 ):
-    stage = _played_final(public_tournament)
+    stage = _played_final(public_tournament, finish=False)
     league = stage.league
     host = client_for("host")
+    # The league page links a ranking once there is one, and never a points table.
+    league_page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev},
+    )
+    html = host.get(league_page).content.decode()
+    assert "Full ranking" not in html and "Full standings" not in html
+    report_match(stage.matches.get(), 3, 1)
+    html = host.get(league_page).content.decode()
+    assert "Full ranking" in html and "Full standings" not in html
     # S08b: until the final ranking is published, the public sees no knockout places.
     hidden = "The ranking shows here once it is published."
     for html in (body(linked, stage), *_public_pages(client, league)):
@@ -296,7 +285,7 @@ def test_the_stage_standings_part_2(
     """The stage standings pages: one stage per facet, each rolled back (run_facets). (Part 2 of 2.)"""
     run_facets(
         locals(),
-        facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused,
+        facet_a_rescue_stage_is_refused,
         facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own,
         facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line,
         facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage,

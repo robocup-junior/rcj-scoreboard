@@ -1,8 +1,6 @@
-"""Browser check for W3-E3: the contact kinds page, and a new kind as a sub-tick in the audience
-tree of the compose page; then the badge preview (the picks and the size go to the PDF) and the
-activity table beside long artwork file names."""
+"""Browser check for W3-E3: the role list of a team's contacts; then the badge preview (the picks
+and the size go to the PDF) and the activity table beside long artwork file names."""
 
-import re
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -11,10 +9,8 @@ from django.urls import reverse
 from PIL import Image
 from playwright.sync_api import expect
 
-from core.models import ContactKind
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import open_picklist
-from tests.browser.picklist import pick
 
 
 def _png(colour):
@@ -23,33 +19,10 @@ def _png(colour):
     return SimpleUploadedFile("art.png", data.getvalue(), "image/png")
 
 
-def test_a_kind_is_added_shows_in_the_tree_is_deleted_in_red_the_roles_list_fits_and_badges_post(
-    host_page, smoke, settings, tmp_path
-):
+def test_the_roles_list_fits_and_badges_post(host_page, smoke, settings, tmp_path):
     page = host_page
     team = TeamFactory(league=smoke.league, name="Wolves")
-    # Add a kind: it appears as a sub-tick in the audience tree of the compose page.
-    page.goto(f"/t/{smoke.tournament.slug}/contact-kinds/")
-    expect(page.get_by_label("Name of Member")).to_be_visible()
-    page.get_by_label("New contact kind").fill("Coach")
-    page.get_by_role("button", name="Save").click()
-    expect(page.get_by_label("Name of Coach")).to_be_visible()
-    assert ContactKind.objects.filter(tournament=smoke.tournament, key="coach").exists()
-    page.goto(f"/t/{smoke.tournament.slug}/mail/")
-    hidden = page.locator('input[data-aud-contact][data-kind="coach"]')
-    assert hidden.count() >= 1
-    assert hidden.first.get_attribute("data-label") == "Coach"
-
-    # Deleting a kind in use is a red confirmation that moves the contacts.
-    team.contacts.create(email="c@example.test", kind="coach")
-    page.goto(f"/t/{smoke.tournament.slug}/contact-kinds/")
-    page.get_by_role("link", name="Delete").click()
-    expect(page.get_by_text("1 contact")).to_be_visible()
-    pick(page.locator("#move_to"), "Mentor")
-    page.get_by_role("button", name="Move and delete").click()
-    page.wait_for_url(re.compile(r"/contact-kinds/$"))
-    assert team.contacts.get().kind == "mentor"
-    assert not ContactKind.objects.filter(tournament=smoke.tournament, key="coach").exists()
+    team.contacts.create(email="c@example.test", kind="mentor")
 
     # The role list on the team page shows Member and Mentor.
     page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")

@@ -4,8 +4,6 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.roles import Cap
-from core.scopes import staff_snapshot
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import RefereeLeagueEligibility
@@ -95,23 +93,12 @@ def test_the_person_page_saves_a_referee_and_refuses_to_strand_an_assigned_one(
         response = host_client.post(person_url(tour, referee.person), data)
         assert response.status_code == 400, expected
         assert expected in response.content
+        assert b"Referee card not saved" in response.content
         referee.refresh_from_db()
         assert referee.active is True
         assert RefereeLeagueEligibility.objects.filter(
             referee=referee, league=assigned_league
         ).exists()
-
-
-@pytest.mark.sweep
-def test_the_referee_role_gives_no_results_entry_whatever_active_says(host_client, tour):
-    """The referee role has no permission set: the card's Active switch never grants (or takes
-    away) results entry; a referee edits only their assigned matches (can_edit_match)."""
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tour, person__user=user, person__email=user.email)
-    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tour).caps(sport="soccer")
-    referee.active = False  # all the card's Active switch does
-    referee.save()
-    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tour).caps(sport="soccer")
 
 
 @pytest.fixture

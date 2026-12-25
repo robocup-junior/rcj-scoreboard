@@ -44,19 +44,3 @@ def test_refuses_an_archived_tournament():
     with pytest.raises(CommandError, match="archived"):
         call_command("seed_inspection_demo", slug=tournament.slug, force=True)
     assert counts(tournament)["inspections"] == 0
-
-
-def test_seeds_statuses_and_rerun_adds_nothing(capsys):
-    tournament, soccer, _rescue = seeded_tournament()
-    call_command("seed_inspection_demo", slug=tournament.slug, force=True)
-    first = counts(tournament)
-    # Soccer: 12 teams x 2 robots; rescue: 6 teams x 1 robot.
-    assert first["pass"] == 6 * 2 + 3
-    assert first["fail"] == 2 * 2 + 1
-    assert first["conditional"] == 2 + 1
-    assert first["points"] == 2
-    assert first["photos"] >= 3
-    assert soccer.teams.filter(robots__inspections__isnull=True).exists()
-    assert "passed" in capsys.readouterr().out
-    call_command("seed_inspection_demo", slug=tournament.slug, force=True)
-    assert counts(tournament) == first

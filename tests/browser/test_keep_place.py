@@ -63,16 +63,3 @@ def test_ck_keepplace_01_02_03_04_stage_save_keeps_drafts_and_scroll_asks_first_
     assert len(posts) == 2
     assert posts[1]["confirm"] == '{"replace":true}'
     assert {k: v for k, v in posts[1].items() if k != "confirm"} == posts[0]
-
-    # CK-KEEPPLACE-03: deleting a category stays on its page.
-    from core.team_events.models import EventCategory
-
-    category = EventCategory.objects.create(
-        tournament=smoke.tournament, key="custom", label="Custom"
-    )
-    page.goto(f"/t/{smoke.tournament.slug}/event-categories/")
-    page.locator(f"#category-{category.key}").get_by_role("link", name="Delete").click()
-    expect(page.locator(".rcj-dialog")).to_be_visible()
-    page.locator('.rcj-dialog [data-rcj="action"]').click()
-    expect(page.locator(f"#category-{category.key}")).to_have_count(0)
-    assert page.url.endswith("/event-categories/")

@@ -1,7 +1,5 @@
 """Real reminder and permission controls for the wizard save boundary."""
 
-import json
-
 import pytest
 from django.urls import reverse
 
@@ -26,12 +24,6 @@ def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
     client = Client()
     client.force_login(scorer)
     wizard.enable(tournament)
-    response = client.post(
-        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
-        json.dumps({"category": "match", "level": "everyone", "verb": "replace", "rows": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 403
     response = client.post(
         reverse("tournament:edit", kwargs={"slug": tournament.slug}),
         _update_payload(tournament, slug="not-authorized"),

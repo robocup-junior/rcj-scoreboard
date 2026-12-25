@@ -81,12 +81,6 @@ def test_the_join_links_pages_sidebar_and_members_in_slot_manager_mode(
     assert _url("join_links", tournament) in host_client.get(referees).content.decode()
     html = host_client.get(_url("join_links", tournament)).content.decode()
     assert "data-join-link-list" in html and link.label in html and "Add join link" in html
-    host_client.post(
-        _url("join_link_action", tournament, pk=link.pk),
-        {"action": "save", "label": "Renamed", "roles_shown": "1"},
-    )
-    link.refresh_from_db()
-    assert link.label == "Renamed"
 
     # Slot manager: only the notice, with a placeholder until the slot manager has an address.
     LeagueFactory(tournament=tournament, league_type="soccer")

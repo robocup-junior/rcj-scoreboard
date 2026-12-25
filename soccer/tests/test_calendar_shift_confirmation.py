@@ -17,6 +17,8 @@ def _case(host_client, w, disturbance):
     payload = shift_body(w, [w.m], 50)
     asked = post(host_client, url, payload)
     assert asked.status_code == 409 and asked.json()["strong"]
+    weak = post(host_client, url, {**payload, "confirm": {"shift": True, "published": True}})
+    assert weak.status_code == 409 and weak.json()["strong"]
     if disturbance == "new_collision":
         scheduled_match(w.stage, sequence=4, code="new-clash", start=at(w.t, 9, 50), field=w.f2)
     elif disturbance == "watched_version":

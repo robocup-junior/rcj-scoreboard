@@ -251,7 +251,8 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
     )
 
     assert "Conflict declared. Alpha is off your list." in _messages(response)
-    assert all(r.team != team for r in rows_for(world["user"], world["config"]))
+    listed = [r.team for r in rows_for(world["user"], world["config"])]
+    assert team not in listed and world["other_team"] in listed
     assert _scores(world)[team.pk]["reviewed"] is False
     review = Review.objects.get(submission=world["submission"], reviewer=world["user"])
     assert review.conflict_reason == "My cousin is on this team"
@@ -336,15 +337,6 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
 # -- removal --------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_revoked_reviewer_scores_do_not_count(world):
-    _assign(world)
-    _review(world)
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
-    Reviewer.objects.filter(user=world["user"]).delete()
-    assert _scores(world)[world["team"].pk]["reviewed"] is False
-
-
 def test_counting_reviews_counts_submitted_only(world):
     _assign(world)
     _review(world)
@@ -372,51 +364,6 @@ def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world
     assert Review.objects.get(submission=world["submission"]).unassigned_at is not None
 
 
-@pytest.mark.sweep
-def test_unassign_all_teams_assignment_drops_scores_of_teams_no_longer_covered(world):
-    everything = _assign(world)
-    _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
-    _review(world)
-    _review(world, submission=world["other_submission"])
-    unassign_reviewer(everything)
-    scores = _scores(world)
-    assert not scores[world["team"].pk]["reviewed"]
-    assert not scores[world["other_team"].pk]["reviewed"]
-
-
-@pytest.mark.sweep
-def test_reassign_restores_scores(world):
-    assignment = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    unassign_reviewer(assignment)
-    assert not _scores(world)[world["team"].pk]["reviewed"]
-    _assign(world, team=world["team"])
-    review.refresh_from_db()
-    assert review.unassigned_at is None
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
-
-
-def test_reassign_reopens_review_when_team_resubmitted_meanwhile(world):
-    assignment = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    unassign_reviewer(assignment)
-    world["submission"].record_version(late=False, at=timezone.now())
-    _assign(world, team=world["team"])
-    review.refresh_from_db()
-    assert review.submitted_at is None and review.changed_at is not None
-
-
-@pytest.mark.sweep
-def test_unassigned_review_kept_not_deleted(world):
-    assignment = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    unassign_reviewer(assignment)
-    assert Review.objects.filter(pk=review.pk).exists()
-
-
 def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_removing(client, world):
     assignment = _assign(world)
     _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
@@ -431,6 +378,8 @@ def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_remo
     assert "will no longer count" not in page
     review.refresh_from_db()
     assert review.unassigned_at is not None
+    assert not any(_scores(world)[world[k].pk]["reviewed"] for k in ("team", "other_team"))
+    _assign(world, team=world["other_team"])  # still assigned elsewhere: coverage is per team
 
     client.post(
         url,
@@ -457,7 +406,8 @@ def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_remo
     assert not _scores(world)[world["team"].pk]["reviewed"], "removing syncs coverage"
 
 
-def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanwhile(world):
+@pytest.mark.parametrize("scope", [None, "team"])
+def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanwhile(world, scope):
     from core.people.service import take_role
 
     grant = give_permission(world["user"], world["tournament"], "rescue.reviewer")
@@ -469,7 +419,8 @@ def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanw
     review.refresh_from_db()
     # The revoke took the assignments with it: nothing comes back until they are assigned again.
     assert review.unassigned_at is not None and review.submitted_at is not None
-    _assign(world, reviewer=Reviewer.objects.get(user=world["user"], league=world["league"]))
+    reviewer = Reviewer.objects.get(user=world["user"], league=world["league"])
+    _assign(world, reviewer=reviewer, team=world[scope] if scope else None)
     review.refresh_from_db()
     assert review.unassigned_at is None
     assert review.submitted_at is None and review.changed_at is not None

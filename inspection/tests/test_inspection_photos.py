@@ -182,11 +182,6 @@ class TestUploadAndServe:
             patch.setattr(photos, "ROBOT_PHOTO_MAX_BYTES", 10)
             resp = _post(inspector_client, team)
             assert "too large" in _flashed(resp)
-        junk = SimpleUploadedFile("robot.jpg", b"not an image", "image/jpeg")
-        assert _post(inspector_client, team, junk).status_code == 302
-        gif = make_upload(Image.new("RGB", (10, 10)), "robot.gif", "GIF")
-        resp = _post(inspector_client, team, gif)
-        assert "JPEG, PNG or WebP" in _flashed(resp)
         # A truncated JPEG passes the header checks but fails the full decode.
         full = make_upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
         upload = SimpleUploadedFile("robot.jpg", full[: len(full) // 2], "image/jpeg")

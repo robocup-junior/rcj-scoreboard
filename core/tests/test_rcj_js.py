@@ -12,7 +12,7 @@ pytestmark = pytest.mark.sweep
 PRELUDE = """
 globalThis.document = {
   querySelector: (s) => s.includes('csrf') ? { getAttribute: () => 'tok123' } : null,
-  getElementById: (id) => id === 'cal-data' ? { textContent: '{"a":1}' } : id === 'bad' ? { textContent: '{' } : null,
+  getElementById: () => null,
 };
 const calls = [];
 function reply(status, body, delay) {
@@ -98,19 +98,6 @@ def test_post_sends_json_or_a_form_with_the_csrf_token_and_get_adds_a_query():
     assert out[0] == ["/p/", "POST", "tok123", "fetch", "application/json", '{"a":1}']
     assert out[1] == ["/f/", "POST", "tok123", "fetch", None, "a=1"]
     assert out[2] == ["/g/?q=a+b&n=2", "GET", None, "fetch", None, "undefined"]
-
-
-def test_html_answers_a_fragment_or_the_json_sent_instead():
-    out = run_js(
-        """const reply = (type, status, text) => ({status, headers: {get: () => type},
-          text: () => Promise.resolve(text), json: () => Promise.resolve(JSON.parse(text))});
-        const replies = [{...reply('text/html; charset=utf-8', 200, '<p>'), redirected: true, url: '/row/1/'}, reply('application/json', 200, '{"run": "/r/"}'), reply('text/plain', 400, 'No.')];
-        globalThis.fetch = () => Promise.resolve(replies.shift());
-        const out = [];
-        for (let i = 0; i < 3; i++) { const a = await rcj.api.html('/x/'); out.push([a.ok, a.html ?? null, a.body]); }
-        return out;"""
-    )
-    assert out == [[True, "<p>", {}], [True, None, {"run": "/r/"}], [False, "No.", {}]]
 
 
 def test_a_signed_out_call_stays_on_the_page_and_sign_in_comes_back_to_it():
@@ -217,11 +204,3 @@ def test_command_cancel_stops_without_a_second_post():
         return [a.kind, a.ok, calls.length];"""
     )
     assert out == ["cancelled", False, 1]
-
-
-def test_data_reads_json_script_and_tolerates_missing_or_broken():
-    assert run_js("return [rcj.data('cal-data'), rcj.data('nope'), rcj.data('bad')];") == [
-        {"a": 1},
-        None,
-        None,
-    ]

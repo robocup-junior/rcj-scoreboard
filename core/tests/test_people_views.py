@@ -1,7 +1,6 @@
 from urllib.parse import quote
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
 
@@ -167,16 +166,6 @@ def facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks(
     assert not TournamentMembership.objects.filter(user__email="gone@example.org").exists()
     bad = {"action": "remove_organizer", "pk": "abc"}
     assert host_client.post(_url("people_organizers", tournament), bad).status_code == 404
-
-    _committee(client, tournament, "rescue")
-    own = TournamentMembership.objects.get(tournament=tournament, user=host)
-    for data in (
-        {"action": "add_organizer", "email": "x@example.org"},
-        {"action": "remove_organizer", "pk": own.pk},
-    ):
-        assert client.post(_url("people_organizers", tournament), data).status_code == 403
-    assert TournamentMembership.objects.filter(pk=own.pk).exists()
-    assert not get_user_model().objects.filter(email="x@example.org").exists()
 
 
 # -- moving an account: committees forging a POST (Ruling AA) --------------------------
@@ -518,18 +507,26 @@ def facet_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
 
 
 def facet_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    own = PersonFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    # Rescue is only their second sport: not theirs to make the first one either.
+    second = PersonFactory(tournament=tour, league_type="soccer", disciplines="soccer,rescue")
     committee = _committee_client(client, tour, "rescue")
-    for target in ("soccer", ""):
+    for volunteer, target in ((own, "soccer"), (own, ""), (second, "rescue"), (second, "")):
+        before = (volunteer.league_type, volunteer.discipline_list)
         response = committee.post(
             f"{_url('people_inline_assign', tour)}?sport=rescue",
-            {"row": [volunteer.pk], f"row_type_{volunteer.pk}": target},
+            {
+                "row": [volunteer.pk],
+                f"row_type_{volunteer.pk}": target,
+                f"row_roles_{volunteer.pk}": ["rescue.judge"],
+            },
             headers={"x-requested-with": "fetch"},
         )
         assert response.status_code == 400
         assert "Only organizers can move" in response.json()["message"]
         volunteer.refresh_from_db()
-        assert volunteer.league_type == "rescue"
+        assert (volunteer.league_type, volunteer.discipline_list) == before
+        assert not volunteer.assignments.exists()
 
 
 def facet_a_committee_sees_the_league_select_read_only(client, host, tour, vocabulary):

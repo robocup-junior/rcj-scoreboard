@@ -8,16 +8,12 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 
-from core.models import PersonAvailability
 from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data, person_url
-from core.tests.referee_import_commit import _commit
-from core.tests.referee_import_views_helpers import _day, _upload
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    RefereeFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -95,47 +91,3 @@ def _match_on(assigned, day):
 
 
 # --- the referee CSV import --------------------------------------------------------------
-
-
-@pytest.fixture
-def csv_conflict(tournament, stage):
-    """Mia, assigned to an upcoming match inside her hours, and a file row adding its home
-    team to her conflicts."""
-    mia = RefereeFactory(
-        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
-    )
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    match = MatchFactory(
-        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=30)
-    )
-    MatchRefereeFactory(match=match, referee=mia)
-    PersonAvailability.objects.create(
-        person=mia.person,
-        starts_at=start - datetime.timedelta(hours=1),
-        ends_at=start + datetime.timedelta(hours=2),
-    )
-    row = (
-        f'Mia,Schulz,yes,,{stage.league.abbrev},"{_day(tournament)} 09:00-12:00",'
-        f"{match.home_team.name}"
-    )
-    return mia, match, row
-
-
-def test_a_csv_team_conflict_is_listed_and_needs_the_unassign_tick(
-    host_client, tournament, csv_conflict
-):
-    mia, match, row = csv_conflict
-
-    # (Closing hours under an assigned match is refused: test_referee_import_parser_assignments.)
-    preview = _upload(host_client, tournament, row).content.decode()
-
-    assert "1 assigned referee would conflict with a team" in preview
-    assert f"in {match.code}: can't referee {match.home_team.name}" in preview
-    assert 'name="confirm_unassign"' in preview
-
-    _commit(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
-
-    assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
-    assert not match.match_referees.exists()

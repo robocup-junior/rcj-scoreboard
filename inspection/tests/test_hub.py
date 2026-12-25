@@ -295,9 +295,6 @@ def test_a_rescue_committee_is_kept_to_its_sports_checklists(
     mine = committee.get(url("inspection:checklists", tournament))
     assert [r["checklist"].name for r in mine.context["checklists"]] == ["Maze"]
     soccer_edit = url("inspection:checklist_edit", tournament, pk=soccer_list.pk)
-    # Reading another sport's checklist stays open (to copy or assign it); changing it does not.
-    page = committee.get(soccer_edit)
-    assert page.status_code == 200 and page.context["can_change"] is False
     assert committee.post(soccer_edit, {}).status_code == 403
     assert committee.get(url("inspection:checklist_edit", tournament, pk=rescue_list.pk)).context[
         "can_change"

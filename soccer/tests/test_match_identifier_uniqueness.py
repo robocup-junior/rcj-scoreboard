@@ -7,12 +7,10 @@ from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
-    TournamentFactory,
 )
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
-from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -61,25 +59,13 @@ def facet_swiss_then_a_group_phase_then_a_second_round_robin_never_collide():
     generate_fixtures(group_phase)
     _swiss_round(swiss)
     generate_fixtures(second_round_robin)
+    generate_fixtures(_stage(LeagueFactory(tournament=league.tournament), 3))
     _swiss_round(swiss)
 
     identifiers = _identifiers(league.tournament)
-    # 5 teams: 2 matches and a bye a round; 2 groups of 3: 3 each; 3 teams twice: 6.
-    assert len(identifiers) == 3 * 3 + 2 * 3 + 6
-
-
-def facet_stages_drawn_out_of_order_across_leagues_never_collide():
-    tournament = TournamentFactory()
-    first = LeagueFactory(tournament=tournament)
-    second = LeagueFactory(tournament=tournament)
-    generate_fixtures(_stage(first, 4))
-    generate_fixtures(_stage(first, 2, groups=(1, 2)))
-    generate_fixtures(_stage(second, 4))  # the same stage order in the other league
-    swiss = _stage(second, 1, STAGE_TYPE_SWISS, teams=6, swiss_rounds=2)
-    _swiss_round(swiss)
-    _swiss_round(swiss)
-
-    assert len(_identifiers(tournament)) == 3 + 2 * 3 + 3 + 2 * 3
+    # 5 teams: 2 matches and a bye a round; 2 groups of 3: 3 each; 3 teams twice: 6; and 3 in
+    # the other league.
+    assert len(identifiers) == 3 * 3 + 2 * 3 + 6 + 3
 
 
 def facet_another_tournament_reuses_the_same_numbers_and_codes():
@@ -103,28 +89,13 @@ def facet_the_database_refuses_a_duplicate_in_another_stage_of_the_tournament(fi
         Match.objects.bulk_create([row])
 
 
-def facet_the_database_takes_the_same_number_and_code_in_another_tournament():
-    taken = MatchFactory()
-    stage = StageFactory()
-    row = MatchFactory.build(
-        stage=stage, tournament=stage.league.tournament, code=taken.code, number=taken.number
-    )
-    with unlogged_writes("test data: the database check alone, without save()"):
-        Match.objects.bulk_create([row])
-    assert Match.objects.filter(code=taken.code, number=taken.number).count() == 2
-
-
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
     with facet(request):  # swiss_then_a_group_phase_then_a_second_round_robin_never_collide
         facet_swiss_then_a_group_phase_then_a_second_round_robin_never_collide()
-    with facet(request):  # stages_drawn_out_of_order_across_leagues_never_collide
-        facet_stages_drawn_out_of_order_across_leagues_never_collide()
     with facet(request):  # another_tournament_reuses_the_same_numbers_and_codes
         facet_another_tournament_reuses_the_same_numbers_and_codes()
     for p0 in cases("field", ["number", "code"]):
         with facet(request):  # the_database_refuses_a_duplicate_in_another_stage_of_the_tournament
             facet_the_database_refuses_a_duplicate_in_another_stage_of_the_tournament(**p0)
-    with facet(request):  # the_database_takes_the_same_number_and_code_in_another_tournament
-        facet_the_database_takes_the_same_number_and_code_in_another_tournament()

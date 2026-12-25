@@ -36,11 +36,6 @@ def one(graph, code):
 
 
 @pytest.mark.sweep
-def test_a_valid_graph_has_no_problems():
-    assert check(valid().graph) == []
-
-
-@pytest.mark.sweep
 @pytest.mark.parametrize(
     "garbage",
     [
@@ -649,7 +644,9 @@ def test_port_kinds_start_with_everything_a_port_can_take_or_give():
     b = _rows()
     b.add("plus", "add")
     b.add("s", "sum")
+    b.add("c", "count_yes")
     k = _kinds(b)
+    assert k["c"]["in"] == ["yesno_rows"] and k["c"]["out"] == ["number"]
     assert k["plus"] == {"terms": ["number", "number_rows"], "out": ["number", "number_rows"]}
     assert k["s"]["in"] == ["number_rows"]
     assert k["s"]["out"] == ["number"]
@@ -766,13 +763,3 @@ def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_mak
     assert _kinds(b)["rs"] == {"in": ["number_rows"], "out": ["number", "number_rows"]}
     b.link("l.q", "rs.in")
     assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph).rows
-
-
-@pytest.mark.sweep
-def test_sum_takes_rows_only_and_gives_one_value():
-    b = _rows()
-    b.add("s", "sum")
-    b.add("c", "count_yes")
-    k = _kinds(b)
-    assert k["s"]["in"] == ["number_rows"]
-    assert k["c"]["in"] == ["yesno_rows"] and k["c"]["out"] == ["number"]

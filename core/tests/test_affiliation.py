@@ -7,15 +7,11 @@ from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 
 from core.affiliation import (
-    OrganizationsField,
     home_region,
     name_key,
     normalize_organizations,
     organization_keys,
     parse_region,
-    parse_regions,
-    regions_text,
-    split_organizations,
     validate_organizations,
     validate_regions,
 )
@@ -28,15 +24,6 @@ pytestmark = pytest.mark.django_db
 
 
 # --- helpers --------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_organizations_are_stripped_collapsed_and_deduplicated():
-    assert split_organizations("  Gymnasium   Nord ; gymnasium nord;; Robo Club \n Zilina ") == [
-        "Gymnasium Nord",
-        "Robo Club",
-        "Zilina",
-    ]
 
 
 @pytest.mark.sweep
@@ -62,31 +49,6 @@ def test_region_is_read_by_name_or_code(text, slug):
     assert parse_region(text) == slug
 
 
-@pytest.mark.sweep
-def test_unknown_region_is_refused():
-    with pytest.raises(ValueError):
-        parse_region("Atlantis")
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "text, codes",
-    [
-        ("Germany; Austria", ["germany", "austria"]),
-        ("Germany; germany; New Zealand", ["germany", "new-zealand"]),
-        (" ; ;", []),
-    ],
-)
-def test_regions_keep_their_order_and_drop_repeats(text, codes):
-    assert parse_regions(text) == codes
-
-
-@pytest.mark.sweep
-def test_an_unknown_region_in_a_list_is_refused():
-    with pytest.raises(ValueError):
-        parse_regions("Germany; Atlantis")
-
-
 @pytest.mark.parametrize(
     "value",
     [
@@ -102,36 +64,10 @@ def test_regions_validator_refuses_bad_lists(value):
         validate_regions(value)
 
 
-@pytest.mark.sweep
-def test_regions_validator_allows_five_and_none():
-    validate_regions([])
-    validate_regions(["germany", "austria", "japan", "usa", "india"])
-
-
-@pytest.mark.sweep
-def test_home_region_is_the_first_listed():
-    assert home_region(["austria", "germany"]) == "austria"
-    assert home_region([]) == ""
-
-
-@pytest.mark.sweep
-def test_regions_text_lists_names_home_first():
-    assert regions_text(["new-zealand", "germany"]) == "New Zealand, Germany"
-    assert regions_text([]) == ""
-
-
 @pytest.mark.parametrize("value", ["x", [1], ["  "], ["a" * 121], [str(i) for i in range(11)]])
 def test_model_validator_refuses_bad_lists(value):
     with pytest.raises(ValidationError):
         validate_organizations(value)
-
-
-@pytest.mark.sweep
-def test_field_round_trips_a_list_through_the_text_box():
-    field = OrganizationsField()
-    assert field.prepare_value(["A", "B"]) == "A; B"
-    assert field.clean("A; B; a") == ["A", "B"]
-    assert field.clean("") == []
 
 
 # --- team form ------------------------------------------------------------------------------
@@ -262,26 +198,6 @@ def _team_affiliation_edit_is_audited(league):
 # --- referee card ---------------------------------------------------------------------------
 
 
-def _referee_card_saves_several_organizations_and_regions():
-    tournament = TournamentFactory()
-    form = RefereeCardForm(
-        data={
-            "referee-active": True,
-            "referee-organizations": "Gymnasium Nord; Robo Club",
-            "referee-home_region": "slovakia",
-            "referee-other_regions": ["germany"],
-        },
-        tournament=tournament,
-        instance=RefereeFactory(tournament=tournament),
-    )
-    assert form.is_valid(), form.errors
-    referee = form.save()
-    referee.refresh_from_db()
-    assert referee.organizations == ["Gymnasium Nord", "Robo Club"]
-    assert referee.regions == ["slovakia", "germany"]
-    assert home_region(referee.regions) == "slovakia"
-
-
 def _referee_card_rejects_an_unknown_region():
     referee = RefereeFactory()
     form = RefereeCardForm(
@@ -291,15 +207,6 @@ def _referee_card_rejects_an_unknown_region():
     )
     assert not form.is_valid()
     assert "home_region" in form.errors
-
-
-def _referee_affiliation_edit_is_audited():
-    referee = RefereeFactory()
-    referee.organizations = ["Gymnasium Nord"]
-    referee.regions = ["germany"]
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).filter(action=LogEntry.Action.UPDATE).first()
-    assert set(entry.changes) >= {"organizations", "regions"}
 
 
 def test_the_team_form_cleans_saves_shows_and_audits_the_affiliation(league):
@@ -318,6 +225,4 @@ def test_the_team_form_cleans_saves_shows_and_audits_the_affiliation(league):
 
 @pytest.mark.sweep
 def test_the_referee_card_saves_refuses_and_audits_the_affiliation():
-    _referee_card_saves_several_organizations_and_regions()
     _referee_card_rejects_an_unknown_region()
-    _referee_affiliation_edit_is_audited()

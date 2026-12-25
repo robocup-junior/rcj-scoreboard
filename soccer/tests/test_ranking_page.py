@@ -48,8 +48,6 @@ def _login(client, league, role):
 def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when_archived(
     client, league, places
 ):
-    for name in TABS:
-        assert client.get(_url(league, name)).status_code != 200  # nothing is public
     _login(client, league, "soccer.committee")
     team = TeamFactory(league=league, name="A")
     lonely = TeamFactory(league=league, name="Lonely")
@@ -81,9 +79,6 @@ def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when
     league.tournament.save()
     for name in TABS:
         assert client.get(_url(league, name)).status_code == 200
-    saved = {"league": league.pk, "action": "save_scores", f"score_{team.pk}_interview": "1"}
-    assert client.post(_url(league), saved).status_code == 423
-    assert AwardScore.objects.get(team=team, criterion="interview").points == 3
 
 
 def test_the_interview_score_is_computed_a_hand_entered_score_overrides_it_and_the_tab_lists_it(

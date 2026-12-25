@@ -7,7 +7,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import JoinLink, TeamContact
+from core.models import JoinLink, PendingToast, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
@@ -88,12 +88,13 @@ def facet_sidebar_team_count_includes_every_league(client_for, public_t):
 def facet_requests_are_decided_under_people_with_a_count(client_for, public_t):
     asker = UserFactory()
     make_applicant(tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski")
+    make_applicant(tournament=public_t, status="approved")  # not counted
     host = client_for("host")
     accounts = host.get(reverse("tournament:applications", kwargs={"slug": public_t.slug}))
     body = accounts.content.decode()
     assert "Waiting for approval" in body and "Mia Kowalski" in body
     assert 'title="Waiting for approval (1)"' in body
-    req = Person.objects.get()
+    req = Person.objects.get(user=asker)
     decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
     response = host.post(decide, decide_data(req, "decline"))
     assert response.status_code == 302
@@ -214,7 +215,9 @@ def facet_a_host_without_a_person_is_sent_back_from_the_request_page(client_for,
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
     # The form posts the same way: no application appears.
-    assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
+    sent = client.post(url, {"first_name": "A", "last_name": "B"})
+    assert sent.status_code == 302 and sent["Location"] == dashboard
+    assert not PendingToast.objects.exists()
     assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 

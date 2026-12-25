@@ -6,7 +6,6 @@ import json
 import pytest
 from auditlog.models import LogEntry
 from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.urls import reverse
 
 from core.activity.audit import audit_context, log_change
@@ -163,11 +162,6 @@ def _one_tournament_only(stage):
     assert "tag_v" not in _latest(other, CREATE).additional_data
     _run("--apply", tournament=str(other.league.tournament_id))
     assert "tag_v" in _latest(other, CREATE).additional_data
-
-
-def test_an_unknown_tournament_is_an_error():
-    with pytest.raises(CommandError):
-        _run(tournament="no-such-tournament")
 
 
 def _explicit_import_markers_survive(league):

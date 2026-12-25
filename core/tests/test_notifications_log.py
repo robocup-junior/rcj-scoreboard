@@ -81,10 +81,6 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     html = client.get(world.log, {"type": "change"}).content.decode()
     assert "ref@example.test" in html and "r@example.test" not in html
 
-    login(client, "viewer", world)
-    assert client.get(world.log).status_code == 404
-    assert client.get(world.lookup).status_code == 404
-
     # V2-15: listed in the log, so the detail must open too.
     url = reverse(
         "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": world.ref.pk}

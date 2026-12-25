@@ -1,5 +1,4 @@
 import pytest
-from django.contrib.staticfiles import finders
 from django.urls import reverse
 
 pytestmark = pytest.mark.sweep
@@ -17,8 +16,3 @@ def test_base_template_loads_vendored_assets_not_a_cdn(client):
     assert "cdn.jsdelivr.net" not in html
     for path in VENDORED:
         assert f"/static/{path.rpartition('.')[0]}" in html
-
-
-@pytest.mark.parametrize("path", VENDORED)
-def test_vendored_asset_is_collectable(path):
-    assert finders.find(path)

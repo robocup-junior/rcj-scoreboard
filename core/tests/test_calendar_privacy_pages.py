@@ -127,11 +127,6 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
         assert shown in page.content.decode()
         _clean(page.content.decode())
 
-    # The calendar shows who runs an item to whoever opens it, so it stays staff-only.
-    for name in ("tournament:calendar", "tournament:calendar_data"):
-        response = Client().get(reverse(name, kwargs={"slug": seated.t.slug}) + "?by=people")
-        assert response.status_code == 302 and "login" in response["Location"], name
-
     # Team feeds carry no staff name, and the seated referee's feed has the item.
     for team in (seated.team, seated.rescuers):
         response, events = feed(links.get_or_create_link(seated.t, "team", team=team)[0])

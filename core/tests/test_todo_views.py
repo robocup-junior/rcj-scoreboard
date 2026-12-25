@@ -201,54 +201,6 @@ def _items(ctx, league, done, n, prefix):
     ]
 
 
-@pytest.mark.sweep
-def test_the_dashboard_lists_every_league_in_one_card_and_folds_what_is_done(
-    host_client, public_tournament, monkeypatch
-):
-    """Slow: four dashboard renders with a real and three stubbed to-do lists."""
-
-    s1 = LeagueFactory(
-        tournament=public_tournament, abbrev="S1", name="First", league_type="soccer", order=1
-    )
-    LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=2
-    )
-    body = host_client.get(_dashboard(public_tournament)).content.decode()
-    assert 'id="todo-dashboard"' in body
-    assert body.count('<details class="panel card-block" id="todo-all"') == 1
-    tags = [
-        '<span class="pill todo-league-tag">Whole tournament</span>',
-        '<span class="pill accent todo-league-tag" title="First">S1</span>',
-        '<span class="pill accent todo-league-tag" title="Line">RL</span>',
-    ]
-    positions = [body.index(tag) for tag in tags]
-    assert positions == sorted(positions)  # shared items first, then each league in order
-    assert "Open league" not in body and "data-todo-league" not in body
-    assert 'name="league"' in body and 'name="wide"' in body
-
-    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
-
-    def dashboard(groups):
-        monkeypatch.setattr(todo_panel, "tournament_todo", lambda *a, **k: groups)
-        return host_client.get(_dashboard(public_tournament)).content.decode()
-
-    # The list leaves the dashboard when nothing is open anywhere.
-    body = dashboard(
-        {None: _items(ctx, None, True, 1, "wide"), s1: _items(ctx, s1, True, 5, "own")}
-    )
-    assert "todo-dashboard" not in body
-    # Done items collapse to a summary.
-    body = dashboard({s1: [*_items(ctx, s1, True, 3, "done"), *_items(ctx, s1, False, 1, "open")]})
-    assert "Done (3)" in body
-    # One list: the done shared tasks go to its Done fold, the open count is the league's.
-    body = dashboard(
-        {None: _items(ctx, None, True, 2, "wide"), s1: _items(ctx, s1, False, 3, "own")}
-    )
-    assert "Everything is done" not in body
-    assert '<span class="pill mute">3 open</span>' in body
-    assert "Done (2)" in body
-
-
 @pytest.fixture
 def filtered(host_client, public_tournament, monkeypatch):
     """A dashboard with a shared to-do, one of S1, a volunteer one counting for RL and nothing

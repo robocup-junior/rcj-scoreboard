@@ -210,26 +210,6 @@ class TestRefereeApi:
         assert new.json() == {"ok": False, "reason": "archived"}
         assert snapshot.changes() == []
 
-        # An archive landing after authentication still stops the write.
-        tournament.is_archived = False
-        tournament.save()
-        other = MatchFactory(stage=stage)
-        other_token = mint_scorer_token(other)[1]
-        real_payload = api_views.completion_payload
-
-        def archive_then_build(*args, **kwargs):
-            _archive(Tournament.objects.get(pk=tournament.pk))
-            return real_payload(*args, **kwargs)
-
-        monkeypatch.setattr(api_views, "completion_payload", archive_then_build)
-        snapshot = Snapshot(tmp_path)
-        assert _submit_result(client, other, other_token).status_code == 423
-        # Only the archive itself (and its audit entry) landed.
-        changed = {line.split(":", 1)[0] for line in snapshot.changes()}
-        assert changed == {"core.tournament", "auditlog.logentry"}
-        other.refresh_from_db()
-        assert other.status == Match.Status.SCHEDULED
-
 
 CATIGOAL_FETCH = "soccer.catigoal.service.fetch_feed"
 

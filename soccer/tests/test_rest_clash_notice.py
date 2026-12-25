@@ -2,32 +2,25 @@
 above the Calendar, a stage's Fixtures page and the referee planner, and as the Dashboard's
 to-do, while a team's matches clash in the stored schedule."""
 
-import datetime
-
 import pytest
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from core.models import TodoDismissal, tournament_tz
+from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
-from core.tests.factories import StageFactory, make_event_block
-from soccer.importance import ImportanceContext
+from core.tests.factories import StageFactory
 from soccer.models import Match
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import predict_autoplace
 from soccer.schedule.clash_notices import clash_notices
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import (
     at,
     open_field,
-    pending_match,
     scheduled_match,
     slot_25,
-    with_referees,
 )
-from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 from tests.audit_guard import unlogged_writes
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -230,39 +223,6 @@ def _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
     assert [i.state for i in _todo(stage)] == ["open"]
 
 
-def _auto_place_names_an_event_overlap_with_the_amber_pill(tournament, stage):
-    """The report flags a lunch overlap with the shared pill and the registry's sentence."""
-    flag = render_to_string(
-        "soccer/_warning_confirm.html", {"part": "flag", "kind": registry.TEAM_EVENT_OVERLAP}
-    )
-    assert registry.name(registry.TEAM_EVENT_OVERLAP) in flag and "pill warn" in flag
-    slot_25(tournament)
-    template = tournament.schedule_template
-    template.grid_anchor = datetime.time(9)
-    template.rest_threshold_minutes = 0
-    template.save()
-    open_field(tournament, start=datetime.time(9), end=datetime.time(13))
-    make_event_block(
-        tournament=tournament,
-        date=tournament.start_date,
-        kind="lunch",
-        name="Lunch",
-        starts_at=datetime.time(9),
-        ends_at=datetime.time(13),
-    )
-    pending_match(stage)
-    result = predict_autoplace(with_referees(stage, 0))
-    report = _AutoplaceReport(
-        placed=[
-            _proposed_row(p, tournament_tz(tournament), ImportanceContext())._asdict()
-            for p in result.placed
-        ],
-        event_overlaps=list(result.event_overlaps),
-    )
-    autoplace = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
-    assert flag in autoplace and "this overlaps a calendar item: Lunch" in autoplace
-
-
 def _json(client, name, query, **kwargs):
     return client.get(reverse(name, kwargs=kwargs) + query).json()
 
@@ -305,7 +265,6 @@ def test_rest_clash_notice(stage, host_client, tournament, schedule_viewer_for, 
     run_variants(
         [
             _no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes,
-            _auto_place_names_an_event_overlap_with_the_amber_pill,
             Group(
                 "clash",
                 [

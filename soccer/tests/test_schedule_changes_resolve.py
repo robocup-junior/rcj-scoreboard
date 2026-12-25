@@ -48,6 +48,7 @@ def _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_sho
     )
     template = tournament.schedule_template
     template.referees_per_match = 2
+    assert template.rest_threshold_minutes == 30
     threshold = template.rest_threshold_minutes = to_nine + 10  # 09:00 is short notice
     template.save()
     before = (match.scheduled_start, match.field_id, match.version)

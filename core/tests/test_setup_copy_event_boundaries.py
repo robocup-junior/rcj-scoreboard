@@ -75,9 +75,6 @@ def test_a_copied_event_names_only_the_equivalent_target_league_field_and_dates(
     reserved field, and a publication without the source's values."""
     scopes = effective(copied.copy)
     assert scopes.league_ids(list(copied.target.leagues.all())) == {copied.copied_league.pk}
-    reached = scopes.reached(Directory(copied.target))
-    assert reached.teams == {copied.team.pk}
-    assert copied.outside.pk not in reached.teams
     assert [(row.pk, league_id) for row, league_id in lunch_events(copied.target)] == [
         (copied.copy.pk, copied.copied_league.pk)
     ]
@@ -86,7 +83,6 @@ def test_a_copied_event_names_only_the_equivalent_target_league_field_and_dates(
     assert (local.date(), local.hour) == (copied.target.start_date, 12)
     assert list(copied.copy.leagues.all()) == [copied.copied_league]
     assert not copied.copy.teams.exists()
-    assert not copied.target.referees.exists() and not copied.target.people.exists()
     assert copied.event.published_snapshot["scope"]["leagues"] == [copied.league.pk]
     target_field = copied.target.fields.get(name=copied.table.name)
     assert copied.copy.field_ids == frozenset({target_field.pk})

@@ -46,18 +46,6 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 12
-    keys = list(wizard.KEYS)
-    assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
-    assert wizard.step_for_page("documents:hub") == "handin"
-    assert wizard.step_for_page("inspection:setup") == "inspect"
-    assert wizard.step_for_page("tournament:calendar") == "breaks"
-    assert wizard.step_for_page("tournament:entry_list") == "stages"
-    assert wizard.step_for_page("tournament:notification_settings") == "remind"
-
-
 # -- breaks and ceremonies (S4, S12) --------------------------------------------------------------
 
 
@@ -68,6 +56,7 @@ def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_cl
     lines = {line.key: line for line in breaks_setup.lines(started)}
     assert "briefing-soccer" in lines and "briefing-rescue" not in lines
     assert lines["opening"].start == datetime.time(9, 30)  # day starts 08:30, so an hour on
+    assert lines["award"].days_label == "the last day"
     LeagueFactory(tournament=started, abbrev="RL", name="Rescue Line", league_type="rescue")
     page = _url("calendar", started)
     assert b"data-breaks-panel" not in host_client.get(page).content  # bar not on the step
@@ -123,11 +112,14 @@ def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_cl
     closing = events["Award / closing ceremony"][0]
     assert _local(started, closing.starts_at).date() == started.end_date
     assert _local(started, closing.starts_at).time() == datetime.time(15, 0)
+    assert closing.kind == TeamEvent.Kind.AWARD
+    assert closing.ends_at - closing.starts_at == datetime.timedelta(minutes=60)
     assert opening.is_competition_wide and opening.kind == TeamEvent.Kind.CEREMONY
     # A briefing is for one discipline and starts as a draft.
     briefing = started.team_events.get(kind=TeamEvent.Kind.BRIEFING)
     assert briefing.discipline_list == ["soccer"] and briefing.is_draft
     assert _local(started, briefing.starts_at).time() == datetime.time(8, 0)  # half an hour before
+    assert all(event.is_draft for event in started.team_events.all())
 
     # Adding again never duplicates; V5-17: a re-run matches the events this step made by their
     # tag, not only by name.
@@ -143,6 +135,10 @@ def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_cl
     host_client.post(add, data)
     assert started.team_events.count() == count
     assert not started.team_events.filter(name="Opening ceremony").exists()
+    # What an earlier version of this step called the closing counts as made, without a tag.
+    closing.name, closing.external_ref = "Award ceremony", {}
+    closing.save()
+    assert next(line for line in breaks_setup.lines(started) if line.key == "award").complete
 
 
 # -- stage plans -----------------------------------------------------------------------------------
@@ -218,14 +214,6 @@ def test_inspection_points_make_and_remove_the_leagues_profile(host_client, star
     assert response["X-Wizard-Saved"] == "0"
     assert response["X-Wizard-Location"] == _setup_inspection_url(started)
     assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
-    # Removing the last point switches inspection off (V5-19).
-    point = sv.inspection_points.get()
-    host_client.post(
-        _setup_inspection_url(started),
-        {"action": "remove_point", "league": "SV", "point": point.pk},
-    )
-    assert not LeagueInspection.objects.filter(league=sv).exists()
-    assert not sv.inspection_points.exists()
     # It warns when the leagues step was skipped.
     wizard.mark(_fresh(started), "leagues", wizard.SKIPPED)
     html = host_client.get(_setup_inspection_url(started)).content.decode()

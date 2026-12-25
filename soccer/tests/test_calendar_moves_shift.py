@@ -120,38 +120,6 @@ def _the_calendar_page_marks_a_played_match_as_editable(host_client, w):
 # --- dragging a selection (P-C11) ---------------------------------------------------------------
 
 
-def _a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_client, w):
-    url = api("calendar_shift", w.t)
-    body = shift_body(w, [w.o, w.x], 25)
-    asked = post(host_client, url, body)
-    assert asked.status_code == 409
-    j = asked.json()
-    assert j["needs_confirm"] and j["shift"] and j["head"].startswith("Move 2 matches: ")
-    assert "→" in j["head"]
-    w.o.refresh_from_db()
-    assert w.o.scheduled_start == at(w.t, 9)  # nothing written yet
-    # Published matches require acknowledgement along with the preview token.
-    r = post(host_client, url, {**body, "confirm": {"shift": True, "token": j["token"]}})
-    assert r.status_code == 409 and r.json()["published"] == 2
-    r = post(
-        host_client,
-        url,
-        {**body, "confirm": {"shift": True, "published": True, "token": r.json()["token"]}},
-    )
-    assert r.status_code == 200, r.content
-    w.o.refresh_from_db()
-    w.x.refresh_from_db()
-    assert w.o.scheduled_start == at(w.t, 9, 25) and w.x.scheduled_start == at(w.t, 10, 15)
-
-
-def _a_selection_drag_marks_each_match_before_the_drop(host_client, w):
-    body = shift_body(w, [w.m], 50, preview=True)  # C plays x at 09:50
-    levels = post(host_client, api("calendar_shift", w.t), body).json()["levels"]
-    assert levels == {str(w.m.pk): "red"}
-    clear = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.o], 25, preview=True))
-    assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
-
-
 def _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_client, w):
     body = shift_body(w, [w.o], 25)
     body["matches"][0]["version"] -= 1
@@ -159,18 +127,6 @@ def _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_cli
     assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)
-
-
-def _a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
-    url = api("calendar_shift", w.t)
-    body = shift_body(w, [w.m], 50)
-    asked = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
-    assert asked.status_code == 409 and asked.json()["strong"]
-    confirm = {"shift": True, "strong": True, "published": True, "token": asked.json()["token"]}
-    ok = post(host_client, url, {**body, "confirm": confirm})
-    assert ok.status_code == 200
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 9, 50)
 
 
 def _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights(
@@ -199,7 +155,12 @@ def _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host
     _publish(w, w.o, w.x)
     url = api("calendar_shift", w.t)
     body = shift_body(w, [w.o, w.x], 25)
-    asked = post(host_client, url, {**body, "confirm": {"shift": True}})
+    plain = post(host_client, url, body)
+    assert plain.status_code == 409
+    j = plain.json()
+    assert j["needs_confirm"] and j["shift"] and j["head"].startswith("Move 2 matches: ")
+    assert "→" in j["head"]
+    asked = post(host_client, url, {**body, "confirm": {"shift": True, "token": j["token"]}})
     assert asked.status_code == 409 and asked.json()["published"] == 2
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)  # nothing written without the tick
@@ -210,7 +171,9 @@ def _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host
     )
     assert r.status_code == 200, r.content
     w.o.refresh_from_db()
+    w.x.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9, 25) and w.o.publish_state == CHANGED
+    assert w.x.scheduled_start == at(w.t, 10, 15)
     assert not OutboundEmail.objects.exists()  # the teams are told at Publish, not by the move
 
 
@@ -337,7 +300,9 @@ def _the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_clien
     assert first.status_code == 200, first.content
     j = first.json()
     assert w.x.pk in j["pullable"] and [r["id"] for r in j["matches"]] == [w.m.pk]
-    assert j["warnings"] and j["levels"][str(w.m.pk)] == "red"
+    assert j["warnings"] and j["levels"] == {str(w.m.pk): "red"}
+    clear = post(host_client, url, shift_body(w, [w.o], 25, preview=True))
+    assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
     pulled = post(host_client, url, shift_body(w, [w.m], 50, preview=True, expand=True)).json()
     assert {r["id"] for r in pulled["matches"]} >= {w.m.pk, w.x.pk}
     assert not set(pulled["pullable"]) & {r["id"] for r in pulled["matches"]}
@@ -378,9 +343,7 @@ def test_calendar_moves_shift_part_1(host_client, w, schedule_viewer_for, monkey
         [
             _dragging_a_played_match_asks_the_red_question_then_moves_it,
             _the_calendar_page_marks_a_played_match_as_editable,
-            _a_selection_drag_marks_each_match_before_the_drop,
             _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state,
-            _a_red_selection_drag_needs_the_stronger_confirmation,
             _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed,
             _the_shift_preview_offers_the_colliding_matches_and_pulls_them_in,
             _an_old_token_is_refused_with_the_state_and_nothing_is_written,
@@ -401,7 +364,6 @@ def test_calendar_moves_shift_part_2(host_client, w, schedule_viewer_for, monkey
         [
             _swapping_with_a_played_match_is_a_red_confirmation,
             _a_played_match_taken_off_the_calendar_is_a_red_confirmation,
-            _a_selection_drag_asks_with_the_head_line_then_moves_every_match,
             _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights,
             _moving_unpublished_matches_needs_no_tick,
             _the_shift_preview_never_pulls_a_match_of_another_stage,

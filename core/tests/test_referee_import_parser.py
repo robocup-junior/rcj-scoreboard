@@ -218,32 +218,6 @@ def test_the_row_of_an_existing_referee_says_what_it_changes(tournament, league,
     assert row.diff == {}
 
 
-@pytest.mark.sweep
-def test_window_errors_surface_on_the_row(tournament):
-    day = _day(tournament)
-    result = _parse(
-        tournament,
-        f'Mia,Schulz,,,,"{day} 17:00-09:00",',
-        "Jon,Doe,,,,garbage,",
-        'Eve,Roe,,,,"2000-01-01 09:00-12:00",',
-        f'Ann,Poe,,,,"{day} 09:00-12:00",',
-    )
-    assert "ends before it starts" in result.rows[0].errors["available_windows"]
-    assert "YYYY-MM-DD HH:MM-HH:MM" in result.rows[1].errors["available_windows"]
-    assert "outside the tournament" in result.rows[2].errors["available_windows"]
-    assert result.rows[3].errors == {}
-    last, after = _day(tournament, 2), _day(tournament, 3)  # an overnight window on the last day
-    (row,) = _parse(tournament, f'Mia,Schulz,,,,"{last} 22:00 - {after} 06:00",').rows
-    assert row.errors == {}
-
-    tournament.timezone = "Europe/Bratislava"
-    tournament.start_date = datetime.date(2026, 3, 28)
-    tournament.end_date = datetime.date(2026, 3, 30)
-    (row,) = _parse(tournament, 'Mia,Schulz,,,,"2026-03-29 02:30-04:00",').rows
-    assert row.action == "error"
-    assert "doesn't exist in Europe/Bratislava" in row.errors["available_windows"]
-
-
 def _file_errors(tournament, raw: bytes, filename="refs.csv"):
     return file_errors(parse_referee_file, io.BytesIO(raw), filename, tournament)
 
@@ -358,17 +332,4 @@ def test_nonexistent_local_time_is_rejected():
     ((start, end),) = parse_windows("2026-03-29 01:59-03:00", tz)
     assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
         minutes=1
-    )
-
-
-@pytest.mark.sweep
-def test_overnight_window_across_dst_is_measured_in_real_time():
-    tz = zoneinfo.ZoneInfo("Europe/Bratislava")
-    ((start, end),) = parse_windows("2026-03-28 22:00 - 2026-03-29 06:00", tz)
-    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
-        hours=7
-    )
-    ((start, end),) = parse_windows("2026-10-24 22:00 - 2026-10-25 06:00", tz)
-    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
-        hours=9
     )

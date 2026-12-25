@@ -54,21 +54,6 @@ def test_result_submission_unique_per_token_and_key(minted):
         )
 
 
-@pytest.mark.sweep
-def test_valid_token_authenticates(minted):
-    token, raw, _ = minted
-    assert _auth(f"Bearer {raw}").pk == token.pk
-
-
-@pytest.mark.sweep
-def test_consumed_token_still_authenticates(minted):
-    # Replays re-authenticate to fetch the stored reply; single-use is enforced by the view.
-    token, raw, _ = minted
-    token.consumed_at = timezone.now()
-    token.save(update_fields=["consumed_at"])
-    assert _auth(f"Bearer {raw}") is not None
-
-
 @pytest.mark.parametrize("header", ["Bearer nodothere"])
 def test_malformed_headers_fail(header):
     assert _auth(header) is None

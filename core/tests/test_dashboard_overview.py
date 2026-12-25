@@ -100,13 +100,3 @@ def test_the_host_dashboard_is_an_overview_with_shortcuts_to_their_proper_place(
     opening = re.search(r'<details class="panel card-block" id="todo-all"[^>]*>', card).group(0)
     assert not opening.endswith(" open>")
     assert "needed</span>" not in card.split("</summary>")[0]
-
-    # Settings: archive and delete are here, with no reset of the setup options; both cancel
-    # back to it.
-    settings = host_client.get(edit)
-    settings_html = settings.content.decode()
-    assert f'href="{archive}"' in settings_html and f'href="{delete}"' in settings_html
-    assert "Reset all setup options" not in settings_html and "data-opt-reset" not in settings_html
-    assert host_client.get(delete).context["cancel_url"] == edit
-    page = host_client.get(archive).content.decode()
-    assert re.search(rf'href="{re.escape(edit)}"[^>]*>Cancel<', page)

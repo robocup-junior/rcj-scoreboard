@@ -1,7 +1,6 @@
 """D-V4-14: the final ranking and the awards are published by hand."""
 
 import pytest
-from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
@@ -52,6 +51,8 @@ def facet_final_ranking_is_internal_until_a_host_publishes(client, public_tourna
     client.post(publish, {"action": "unpublish"})
     league.refresh_from_db()
     assert league.final_ranking_published_at is None
+    client.logout()
+    assert "Final ranking" not in client.get(full).content.decode()
 
 
 def facet_no_final_ranking_between_swiss_rounds(client, public_tournament, league, host):
@@ -105,17 +106,6 @@ def facet_todo_items_remind_to_publish_the_final_ranking_only(public_tournament,
     assert stage.league_id == league.pk
 
 
-def facet_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament, league, host):
-    stage = _finished_stage(public_tournament, league)
-    _page, publish = _urls(stage)
-    client.force_login(host)
-    client.post(publish, {"action": "publish"})
-    response = client.post(publish, {"action": "unpublish"})
-    texts = " ".join(str(m) for m in get_messages(response.wsgi_request))
-    assert "knockout rankings stay hidden" in texts
-    assert "the public sees the live standings only" not in texts
-
-
 def facet_publish_next_round_todo_is_there_even_without_times(public_tournament, league):
     """D-W-34: the next round with internal matches, whatever is still unknown."""
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS, name="Swiss")
@@ -145,6 +135,5 @@ def test_the_overall_results(client, public_tournament, league, host):
         facet_only_schedule_editors_may_publish_the_final_ranking,
         facet_next_url_must_be_local,
         facet_todo_items_remind_to_publish_the_final_ranking_only,
-        facet_unpublish_says_knockout_rankings_stay_hidden,
         facet_publish_next_round_todo_is_there_even_without_times,
     )

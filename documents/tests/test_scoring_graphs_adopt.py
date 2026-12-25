@@ -41,7 +41,6 @@ def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero
     a, b = (_scored_document(rescue, name, {team: 10}) for name in ("Poster", "Paper"))
     c = _scored_document(rescue, "Video", {team: 5})
     interview = InterviewFactory(league=rescue)
-    library_graph = bundled.default_definition(rescue)
 
     graph = bound(rescue)
 
@@ -53,11 +52,6 @@ def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero
         f"interview:{interview.pk}",
     ]
     assert parts_of_type(graph, "competition") == [f"stage:{stage.pk}", "challenge#1"]
-    # Ids, names, links and weights are the library graph's own.
-    assert [(n["id"], n["label"], n["pos"]) for n in graph["nodes"]] == [
-        (n["id"], n["label"], n["pos"]) for n in library_graph["nodes"]
-    ]
-    assert graph["links"] == library_graph["links"]
     weighted = next(n for n in graph["nodes"] if n["type"] == "weighted")
     assert [e["weight"] for e in weighted["settings"]["entries"]] == ["80", "0", "20", "0"]
     # The league has no Technical Challenge: that node waits, unlinked.

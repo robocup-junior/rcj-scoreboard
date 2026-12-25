@@ -516,36 +516,24 @@ def _settings_form(**extra):
     }
 
 
-@pytest.mark.sweep
-def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
+@pytest.mark.parametrize("already_on", [True, False])
+def test_switching_notifications_on_counts_the_unactivated_referees_too(
+    host_client, world, already_on
+):
     tournament, _league, _team = world
-    settings_on(tournament)
-    RefereeFactory(tournament=tournament, person__email="one@example.org")
-    RefereeFactory(tournament=tournament, person__email="two@example.org")
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    form = _settings_form(email_unactivated_referees="on")
-    first = host_client.post(url, form)
-    assert first.status_code == 200
-    assert b"2 referees without an account yet" in first.content
-    assert not NotificationSettings.objects.get().email_unactivated_referees
-    assert not NotificationOptIn.objects.exists()
-    stale = host_client.post(url, {**form, "confirm_enable": "5"})
-    assert stale.status_code == 200
-    assert not NotificationOptIn.objects.exists()
-    done = host_client.post(url, {**form, "confirm_enable": "2"})
-    assert done.status_code == 302
-    assert NotificationSettings.objects.get().email_unactivated_referees
-    assert NotificationOptIn.objects.count() == 2
-
-
-def test_switching_notifications_on_counts_the_unactivated_referees_too(host_client, world):
-    tournament, _league, _team = world
+    if already_on:
+        settings_on(tournament)
     RefereeFactory(tournament=tournament, person__email="one@example.org")
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     form = _settings_form(email_unactivated_referees="on")
     first = host_client.post(url, form)
     assert first.status_code == 200 and b"1 referee without an account yet" in first.content
+    stale = host_client.post(url, {**form, "confirm_enable": "5"})
+    assert stale.status_code == 200
+    assert not NotificationSettings.objects.filter(email_unactivated_referees=True).exists()
+    assert not NotificationOptIn.objects.exists()
     done = host_client.post(url, {**form, "confirm_enable": "1"})
     assert done.status_code == 302
+    assert NotificationSettings.objects.get().email_unactivated_referees
     assert NotificationOptIn.objects.get().email == "one@example.org"
     assert OutboundEmail.objects.filter(to_email="one@example.org").count() == 1

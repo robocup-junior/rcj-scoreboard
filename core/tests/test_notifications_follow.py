@@ -129,10 +129,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
 
 
 @pytest.mark.sweep
-def test_followers_reach_the_audience_and_the_planner_and_archiving_forgets_them(world):
-    from core.models import NotificationOptIn
-    from core.notifications.archive import drop_queued_mail, forget_followers
-
+def test_followers_reach_the_audience_and_the_planner(world):
     f = TeamFollow.objects.create(
         tournament=world.tournament, team=world.team, email="v@example.test"
     )
@@ -158,22 +155,6 @@ def test_followers_reach_the_audience_and_the_planner_and_archiving_forgets_them
     d = OutboundEmail.objects.get(kind="reminder")
     assert "PublicRival" in str(d.payload) and "DraftRival" not in str(d.payload)
     assert d.payload["manage_path"].startswith("/notify/follow/")
-
-    # V2-16: archiving blanks a follower's address in mail rows but not an opted-in one.
-    t = world.tournament
-    TeamFollow.objects.create(tournament=t, team=world.team, email="both@example.test")
-    NotificationOptIn.objects.create(tournament=t, email="both@example.test", source="self")
-    for email in ("v@example.test", "both@example.test"):
-        OutboundEmail.objects.create(
-            tournament=t, to_email=email, kind="reminder", subject="r", status="sent"
-        )
-    drop_queued_mail(t)
-    forget_followers(t)
-    assert not TeamFollow.objects.exists(), "archiving deletes the follows"
-    assert set(OutboundEmail.objects.values_list("to_email", flat=True)) == {
-        "",
-        "both@example.test",
-    }
 
 
 def test_a_signed_in_person_follows_and_stops_with_one_click(

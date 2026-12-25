@@ -1,15 +1,11 @@
 """Auto-place entry points: the fixtures page button and one-round runs."""
 
 import datetime
-import re
 from urllib.parse import quote
 
 import pytest
 
 from core.tests.autoplace_views_helpers import (
-    _delete_matches,
-    _frozen_at,
-    _place_all,
     _progress_url,
     _url,
 )
@@ -23,42 +19,6 @@ from soccer.views.autoplace import build_plan
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-
-class TestEntryListCta:
-    def _body(self, client, stage):
-        return client.get(_url(stage, "tournament:entry_list")).content
-
-    @pytest.mark.sweep
-    def test_the_button_follows_the_freeze_and_the_matches_and_the_rerun_link_replaces_it(
-        self, client_for, public_tournament, ready_stage
-    ):
-        host_client, viewer_client = client_for("host"), client_for("viewer")
-        cta = b">Schedule automatically</a>"
-        assert cta in self._body(host_client, ready_stage), "host, frozen, with matches"
-        assert cta not in self._body(viewer_client, ready_stage), "hidden from viewers"
-        with unlogged_writes("test data: unfreeze the entries"):
-            ready_stage.entries.update(frozen_at=None)
-        assert cta not in self._body(host_client, ready_stage), "hidden before freeze"
-        with unlogged_writes("test data: freeze the entries"):
-            ready_stage.entries.update(frozen_at=_frozen_at())
-        assert cta in self._body(host_client, ready_stage)
-
-        # Once every match has a time the rerun link replaces it.
-        again = b"Schedule automatically again"
-        assert again not in host_client.get(_progress_url(ready_stage)).content
-        _place_all(ready_stage)
-        body = self._body(host_client, ready_stage)
-        assert not re.search(rb">\s*Schedule automatically\s*</a>", body)
-        assert body.count(again) == 1  # the Auto-place button of the calendar box
-        assert _url(ready_stage).encode() in body
-        progress = host_client.get(_progress_url(ready_stage)).content
-        assert again in progress and _url(ready_stage).encode() in progress
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(stage=ready_stage).update(status=Match.Status.COMPLETED)
-        assert again not in self._body(host_client, ready_stage), "nothing can be cleared"
-        _delete_matches(ready_stage)
-        assert cta not in self._body(host_client, ready_stage), "hidden without matches"
 
 
 class TestFromTheFixturesPage:

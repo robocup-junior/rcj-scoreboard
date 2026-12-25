@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core.audience import Audience, Directory
+from core.audience import Audience
 from core.models import TeamEvent
 from core.team_events.service import TeamEventNeedsConfirmation
 from core.team_events.writes import probe_items, save_team_events
@@ -44,18 +44,7 @@ def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
         assert not TeamEvent.objects.exists(), shared
         assert len(save_team_events(tournament, data, items, confirm=True)) == 2
         TeamEvent.objects.all().delete()
-
-
-@pytest.mark.sweep
-def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
-    team = TeamFactory(league=league)
-    data = {
-        "name": "Interview",
-        "kind": "interview",
-        "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
-    }
-    items = [
-        {"start": at(tournament, 10, n), "end": at(tournament, 10, n + 10), "tables": []}
-        for n in (0, 10)
-    ]
-    assert len(save_team_events(tournament, data, items)) == 2
+        # Back to back they do not conflict.
+        items[1]["start"], items[1]["end"] = items[0]["end"], at(tournament, 10, 40)
+        assert len(save_team_events(tournament, data, items)) == 2, shared
+        TeamEvent.objects.all().delete()

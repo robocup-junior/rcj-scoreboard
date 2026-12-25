@@ -13,9 +13,7 @@ from PIL import Image
 
 from core.ical.models import CalendarExportLink
 from core.mail.models import Mailing
-from core.mixins import PublicOrMemberMixin
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, TodoDismissal
-from core.tests.access_matrix_declarations import PUBLIC
 from core.tests.access_matrix_helpers import (
     TOURNAMENT_ROUTES,
     build_world,
@@ -285,61 +283,16 @@ def test_a_view_with_its_own_post_refuses_an_archive_after_dispatchs_check(
         assert list(rows.order_by("pk").values()) == before, name
 
 
-# ---------------------------------------------------------------------------
-# Public pages with a write: the view's own permission check comes before the lock
-# ---------------------------------------------------------------------------
-
-# Writes open to every visitor on purpose: following a team and writing to the tournament are
-# the features, so no visitor gets a 403 there. Their archived answer (423, nothing written) is
-# tested in test_notifications_follow.py and, for the contact form, by its LOCKED rule in
-# test_archive_lock.py.
-_OPEN_TO_VISITORS = {"tournament:team_follow", "tournament:contact"}
-
-
-_PUBLIC_WRITES = sorted(
-    r.name
-    for r in TOURNAMENT_ROUTES
-    if issubclass(r.view, PublicOrMemberMixin)
-    and unsafe_methods(r.view)
-    and r.name not in _OPEN_TO_VISITORS
-)
-
-
-@pytest.mark.parametrize("name", _PUBLIC_WRITES)
-@pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
-def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
-    """A visitor (or member) without the role gets 403, archived or not. Archiving locks
-    writes but an authorised caller can still print badges without changing any data."""
+def test_team_badges_still_print_on_an_archived_tournament(settings, tmp_path):
+    """The one POST of a public page that the lock lets through: it changes no data."""
     settings.MEDIA_ROOT = tmp_path
-    world = build_world(public)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    # A member without the role, of the route's own sport where it has one: another sport's
-    # staff are the public on league pages (404), so they could not reach the page's own 403.
-    member = {"soccer": "soccer.inspector", "onstage": "onstage.judge"}.get(
-        route.sports[0], "rescue.judge"
-    )
-    visitor = new_client("anon" if public and name in PUBLIC else member, world)
+    world = build_world(True)
+    url = reverse("tournament:team_badges_pdf", kwargs={"slug": world.tournament.slug})
     writer = new_client("host", world)
-    printing = name == "tournament:team_badges_pdf"
-    data = {}
-    if printing:
-        data = {
-            "picks": f"t{world.team['soccer'].pk}",
-            "badge_width": "90",
-            "badge_height": "55",
-            "one_per_page": "on",
-        }
-
-    for archived in (False, True):
-        set_archived(world.tournament, archived)
-        snapshot = Snapshot(tmp_path)
-        assert request(visitor, "post", url, data).status_code == 403
-        assert snapshot.changes() == []
-        response = request(writer, "post", url, data)
-        if printing:
-            assert response.status_code == 200
-            assert response["Content-Type"] == "application/pdf"
-            assert snapshot.changes() == []
-        else:
-            assert response.status_code == (423 if archived else 302)
+    set_archived(world.tournament, True)
+    snapshot = Snapshot(tmp_path)
+    size = {"badge_width": "90", "badge_height": "55", "one_per_page": "on"}
+    response = request(writer, "post", url, {"picks": f"t{world.team['soccer'].pk}", **size})
+    assert response.status_code == 200
+    assert response["Content-Type"] == "application/pdf"
+    assert snapshot.changes() == []

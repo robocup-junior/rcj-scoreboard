@@ -218,12 +218,6 @@ class TestChangingAChecklist:
             **extra,
         )
 
-    def facet_without_records_it_is_taken_at_once(self, host_client, point, infrared):
-        response = self.change(host_client, point, infrared)
-        assert response.status_code == 302
-        point.refresh_from_db()
-        assert point.checklist == infrared
-
     def record(self, point):
         robot = RobotFactory(team=TeamFactory(league=point.league), number=1)
         for number in range(14):
@@ -255,6 +249,8 @@ class TestChangingAChecklist:
         other = InspectionPointFactory(league=league, name="Other", checklist=point.checklist)
         InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)), point=other)
         assert self.change(host_client, point, infrared).status_code == 302
+        point.refresh_from_db()
+        assert point.checklist == infrared
 
     def facet_the_same_checklist_changes_nothing(self, host_client, point, entry):
         self.record(point)
@@ -304,10 +300,6 @@ class TestChangingAChecklist:
     @pytest.mark.django_db
     def test_scenarios(self, request, point):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, point) as get:  # without_records_it_is_taken_at_once
-            self.facet_without_records_it_is_taken_at_once(
-                host_client=get("host_client"), point=point, infrared=get("infrared")
-            )
         with facet(request, point) as get:  # with_records_the_red_box_asks_first
             self.facet_with_records_the_red_box_asks_first(
                 host_client=get("host_client"),
@@ -429,9 +421,15 @@ class TestRobotsPerTeam:
 
     def facet_one_to_ten(self, host_client, league, bad):
         LeagueInspectionFactory(league=league, robots_per_team=2)
-        response = self.save(host_client, league.tournament, IR=bad)
+        response = command(
+            host_client,
+            league.tournament,
+            action="save_robots",
+            **{"robots__IR": bad, "on_missing__IR": "ignore"},
+        )
         assert any("Not saved: robots per team must be 1 to 10" in t for t in texts(response))
-        assert LeagueInspection.objects.get(league=league).robots_per_team == 2
+        saved = LeagueInspection.objects.get(league=league)
+        assert (saved.robots_per_team, saved.on_missing) == (2, "block")
 
     def facet_a_valid_number_is_saved_with_the_summary(self, host_client, league):
         LeagueInspectionFactory(league=league, robots_per_team=2)
@@ -450,16 +448,6 @@ class TestRobotsPerTeam:
         )
         assert response.status_code == 302
         assert LeagueInspection.objects.get(league=league).on_missing == "warn"
-
-    def facet_a_refused_save_keeps_on_missing(self, host_client, league):
-        LeagueInspectionFactory(league=league, robots_per_team=2)
-        command(
-            host_client,
-            league.tournament,
-            action="save_robots",
-            **{"robots__IR": "0", "on_missing__IR": "ignore"},
-        )
-        assert LeagueInspection.objects.get(league=league).on_missing == "block"
 
     def facet_one_bad_number_saves_nothing(self, host_client, tournament, league):
         LeagueInspectionFactory(league=league, robots_per_team=2)
@@ -509,10 +497,6 @@ class TestRobotsPerTeam:
             )
         with facet(request, league) as get:  # on_missing_is_saved_next_to_robots
             self.facet_on_missing_is_saved_next_to_robots(
-                host_client=get("host_client"), league=league
-            )
-        with facet(request, league) as get:  # a_refused_save_keeps_on_missing
-            self.facet_a_refused_save_keeps_on_missing(
                 host_client=get("host_client"), league=league
             )
         with facet(request, league) as get:  # one_bad_number_saves_nothing

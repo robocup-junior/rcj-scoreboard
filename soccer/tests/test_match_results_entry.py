@@ -6,7 +6,6 @@ from html.parser import HTMLParser
 
 import pytest
 from auditlog.models import LogEntry
-from django.http import QueryDict
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +15,6 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import (
     propagate_result,
 )
-from soccer.services.result_requests import parse_confirmed
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -77,7 +75,7 @@ def facet_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, m
     scored = MatchFactory(stage=stage)
     _update(scored, status=Match.Status.COMPLETED, home_goals=0, away_goals=0)
     waiting = MatchFactory(stage=stage)
-    _update(waiting, home_team=None, away_team=None)
+    _update(waiting, home_team=None, away_team=None, home_placeholder="Winner A")
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
@@ -89,6 +87,9 @@ def facet_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, m
     assert f'id="refapp-{match.code}"' in content
     assert f'id="refapp-{scored.code}"' not in content
     assert f'id="refapp-{waiting.code}"' not in content
+    waiting_row = content.split(f'data-code="{waiting.code}"')[1].split("</tr>")[0]
+    assert "Waiting for teams" in waiting_row and "Winner A" in waiting_row
+    assert f'data-submit-url="{_json_url(waiting)}"' not in content
 
 
 def facet_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
@@ -107,6 +108,8 @@ def facet_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     assert (only_counter["data-remaining"], only_counter["data-total"]) == ("1", "2")
     toggle = next(a for t, a in _Tags(only).tags if a.get("name") == "unscored")
     assert "checked" in toggle
+    assert "warn" in counter["class"].split()
+    assert counter["role"] == "status"  # the live update is announced
     assert "1 of 2 left to score" in only
 
 
@@ -172,7 +175,10 @@ def facet_grid_order_is_stable_across_a_save(scorer_client, tournament, stage):
         return sorted(matches, key=lambda m: content.index(f'data-code="{m.code}"'))
 
     before = order()
-    assert _post(scorer_client, matches[2], _score(matches[2])).json()["ok"] is True
+    for m in (matches[2], matches[0]):
+        assert _post(scorer_client, m, _score(m)).json()["ok"] is True
+        m.refresh_from_db()
+        assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
     assert order() == before
 
 
@@ -434,21 +440,6 @@ def facet_json_requires_csrf(scorer, match):
     assert _post(client, match, _score(match)).status_code == 403
 
 
-def facet_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
-    matches = [MatchFactory(stage=stage) for _ in range(2)]
-    assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
-
-    for m in matches:
-        assert _post(scorer_client, m, _score(m)).json()["ok"] is True
-
-    grid = scorer_client.get(_grid_url(tournament)).content
-    for m in matches:
-        m.refresh_from_db()
-        assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
-        assert f'data-code="{m.code}"'.encode() in grid
-        assert f'data-submit-url="{_json_url(m)}"'.encode() not in grid  # now read-only
-
-
 class _Tags(HTMLParser):
     """Start tags as ``(tag, attrs)``, in document order."""
 
@@ -493,22 +484,6 @@ def _counter(client, tournament, params=None):
     return next((a for t, a in tags if a.get("id") == "mre-remaining"), None), html
 
 
-def facet_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
-    MatchFactory(stage=stage)
-    MatchFactory(stage=stage)
-    placeholder = MatchFactory(stage=stage)
-    with unlogged_writes("test data: a match still waiting for its teams"):
-        Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
-
-    counter, html = _counter(scorer_client, tournament)
-
-    assert counter["data-remaining"] == "2"
-    assert counter["data-total"] == "3"
-    assert counter["role"] == "status"  # the live update is announced
-    assert "warn" in counter["class"].split()
-    assert "2 of 3 left to score" in html
-
-
 def facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
     scorer_client, tournament, match
 ):
@@ -524,15 +499,6 @@ def facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
 
 def facet_grid_without_rows_has_no_counter(scorer_client, tournament):
     assert _counter(scorer_client, tournament)[0] is None
-
-
-@pytest.mark.parametrize(
-    "body",
-    [QueryDict("confirm=points&confirm=cap"), {"confirm": ["points", "cap"]}],
-    ids=["form", "json"],
-)
-def test_every_confirmed_warning_is_read(body):
-    assert parse_confirmed(body) == ["points", "cap"]
 
 
 @pytest.mark.sweep
@@ -609,14 +575,6 @@ def test_scenarios_part_2(request, tournament):
         )
     with facet(request, tournament) as get:  # json_requires_csrf
         facet_json_requires_csrf(scorer=get("scorer"), match=get("match"))
-    with facet(request, tournament) as get:  # sequential_submits_keep_their_rows_listed
-        facet_sequential_submits_keep_their_rows_listed(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # grid_counter_carries_the_counts_the_js_decrements
-        facet_grid_counter_carries_the_counts_the_js_decrements(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
     with facet(
         request, tournament
     ) as get:  # grid_counter_reads_all_scored_with_only_placeholder_rows

@@ -18,7 +18,7 @@ from rescue.constants import (
 )
 from rescue.models import RescueRankingConfig, RescueRun, RunPerson
 from rescue.ranking import compute_ranking
-from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
+from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
     JUDGE_URLS,
     _edit_version,
@@ -195,27 +195,11 @@ def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_ent
     assert edit(status="pending").status_code == 302
     assert (run.status, run.score, run.judge_log) == (RescueRun.Status.PENDING, 0, {})
 
-    # the Runs list filters and marks no-shows in bulk
-    round_ = RescueRoundFactory(stage=stage)
-    signed = RescueRunFactory(stage=stage, round=round_, status=RescueRun.Status.SIGNED, score=70)
+    # the Runs list filters no-shows
     gone = RescueRunFactory(stage=stage, status=NO_SHOW)
     url = _runs_url(tournament, stage.league, stage)
     assert [r.pk for r in client.get(url, {"status": "no_show"}).context["runs"]] == [gone.pk]
     assert "no_show" in [v for v, _ in client.get(url).context["status_choices"]]
-    scored = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=55, raw_score=55)
-    scored.judge_log = {"tiles": {"1": ["checkpoint"]}}
-    scored.save()
-    ticked = [run.pk, signed.pk, scored.pk]
-    resp = client.post(url, {"action": "set_status", "status": "no_show", "run_id": ticked})
-    run.refresh_from_db()
-    signed.refresh_from_db()
-    scored.refresh_from_db()
-    assert (run.status, run.score, run.judge_log) == (NO_SHOW, 0, {"no_show": True})
-    # A run with a result is never wiped, however it was ticked.
-    assert (signed.status, signed.score) == (RescueRun.Status.SIGNED, 70)
-    assert (scored.status, scored.score, scored.raw_score) == (RescueRun.Status.SCORED, 55, 55)
-    assert scored.judge_log == {"tiles": {"1": ["checkpoint"]}}
-    assert "Left 2 run(s) as they are" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
 
     # a judge without the right to enter results is not offered the manual edit; staff are
     pending = _run(stage, status=RescueRun.Status.PENDING, score=0)

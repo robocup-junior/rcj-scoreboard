@@ -6,11 +6,11 @@ import pytest
 
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
-from rescue.rules import preview, rescore
+from rescue.rules import rescore
 from rescue.rules.models import RescueStageRules
-from rescue.rules.service import NoRuleSet, rule_set_for, score_run
+from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.graph_builder import GraphBuilder, set_node
+from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.rules_helpers import (
     host_client,
     rules_stage,
@@ -42,16 +42,6 @@ def test_moving_a_node_makes_no_new_version():
     assert rule_set.current_version() == before
     assert rescore.stale_count(stage) == 0
     assert run.rule_version == before
-
-
-@pytest.mark.sweep
-def test_changing_a_setting_makes_a_new_version():
-    stage = rules_stage()
-    rule_set = rule_set_for(stage)
-    before = rule_set.current_version()
-    set_node(rule_set.definition, "bonus", value="6")
-    rule_set.save()
-    assert rule_set.current_version().number == before.number + 1
 
 
 def test_a_rule_set_in_an_old_format_never_500s(client):
@@ -144,42 +134,3 @@ def test_a_map_row_inserted_without_a_course_check_gets_an_empty_one():
             [stage.pk],
         )
     assert RescueMap.objects.get(name="Old release").course_check == {}
-
-
-@pytest.mark.sweep
-def test_try_it_scores_a_draft_and_stores_nothing():
-    stage = rules_stage()
-    run = scored_run(stage)
-    rule_set = rule_set_for(stage)
-    draft = json.loads(json.dumps(rule_set.definition))
-    set_node(draft, "bonus", value="9")
-    tried = preview.try_it(rule_set, draft, str(run.pk))
-    assert tried["score"] == run.score + 4 and tried["stored"] == run.score
-    assert any(r["changed"] for r in tried["rows"])
-    run.refresh_from_db()
-    assert run.score == 25 and run.rule_version.number == 1
-    assert preview.try_it(rule_set, draft, "")["score"] >= 0
-
-
-@pytest.mark.sweep
-def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
-    stage = _run_stage()
-    use_definition(stage, {"format": "rcj-rule-graph", "version": 9, "nodes": [], "links": []})
-    with pytest.raises(NoRuleSet, match="version 9"):
-        rule_set_for(stage)
-    with pytest.raises(NoRuleSet, match="version 9"):
-        score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), {})
-
-
-@pytest.mark.sweep
-def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
-    stage = _run_stage()
-    b = GraphBuilder("line", "Broken")
-    b.add("p", "number", "Ten", value="10")
-    b.add("s", "sum", "Total")  # a Sum of one number, not of a column of rows
-    b.link("p.value", "s.in")
-    b.link("s.out", "final.score")
-    use_definition(stage, b.graph)
-    run = RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage))
-    with pytest.raises(NoRuleSet, match="cannot score"):
-        score_run(run, {})

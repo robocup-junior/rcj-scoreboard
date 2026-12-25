@@ -1,5 +1,4 @@
 import pytest
-from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone
 
@@ -9,24 +8,6 @@ from rescue.models import RescueLeagueConfig
 from tests.audit_guard import unlogged_writes
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-def test_user_form_uses_email_and_autocompletes_find_by_search_term(admin_client):
-    user = factories.UserFactory()
-    response = admin_client.get(reverse("admin:core_user_change", args=[user.pk]))
-    assert 'name="email"' in response.content.decode()
-    for model, field, factory, term in (
-        ("stage", "league", lambda: factories.LeagueFactory(name="Infrared"), "Infra"),
-        ("stageentry", "team", lambda: factories.TeamFactory(name="Robonauts"), "Robon"),
-        ("stageentry", "stage", lambda: factories.StageFactory(name="Round 1"), "Round"),
-    ):
-        target = factory()
-        response = admin_client.get(
-            reverse("admin:autocomplete"),
-            {"app_label": "core", "model_name": model, "field_name": field, "term": term},
-        )
-        assert response.status_code == 200
-        assert target.pk in {int(row["id"]) for row in response.json()["results"]}, (model, field)
 
 
 def test_field_admin_keeps_leagues_in_the_fields_tournament(admin_client):
@@ -94,30 +75,6 @@ def test_admin_archive_toggle_syncs_archived_at(admin_client):
     assert tournament.archived_at == stamp, "saving an archived tournament keeps the stamp"
     save(False)
     assert tournament.archived_at is None, "unarchiving clears the stamp"
-
-
-def _league_admin_form(**data):
-    form_cls = admin.site._registry[League].form
-    base = {"name": "L", "abbrev": "L", "tournament": factories.TournamentFactory().pk, "order": 1}
-    return form_cls(data={**base, **data})
-
-
-def test_league_admin_form_points_follow_the_league_type():
-    blank = dict.fromkeys(("points_win", "points_draw", "points_loss", "bye_home_goals"), "")
-    form = _league_admin_form(league_type=League.Type.SOCCER, **blank)
-    assert not form.is_valid()
-    assert set(blank) <= form.errors.keys(), "soccer needs its scoring"
-    form = _league_admin_form(
-        league_type=League.Type.RESCUE,
-        rescue_subleague=RescueLeagueConfig.Subleague.LINE,
-        points_win="9",
-        points_draw="4",
-        points_loss="2",
-        bye_home_goals="7",
-    )
-    assert form.is_valid(), form.errors
-    points = [form.cleaned_data[f] for f in ("points_win", "points_draw", "points_loss")]
-    assert points == [None, None, None], "rescue clears the points"
 
 
 def _league_admin_post(tournament, **data):

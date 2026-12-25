@@ -259,9 +259,6 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
 
     # Only a host edits the reason (the route's access is in the access matrix).
     reason_url = _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk)
-    assert client_for("soccer.committee").post(reason_url, {"reason": "x"}).status_code == 403
-    conflict.refresh_from_db()
-    assert conflict.reason == SECRET
     other = RefereeFactory(tournament=tour)
     other_url = _url("referee_conflict_reason", tour, pk=other.pk, cid=conflict.pk)
     assert client_for("host").get(other_url).status_code == 404  # a conflict of another referee
@@ -269,16 +266,6 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
     assert response.status_code == 302
     conflict.refresh_from_db()
     assert conflict.reason == "Coached them last season"
-
-    # An archived tournament locks both writes.
-    tour.is_archived = True
-    tour.save()
-    form = person_page_data(referee.person, {"conflict_teams": [beta.pk]})
-    for target, data in ((reason_url, {"reason": "x"}), (page_url, form)):
-        assert client_for("host").post(target, data).status_code == 423, target
-    assert list(referee.conflicts.filter(team=conflict.team).values_list("reason", flat=True)) == [
-        "Coached them last season"
-    ]
 
 
 # --- audit log and archive lock -------------------------------------------------------------

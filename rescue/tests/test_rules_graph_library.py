@@ -81,9 +81,14 @@ def test_loading_rebuilds_a_row_stored_in_another_version():
     row = library.LIBRARY.rows().get(name=LINE)
     row.definition = {**row.definition, "version": 3}
     row.save()
+    other = library.LIBRARY.rows().get(name="Rescue Maze 2026")
     assert library.LIBRARY.load_bundled() == 1
+    stamp = other.updated_at
     row.refresh_from_db()
+    other.refresh_from_db()
     assert row.definition["version"] == model.VERSION
+    assert row.definition == next(e for e in ENTRIES if e["name"] == LINE)["definition"]
+    assert other.updated_at == stamp  # an unchanged one is not written
 
 
 def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
@@ -157,12 +162,6 @@ def test_a_refused_library_load_writes_nothing(client):
     assert not library.LIBRARY.rows().exists()
 
 
-def test_the_load_action_fills_an_empty_library_with_the_bundled_sets(admin_client):
-    assert not library.LIBRARY.rows().exists()
-    admin_client.post(reverse("rescue_rules:library"), {"action": "load"})
-    assert library.LIBRARY.rows().count() == len(ENTRIES)
-
-
 @pytest.mark.sweep
 def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
     copy = rule_set_for(_run_stage())
@@ -176,10 +175,6 @@ def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
     copy.refresh_from_db()
     assert copy.definition["name"] == "Mine"
     assert library.LIBRARY.rows().get(name=LINE).definition["name"] == LINE
-
-
-def test_a_library_post_without_an_action_is_a_400(admin_client):
-    assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
 
 
 @pytest.mark.sweep
@@ -242,23 +237,3 @@ def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_o
     kept = RescueRuleSet.objects.get(pk=copy.pk)
     assert (kept.source, kept.definition) == (None, copy.definition)
     assert RescueStageRules.objects.get(stage=stage).rule_set == kept
-
-
-@pytest.mark.sweep
-def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
-    library.LIBRARY.load_bundled()
-    site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
-    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026")
-    stamp, pk = other.updated_at, site.pk
-    site.definition = {**site.definition, "name": "Edited by a site admin"}
-    site.save()
-
-    written = library.LIBRARY.load_bundled()
-
-    assert written == 1  # the edited one; the unchanged ones are not written
-    site.refresh_from_db()
-    assert site.pk == pk
-    assert site.definition == next(e for e in ENTRIES if e["name"] == LINE)["definition"]
-    assert RescueRuleSet.objects.filter(name=LINE, tournament__isnull=True).count() == 1
-    other.refresh_from_db()
-    assert other.updated_at == stamp

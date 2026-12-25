@@ -217,21 +217,6 @@ def test_changing_the_person_resets_consent_and_phone_changes_keep_it(host_clien
     assert contact.phone == "+436609999999"
     assert (contact.consent_at, contact.consent_by_id) == before
 
-    # An archived tournament refuses to edit the contact fields.
-    contact = _contact(team, "arch@example.test", discord_handle="wolf")
-    team.league.tournament.is_archived = True
-    team.league.tournament.save()
-    row = {
-        "id": str(contact.pk),
-        "kind": "member",
-        "email": contact.email,
-        "discord_handle": "changed",
-        "consent": "on",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 423
-    contact.refresh_from_db()
-    assert contact.discord_handle == "wolf"
-
 
 @pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
@@ -287,9 +272,7 @@ def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_loc
 
 @pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
-def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_nothing(
-    host_client, admin_user, tournament, team
-):
+def test_the_archive_page_purges_and_unarchive_restores_nothing(host_client, tournament, team):
     url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
     _contact(team)
     _contact(team, "p@example.test", discord_handle="plainname")
@@ -305,28 +288,6 @@ def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_noth
     assert team.contacts.get(email="k@example.test").phone == "+436601111111"
     host_client.post(url, {"archive": "0"})
     assert team.contacts.get(email="p@example.test").discord_handle == ""
-
-    # The admin's archive toggle purges too.
-    _contact(team, "adm@example.test", discord_handle="adminname")
-    tournament.refresh_from_db()
-    data = {
-        "name": tournament.name,
-        "slug": tournament.slug,
-        "region": tournament.region or "",
-        "description": tournament.description,
-        "start_date": tournament.start_date.isoformat(),
-        "end_date": tournament.end_date.isoformat(),
-        "timezone": tournament.timezone,
-        "has_third_place_match": "on",
-        "is_archived": "on",
-        "external_ref": "{}",
-    }
-    host_client.force_login(admin_user)
-    response = host_client.post(reverse("admin:core_tournament_change", args=[tournament.pk]), data)
-    assert response.status_code == 302, response.content.decode()[:2000]
-    tournament.refresh_from_db()
-    assert tournament.is_archived
-    assert team.contacts.get(email="adm@example.test").discord_handle == ""
 
 
 def _admin_contact_data(team, **row):

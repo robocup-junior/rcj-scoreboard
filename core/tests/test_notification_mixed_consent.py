@@ -19,6 +19,7 @@ pytestmark = pytest.mark.django_db
     [
         (("change",), "recipient"),
         ((), "recipient"),
+        ((), "tournament"),
         (("reminder",), "tournament"),
         (("reminder",), "recipient"),
     ],

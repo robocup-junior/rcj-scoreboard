@@ -180,8 +180,12 @@ def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(
         required=False,
         scale_least=0,
         scale_most=5,
-        levels=[{"label": "No", "points": 0}, {"label": "Yes", "points": 3}],
+        levels=[{"label": "No", "points": 0, "to": 0}, {"label": "Yes", "points": 3, "to": 5}],
     )
+    # Level ranges with a gap offer only their own numbers.
+    assert _save(client, world, "score", question.pk, 2).status_code == 400
+    assert _save(client, world, "score", question.pk, 5).status_code == 200
+    assert Review.objects.get().scores[str(question.pk)] == 5
     for cleared in (None, ""):
         assert _save(client, world, "score", question.pk, 3).status_code == 200
         assert Review.objects.get().scores[str(question.pk)] == 3
@@ -228,4 +232,6 @@ def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(
     response = _save(client, world, "score", required.id, 2)
     assert response.status_code == 409
     assert response.json()["error"] == "This review was submitted. Ask an organizer to reopen it."
-    assert Review.objects.get().scores[key] == 4
+    assert client.post(submit_url, submit, content_type="application/json").status_code == 409
+    again = Review.objects.get()
+    assert again.scores[key] == 4 and again.submitted_at == review.submitted_at

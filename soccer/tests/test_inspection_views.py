@@ -245,6 +245,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         item.save()
         page = html(inspector_client.get(robot_url(team, inspection=inspection.pk)))
         assert "Weight" in page
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
         # Today's label is present only in the initially hidden comparison column.
         assert "<td>Robot mass" not in page
         assert '<th scope="col" data-comparison-cell hidden>' in page

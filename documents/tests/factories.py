@@ -378,30 +378,6 @@ REQUIRED_TEXT_QUESTION = {
     "required": True,
     "max_length": 10,
 }
-SCALE_QUESTION = {
-    "question_id": "q_scale",
-    "type": "scale",
-    "title": "Confidence",
-    "required": True,
-    "scale": {"least": 1, "most": 5},
-}
-SELECT_QUESTION = {
-    "question_id": "q_select",
-    "type": "choice",
-    "title": "Team category",
-    "required": True,
-    "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
-}
-PDF_QUESTION = {
-    "question_id": "q_pdf",
-    "type": "file",
-    "formats": ["pdf"],
-    "title": "Team description PDF",
-    "required": True,
-}
-
-
-INPUT_QUESTION = {"question_id": "q_text", "type": "input", "title": "Describe your team"}
 
 
 def png_upload(name="image.png"):

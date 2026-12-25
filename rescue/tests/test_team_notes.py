@@ -87,12 +87,6 @@ def test_review_stays_while_the_next_run_is_running(scored):
 
 
 @pytest.mark.sweep
-def test_the_comment_is_the_starting_note(committee, scored):
-    form = committee.get(review_url(scored)).context["decisions"][0]
-    assert form.initial == {"note": scored.comment}
-
-
-@pytest.mark.sweep
 def test_next_judge_sees_the_confirmed_note(committee, scored):
     upcoming = next_run(scored)
     response = committee.post(review_url(scored), decision(scored, review_revision=""))
@@ -103,13 +97,6 @@ def test_next_judge_sees_the_confirmed_note(committee, scored):
     scored.comment = "The robot lost both wheels."
     scored.save()
     assert not confirmed_notes(KIND, upcoming)
-
-
-def test_nothing_from_the_run_shows_no_note(committee, scored):
-    upcoming = next_run(scored)
-    committee.post(review_url(scored), decision(scored, "none", "", review_revision=""))
-    assert not confirmed_notes(KIND, upcoming)
-    assert scored.note_reviews.get().note == ""
 
 
 def test_a_long_comment_only_limits_a_kept_note(committee, scored):

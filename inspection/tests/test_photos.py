@@ -57,28 +57,19 @@ class TestOriginalAndThumbnail:
 
 
 class TestStripMetadata:
-    @pytest.mark.sweep
-    def test_jpeg_loses_gps_and_keeps_pixels(self):
-        raw = gps_jpeg()
-        assert b"SecretCam" in raw
-        clean = strip_metadata(raw)
-        with Image.open(io.BytesIO(clean)) as im:
-            assert not im.getexif().get_ifd(0x8825)
-            assert not im.getexif()
-            assert "comment" not in im.info
-        assert b"SecretCam" not in clean
-        assert pixels_equal(raw, clean)
-        # Lossless: the compressed scan data is byte-identical.
-        sos = raw.index(b"\xff\xda")
-        assert clean.endswith(raw[sos:])
-        assert strip_metadata(clean) == clean
-
     def test_orientation_tag_is_kept_alone(self):
-        clean = strip_metadata(gps_jpeg(orientation=6))
+        raw = gps_jpeg(orientation=6)
+        clean = strip_metadata(raw)
         with Image.open(io.BytesIO(clean)) as im:
             assert dict(im.getexif()) == {0x0112: 6}
             assert im.size == (64, 48)
+            assert "comment" not in im.info
+        assert b"SecretCam" in raw and b"SecretCam" not in clean
+        # Lossless: the compressed scan data is byte-identical.
+        assert clean.endswith(raw[raw.index(b"\xff\xda") :])
         assert strip_metadata(clean) == clean
+        with Image.open(io.BytesIO(strip_metadata(gps_jpeg()))) as im:
+            assert not im.getexif()
 
     def test_png_text_chunks_are_removed(self):
         info = PngInfo()

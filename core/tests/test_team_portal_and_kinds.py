@@ -141,6 +141,18 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     widget.tournament = tournament
     ctx = widget.get_context("who", [], {"id": "id_who"})
     assert "Coach" in {c["label"] for c in ctx["widget"]["contacts"]}
+    compose = host_client.get(reverse("tournament:mail_compose", kwargs=_slug(tournament)))
+    assert 'data-label="Coach" data-kind="coach"' in compose.content.decode()
+
+    # The page offers a new kind, and deletes only an added one.
+    page = host_client.get(url).content.decode()
+    deletes = {
+        kind.key
+        for kind in tournament.contact_kinds.all()
+        if reverse("tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": kind.pk})
+        in page
+    }
+    assert 'name="new_name"' in page and deletes == {"coach"}
 
     # The CSV contact kind accepts the added kind.
     text = "name,contact_kind,contact_name,contact_email\nWolves,coach,Pat,pat@example.test\n"
@@ -169,6 +181,7 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     delete = reverse("tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": coach.pk})
     page = host_client.get(delete)
     assert page.status_code == 200 and "1 contact" in page.content.decode()
+    assert 'name="move_to"' in page.content.decode()
     assert host_client.post(delete).status_code == 400
     assert host_client.post(delete, {"move_to": "abc"}).status_code == 400
     assert ContactKind.objects.filter(pk=coach.pk).exists()

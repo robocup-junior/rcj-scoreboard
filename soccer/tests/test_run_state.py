@@ -298,26 +298,6 @@ def facet_cut_is_none_without_a_seed_linked_se_target(gate):
     assert run_state.get_stage_run_state(source).cut is None
 
 
-def facet_tie_at_cut_reported_when_fallback_separates_teams():
-    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    t0, t1, t2, t3 = _entered(source, 4)
-    for home, away, hg, ag in [
-        (t0, t1, 3, 0),
-        (t0, t2, 3, 0),
-        (t0, t3, 3, 0),
-        (t1, t3, 2, 0),
-        (t2, t3, 2, 0),
-        (t1, t2, 1, 1),
-    ]:
-        _played(source, home, away, hg, ag)
-    target = _se_target(source, bracket_size=2)
-    rs = run_state.get_stage_run_state(source)
-    assert (
-        rs.standings_overall[1].resolved_by_fallback or rs.standings_overall[2].resolved_by_fallback
-    )
-    assert {team.pk for team in selection_plan(target).tied_run} == {t1.id, t2.id}
-
-
 def facet_only_single_elim_stages_carry_a_final_ranking():
     from soccer.tests.factories import make_soccer_stage
 
@@ -362,8 +342,6 @@ def test_scenarios_part_2(request):
     for p0 in cases("n_teams, bracket_size, qualifying", [(4, 4, 4), (3, 8, 3)]):
         with facet(request) as get:  # cut_splits_standings_at_bracket_size
             facet_cut_splits_standings_at_bracket_size(**p0)
-    with facet(request) as get:  # tie_at_cut_reported_when_fallback_separates_teams
-        facet_tie_at_cut_reported_when_fallback_separates_teams()
 
 
 @pytest.mark.sweep

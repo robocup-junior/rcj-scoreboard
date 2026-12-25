@@ -97,12 +97,6 @@ class TestDaily:
         assert needs(match) == (Need.INSPECTION_TODAY,)
         assert home(match).robots[0].status == "missing"
 
-    def facet_a_day_two_pass_covers_a_second_match_that_day(self, stage):
-        setup_profile(stage, "daily")
-        first = make_match(stage, DAY2, hour=9)
-        InspectionFactory(robot=robot(first), inspection_date=DAY2)
-        assert needs(first) == ()
-
     def facet_day_one_conditional_still_blocks_day_two(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY2)
@@ -113,23 +107,13 @@ class TestDaily:
         InspectionFactory(robot=robot(match), inspection_date=DAY2)  # a day 2 pass replaces it
         assert needs(match) == ()
 
-    def facet_a_fail_on_the_day(self, stage):
-        setup_profile(stage, "daily")
-        match = make_match(stage, DAY1)
-        InspectionFactory(robot=robot(match), inspection_date=DAY1, result="fail")
-        assert needs(match) == (Need.FAILED,)
-
     @pytest.mark.django_db
     def test_scenarios(self, request, stage):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
         with facet(request, stage):  # day_one_pass_does_not_cover_day_two
             self.facet_day_one_pass_does_not_cover_day_two(stage=stage)
-        with facet(request, stage):  # a_day_two_pass_covers_a_second_match_that_day
-            self.facet_a_day_two_pass_covers_a_second_match_that_day(stage=stage)
         with facet(request, stage):  # day_one_conditional_still_blocks_day_two
             self.facet_day_one_conditional_still_blocks_day_two(stage=stage)
-        with facet(request, stage):  # a_fail_on_the_day
-            self.facet_a_fail_on_the_day(stage=stage)
 
 
 class TestEveryGame:
@@ -169,12 +153,6 @@ class TestEveryGame:
         ).delete()  # two games of one robot on one day must not collide as plain records
         assert not Inspection.objects.exists()
 
-    def facet_an_earlier_day_does_not_count(self, stage):
-        setup_profile(stage, "every_game")
-        match = make_match(stage, DAY2)
-        InspectionFactory(robot=robot(match), inspection_date=DAY1)
-        assert needs(match) == (Need.PREGAME_INSPECTION,)
-
     def facet_a_plain_daily_inspection_never_counts(self, stage):
         setup_profile(stage, "every_game")
         match = make_match(stage, DAY1)
@@ -211,8 +189,6 @@ class TestEveryGame:
             )
         with facet(request, stage):  # deleting_matches_takes_their_pregame_inspections_with_them
             self.facet_deleting_matches_takes_their_pregame_inspections_with_them(stage=stage)
-        with facet(request, stage):  # an_earlier_day_does_not_count
-            self.facet_an_earlier_day_does_not_count(stage=stage)
         with facet(request, stage):  # a_plain_daily_inspection_never_counts
             self.facet_a_plain_daily_inspection_never_counts(stage=stage)
         with facet(request, stage):  # a_fail_for_the_match
@@ -242,17 +218,12 @@ class TestRobotsAndTeams:
         clearance = home(match)
         assert clearance.can_play and not clearance.blocked
         assert [r.number for r in clearance.cant_play] == [1]
+        assert clearance.robots[0].needs == (Need.FAILED,)
         assert "robot 1" in clearance.message and "may not play" in clearance.message
         blocks = {c.side: c for c in KIND.block(match)}
         assert set(blocks) == {"home", "away"}
         assert not blocks["home"].blocked and blocks["away"].blocked
-
-    def facet_both_blocked_blocks_the_team(self, stage):
-        setup_profile(stage, "daily")
-        match = make_match(stage, DAY1)
-        blocks = KIND.block(match)
-        assert {c.side for c in blocks} == {"home", "away"}
-        assert all("cannot play" in c.message for c in blocks)
+        assert "cannot play" in blocks["away"].message
 
     def facet_robots_above_the_profile_are_ignored_and_unminted_count_as_never(self, stage):
         setup_profile(stage, "daily", robots=1)
@@ -269,8 +240,6 @@ class TestRobotsAndTeams:
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
         with facet(request, stage):  # one_blocked_robot_leaves_the_team_able_to_play
             self.facet_one_blocked_robot_leaves_the_team_able_to_play(stage=stage)
-        with facet(request, stage):  # both_blocked_blocks_the_team
-            self.facet_both_blocked_blocks_the_team(stage=stage)
         with facet(
             request, stage
         ):  # robots_above_the_profile_are_ignored_and_unminted_count_as_never

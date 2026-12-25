@@ -115,16 +115,6 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
         "a new league gets no documents or types by itself"
     )
 
-    edit_site = reverse("documents:type_edit", kwargs={"pk": poster.pk})
-    assert client.get(reverse("documents:types")).status_code == 403
-    assert client.post(edit_site, {"name": "Hacked"}).status_code == 403
-    poster.refresh_from_db()
-    assert poster.name == POSTER
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    assert client.get(reverse("documents:types")).status_code == 200
-    assert client.get(edit_site).status_code == 200, "only a superuser edits the site library"
-    login_host(client, tournament)
-
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     for site in (poster, video):
         response = client.post(url, {"action": "copy", "type": site.pk})

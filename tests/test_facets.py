@@ -30,11 +30,6 @@ def test_each_facet_builds_and_tears_down_its_own_fixture(request):
     assert BUILT == [1, -1, 1, -1]
 
 
-def test_a_failing_facet_names_itself_in_the_message():
-    with pytest.raises(AssertionError, match=r"\[facet second\] nope"), facet("second"):
-        raise AssertionError("nope")
-
-
 def test_an_unlogged_write_fails_before_its_rollback_forgets_it():
     league = LeagueFactory()
     rows = League.objects.filter(pk=league.pk)

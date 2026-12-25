@@ -264,6 +264,7 @@ def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publi
     row.get_by_role("link", name="Delete").click()
     dialog.locator('[data-rcj="action"]').click()
     expect(row).to_have_count(0)
+    assert page.url.endswith("/event-categories/")  # the delete stays on its page
     assert not smoke.tournament.event_categories.filter(pk=cat.pk).exists()
 
     # DW7-L22.5: both publish pages ask with the shared dialog and post the answer. One page
