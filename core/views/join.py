@@ -519,6 +519,13 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             fields["roles"] = roles
         return fields
 
+    def _translations_refused(self, request, form) -> bool:
+        """Say what is wrong with the posted translations, if anything."""
+        errors = form.translation_errors()
+        if errors:
+            messages.error(request, " ".join(errors))
+        return bool(errors)
+
     def _apply(self, request):
         tournament = self.tournament
         action = request.POST.get("action")
@@ -528,7 +535,8 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                 if fields is not None:
                     new = JoinLink(tournament=tournament, label=fields["label"])
                     form = JoinLinkForm(request.POST, instance=new, role_groups=[])
-                    form.full_clean()
+                    if self._translations_refused(request, form):
+                        return self._back(request)
                     fields["translations"] = form.merged_translations()
                     link = JoinLink.create_for(tournament, created_by=request.user, **fields)
                     messages.success(request, f"Join link {link.label!r} created.")
@@ -557,7 +565,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                     status=409,
                 )
             fields = self._fields(request)
-            if fields is not None:
+            if fields is not None and not self._translations_refused(request, form):
                 roles = fields.pop("roles", None)
                 if link.is_revoked:
                     fields.pop("active", None)  # only a new code turns it on again

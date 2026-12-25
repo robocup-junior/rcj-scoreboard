@@ -70,6 +70,7 @@
       <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {{ notice_form.token }}
         {% include "tournament/_form_field.html" with field=notice_form.body %}
         {% include "_translations.html" with form=notice_form %}
         <button class="btn btn-sm btn-primary mt-2" type="submit">Save</button>

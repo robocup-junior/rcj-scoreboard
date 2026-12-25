@@ -228,14 +228,14 @@ the database, so code that does not know them can still add tournaments and role
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
-## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0028_volunteer_form)
+## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0025_volunteer_form)
 
 - **Deploy:** adds the answers of the new form to `core_person`, and moves `arrival_at` and
   `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
   clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
   without "Retain my data", unless the site keeps data at the archive.
 - **Rollback:** the previous image reads the two dropped columns, so its accommodation pages fail on
-  this schema. Before a rollback run `python manage.py migrate core 0027` with this image. That
+  this schema. Before a rollback run `python manage.py migrate core 0024` with this image. That
   copies the times back for volunteers with a bed request; the times of the others, and all new
   answers, are lost.
 - The built-in privacy notice names the other limitations now. A site that kept the earlier text
@@ -659,7 +659,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
-## Notes for the visa letters release (#851, migration core 0033_visa_letters)
+## Notes for the visa letters release (#851, migration core 0030_visa_letters)
 
 - The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
   tournaments start with Cvent as the sender, so volunteers who asked only for a visa letter are now
@@ -667,13 +667,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 - **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
   stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
 
-## Notes for the volunteer form settings release (#853, migration core 0034_volunteer_form_settings)
+## Notes for the volunteer form settings release (#853, migration core 0031_volunteer_form_settings)
 
 - Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
   every role. After a rollback leave the schema in place: the previous image ignores both, offers
   every role again and shows the built-in texts.
 
-## Notes for the waiting lists release (#845, #846; migration core 0029_waiting_lists)
+## Notes for the waiting lists release (#845, #846; migration core 0026_waiting_lists)
 
 - **Going back:** the old code does not know the status and the bed request state `waitlist`: those
   people would be on no tab, and its accommodation page fails on such a request. The migration that
@@ -681,13 +681,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
 
-## Notes for applying without signing in (#849, migration core 0032_unconfirmed_application)
+## Notes for applying without signing in (#849, migration core 0029_unconfirmed_application)
 
 - **Going back:** the migration that reverts this one deletes the applications whose address is not
   confirmed yet. Their links stop working, and those people have to apply again.
 - `LOGIN_EMAILS_PER_HOUR` also counts applications sent by addresses that have no account.
 
-## Notes for the profile and past tournaments release (#848, #850; migration core 0031_profile_and_past_tournaments)
+## Notes for the profile and past tournaments release (#848, #850; migration core 0028_profile_and_past_tournaments)
 
 - Past RoboCup tournaments are one list for the whole site now. The migration adds 58 of them; site
   admins change the list under Past tournaments.
@@ -697,7 +697,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   region of every application, and brings back the old tables empty. The answers about past
   tournaments, with the ticks moved by it, are lost.
 
-## Notes for the contact page release (#847, migration core 0030_enquiry_without_tournament)
+## Notes for the contact page release (#847, migration core 0027_enquiry_without_tournament)
 
 - **Going back:** the old code shows questions without a tournament nowhere, and leaves them
   alone. The migration that reverts this one makes `Enquiry.tournament` required again and fails

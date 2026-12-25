@@ -40,8 +40,11 @@ def shown_role_name(name: str) -> str:
 
 
 def shown_role(role, tournament=None) -> str:
-    """``role``'s name as the reader sees it: the organizers' translation, else the app's."""
-    return content.translated(role, "name", tournament) or shown_role_name(role.name)
+    """``role``'s name as the reader sees it: the organizers' translation, else the app's. Where
+    the organizers' one is out of date it is the main text, as for every other text."""
+    if content.for_reader(role, "name", tournament):
+        return content.shown(role, "name", tournament)
+    return shown_role_name(role.name)
 
 
 def shown_role_label(role, tournament=None) -> str:

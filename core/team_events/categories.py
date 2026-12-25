@@ -14,6 +14,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy, gettext_noop
 
 from core import audience as audience_module
 from core.activity.audit import created_changes, log_bulk, not_yet_logged, seed_context
@@ -47,28 +48,40 @@ _TEAMS = ("teams", "mentors")
 _ALL = ("teams", "mentors", "referees", "volunteers")
 #: In display order. Avoid / Try to avoid / Info are presets: their scheduling is the point.
 SEED = (
-    Seed("match", "Match", _TEAMS, public=True, built_in=True),
-    Seed("shift", "Shift", ("referees",), built_in=True),
-    Seed("briefing", "Referee briefing", ("referees", "volunteers"), built_in=True),
-    Seed("lunch", "Lunch", _ALL, public=True, built_in=True),
+    Seed("match", gettext_noop("Match"), _TEAMS, public=True, built_in=True),
+    Seed("shift", gettext_noop("Shift"), ("referees",), built_in=True),
+    Seed(
+        "briefing",
+        gettext_noop("Referee briefing"),
+        ("referees", "volunteers"),
+        built_in=True,
+    ),
+    Seed("lunch", gettext_noop("Lunch"), _ALL, public=True, built_in=True),
     Seed(
         "interview",
-        "Interview",
+        gettext_noop("Interview"),
         _TEAMS,
         public=True,
         needs=({"role": people.INTERVIEWER, "label": "Interviewer", "count": 2},),
     ),
-    Seed("technical_challenge", "Technical challenge", _TEAMS, public=True),
-    Seed("presentation", "Presentation", _TEAMS, public=True),
-    Seed("recap", "Recap", _TEAMS),
-    Seed("ceremony", "Ceremony", _ALL, public=True),
-    Seed("award", "Award ceremony", _ALL, public=True),
-    Seed("other", "Other", _TEAMS),
-    Seed("blocked", "Avoid", (), scheduling="avoid", built_in=True),
-    Seed("soft", "Try to avoid", (), scheduling="try", built_in=True),
-    Seed("info", "Info", (), scheduling="info", built_in=True),
+    Seed("technical_challenge", gettext_noop("Technical challenge"), _TEAMS, public=True),
+    Seed("presentation", gettext_noop("Presentation"), _TEAMS, public=True),
+    Seed("recap", gettext_noop("Recap"), _TEAMS),
+    Seed("ceremony", gettext_noop("Ceremony"), _ALL, public=True),
+    Seed("award", gettext_noop("Award ceremony"), _ALL, public=True),
+    Seed("other", gettext_noop("Other"), _TEAMS),
+    Seed("blocked", gettext_noop("Avoid"), (), scheduling="avoid", built_in=True),
+    Seed("soft", gettext_noop("Try to avoid"), (), scheduling="try", built_in=True),
+    Seed("info", gettext_noop("Info"), (), scheduling="info", built_in=True),
 )
 SEED_BY_KEY = {s.key: s for s in SEED}
+
+
+def shown_label(event):
+    """The name of ``event``'s category, in the reader's language where it is still the app's own
+    (lazy, so one list serves several readers). A name an organizer wrote stays as typed."""
+    label, seed = event.get_kind_display(), SEED_BY_KEY.get(event.kind)
+    return gettext_lazy(label) if seed is not None and seed.label == label else label
 
 
 def seed_rows(tournament_id: int, model=EventCategory) -> list:

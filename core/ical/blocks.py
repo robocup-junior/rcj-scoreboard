@@ -4,21 +4,12 @@ the other events of a team's feed come from ``core.ical.team_events``."""
 
 from __future__ import annotations
 
-from django.utils.translation import gettext, gettext_noop
-
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
+from core.team_events.categories import shown_label
 from core.team_events.display import published_view
 from core.team_events.models import VENUE_KINDS
 from core.team_events.service import scope_league_ids
-
-#: The kinds without what the form adds in brackets.
-_KINDS = {
-    TeamEvent.Kind.BLOCKED: gettext_noop("Avoid"),
-    TeamEvent.Kind.LUNCH: gettext_noop("Lunch"),
-    TeamEvent.Kind.SOFT: gettext_noop("Try to avoid"),
-    TeamEvent.Kind.INFO: gettext_noop("Note"),
-}
 
 
 def team_visible(event: TeamEvent) -> bool:
@@ -63,15 +54,13 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
             ):
                 found.append(event)
         events = found
-    items = []
-    for event in events:
-        kind = _KINDS[event.kind]
-        item = ExportItem(
+    return [
+        ExportItem(
             key=_key(event),
             summary=event.name,
             starts_at=event.starts_at,
             ends_at=event.ends_at,
-            categories=(gettext(kind),),
+            categories=(str(shown_label(event)),),
         )
-        items.append(item)
-    return items
+        for event in events
+    ]

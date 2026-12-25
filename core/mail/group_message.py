@@ -6,6 +6,7 @@ message mixes two languages.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 
 from django.utils import translation
 
@@ -56,17 +57,26 @@ class GroupMessage:
         self._languages = languages_by_address(
             self.tournament, [email for _team, email in recipients]
         )
-        self._reviews = open_reviews(mailing.recipient_rule, self.tournament)
+        self._recipient_rule = mailing.recipient_rule
         self._teams = [team for team in recipients.values() if team is not None]
         self._deadlines: dict[str, dict] = {}
         self._absolute = absolute
+
+    @cached_property
+    def _reviews(self) -> dict:
+        return open_reviews(self._recipient_rule, self.tournament)
 
     def wanted_language(self, email: str) -> str:
         """The language the reader would get if the message had a text in it."""
         return self._languages.get(email.lower(), self.main)
 
     def text_for(self, email: str) -> Text:
-        return self.texts.get(self.wanted_language(email)) or self.texts[self.main]
+        return self.text_in(self.wanted_language(email))
+
+    def text_in(self, language: str) -> Text:
+        """What a reader of ``language`` gets."""
+        codes = content.readable(self.tournament, language)
+        return next(self.texts[code] for code in codes if code in self.texts)
 
     def rendered(self, email, team, tracking_token) -> dict:
         """The fields of the recipient's ``OutboundEmail``. Someone who is no team's contact has

@@ -13,10 +13,12 @@ import tempfile
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import django
 import polib
 from django.conf import settings
+from django.utils.translation import to_locale
 from django.utils.translation.template import templatize
 
 ENGLISH = "en"
@@ -25,6 +27,17 @@ AGENT_MARK = "agent-translated"
 # Privacy and consent texts: shown in English until a person approved the translation.
 CONSENT = "consent"
 DOMAINS = ("django", "djangojs")
+
+
+class Variant(NamedTuple):
+    parent: str  # the language it is another form of
+    differs: re.Pattern  # words of the parent that this form never uses
+
+
+# A second form of a language only holds the texts that read differently in it. The translator
+# comment SAME marks the others, which are taken from the parent when compiling.
+VARIANTS: dict[str, Variant] = {}
+SAME = "same-as-parent"
 
 _SKIP_DIRS = {
     "admin",
@@ -150,7 +163,7 @@ def languages():
 
 def folder(language, root=None) -> Path:
     base = Path(root or settings.LOCALE_PATHS[0])
-    return base / language.replace("-", "_") / "LC_MESSAGES"
+    return base / to_locale(language) / "LC_MESSAGES"
 
 
 def load(path: Path) -> polib.POFile:
@@ -158,9 +171,13 @@ def load(path: Path) -> polib.POFile:
 
 
 def _new_file(language) -> polib.POFile:
-    """An empty catalog with the plural rule Django ships for the language."""
-    shipped = Path(django.__file__).parent / "conf/locale" / language.replace("-", "_")
-    rule = load(shipped / "LC_MESSAGES/django.po").metadata["Plural-Forms"]
+    """An empty catalog with the plural rule Django ships for the language, or for the language
+    it is a form of ("de" for "de-formal")."""
+    shipped = Path(django.__file__).parent / "conf/locale"
+    file = folder(language, shipped) / "django.po"
+    if not file.exists():
+        file = folder(language.partition("-")[0], shipped) / "django.po"
+    rule = load(file).metadata["Plural-Forms"]
     catalog = polib.POFile(wrapwidth=98)
     catalog.metadata = {
         "Language": language,
@@ -172,8 +189,13 @@ def _new_file(language) -> polib.POFile:
     return catalog
 
 
-def _plural_count(catalog) -> int:
+def plural_count(catalog) -> int:
     return int(re.search(r"nplurals\s*=\s*(\d+)", catalog.metadata["Plural-Forms"])[1])
+
+
+def english_of(entry) -> list[str]:
+    """The English text: one, or the singular and the plural."""
+    return [entry.msgid, *filter(None, [entry.msgid_plural])]
 
 
 def is_translated(entry) -> bool:
@@ -182,8 +204,30 @@ def is_translated(entry) -> bool:
     return bool(entry.msgstr)
 
 
+def is_same(entry) -> bool:
+    """Whether a variant takes this text from its parent."""
+    return SAME in entry.tcomment.splitlines() and not entry.fuzzy and not is_translated(entry)
+
+
 def is_agent_made(entry) -> bool:
     return AGENT_MARK in entry.tcomment
+
+
+def forms_of(entry) -> list[str]:
+    """The translation: one text, or one for each plural form."""
+    return [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
+
+
+def review_state(entry) -> str:
+    """How far a translation is: ``same`` (as its parent's), ``missing``, ``changed`` (its English
+    did), ``agent`` (nobody reviewed it yet) or ``reviewed``."""
+    if is_same(entry):
+        return "same"
+    if not is_translated(entry):
+        return "missing"
+    if entry.fuzzy:
+        return "changed"
+    return "agent" if is_agent_made(entry) else "reviewed"
 
 
 def merge(catalog, messages):
@@ -191,7 +235,7 @@ def merge(catalog, messages):
     translation as a proposal: marked fuzzy with the earlier English, not shown until updated."""
     old = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
     gone = {key: e for key, e in old.items() if key not in messages and is_translated(e)}
-    plurals = _plural_count(catalog)
+    plurals = plural_count(catalog)
     merged = polib.POFile(wrapwidth=98)
     merged.metadata = catalog.metadata
     for key, source in messages.items():
@@ -254,7 +298,7 @@ def update():
             path = folder(language) / f"{domain}.po"
             catalog = merge(load(path) if path.exists() else _new_file(language), messages[domain])
             _write(path, str(catalog).encode())
-            still_open += sum(e.fuzzy or not is_translated(e) for e in catalog)
+            still_open += sum(e.fuzzy or not (is_translated(e) or is_same(e)) for e in catalog)
     return still_open
 
 
@@ -273,15 +317,24 @@ def lost_placeholders(entry) -> bool:
     return any(form not in allowed for form in forms) or forms[-1] != allowed[1]
 
 
-def problems(catalog, messages, name):
-    """Why ``catalog`` does not cover ``messages``, one line per text."""
-    known = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
+def problems(catalog, messages, name, parent=None):
+    """Why ``catalog`` does not cover ``messages``, one line per text. ``parent``: for a variant,
+    ``(its parent's catalog, the pattern of words it never uses)``."""
+    originals = _by_key(parent[0]) if parent else {}
+    known = _by_key(catalog)
     for key, source in messages.items():
         entry = known.get(key)
         where = source.occurrences[0][0]
         if entry is None or entry.msgid_plural != source.msgid_plural:
             yield f"{name}: not in the file: {source.msgid!r} ({where})"
-        elif key[0] == CONSENT and (entry.fuzzy or not is_translated(entry)):
+        elif parent and any(
+            parent[1].search(form)
+            for form in _forms(originals.get(key) if is_same(entry) else entry)
+        ):
+            yield f"{name}: needs its own wording: {source.msgid!r} ({where})"
+        elif (parent and is_same(entry)) or (
+            key[0] == CONSENT and (entry.fuzzy or not is_translated(entry))
+        ):
             continue
         elif entry.fuzzy:
             yield f"{name}: the English changed: {source.msgid!r} ({where})"
@@ -293,6 +346,14 @@ def problems(catalog, messages, name):
         yield f"{name}: no longer used: {key[1]!r}"
 
 
+def _by_key(catalog):
+    return {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
+
+
+def _forms(entry):
+    return [] if entry is None else [entry.msgstr, *entry.msgstr_plural.values()]
+
+
 def check(messages=None):
     messages = messages or source_messages()
     found = []
@@ -301,41 +362,54 @@ def check(messages=None):
             path = folder(language) / f"{domain}.po"
             name = f"{language}/{path.name}"
             if path.exists():
-                found.extend(problems(load(path), messages[domain], name))
+                parent = None
+                if form := VARIANTS.get(language):
+                    parent = load(folder(form.parent) / path.name), form.differs
+                found.extend(problems(load(path), messages[domain], name, parent))
             else:
                 found.append(f"{name}: the file is missing")
     return found
 
 
 def apply(reviewed):
-    """Take over translations a person reviewed: ``{language: [{domain, context, english, forms}]}``.
-    Returns how many were taken and one line for each that was refused."""
+    """Take over translations a person reviewed:
+    ``{language: [{domain, context, english, was, state, forms}]}``, ``was`` and ``state`` being
+    the translation they were shown and its ``review_state``. Returns how many were taken and one
+    line for each that was refused."""
     taken, refused = 0, []
     for language, texts in reviewed.items():
         if language not in languages():
             refused.append(f"{language}: not a language of the scoreboard")
             continue
-        for domain in DOMAINS:
-            path = folder(language) / f"{domain}.po"
-            catalog = load(path)
-            known = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
-            for text in texts:
-                if text["domain"] != domain:
-                    continue
-                entry = known.get((text["context"], text["english"][0]))
-                problem = _review(entry, text["english"], text["forms"])
-                if problem:
-                    refused.append(f"{language}: {problem}: {text['english'][0]!r}")
-                else:
-                    taken += 1
-            _write(path, str(catalog).encode())
+        files = {domain: load(folder(language) / f"{domain}.po") for domain in DOMAINS}
+        known = {
+            (domain, e.msgctxt, e.msgid): e
+            for domain, catalog in files.items()
+            for e in catalog
+            if not e.obsolete
+        }
+        changed = set()
+        for text in texts:
+            entry = known.get((text["domain"], text["context"], text["english"][0]))
+            problem = _review(entry, text)
+            if problem:
+                refused.append(f"{language}: {problem}: {text['english'][0]!r}")
+            else:
+                changed.add(text["domain"])
+                taken += 1
+        for domain in changed:
+            _write(folder(language) / f"{domain}.po", str(files[domain]).encode())
     return taken, refused
 
 
-def _review(entry, english, forms):
-    """Put reviewed ``forms`` into ``entry``, or say why not and leave it as it was."""
-    if entry is None or [entry.msgid, entry.msgid_plural][: len(english)] != english:
+def _review(entry, text):
+    """Put a reviewed text into its ``entry``, or say why not and leave it as it was."""
+    forms = text["forms"]
+    if entry is None or english_of(entry) != text["english"]:
         return "the English changed since"
+    read = text["was"], text["state"]
+    if (forms_of(entry), review_state(entry)) not in (read, (forms, "reviewed")):
+        return "the translation changed since"
     if len(forms) != max(1, len(entry.msgstr_plural)) or not all(form.strip() for form in forms):
         return "a form is missing"
     before = entry.msgstr, entry.msgstr_plural
@@ -349,7 +423,7 @@ def _review(entry, english, forms):
     entry.flags = [flag for flag in entry.flags if flag != "fuzzy"]
     entry.previous_msgid = entry.previous_msgid_plural = None
     lines = entry.tcomment.splitlines()
-    entry.tcomment = "\n".join(line for line in lines if line != AGENT_MARK)
+    entry.tcomment = "\n".join(line for line in lines if line not in (AGENT_MARK, SAME))
     return ""
 
 
@@ -362,18 +436,30 @@ def shown(entry) -> bool:
 
 def compile_all(root=None, *, only_stale=False):
     """Write the ``.mo`` files Django reads. They are built, never committed."""
+    parents = {to_locale(code): to_locale(form.parent) for code, form in VARIANTS.items()}
     for source in sorted(Path(root or settings.LOCALE_PATHS[0]).glob("*/LC_MESSAGES/*.po")):
         target = source.with_suffix(".mo")
-        if only_stale and target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
+        locale = source.parent.parent
+        parent = (
+            locale.with_name(parents.get(locale.name, locale.name)) / "LC_MESSAGES" / source.name
+        )
+        changed = max(source.stat().st_mtime, parent.stat().st_mtime)
+        if only_stale and target.exists() and target.stat().st_mtime >= changed:
             continue
         catalog = load(source)
         ready = polib.POFile()
         ready.metadata = catalog.metadata
+        if parent != source:
+            originals = _by_key(load(parent))
+            catalog = [originals.get((e.msgctxt, e.msgid), e) if is_same(e) else e for e in catalog]
         ready.extend(entry for entry in catalog if shown(entry))
         _write(target, ready.to_binary())
 
 
 @lru_cache
 def script_version(language) -> str:
-    content = (folder(language) / "djangojs.mo").read_bytes()
-    return hashlib.sha256(content).hexdigest()[:12]
+    """Changes with the texts; "" for a language that has no texts for scripts yet."""
+    compiled = folder(language) / "djangojs.mo"
+    if not compiled.exists():
+        return ""
+    return hashlib.sha256(compiled.read_bytes()).hexdigest()[:12]

@@ -9,6 +9,7 @@ from django.conf import settings
 from django.forms.utils import pretty_name
 
 from core.i18n import content
+from core.richtext import sanitize_host_html
 
 #: What a translation's box takes over from the box of the main text.
 _KEPT_ATTRS = {"rows", "data-rich-text"}
@@ -101,8 +102,6 @@ class TranslationsMixin:
                 field = self.stored_field(text.field)
                 if field is None or self.add_prefix(name) not in self.data:
                     continue
-                if name not in self.cleaned_data:
-                    continue  # refused; only a view that saves the rest anyway gets here
                 stored, new = content.entry(obj, language, field), self.cleaned_data[name]
                 source = content.main_text(obj, field)
                 fits = self.cleaned_data.get(f"fits_{language}_{text.slug}")
@@ -116,9 +115,26 @@ class TranslationsMixin:
         return field
 
     def save(self, *args, **kwargs):
-        if self._languages and isinstance(self, forms.ModelForm):
+        if self._languages:
             self.instance.translations = self.merged_translations()
         return super().save(*args, **kwargs)
+
+    def clean_translated_html(self, cleaned: dict, field: str) -> None:
+        """Clean the translations of ``field`` as the main text is cleaned."""
+        for language in self._languages:
+            name = f"tr_{language}_{field}"
+            if name in cleaned:
+                cleaned[name] = sanitize_host_html(cleaned[name])
+
+    def translation_errors(self) -> list[str]:
+        """What is wrong with the translations, for a view that shows errors as messages."""
+        names = dict(settings.LANGUAGES)
+        return [
+            f"{names[language]}, {text.label}: {error}"
+            for language in self._languages
+            for text in self._texts
+            for error in self.errors.get(f"tr_{language}_{text.slug}", ())
+        ]
 
     @property
     def main_language_name(self) -> str:
