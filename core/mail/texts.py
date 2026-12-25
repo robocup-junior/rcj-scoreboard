@@ -80,6 +80,19 @@ VOLUNTEER_DEFAULTS = {
             "We cannot take you on this time.</p>"
         ),
     ),
+    MailTemplate.Purpose.WAITLISTED: (
+        "Waiting list",  # not translated
+        gettext_noop("You are on the waiting list - ${tournament_name}"),
+        gettext_noop(
+            "<p>Hi ${first_name},</p>"
+            "<p>Thank you for applying to volunteer at <strong>${tournament_name}</strong>. "
+            "More people applied than there are places, so your application is on the waiting "
+            "list.</p>"
+            "<p>You do not have to do anything. We keep your application and write to you if a "
+            "place opens. Please do not book travel yet.</p>"
+            "<p>Your volunteer page, where you see and change what you sent: ${my_page_url}</p>"
+        ),
+    ),
     MailTemplate.Purpose.PENDING_APPROVALS: (
         "Pending approvals",  # not translated
         gettext_noop("Applications waiting for your decision - ${tournament_name}"),
@@ -135,6 +148,19 @@ VOLUNTEER_DEFAULTS = {
             "<p>Hi ${first_name},</p>"
             "<p>Your bed at <strong>${tournament_name}</strong> is confirmed for ${nights}.</p>"
             "<p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>"
+        ),
+    ),
+    MailTemplate.Purpose.BED_WAITLISTED: (
+        "Waiting list for a bed",  # not translated
+        gettext_noop("Your bed request is on the waiting list - ${tournament_name}"),
+        gettext_noop(
+            "<p>Hi ${first_name},</p>"
+            "<p>You are still a volunteer at <strong>${tournament_name}</strong>. All beds in the "
+            "volunteer accommodation are taken at the moment, so your bed request is on the "
+            "waiting list.</p>"
+            "<p>Please book a room with free cancellation, or keep the one you have. If a bed "
+            "becomes free, we write to you, and you can cancel the room.</p>"
+            "<p>See or change your bed request: ${my_page_url}</p>"
         ),
     ),
 }

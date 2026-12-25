@@ -147,6 +147,7 @@ READ_ONLY = frozenset(
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:applications_held",
+        "tournament:applications_waitlist",
         "tournament:applications_drafts",
         "tournament:applications_mail",
         "tournament:applications_mail_detail",

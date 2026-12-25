@@ -18,7 +18,7 @@ first role names (in the order of the role list), else the default block. Once a
 a request its block is frozen on it, so a later role change does not move the bed; the LOC
 gets a to-do when the roles then name other blocks (:func:`beds_astray`). A night's bed is
 *taken* once a side confirmed it, on the confirmed nights; a request nobody confirmed yet, sent
-back or declined holds no bed. The Overview shows the nights asked for beside the taken beds.
+back, declined or on the waiting list holds no bed. The Overview shows the nights asked for beside the taken beds.
 
 The bed confirmers are those who manage all volunteers and, while the tournament offers beds,
 the members of its approver groups. Each confirms for a side (:func:`confirm_side`). In the
@@ -36,7 +36,11 @@ can only confirm it early, and it is final by itself after the tournament's hold
 (``core.people.accommodation_change``). Until then the volunteer sees the bed as it was. A final
 change of the nights sends "Accommodation confirmed" again.
 
-A volunteer who changes their nights after a decision asks again (a new arrival or departure
+A confirmer of either side can put a request on the waiting list for a bed (``core.people.accommodation_waiting_list``),
+which mails the volunteer and does not touch the application. It counts in no night, neither as
+taken nor as pending; nobody gets a bed automatically. New nights keep the place on the list.
+
+A volunteer who changes their nights after another decision asks again (a new arrival or departure
 time does not, as many learn it only later); one whose request was
 sent back asks again with their next save. Proof of travel never changes the state.
 
@@ -382,7 +386,7 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
 
 
 #: The states of a bed the LOC has yet to confirm or decline: its block can still move.
-LOC_OPEN = (State.ASKED, State.REWORK, State.CONFIRMED_INTERNATIONAL)
+LOC_OPEN = (State.ASKED, State.REWORK, State.WAITLISTED, State.CONFIRMED_INTERNATIONAL)
 #: The states of a bed the LOC confirmed: its block stays where the LOC left it.
 LOC_CONFIRMED = (State.CONFIRMED_LOCAL, State.CONFIRMED)
 
@@ -731,7 +735,8 @@ def save_request(
     request = request_of(person) or AccommodationRequest(person=person)
     nights = sorted(nights)
     reopened = request.pk is not None and (
-        request.state == State.REWORK or (nights != request.nights and request.state != State.ASKED)
+        request.state == State.REWORK
+        or (nights != request.nights and request.state not in (State.ASKED, State.WAITLISTED))
     )
     if reopened:
         _clear(request)
@@ -803,15 +808,23 @@ def _drop_change(request):
 def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""
+    return _bed_mail(
+        request,
+        MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
+        dedupe_key=dedupe_key,
+        nights=partial(nights_count, request.confirmed_nights),
+    )
+
+
+def _bed_mail(request, purpose, **kwargs) -> OutboundEmail:
     person = request.person
     return volunteer_mail(
         person.tournament,
-        MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
+        purpose,
         reader=person,
         applicant=person,
         page="tournament:volunteer_accommodation",
-        dedupe_key=dedupe_key,
-        nights=partial(nights_count, request.confirmed_nights),
+        **kwargs,
     )
 
 

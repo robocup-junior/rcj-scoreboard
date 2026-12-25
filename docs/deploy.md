@@ -659,6 +659,14 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the waiting lists release (#845, #846; migration core 0026_waiting_lists)
+
+- **Going back:** the old code does not know the status and the bed request state `waitlist`: those
+  people would be on no tab, and its accommodation page fails on such a request. The migration that
+  reverts this one starts with a `RunPython` step that moves everyone on the waiting list back to
+  Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
+  and `decided_at`, and writes the audit entries.
+
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
 - **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and

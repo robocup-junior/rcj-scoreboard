@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils.translation import gettext, ngettext, pgettext
 
 from core.models import tournament_tz
-from core.people.applications import WAITING
+from core.people.applications import UNDECIDED
 from core.people.checklist import TODO, checklist
 from core.people.models import Person
 from core.people.names import shown_role_label
@@ -26,7 +26,7 @@ def current_applications(user) -> list[Person]:
         return []
     people = (
         user.person_records.filter(
-            status__in=(*WAITING, Person.Status.APPROVED),
+            status__in=(*UNDECIDED, Person.Status.APPROVED),
             applied_at__isnull=False,
             tournament__is_archived=False,
         )
@@ -56,6 +56,8 @@ def todo_badge(person) -> dict:
 
 def application_state(person) -> str:
     """The state of ``person``'s application in words, with their roles once accepted."""
+    if person.status == Person.Status.WAITLISTED:
+        return pgettext("volunteer application", "On the waiting list")
     if person.status != Person.Status.APPROVED:
         return pgettext("volunteer application", "Waiting for a decision")
     roles = ", ".join(

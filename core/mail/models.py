@@ -400,12 +400,14 @@ class MailTemplate(models.Model):
         ACCEPTED = "accepted", "Accepted"
         ROLE_ASSIGNED = "role_assigned", "Role assigned"
         REJECTED = "rejected", "Declined"
+        WAITLISTED = "waitlisted", "Waiting list"
         PENDING_APPROVALS = "pending_approvals", "Pending approvals"
         NEW_COMMENT = "new_comment", "New comment"
         DRAFT_REMINDER = "draft_reminder", "Draft reminder"
         NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
         CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
         ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
+        BED_WAITLISTED = "bed_waitlisted", "Waiting list for a bed"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

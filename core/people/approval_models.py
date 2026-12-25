@@ -31,6 +31,8 @@ class ApplicationDecision(models.Model):
         PEER_APPROVE = "peer_approve", "Approved by a volunteer"
         VETO = "veto", "Vetoed"
         LIFT_VETO = "lift_veto", "Veto lifted"
+        WAITLIST = "waitlist", "Put on the waiting list"
+        UNLIST = "unlist", "Put back to Waiting"
         HOLD_EXPIRED = "hold_expired", "Hold expired"
 
     class NoticeState(models.TextChoices):

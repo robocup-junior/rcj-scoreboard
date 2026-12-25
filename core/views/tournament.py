@@ -38,10 +38,11 @@ from core.models import (
 )
 from core.people import todo as volunteer_todo
 from core.people.applications import (
-    WAITING,
+    UNDECIDED,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
 from core.people.models import Person
@@ -166,7 +167,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status__in=WAITING)
+            user.person_records.filter(status__in=UNDECIDED)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -287,8 +288,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # Committees and other volunteers who may decide requests see them here, with the
             # steps open to them and the comments: an approval group member has no other page.
             requests = decidable_requests(self.request.user, self.tournament, self.staff)
-            mark_rows(self, requests, "waiting")
-            ctx["decidable_requests"] = requests
+            listed = listed_requests(self.request.user, self.tournament, self.staff)
+            mark_rows(self, requests + listed, "waiting")
+            ctx["decidable_requests"], ctx["listed_requests"] = requests, listed
             ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
@@ -370,8 +372,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status__in=WAITING
-        ).exists()
+            tournament=tournament, status__in=UNDECIDED
+        ).first()
         return tasks
 
     def _todo_panel(self):

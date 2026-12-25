@@ -9,6 +9,7 @@
     {% if bed.decision_note %}<p class="small mb-2">{% blocktranslate with note=bed.decision_note %}Note from the organizers: {{ note }}{% endblocktranslate %}</p>{% endif %}
     {% if confirmed %}<p class="small mb-2">{% blocktranslate %}Confirmed: {{ confirmed }}. You asked for {{ asked }}.{% endblocktranslate %}</p>{% endif %}
     {% if bed.state == "rework" %}<p class="small mb-2">{% translate "The organizers sent your request back. Change it and save to ask again." %}</p>{% endif %}
+    {% if bed.state == "waitlist" %}<p class="small mb-2" id="accommodation-waiting-list">{% translate "All beds are taken at the moment, so your bed request is on a waiting list. Your place as a volunteer does not depend on it. If you have booked a room yourself, please keep it until we write to you. You can still change your request: it keeps its place on the list." %}</p>{% endif %}
     {% if bed.state != "confirmed" %}{% include "people/_bed_note.html" %}{% endif %}
     {% with field=form.need_bed %}
     <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>

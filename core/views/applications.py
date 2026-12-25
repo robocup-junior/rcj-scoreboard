@@ -31,10 +31,12 @@ from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
 from core.i18n.content import other_languages
 from core.mail.volunteer_texts import (
+    Purpose,
     acceptance_mails,
     address,
     rejection_text,
     send_now,
+    volunteer_mail,
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League
@@ -116,11 +118,14 @@ DECISIONS = {
     "confirm": A.APPROVE,
     "decline": A.VETO,
     "lift": A.LIFT_VETO,
+    "waitlist": A.WAITLIST,
+    "unlist": A.UNLIST,
 }
 
 TAB_STATUS = {
     "waiting": (Person.Status.APPLIED,),
     "held": (Person.Status.HELD,),
+    "waitlist": (Person.Status.WAITLISTED,),
     "approved": (Person.Status.APPROVED,),
     "declined": (Person.Status.DECLINED,),
 }
@@ -208,8 +213,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
     def _rows(self) -> list[Person]:
         people = self._people(self.tab)
         # Organizers, committees and volunteers of the application's sport (Ruling AW).
+        # The waiting list starts with whoever has been on it the longest.
+        since = "decided_at" if self.tab == "waitlist" else "applied_at"
         rows = decidable_applications(
-            self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
+            self.request.user, self.tournament, self.staff, people.order_by(since, "id")
         )
         if self.tab == "approved":
             rows.sort(key=lambda person: not person.updated)  # updated applications first
@@ -359,6 +366,7 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
     counts = {
         "waiting": count(where=Q(status=Person.Status.APPLIED)),
         "held": held_count(view),
+        "waitlist": count(where=Q(status=Person.Status.WAITLISTED)),
         "approved": count(where=Q(status=Person.Status.APPROVED) & ACCEPTED_LISTED),
         "declined": count(where=Q(status=Person.Status.DECLINED)),
     }
@@ -472,9 +480,10 @@ class _ApplicationApproverMixin(_ApplicationDeciderMixin):
         )
 
 
-class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
-    """POST ``decision=approve|hold|confirm|decline|lift`` and ``seen`` on one application the
-    caller may decide.
+class ApplicationDecideView(_ApplicationDeciderMixin, View):
+    """POST ``decision=approve|hold|confirm|decline|lift|waitlist|unlist`` and ``seen`` on one
+    application the caller may decide. It also works in a tournament whose volunteers now apply
+    in the slot manager: the veto of the last application here can still be lifted.
 
     ``decision`` names the step the button showed (``core.people.approval.step_name``), and
     ``seen`` the application the form showed (``core.people.approval.seen_state``). Under the
@@ -488,7 +497,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     Where the application goes is ``core.people.approval``: in regular mode ``approve`` accepts
     a waiting applicant; in international mode ``hold`` holds it for the other side, and the
     other side's ``confirm`` accepts it. ``decline`` vetoes a waiting or held applicant and
-    ``lift`` lifts a veto. A peer only approves (``approve``) a waiting applicant.
+    ``lift`` lifts a veto. ``waitlist`` puts a waiting or held applicant on the waiting list and
+    mails them; ``unlist`` puts them back to Waiting and mails nothing. A peer only approves (``approve``) a waiting applicant.
 
     The step that accepts gives the roles in the same step: ``roles`` (role ids; ``roles_shown``
     says the picker was posted, else the picker's pre-filled roles apply), all of which the
@@ -566,6 +576,19 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
             messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
+        elif decided.action == A.WAITLIST:
+            if send_now(
+                volunteer_mail(tournament, Purpose.WAITLISTED, reader=person, applicant=person)
+            ):
+                messages.success(request, f"Put {person.full_name} on the waiting list.")
+            else:
+                messages.warning(
+                    request,
+                    f"Put {person.full_name} on the waiting list, but the e-mail could not be "
+                    "sent.",
+                )
+        elif decided.action == A.UNLIST:
+            messages.success(request, f"Put {person.full_name} back to Waiting.")
         elif not outcome.accepted:
             messages.info(
                 request,

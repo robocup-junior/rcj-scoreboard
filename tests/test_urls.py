@@ -355,6 +355,7 @@ EXPECTED_GATES = {
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:applications_held",
+        "tournament:applications_waitlist",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",

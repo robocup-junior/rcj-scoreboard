@@ -124,6 +124,11 @@ def _accepted(tournament, user, person) -> State:
         return State(DONE, _("Accepted on %(day)s.") % {"day": day})
     if person.status == Person.Status.DECLINED:
         return State(CLOSED, _("Your application was not accepted."))
+    if person.status == Person.Status.WAITLISTED:
+        since = _("You have been on the waiting list since %(day)s.") % {
+            "day": _day(tournament, person.decided_at)
+        }
+        return State(WAITING, f"{since} {_('We write to you if a place opens.')}")
     return State(WAITING, _("The organizers have not decided yet."))
 
 
@@ -157,6 +162,15 @@ def _accommodation(tournament, user, person) -> State:
         return State(CLOSED, request.decision_note or _("Your request for a bed was declined."))
     if request.state == BedState.CONFIRMED:
         return State(DONE, _("Your bed is confirmed."))
+    if request.state == BedState.WAITLISTED:
+        since = _("On the waiting list for a bed since %(day)s.") % {
+            "day": _day(tournament, request.decided_at)
+        }
+        return State(
+            WAITING,
+            f"{since} {_('We write to you if one becomes free.')}",
+            (page, _("Change your request")),
+        )
     if request.state == BedState.REWORK:
         sent_back = request.decision_note or _("The organizers sent your request back.")
         return State(TODO, sent_back, (page, _("Change your request")))

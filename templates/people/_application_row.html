@@ -49,11 +49,12 @@
     <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
     <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">{% if person.hold.soon %}runs out soon{% else %}in {{ person.hold.until|timeuntil }}{% endif %}</small></div></td>
   {% endif %}
+  {% if tab == "waitlist" %}<td data-label="On the list since">{{ person.decided_at|date:"j M Y" }}{% if person.decided_by %}<div><small class="text-muted">{{ person.decided_by.email }}</small></div>{% endif %}</td>{% endif %}
   <td class="text-end stack-actions" data-label="">
     {% if not person.can_approve and not person.can_veto %}
       {% if person.hold %}
         <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
-      {% elif person.decided_at %}
+      {% elif person.decided_at and person.status != "waitlist" %}
         <small class="text-muted">{% if person.status == "approved" %}Accepted{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
       {% endif %}
     {% endif %}

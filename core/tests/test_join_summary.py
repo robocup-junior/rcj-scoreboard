@@ -71,8 +71,8 @@ def test_the_join_summary(tournament):
     )
     bare = JoinLink.create_for(tournament, label="Bare", auto_approve=True)  # no roles
     lines = join_summary(tournament, [link, referees, bare])["lines"]
-    assert any("Referees lands on the wait list with" in line for line in lines)
-    assert any("Bare lands on the wait list. It has no roles" in line for line in lines)
+    assert any("Referees waits for a decision, with" in line for line in lines)
+    assert any("Bare waits for a decision. It has no roles" in line for line in lines)
     # No active link, and a deactivated one.
     gone = _at_once(tournament, label="Gone")
     gone.deactivate()

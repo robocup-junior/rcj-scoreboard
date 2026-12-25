@@ -12,6 +12,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, posted_token_matches, token_for
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
@@ -46,6 +47,7 @@ from core.people.accommodation import (
 )
 from core.people.accommodation_change import confirm_change, final_at
 from core.people.accommodation_models import ProofFile
+from core.people.accommodation_waiting_list import LISTABLE, waitlist
 from core.people.approval_models import Side
 from core.roles import Cap
 from core.web.nav import safe_next_url
@@ -62,6 +64,7 @@ STATE_PILLS = {
     State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),  # not translated
     State.CONFIRMED: ("ok", pgettext_lazy("bed request", "confirmed")),
     State.REWORK: ("warn", pgettext_lazy("bed request", "sent back")),
+    State.WAITLISTED: ("warn", pgettext_lazy("bed request", "on the waiting list")),
     State.DECLINED: ("danger", pgettext_lazy("bed request", "declined")),
 }
 PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
@@ -138,9 +141,11 @@ class BedConfirmersGate(RoleRequiredMixin):
 
 
 class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
-    """``people/accommodation/``: the beds per night, the alerts and the requests; decline,
-    undo and the international side's "Confirm now" of a change post here, a confirmation on
-    the request's own page."""
+    """``people/accommodation/``: the beds per night, the alerts, the requests and the
+    waiting list for a bed (longest wait first); decline, undo, the waiting list and the
+    international side's "Confirm now" of a change post here, a confirmation on the request's
+    own page. A post about a request that changed since the page was loaded does nothing and
+    gets the page as it is now, saying who changed it."""
 
     template_name = "people/accommodation.html"
 
@@ -161,6 +166,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             rows.append(
                 {
                     "request": request,
+                    "token": token_for(request),
                     "roles": roles_label(request.person),
                     "block": ledger.names.get(ledger.block_of[request.pk], ""),
                     "nights": night_words(nights),
@@ -180,22 +186,26 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                     "can_confirm": not locked
                     and (
                         ledger.waits_for(request, side)
-                        or request.state in (State.REWORK, State.DECLINED)
+                        or request.state in (State.REWORK, State.DECLINED, State.WAITLISTED)
                     ),
                     "can_change": side == Side.LOCAL and request.state == State.CONFIRMED,
                     "can_confirm_change": changing and side == Side.INTERNATIONAL,
                     "can_decline": not locked and request.state != State.DECLINED,
+                    "can_waitlist": request.state in LISTABLE,
                     "can_undo": not locked
                     and request.state != State.ASKED
                     and not (side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL),
                 }
             )
+        listed = [row for row in rows if row["request"].state == State.WAITLISTED]
+        listed.sort(key=lambda row: row["at"])
         kwargs.update(
             tabs=_tabs(self, "overview"),
             ledger=ledger,
             night_rows=ledger.rows(),
             alerts=ledger.alerts(),
-            rows=rows,
+            rows=[row for row in rows if row["request"].state != State.WAITLISTED],
+            listed=listed,
             waiting=to_confirm(ledger, side),
             side=side,
             max_files=MAX_FILES,
@@ -214,11 +224,22 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         if bed is None:
             messages.error(request, "Pick a request.")
             return back
+        if not posted_token_matches(token_for(bed), request.POST):
+            return self.render_to_response(self.get_context_data(stale=Stale(bed)), status=409)
         name, action, side = bed.person.full_name, request.POST.get("action"), self.side
         try:
             if action == "decline":
                 decline(bed, side=side, by=request.user)
                 messages.success(request, f"Declined {name}'s bed.")
+            elif action == "waitlist":
+                if waitlist(bed, side=side, by=request.user):
+                    messages.success(request, f"Put {name}'s request on the waiting list.")
+                else:
+                    messages.warning(
+                        request,
+                        f"Put {name}'s request on the waiting list, but the e-mail could not be "
+                        "sent.",
+                    )
             elif action == "undo":
                 undo(bed, side=side)
                 messages.success(request, f"{name}'s request is open again.")

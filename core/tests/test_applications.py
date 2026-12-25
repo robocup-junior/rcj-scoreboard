@@ -85,6 +85,7 @@ def _tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
     assert [(tab["label"], tab["url"], tab["active"]) for tab in tabs] == [
         ("Drafts", _url("applications_drafts", tournament), False),
         ("Waiting (1)", _url("applications", tournament), True),
+        ("Waiting list", _url("applications_waitlist", tournament), False),
         ("Accepted (1)", _url("applications_approved", tournament), False),
         ("Declined (1)", _url("applications_declined", tournament), False),
         ("Settings", _url("applications_settings", tournament), False),
