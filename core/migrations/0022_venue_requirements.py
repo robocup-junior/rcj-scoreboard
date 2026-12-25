@@ -68,7 +68,7 @@ class Migration(migrations.Migration):
                 ('is_active', models.BooleanField(default=True, help_text='Untick to keep it on old lines and offer it for no new one.')),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='req_items', to='core.tournament')),
-                ('type', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='items', to='core.reqitemtype')),
+                ('type', models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='items', to='core.reqitemtype')),
             ],
             options={
                 'ordering': ['name'],
@@ -112,7 +112,7 @@ class Migration(migrations.Migration):
                 ('position', models.PositiveIntegerField(default=0)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
-                ('item', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='lines', to='core.reqitem')),
+                ('item', models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='lines', to='core.reqitem')),
                 ('parent', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='parts', to='core.reqline')),
                 ('node', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='lines', to='core.reqnode')),
             ],

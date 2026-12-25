@@ -162,7 +162,8 @@ class ReqItem(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="req_items"
     )
-    type = models.ForeignKey(ReqItemType, on_delete=models.PROTECT, related_name="items")
+    # RESTRICT, not PROTECT: deleting the tournament takes the type and its items together.
+    type = models.ForeignKey(ReqItemType, on_delete=models.RESTRICT, related_name="items")
     name = models.CharField(max_length=120)
     league_specific = models.BooleanField(
         default=False,
@@ -235,7 +236,7 @@ class ReqLine(models.Model):
     )
     reach = models.CharField(max_length=10, choices=Reach.choices, default=Reach.HERE)
     place = models.CharField(max_length=12, choices=Place.choices, default=Place.GENERAL)
-    item = models.ForeignKey(ReqItem, on_delete=models.PROTECT, related_name="lines")
+    item = models.ForeignKey(ReqItem, on_delete=models.RESTRICT, related_name="lines")
     specification = models.CharField(max_length=300, blank=True)
     quantity = models.DecimalField(default=Decimal(1), **_QUANTITY)
     basis = models.CharField(max_length=10, choices=Basis.choices, default=Basis.FIXED)
