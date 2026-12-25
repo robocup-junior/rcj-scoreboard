@@ -9,6 +9,7 @@ Lives beside ``core.models`` like ``core.people.consent``.
 """
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import models
 
 from core.people.models import Person
@@ -50,6 +51,12 @@ class VolunteerProfile(models.Model):
         return f"Profile of user {self.user_id}"
 
 
+def lock_account(user):
+    """The account's row, locked, so that two writers of its profile take turns. ``no_key``: two
+    applications that both already point at the account must not wait for each other."""
+    return get_user_model().objects.select_for_update(no_key=True).get(pk=user.pk)
+
+
 def profile_of(user) -> VolunteerProfile | None:
     return VolunteerProfile.objects.filter(user=user).first()
 
@@ -61,7 +68,8 @@ def profile_answers(user) -> dict:
 
 
 def save_profile(user, answers) -> None:
-    """Store ``answers`` (names and :data:`ANSWERS`); one that is left out stays as it is."""
+    """Store ``answers`` (names and :data:`ANSWERS`); one that is left out stays as it is.
+    The caller holds :func:`lock_account`."""
     profile = profile_of(user) or VolunteerProfile(user=user)
     for name in ANSWERS:
         if name in answers:
@@ -76,5 +84,6 @@ def save_profile(user, answers) -> None:
 def keep_answers(user, answers) -> None:
     """After a new application: its answers become the profile's, if there is a profile or the
     volunteer asked to keep their data."""
+    lock_account(user)
     if answers.get("retain_data") or VolunteerProfile.objects.filter(user=user).exists():
         save_profile(user, answers)

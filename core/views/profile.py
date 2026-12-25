@@ -11,7 +11,7 @@ from django.views.generic.edit import FormView
 from core.forms.consent import ConsentForm
 from core.forms.profile import ProfileForm
 from core.people.consent import consent_record
-from core.people.profile import VolunteerProfile, profile_answers, profile_of, save_profile
+from core.people.profile import VolunteerProfile, lock_account, save_profile
 from core.people.retract import retraction_refusal
 
 
@@ -55,26 +55,35 @@ class ProfileView(LoginRequiredMixin, FormView):
     form_class = ProfileForm
 
     def get_initial(self):
-        user = self.request.user
-        names = {"first_name": user.first_name, "last_name": user.last_name}
-        return {**names, **profile_answers(user)}
+        return ProfileForm.initial_for(self.request.user)
 
     def get_context_data(self, posted=None, **kwargs):
-        return super().get_context_data(
-            sections=data_sections(self.request, posted),
-            has_profile=profile_of(self.request.user) is not None,
-            **kwargs,
-        )
+        context = super().get_context_data(sections=data_sections(self.request, posted), **kwargs)
+        # Without a profile the form starts with the names alone.
+        return {**context, "has_profile": "region" in context["form"].initial}
 
     def post(self, request, *args, **kwargs):
-        if "delete" in request.POST:
-            VolunteerProfile.objects.filter(user=request.user).delete()
-            messages.success(request, _("Your profile answers are deleted."))
-            return redirect("core:profile")
-        return super().post(request, *args, **kwargs)
+        if "delete" not in request.POST:
+            return super().post(request, *args, **kwargs)
+        return self._write(
+            self.get_form(),
+            lambda user: VolunteerProfile.objects.filter(user=user).delete(),
+            _("Your profile answers are deleted."),
+        )
 
     def form_valid(self, form):
+        return self._write(
+            form,
+            lambda user: save_profile(user, form.cleaned_data),
+            _("Your profile is saved."),
+        )
+
+    def _write(self, form, write, done):
+        """``write`` the locked account, unless its profile changed since the page was opened."""
         with transaction.atomic():
-            save_profile(self.request.user, form.cleaned_data)
-        messages.success(self.request, _("Your profile is saved."))
+            user = lock_account(self.request.user)
+            if not form.check_profile(user):
+                return self.render_to_response(self.get_context_data(form=form), status=409)
+            write(user)
+        messages.success(self.request, done)
         return redirect("core:profile")

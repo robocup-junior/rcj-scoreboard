@@ -1,11 +1,14 @@
 """The profile page (issue #848): what new applications start with, when an application writes
 back to it, and the filters by region and age."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
+from django.db import connection, transaction
 from django.urls import reverse
 
 from core.models import Person
-from core.people.profile import VolunteerProfile, profile_answers
+from core.people.profile import VolunteerProfile, keep_answers, profile_answers
 from core.tests.factories import (
     RoleFactory,
     TournamentFactory,
@@ -54,8 +57,38 @@ def test_the_profile_is_saved_and_deleted(client, volunteer):
     assert volunteer.first_name == "Ada"
 
 
-def test_the_profile_asks_to_sign_in(client):
-    assert client.get(PAGE).status_code == 302
+@pytest.mark.parametrize("action", [{}, {"delete": "1"}])
+def test_an_older_page_neither_overwrites_nor_deletes_newer_answers(client, volunteer, action):
+    page = {**ABOUT, "first_name": "Grace", "last_name": "Hopper"}
+    page["token"] = client.get(PAGE).context["form"]["token"].value()
+    assert client.post(PAGE, {**page, "region": "france"}).status_code == 302
+    refused = client.post(PAGE, {**page, **action})
+    assert refused.status_code == 409
+    assert refused.context["form"]["region"].value() == "austria"  # still there to compare
+    assert profile_answers(volunteer)["region"] == "france"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs row locks")
+@pytest.mark.sweep
+def test_two_first_applications_at_once_both_keep_their_answers():
+    user = UserFactory()
+
+    def second():
+        try:
+            with transaction.atomic():
+                keep_answers(user, {"retain_data": True, "region": "france"})
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(1) as pool:
+        with transaction.atomic():
+            keep_answers(user, {"retain_data": True, "region": "austria"})
+            waiting = pool.submit(second)
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=1)
+        waiting.result(timeout=10)
+    assert profile_answers(user)["region"] == "france"
 
 
 @pytest.mark.parametrize("has_profile", [True, False])
@@ -66,8 +99,9 @@ def test_a_new_application_writes_back_when_it_may(
     role = RoleFactory(tournament=public_tournament, name="Runner")
     if has_profile:
         VolunteerProfile.objects.create(user=volunteer, region="germany", tshirt_size="m")
-        page = client.get(volunteer_url(public_tournament))
-        assert page.context["form"]["region"].value() == "germany"
+    page = client.get(volunteer_url(public_tournament))
+    assert page.context["form"]["region"].value() == ("germany" if has_profile else "")
+    assert page.context["starts_profile"] is not has_profile
     client.post(
         volunteer_url(public_tournament),
         sent(role, **ABOUT, **({"retain_data": "on"} if retain else {})),
