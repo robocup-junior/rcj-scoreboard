@@ -30,7 +30,7 @@ def _portal(team, name="home", **kwargs):
 def test_the_portal_opens_in_the_browsers_language(client, team):
     client.force_login(team_contact(team))
     text = _page(client, _portal(team), **GERMAN_BROWSER)
-    assert '<html lang="de">' in text
+    assert '<html lang="de">' in text and "language-offer" not in text
     assert '<html lang="en">' in _page(client, _portal(team), HTTP_ACCEPT_LANGUAGE="fr")
     assert '<html lang="en">' in _page(client, _portal(team))
 
