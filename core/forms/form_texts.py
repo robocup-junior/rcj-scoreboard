@@ -13,7 +13,9 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
+from core.forms.referee_card import CARD_FIELDS
 from core.forms.translations import TranslationsMixin
+from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
 from core.people.form_text_models import FORM_TEXT_MAX, FormText
 
@@ -57,26 +59,10 @@ CARDS = (
         ),
     ),
     ("roles", _("Roles you would like"), ("wish_roles",)),
-    (
-        "referee_card",
-        _("Refereeing"),
-        (
-            "leagues",
-            "wanted_leagues",
-            "organizations",
-            "home_region",
-            "other_regions",
-            "conflict_teams",
-            "conflict_note",
-        ),
-    ),
+    ("referee_card", _("Refereeing"), CARD_FIELDS),
     ("review_counts", _("Documents you can review"), ()),
     ("accommodation", _("Accommodation"), ("wants_bed", "bed_note")),
-    (
-        "travel_times",
-        _("Arrival and departure"),
-        ("arrival_at", "arrival_unknown", "departure_at", "departure_unknown"),
-    ),
+    ("travel_times", _("Arrival and departure"), TRAVEL_TIMES),
     (
         "registration",
         _("Registration and visa"),

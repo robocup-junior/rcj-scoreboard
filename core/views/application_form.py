@@ -94,12 +94,7 @@ class ApplicationFormSettingsView(_SettingsWrite):
             form.save()
             messages.success(request, "Saved the settings of the volunteer form.")
         elif form.stale:
-            return render(
-                request,
-                "crud/conflict.html",
-                {"form": form, "latest_url": self.url(self.done)},
-                status=409,
-            )
+            return self._conflict(request, form)
         else:
             errors = [
                 f"{form.fields[name].label}: {error}"
