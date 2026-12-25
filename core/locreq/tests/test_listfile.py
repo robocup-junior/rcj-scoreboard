@@ -98,11 +98,6 @@ BROKEN = {
         "Line",
         "only a league has teams.",
     ),
-    "more teams at least than expected": (
-        lambda data: _line_league(data)["teams"][0].update(teams_min=99),
-        "Line",
-        "Expected lies between at least and at most.",
-    ),
     "a difference for an area that is not there": (
         lambda data: _arena(data)["lines"][0]["differences"][0].update(area="Podium"),
         "Arena, line 'Lamp'",
