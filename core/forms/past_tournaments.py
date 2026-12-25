@@ -150,6 +150,8 @@ class PastTournamentsField(forms.Field):
 
     def has_changed(self, initial, data):
         try:
+            if isinstance(initial, dict):  # a saved draft keeps the answer as it was posted
+                initial = self.clean(initial)
             return self.clean(data) != newest_first(initial or [])
         except ValidationError:
             return True
