@@ -1,10 +1,10 @@
 from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect
 from django.utils import translation
-from django.utils.cache import patch_cache_control
+from django.utils.cache import add_never_cache_headers, patch_cache_control
 from django.views.decorators.http import require_POST
 from django.views.i18n import JavaScriptCatalog
 
-from core.i18n import choice
+from core.i18n import catalogs, choice
 from core.web.nav import safe_next_url
 
 
@@ -23,7 +23,8 @@ def set_language(request):
 
 class ScriptCatalog(JavaScriptCatalog):
     """The texts scripts show, in one language. The address carries the catalog's version, so a
-    browser keeps it until it changes."""
+    browser keeps it until it changes. During a deploy the old release may be asked for the new
+    version: its texts are not kept under that address."""
 
     packages = ("core",)
 
@@ -32,5 +33,8 @@ class ScriptCatalog(JavaScriptCatalog):
             raise Http404
         with translation.override(language):
             response = super().get(request, domain="djangojs")
-        patch_cache_control(response, public=True, max_age=365 * 24 * 3600, immutable=True)
+        if version == catalogs.script_version(language):
+            patch_cache_control(response, public=True, max_age=365 * 24 * 3600, immutable=True)
+        else:
+            add_never_cache_headers(response)
         return response

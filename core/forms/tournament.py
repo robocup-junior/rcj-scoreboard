@@ -4,6 +4,7 @@ from django.conf import settings
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
+from core.i18n import choice
 from core.models import OrganizerRequest, Tournament
 from core.people.role_tokens import role_names
 from core.people.service import permission_role
@@ -134,7 +135,7 @@ class TournamentSettingsForm(ModelForm):
     main_language = forms.ChoiceField(
         label="Main language",
         required=False,
-        choices=settings.LANGUAGES,
+        choices=choice.options,
         widget=PickList(single=True, label="Main language"),
         help_text=(
             "The language you write role names, descriptions and the other texts for volunteers "
@@ -144,7 +145,7 @@ class TournamentSettingsForm(ModelForm):
     other_languages = forms.MultipleChoiceField(
         label="Other languages",
         required=False,
-        choices=settings.LANGUAGES,
+        choices=choice.options,
         widget=PickList(noun="languages selected", empty="No other language", codes=False),
         help_text=(
             "Each of those texts can be translated into these. Texts in a language you remove "
@@ -181,6 +182,8 @@ class TournamentSettingsForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not choice.options():
+            del self.fields["main_language"], self.fields["other_languages"]
         # Only the roles offered: an older default list may still hold a committee role.
         self.initial["default_roles"] = (
             [

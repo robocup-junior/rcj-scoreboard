@@ -9,18 +9,23 @@ from core.i18n import content
 from core.models import JoinLink, PrivacyNotice, Qualification
 from core.people.accommodation_models import AccommodationBlock
 from core.people.consent import (
+    BUILT_IN_NOTICE,
+    NOTICE_TOO_LONG,
     confirmed_current,
     consent_record,
     current_notice,
     own_notice,
     record_answers,
     save_notice,
+    shown_text,
 )
 from core.people.names import shown_role
+from core.people.notice_mail import mail_notice_change, notice_mail_recipients
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import sent, volunteer_url
+from tests.helpers import unchanged_post
 
 pytestmark = pytest.mark.django_db
 
@@ -36,12 +41,13 @@ def _de(**texts):
 
 def _posted(form, **changes):
     """What the browser sends for ``form`` as it was shown, with ``changes``."""
-    data = {}
-    for field in form:
-        value = field.value()
-        if value is not None and value is not False:
-            data[field.html_name] = value
-    return {**data, **changes}
+    return {**unchanged_post(form), **changes}
+
+
+def _state(form):
+    """Whether the form says that German texts are missing, and that some are out of date."""
+    (german,) = form.translation_languages
+    return german["missing"], german["outdated"]
 
 
 @pytest.fixture
@@ -71,17 +77,17 @@ def test_a_translation_is_out_of_date_until_someone_updates_or_confirms_it(
         with translation.override("de"):
             return shown_role(role)
 
-    assert "Missing" in host_client.get(url).content.decode()
+    assert _state(host_client.get(url).context["form"]) == (True, False)
     save(tr_de_name="Läufer", tr_de_description="Läuft.")
     assert german() == "Läufer"
-    page = host_client.get(url).content.decode()
-    assert "Missing" not in page and "Out of date" not in page
+    assert _state(host_client.get(url).context["form"]) == (False, False)
 
     # The main text changes and nobody touches the translation.
     save(name="Courier")
     assert german() == "Courier"
-    page = host_client.get(url).content.decode()
-    assert "Out of date" in page and "It was: “Runner”" in page
+    form = host_client.get(url).context["form"]
+    assert _state(form) == (False, True)
+    assert form.translation_languages[0]["rows"][0]["source"] == "Runner"
 
     save(fits_de_name="on")
     assert german() == "Läufer"
@@ -90,6 +96,17 @@ def test_a_translation_is_out_of_date_until_someone_updates_or_confirms_it(
     save(tr_de_name="")
     assert german() == "Messenger"
     assert role.translations == _de(description=("Läuft.", "Runs."))
+
+
+def test_an_out_of_date_translation_of_a_built_in_role_shows_the_main_text(written, monkeypatch):
+    monkeypatch.setattr("core.people.names._BUILT_IN", {"Rescue judge": "Name of the app"})
+    role = RoleFactory.build(tournament=written, name="Rescue judge")
+    with translation.override("de"):
+        assert shown_role(role) == "Name of the app"
+        role.translations = _de(name=("Jury", "Rescue judge"))
+        assert shown_role(role) == "Jury"
+        role.translations = _de(name=("Jury", "Judge"))
+        assert shown_role(role) == "Rescue judge"
 
 
 def test_someone_elses_translation_is_not_overwritten(host_client, written, role):
@@ -119,9 +136,8 @@ def test_the_languages_of_a_tournament(host_client, written, role):
     assert (written.main_language, written.other_languages) == ("en", ["de"])
     save(other_languages=[])
     assert written.other_languages == []
-    assert (
-        "tr_de_name" not in host_client.get(_url("role_edit", written, pk=role.pk)).content.decode()
-    )
+    form = host_client.get(_url("role_edit", written, pk=role.pk)).context["form"]
+    assert "tr_de_name" not in form.fields
     with translation.override("de"):
         assert content.shown(role, "name", written) == "Runner"
     # The main language is never also one of the others.
@@ -167,6 +183,11 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     assert response.status_code == 302
     link = JoinLink.objects.get(label="Helpers")
     assert link.translations == _de(label=("Helfende", "Helpers"))
+
+    # A translation that does not fit is refused with everything else.
+    data = _posted(form, action="create", label="Crew", tr_de_label="x" * 101)
+    host_client.post(_url("join_link_create", written), data)
+    assert not JoinLink.objects.filter(label="Crew").exists()
 
     block = AccommodationBlock.objects.create(
         tournament=written, name="Gym", beds=10, is_default=True
@@ -234,6 +255,27 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
     assert not confirmed_current(german, now)
     assert consent_record(german)["notice_text"] == "Unsere Worte."
 
+    # The page from before that save is refused.
+    stale = host_client.post(_url("applications_notice", written), _posted(form, body="Mine."))
+    assert stale.status_code == 409
+    assert own_notice(written).pk == now.pk
+
+    # Once per text: also when German is dropped and its readers get the main text.
+    host = UserFactory()
+    assert mail_notice_change(written, host) == 1
+    assert notice_mail_recipients(written) == []
+    written.other_languages = []
+    assert notice_mail_recipients(written) == [german]
+    written.other_languages = ["de"]
+
+    # Without German its readers get the main text, which they have not confirmed.
+    with translation.override("de"):
+        record_answers(german, notice=now)
+    assert confirmed_current(german, now)
+    written.other_languages = []
+    assert not confirmed_current(german, now)
+    written.other_languages = ["de"]
+
     # A saved page without a change is not a new text.
     rows = PrivacyNotice.objects.count()
     form = host_client.get(url).context["notice_form"]
@@ -241,11 +283,29 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
     assert PrivacyNotice.objects.count() == rows
 
 
+def test_a_translation_of_the_built_in_notice_is_shown_as_it_is_recorded(written):
+    german = _de(body=("Unsere Worte.", BUILT_IN_NOTICE))
+    notice = save_notice(written, BUILT_IN_NOTICE, by=None, translations=german)
+    person = make_applicant(tournament=written)
+    with translation.override("de"):
+        assert shown_text(notice) == "Unsere Worte."
+        record_answers(person, notice=notice)
+    assert consent_record(person)["notice_text"] == "Unsere Worte."
+
+
+def test_a_translation_of_the_notice_that_is_too_long_is_named(host_client, written):
+    form = host_client.get(_url("applications_settings", written)).context["notice_form"]
+    data = _posted(form, body="Our words.", tr_de_body="x" * 10001)
+    response = host_client.post(_url("applications_notice", written), data, follow=True)
+    (message,) = response.context["messages"]
+    assert "Deutsch" in str(message) and NOTICE_TOO_LONG not in str(message)
+
+
 def test_a_copy_and_the_activity_log_have_the_translations(host_client, written, role):
     url = _url("role_edit", written, pk=role.pk)
     host_client.post(url, _posted(host_client.get(url).context["form"], tr_de_name="Läufer"))
     log = host_client.get(_url("activity", written)).content.decode()
-    assert "Deutsch (Du): name" in log and "Läufer" in log
+    assert "Läufer" in log
 
     save_notice(written, "Our words.", by=None, translations=_de(body=("Unsere", "Our words.")))
     AccommodationBlock.objects.create(

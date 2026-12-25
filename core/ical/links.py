@@ -36,12 +36,12 @@ def language_of(link: CalendarExportLink) -> str:
 
 
 def get_or_create_link(tournament, scope, *, league=None, team=None, referee=None, actor=None):
-    """The active link for a target, created on first request. ``(link, created)``. One that
-    people make for themselves starts in the language of their account."""
+    """The active link for a target, created on first request. ``(link, created)``. A referee's
+    own starts in the language of their account; the others are shared, so they start in the
+    tournament's main language."""
     found = active_link(tournament, scope, league=league, team=team, referee=referee)
     if found is not None:
         return found, False
-    personal = team is not None or referee is not None
     try:
         with transaction.atomic():
             link = CalendarExportLink.objects.create(
@@ -50,7 +50,7 @@ def get_or_create_link(tournament, scope, *, league=None, team=None, referee=Non
                 league=league,
                 team=team,
                 referee=referee,
-                language=supported(getattr(actor, "language", "")) if personal else "",
+                language=supported(getattr(actor, "language", "")) if referee else "",
                 created_by=actor if getattr(actor, "pk", None) else None,
             )
     except IntegrityError:  # a concurrent request made it first
