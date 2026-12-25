@@ -257,7 +257,9 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
     assert 'name="people_source"' in html and 'name="slot_manager_season"' in html
 
     applicant = make_applicant(tournament=tournament, referee=False, last_name="Byron")
-    listed = make_applicant(tournament=tournament, referee=False, status="waitlisted")
+    listed = make_applicant(
+        tournament=tournament, referee=False, status=Person.Status.WAITLISTED, last_name="Clark"
+    )
     _slot_manager(tournament)
     assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
     page = host_client.get(applications)
@@ -269,7 +271,7 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
     assert applicant.status == Person.Status.APPROVED
     # The waiting list keeps the pages open too.
     assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
-    # A veto of the last one can be lifted, though the page has closed by then.
+    # So does a veto of the last one: it can be lifted there.
     for decision, status in (
         ("decline", Person.Status.DECLINED),
         ("lift", Person.Status.APPLIED),
@@ -280,6 +282,9 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
         )
         listed.refresh_from_db()
         assert listed.status == status
+        if decision == "decline":
+            declined = _url("applications_declined", tournament)
+            assert b"Clark" in host_client.get(declined).content
     aside = host_client.get(dashboard).content.decode()
     assert f'href="{applications}"' not in aside
     assert f'href="{settings_url}"' in aside
