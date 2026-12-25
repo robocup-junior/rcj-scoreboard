@@ -125,14 +125,14 @@ TAB_STATUS = {
     "declined": (Person.Status.DECLINED,),
 }
 
-#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
-#: change since.
 #: The Journey filter: the "I don't know yet" ticks (``Person.arrival_unknown``).
 TRAVEL_CHOICES = {
     "arrival_unknown": "Arrival not known yet",
     "departure_unknown": "Departure not known yet",
 }
 
+#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
+#: change since.
 ACCEPTED_LISTED = (
     Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False) | ~Q(application_decided={})
 )
