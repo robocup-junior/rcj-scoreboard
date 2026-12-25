@@ -10,8 +10,15 @@ from django.urls import reverse
 
 from core.forms.profile import ProfileForm
 from core.models import PastTournament, Person
+from core.people.applications import record_application
 from core.people.profile import VolunteerProfile
-from core.tests.factories import PastTournamentFactory, RoleFactory, UserFactory, past_entry
+from core.tests.factories import (
+    PastTournamentFactory,
+    RoleFactory,
+    UserFactory,
+    make_applicant,
+    past_entry,
+)
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import sent, volunteer_url
 
@@ -93,6 +100,19 @@ def test_an_application_saves_the_answer_and_its_deciders_read_it(public_tournam
     html = signed_in(admin_user).get(url).content.decode()
     assert f"{LISTED}: Volunteer" in html
     assert "RoboCup Elsewhere (2022): Participant" in html
+
+
+def test_an_approved_volunteer_can_empty_the_list(public_tournament):
+    user, role = UserFactory(), RoleFactory(tournament=public_tournament)
+    entries = [past_entry(LISTED, 2023)]
+    person = make_applicant(
+        tournament=public_tournament, user=user, status="approved", past_tournaments=entries
+    )
+    names = {"first_name": person.first_name, "last_name": person.last_name}
+    answers = {"past_tournaments": []}
+    record_application(public_tournament, user, **names, wishes=[role], details=answers)
+    person.refresh_from_db()
+    assert person.past_tournaments == []
 
 
 def test_site_admins_keep_the_list(admin_client, client):
