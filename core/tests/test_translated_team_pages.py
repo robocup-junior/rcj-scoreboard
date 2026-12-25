@@ -21,10 +21,9 @@ from documents.tests.factories import (
     team_contact,
     team_document_url,
 )
+from tests.helpers import GERMAN_BROWSER
 
 pytestmark = pytest.mark.django_db
-
-GERMAN_BROWSER = {"HTTP_ACCEPT_LANGUAGE": "de-DE,de;q=0.9,en;q=0.5"}
 
 
 @pytest.fixture

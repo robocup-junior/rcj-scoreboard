@@ -244,7 +244,7 @@
         ed.emit("tool");
         return;
       }
-      if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; } // not translated
+      if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; }
       if (ev.key === "PageUp") { ev.preventDefault(); ed.setFloor(ed.floor + 1); return; }
       if (ev.key === "PageDown") { ev.preventDefault(); ed.setFloor(ed.floor - 1); return; }
       const onMap = ev.target.closest && ev.target.closest(".med-stage") && !ev.target.closest(".med-card");

@@ -13,7 +13,7 @@
         <span class="dash-task-icon" aria-hidden="true">◷</span>
         <a href="{{ nav_my_matches_url }}">{% translate "My schedule" %}</a>
         {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">{% blocktranslate trimmed with home=a.match.home_label away=a.match.away_label %}next: {{ home }} vs {{ away }}{% endblocktranslate %}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i T" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {% blocktranslate trimmed with count=my_tasks.upcoming_count %}{{ count }} upcoming{% endblocktranslate %}{% endif %}</span>
+          {% if a %}<span class="muted">{% blocktranslate trimmed with home=a.match.home_label away=a.match.away_label %}next: {{ home }} vs {{ away }}{% endblocktranslate %}, <span class="mono">{% translate "D j M H:i T" context "date format" as time_format %}{{ a.match.scheduled_start|date:time_format }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {% blocktranslate trimmed with count=my_tasks.upcoming_count %}{{ count }} upcoming{% endblocktranslate %}{% endif %}</span>
           {% else %}<span class="muted">{% translate "no upcoming matches" %}</span>{% endif %}
         {% endwith %}
       </li>
@@ -93,7 +93,7 @@
     <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
       <p class="text-muted mb-2">{% translate "See what the TVs at the venue show: pick a display and press Show." %}</p>
       <div class="form-label" id="display-label">{% translate "Display" %}</div>
-      <div data-check="picked" data-check-name="{% translate "display" %}" data-check-message="{% translate "Pick a display first." %}">
+      <div data-check="picked" data-check-name="display" data-check-message="{% translate "Pick a display first." %}">
         <div class="team-finder-row">
           <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty=_("Pick a display") label=_("Display") id="public-display" %}</div>
           <button class="btn btn-outline-secondary show-go" type="submit">{% translate "Show" context "button" %}</button>

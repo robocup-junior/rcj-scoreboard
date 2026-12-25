@@ -54,7 +54,7 @@
     // --- coordinates ---------------------------------------------------------------------------
 
     function apply() {
-      world.setAttribute("transform", "translate(" + view.ox + " " + view.oy + ") scale(" + view.scale + ")"); // not translated
+      world.setAttribute("transform", "translate(" + view.ox + " " + view.oy + ") scale(" + view.scale + ")");
       ed.emit("view");
     }
 

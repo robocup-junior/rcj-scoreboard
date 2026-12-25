@@ -87,7 +87,7 @@
         row.appendChild(label);
         const kinds = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": interpolate(gettext("Kind of field %(number)s"), { number: n + 1 }, true) });
         KINDS.forEach(([kind, text]) => {
-          const b = el("button", { type: "button", class: "btn btn-outline-secondary" + (f.kind === kind ? " active" : ""), "aria-pressed": String(f.kind === kind) }, text); // not translated
+          const b = el("button", { type: "button", class: "btn btn-outline-secondary" + (f.kind === kind ? " active" : ""), "aria-pressed": String(f.kind === kind) }, text);
           b.addEventListener("click", () => { f.kind = kind; renderFields(); });
           kinds.appendChild(b);
         });

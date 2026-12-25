@@ -131,7 +131,7 @@ class CheckView(_CheckedPost):
 def _attachment(content: bytes, content_type: str, name: str) -> HttpResponse:
     response = HttpResponse(content, content_type=content_type)
     disposition = content_disposition_header(as_attachment=True, filename=name)
-    response["Content-Disposition"] = disposition  # not translated
+    response["Content-Disposition"] = disposition
     return response
 
 

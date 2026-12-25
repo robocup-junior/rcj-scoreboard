@@ -18,7 +18,7 @@
     </div>
     <h1 id="hero-title">{{ tournament.name }}</h1>
     <div class="pub-hero-facts">
-      <span><span aria-hidden="true">&#128197;</span> {{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
+      <span><span aria-hidden="true">&#128197;</span> {% translate "j M Y" context "date format" as day_format %}{{ tournament.start_date|date:day_format }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:day_format }}{% endif %}</span>
       <span><span aria-hidden="true">&#127757;</span> {{ tournament.get_region_display }}</span>
       {% if team_total %}<span><span aria-hidden="true">&#9673;</span> {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %}</span>{% endif %}
     </div>
@@ -38,7 +38,7 @@
       <div class="sub">
         {% if tournament.is_public %}<span class="pill ok">{% translate "public" context "tournament" %}</span>{% else %}<span class="pill mute">{% translate "private" context "tournament" %}</span>{% endif %}
         {% if tournament.is_archived %}<span class="pill mute">{% translate "archived" %}</span>{% endif %}
-        <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
+        <span class="mono">{% translate "j M Y" context "date format" as day_format %}{{ tournament.start_date|date:day_format }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:day_format }}{% endif %}</span>
         · {{ tournament.get_region_display }} · {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %} · {% blocktranslate trimmed count count=leagues|length %}{{ count }} league{% plural %}{{ count }} leagues{% endblocktranslate %}
       </div>
     </div>
