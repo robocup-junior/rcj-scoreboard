@@ -20,11 +20,12 @@
       <div class="sub">Follow schedules, results and standings live; pick a tournament to start.</div>
     {% endif %}
   </div>
-  {% if can_create_tournament %}
-    <div class="main-head-actions">
+  <div class="main-head-actions">
+    <a class="btn btn-outline-primary" href="{% url 'core:volunteer_list' %}">Volunteer at RoboCupJunior</a>
+    {% if can_create_tournament %}
       <a class="btn btn-primary" href="{% url 'core:tournament_create' %}">+ New tournament</a>
-    </div>
-  {% endif %}
+    {% endif %}
+  </div>
 </div>
 
 <div class="page home-page">

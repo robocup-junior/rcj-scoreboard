@@ -15,6 +15,7 @@
       <span class="pill big {{ hero_status.0 }}">{{ hero_status.1 }}</span>
       {% if tournament.is_archived %}<span class="pill big mute">Archived</span>{% endif %}
       {% if not tournament.is_public %}<span class="pill big mute" title="Visible only to the people linked to it">&#128274; private</span>{% endif %}
+      {% if my_application %}<a class="pill big" href="{{ my_application.url }}" data-my-application>{% if my_application.waiting %}Your application{% else %}You volunteer here{% endif %}: {{ my_application.state }}</a>{% endif %}
     </div>
     <h1 id="hero-title">{{ tournament.name }}</h1>
     <div class="pub-hero-facts">

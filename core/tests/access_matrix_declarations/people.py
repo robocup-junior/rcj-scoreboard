@@ -191,6 +191,7 @@ EXCEPTIONS: dict[str, Rule] = {
 }
 
 GLOBAL = {
-    "core:join": G_PUBLIC,  # the code entry form
+    "core:volunteer_list": G_PUBLIC,  # with the code entry form
+    "core:join": G_PUBLIC,  # redirects to it
     "core:join_code": G_JOIN_CODE,
 }

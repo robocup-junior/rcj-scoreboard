@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Volunteer" context "page title" %} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Volunteer" context "page title" %}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{% translate "volunteer" context "above the page heading" %}</div>
+    <h1>{% translate "Volunteer at RoboCupJunior" %}</h1>
+    <div class="sub">{% translate "Judge, referee, run a field or help behind the scenes. Pick a tournament and tell the organizers how you can help." %}</div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="row g-4 vol-list">
+    <div class="col-lg-8">
+      {% translate "Tournaments" as tournaments_title %}
+      {% card title=tournaments_title id="tournaments" heading=2 flush=True %}
+        {% for row in rows %}
+          {% with t=row.tournament %}
+          <div class="vol-row" data-tournament="{{ t.slug }}">
+            <div class="vol-row-text">
+              <strong>{{ t.name }}</strong>
+              <span class="muted">{{ t.start_date|date:"DATE_FORMAT" }}{% if t.end_date != t.start_date %} – {{ t.end_date|date:"DATE_FORMAT" }}{% endif %}{% if t.region %} · {{ t.get_region_display }}{% endif %}</span>
+              <span class="muted">
+                {% if row.badge %}{{ row.state }}
+                {% elif row.declined %}{% translate "Your application was not accepted." %}
+                {% elif row.organizes %}{% translate "You already have a role in this tournament." %}
+                {% elif not row.open %}{% translate "Ask your organizers personally to be added to this tournament" %}
+                {% elif row.close_on and row.late %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications were open until {{ day }}. You can still send one, it is marked as late.{% endblocktranslate %}
+                {% elif row.close_on %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications open until {{ day }}{% endblocktranslate %}
+                {% endif %}
+              </span>
+            </div>
+            {% if row.badge %}
+              <a class="pill {{ row.badge.tone }}" href="{{ row.url }}">{{ row.badge.label }}<span class="visually-hidden"> · {{ t.name }}</span></a>
+            {% elif row.open %}
+              <a class="btn btn-primary btn-sm" href="{{ row.url }}">{% translate "Apply" context "button" %}<span class="visually-hidden"> · {{ t.name }}</span></a>
+            {% endif %}
+          </div>
+          {% endwith %}
+        {% empty %}
+          <div class="panel-empty">{% translate "No tournaments to show yet." %}</div>
+        {% endfor %}
+      {% endcard %}
+    </div>
+    <div class="col-lg-4">
+      {% translate "Join with a code" as join_title %}
+      {% card title=join_title id="join" heading=2 %}
+        <p>{% translate "The organizers sent you a link or a code? Enter the code here." %}</p>
+        <form method="get" action="{% url 'core:volunteer_list' %}#join" novalidate>
+          {% include "tournament/_form_field.html" with field=form.code %}
+          <button type="submit" class="btn btn-outline-primary">{% translate "Continue" context "button" %}</button>
+        </form>
+      {% endcard %}
+    </div>
+  </div>
+  {% translate "No tournament that fits? Hear about the next one" as discord_title %}
+  {% card title=discord_title id="discord" heading=2 %}
+    <p>{% translate "On the RoboCupJunior Discord server you hear about calls for volunteers at super-regional and international tournaments." %}</p>
+    <ol class="mb-0">
+      <li class="mb-2"><a class="btn btn-sm btn-outline-primary" href="https://junior.robocup.org/discord/" target="_blank" rel="noopener">{% translate "Join the Discord server" %}</a></li>
+      <li class="mb-2">{% blocktranslate trimmed %}Open <strong>Channels &amp; Roles</strong> at the top of the channel list.{% endblocktranslate %}</li>
+      <li>{% translate "Give yourself one of these roles:" %}
+        <ul>
+          <li>{% blocktranslate trimmed %}<strong>Volunteer</strong>, if you have volunteered before{% endblocktranslate %}</li>
+          <li>{% blocktranslate trimmed %}<strong>Future Volunteer</strong>, if you want to volunteer in the future{% endblocktranslate %}</li>
+        </ul>
+      </li>
+    </ol>
+  {% endcard %}
+</div>
+{% endblock %}

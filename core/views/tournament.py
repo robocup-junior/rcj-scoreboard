@@ -44,6 +44,7 @@ from core.people.applications import (
     liftable_vetoes,
 )
 from core.people.join_links import shown_join_links
+from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
@@ -87,9 +88,10 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
+from core.web.current_things import application_state, current_applications, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
-    landing_tournament_url,
+    landing_url,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -129,9 +131,9 @@ def todo_filter_spec(leagues) -> FilterSpec:
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
 
-    When the caller has a landing tournament (``landing_tournament``: their one own tournament,
-    else the active one), a ``/`` that does not come from a page of this site goes to its
-    dashboard instead, every time. The logo and the Home link send a referer from this site, so
+    When the caller has a landing page (``landing_url``: their volunteer page, their one own
+    tournament, else the active one), a ``/`` that does not come from a page of this site goes
+    there instead, every time. The logo and the Home link send a referer from this site, so
     they still reach Home."""
 
     template_name = "home.html"
@@ -140,7 +142,7 @@ class HomeView(TemplateView):
         from_inside = url_has_allowed_host_and_scheme(
             request.headers.get("referer"), allowed_hosts={request.get_host()}
         )
-        if not from_inside and (url := landing_tournament_url(request.user)):
+        if not from_inside and (url := landing_url(request.user)):
             return redirect(url)
         return super().get(request, *args, **kwargs)
 
@@ -237,6 +239,18 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
+                ctx["my_application"] = next(
+                    (
+                        {
+                            "url": volunteer_page_url(self.tournament),
+                            "state": application_state(person),
+                            "waiting": person.status != Person.Status.APPROVED,
+                        }
+                        for person in current_applications(user)
+                        if person.tournament_id == self.tournament.pk
+                    ),
+                    None,
+                )
         ctx["todo_panel"], ctx["todo_filter"] = (
             self._todo_panel() if self.has_staff_role else (None, None)
         )
