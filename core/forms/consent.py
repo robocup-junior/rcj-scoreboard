@@ -10,13 +10,13 @@ from core.people.consent import (
     RETAIN_LABEL,
     confirmed_current,
     current_notice,
-    notice_token,
     shown_text,
+    text_token,
 )
 
 #: The tick under the notice. It is asked when the application is sent, so a draft never keeps it.
 NOTICE_FIELD = "privacy_notice"
-#: Posted beside the tick: the token of the words the page showed (``notice_token``).
+#: Posted beside the tick: the token of the words the page showed (``text_token``).
 NOTICE_SHOWN = "shown_notice"
 BOX_FIELDS = ("retain_data", "other_events")
 
@@ -76,7 +76,7 @@ class ConsentFieldsMixin:
 
     @property
     def notice_token(self) -> str:
-        return notice_token(self.notice)
+        return text_token(self.notice_text)
 
     def clean_privacy_notice(self) -> bool:
         """A tick confirms the words the page showed. Sent without their token, or from a page
