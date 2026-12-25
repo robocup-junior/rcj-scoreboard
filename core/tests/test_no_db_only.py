@@ -66,6 +66,8 @@ WRITERS: dict[str, str] = {
     "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
     "core.AccommodationRequest": "tournament:volunteer_accommodation",  # Save, I need no bed
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
+    "core.AppDevice": "app_api:devices",
+    "core.PushDelivery": "tournament:calendar_publish",
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.BackupRun": "core:backup_start",  # Back up now; the command fills in the run

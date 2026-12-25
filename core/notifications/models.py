@@ -20,8 +20,14 @@ from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 CHANNEL_EMAIL = "email"
-#: ``channel`` values reserved for later (#384): only email sends today.
-CHANNEL_CHOICES = [("email", "Email"), ("discord", "Discord"), ("whatsapp", "WhatsApp")]
+CHANNEL_PUSH = "push"
+#: Email and push (the RefMate app, #746) send; the others are reserved for later (#384).
+CHANNEL_CHOICES = [
+    ("email", "Email"),
+    ("push", "Push"),
+    ("discord", "Discord"),
+    ("whatsapp", "WhatsApp"),
+]
 
 
 class NotificationSettings(models.Model):

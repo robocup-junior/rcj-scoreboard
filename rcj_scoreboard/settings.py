@@ -282,6 +282,29 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
 
+# Push notifications of the app (#746, docs/deploy.md). The client settings are public: the app
+# reads them from /api/v1/app/session/. A platform with a value missing is left out there.
+_FCM_PROJECT = {
+    "project_id": env("FCM_PROJECT_ID", default=""),
+    "sender_id": env("FCM_SENDER_ID", default=""),
+}
+FCM_CLIENT_CONFIG = {
+    "android": {
+        "api_key": env("FCM_ANDROID_API_KEY", default=""),
+        "app_id": env("FCM_ANDROID_APP_ID", default=""),
+        **_FCM_PROJECT,
+    },
+    "ios": {
+        "api_key": env("FCM_IOS_API_KEY", default=""),
+        "app_id": env("FCM_IOS_APP_ID", default=""),
+        **_FCM_PROJECT,
+        "bundle_id": env("FCM_IOS_BUNDLE_ID", default=""),
+    },
+}
+# Secret: the service account that may send, as JSON or as the path of its file.
+FCM_SERVICE_ACCOUNT = env("FCM_SERVICE_ACCOUNT", default="")
+PUSH_SEND_PER_MINUTE = env.int("PUSH_SEND_PER_MINUTE", default=300)
+
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).
 SLOT_MANAGER_URL = env("SLOT_MANAGER_URL", default="")
@@ -351,6 +374,7 @@ if not DEBUG:
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
         "FOLLOW_EMAILS_PER_HOUR",
         "ICAL_EXPORT_MAX_EVENTS",
+        "PUSH_SEND_PER_MINUTE",
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")

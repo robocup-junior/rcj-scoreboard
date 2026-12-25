@@ -31,6 +31,7 @@ urlpatterns = [
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
+    path("api/v1/app/", include("core.app_api.urls")),
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),

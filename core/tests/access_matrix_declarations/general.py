@@ -12,6 +12,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     G_PUBLIC,
     G_REGION_ADMIN,
     G_REQUEST_DECIDER,
+    G_SESSION_API,
     G_SIGNED_IN,
     G_SITE_ADMIN,
     RESCUE,
@@ -786,6 +787,10 @@ GLOBAL = {
     "inspection:library_delete": G_SITE_ADMIN,
     "documents:type_copy": G_SITE_ADMIN,
     "interviews:library_copy": G_SITE_ADMIN,
+    "app_api:session": G_PUBLIC,  # says whether you are signed in
+    "app_api:devices": G_SESSION_API,
+    "app_api:device": G_API_TOKEN,
+    "app_api:calendar": G_API_TOKEN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,

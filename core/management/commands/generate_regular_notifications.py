@@ -8,6 +8,9 @@
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
+Then, once for the site, it deletes old devices of the app and old push records
+(``core.app_api.devices.prune``).
+
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. Each step of a tournament is saved on
 its own: one that fails is logged and left for the next run, the other steps and tournaments
@@ -24,6 +27,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from core.app_api.devices import prune
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
@@ -102,6 +106,11 @@ class Command(BaseCommand):
                 continue  # archived since the list was read: read-only
             if not worked:
                 failed.append(str(tournament_id))
+        try:
+            prune(now)
+        except Exception:
+            logger.exception("Deleting old app devices and push records failed")
+            self.stderr.write("Old app devices were not deleted; see the server log.")
         if not options["manual"]:  # the scheduler's healthcheck reads this
             NotifierStatus.objects.update_or_create(
                 pk=1, defaults={"timed_work_at": timezone.now()}

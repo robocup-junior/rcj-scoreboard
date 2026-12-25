@@ -45,6 +45,7 @@ def test_site_scope_is_only_the_allowlist():
             "core.OrganizerRequest",
             "core.ShortLink",  # user OK 2026-11-07, ML-09 b
             "core.BackupRun",  # #769, needs the user's OK before merge
+            "core.AppDevice",  # #746, needs the user's OK before merge
             "core.SiteSettings",  # the owner's request 2026-12-20 (#753): log admin setting changes
         }
     )
@@ -59,6 +60,7 @@ UNAUDITED = {
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
     "core.OutboundEmail": "the send log (composed mail and notifications) is its own record",
+    "core.PushDelivery": "the push send log is its own record",  # #746, needs the user's OK
     "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
     "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
     "core.NotifierStatus": "worker heartbeat singleton",
@@ -104,6 +106,7 @@ UNAUDITED_KEYS = (
     "core.PendingToast",
     "core.UserPreference",
     "core.OutboundEmail",
+    "core.PushDelivery",
     "core.NotificationRecipientState",
     "core.NotifiedItemState",
     "core.NotifierStatus",

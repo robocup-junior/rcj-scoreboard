@@ -44,6 +44,7 @@ from core.tests.access_matrix_declarations import (
     G_PUBLIC,
     G_REGION_ADMIN,
     G_REQUEST_DECIDER,
+    G_SESSION_API,
     G_SIGNED_IN,
     G_SITE_ADMIN,
     GLOBAL,
@@ -457,7 +458,7 @@ def test_root_routes_by_caller(kind, settings, tmp_path):
     mismatches = []
     for route in GLOBAL_ROUTES:
         group = _global_kind(route)
-        if group in (G_API_TOKEN, G_DEBUG_MEDIA):
+        if group in (G_API_TOKEN, G_SESSION_API, G_DEBUG_MEDIA):
             continue  # exercised by their own tests
         url = _global_url(route, world)
         for method in ("get", "post"):
@@ -494,7 +495,7 @@ def test_root_routes_by_caller(kind, settings, tmp_path):
 
 @pytest.mark.parametrize("kind", list(CALLERS))
 def test_the_referee_api_ignores_the_session(kind, settings, tmp_path):
-    """A signed-in role is not a credential: only a bearer token opens the referee API."""
+    """A signed-in role is not a credential: only a bearer token opens these APIs."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
     client = new_client(kind, world)
@@ -502,7 +503,11 @@ def test_the_referee_api_ignores_the_session(kind, settings, tmp_path):
         if _global_kind(route) != G_API_TOKEN:
             continue
         url = url_for(route, {})
-        allowed = "get" if route.name.endswith("match_detail") else "post"
+        allowed = {
+            "soccer_api:match_detail": "get",
+            "app_api:calendar": "get",
+            "app_api:device": "patch",
+        }.get(route.name, "post")
         refused = "post" if allowed == "get" else "get"
         assert send(client, allowed, url).status_code == 401, (kind, route.label)
         assert send(client, refused, url).status_code == 405, (kind, route.label)

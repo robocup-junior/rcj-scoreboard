@@ -60,6 +60,7 @@ __all__ = [
     "TIEBREAK_ORDER_DEFAULT",
     "AccommodationBlock",
     "AccommodationRequest",
+    "AppDevice",
     "ApplicationMarker",
     "BackupRun",
     "BadgeKind",
@@ -95,6 +96,7 @@ __all__ = [
     "PlaceOverride",
     "PrivacyNotice",
     "ProofFile",
+    "PushDelivery",
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
@@ -179,6 +181,7 @@ audit_register_site(OrganizerRequest)
 audit_register_site(SiteSettings)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.app_api.models import AppDevice  # noqa: E402
 from core.backups.models import BackupRun  # noqa: E402
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noqa: E402
@@ -195,6 +198,7 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
+from core.notifications.push.models import PushDelivery  # noqa: E402
 from core.people.accommodation_models import (  # noqa: E402
     AccommodationBlock,
     AccommodationRequest,
@@ -241,6 +245,11 @@ audit_register_site(ShortLink, exclude_fields=["click_count"])
 # A backup run sits above any tournament (#769). Only a site admin's "Back up now" writes an
 # entry: backup_nightly saves its runs with the audit log off, as the runs are the record.
 audit_register_site(BackupRun)
+# A phone signed in to the RefMate app belongs to an account, not to a tournament (#746). The
+# entries say that a device was added or signed out; its secrets are never logged.
+audit_register_site(
+    AppDevice, exclude_fields=["token_hash", "session_hash", "push_token", "last_seen_at"]
+)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
