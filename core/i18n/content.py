@@ -37,7 +37,8 @@ def readable(tournament, language: str) -> list[str]:
     main = main_language(tournament)
     base = VARIANTS[language].parent if language in VARIANTS else language
     forms = [language, base, *(code for code, form in VARIANTS.items() if form.parent == base)]
-    found = [code for code in dict.fromkeys(forms) if code in (main, *other_languages(tournament))]
+    offered = {main, *other_languages(tournament)}
+    found = [code for code in dict.fromkeys(forms) if code in offered]
     return [*found[: found.index(main)], main] if main in found else [*found, main]
 
 

@@ -489,7 +489,7 @@ def _translation_rows(stored) -> list[tuple[str, str, str]]:
             old_text, new_text = (_blank(entry["text"] if entry else "") for entry in (old, new))
             if old_text == new_text:
                 new_text = "still fits the changed text"
-            name = field.removeprefix(LEVEL)
+            name = f"level {field.removeprefix(LEVEL)}" if field.startswith(LEVEL) else field
             rows.append((f"{names.get(language, language)}: {name}", old_text, new_text))
     return rows
 

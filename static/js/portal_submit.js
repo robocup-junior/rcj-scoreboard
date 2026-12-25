@@ -17,7 +17,7 @@
 
   const TIERS = [15, 10, 5, 2]; // minutes before the deadline, longest first
   const MAX_TIMER = 2147483647; // setTimeout's limit; a deadline further away is not counted down
-  const SHARE_LABEL = gettext("Share this hand-in with the other teams of the tournament");
+  const SHARE_LABEL = pgettext("consent", "Share this hand-in with the other teams of the tournament");
 
   /**
    * The banner text at `minutes` before the deadline. o: {minutes, unsubmitted, deadline (text),
