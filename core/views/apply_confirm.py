@@ -2,28 +2,32 @@
 
 :func:`hold_for_confirmation` keeps what a signed-out visitor sent and mails the link. Opening it
 in the browser that sent the form confirms the address, signs the person in and sends the
-application. Any other browser shows a button first: a mail scanner that opens links sends
-nothing, and nobody is signed in to an address they do not recognise. The application is sent by
-posting the kept form to the page it came from, so that page checks it as it checks every other.
+application. The link signs in only where a sign-in link would (:func:`_may_sign_in`); anywhere
+else the person signs in the usual way first and then comes back to it. Any other browser also
+shows a button before it sends: a mail scanner that opens links sends nothing. The application is
+sent by posting the kept form to the page it came from, so that page checks it as it checks every
+other.
 
 No reply says whether an address has an account.
 """
 
 import logging
 import smtplib
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.core.mail import send_mail
-from django.http import QueryDict
 from django.shortcuts import redirect, render
 from django.urls import resolve, reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 from django_ratelimit.core import is_ratelimited
 
+from core.activity.audit import audit_context
 from core.forms.join import VolunteerForm
 from core.i18n.choice import keep_on_account
 from core.people.applications import UNDECIDED, applicant_person
@@ -32,7 +36,6 @@ from core.people.service import link_people
 from core.people.unconfirmed import (
     KEPT_DAYS,
     keep_unconfirmed,
-    token_hash,
     unconfirmed_by_token,
 )
 from core.ratelimit import client_ip
@@ -43,6 +46,7 @@ from core.views.auth import (
     _normalise_email,
     _rate_limit_email_key,
 )
+from core.web.nav import append_next
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +102,8 @@ def _send_link(request, kept, token) -> bool:
     intro = (
         _(
             "You filled in an application to volunteer at %(tournament)s. Open this link to send "
-            "it to the organizers. It also signs you in."
+            "it to the organizers. If you open it within 1 hour in the browser where you filled "
+            "the form in, it also signs you in. Otherwise you sign in first."
         )
         % names
     )
@@ -138,17 +143,31 @@ def apply_confirm(request):
     kept = unconfirmed_by_token(token)
     if kept is None:
         return _invalid(request)
-    if request.method == "GET" and not _same_browser(request, token, kept):
-        return render(request, "accounts/apply_confirm.html", {"kept": kept, "token": token})
-    user = _find_user(kept.email) or _create_user(kept.email)
-    if user is None or not user.is_active:
+    user = _find_user(kept.email)
+    if user is not None and not user.is_active:
         return _invalid(request)
-    login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
-    link_people(user)
-    keep_on_account(request, user)
-    response = _send_application(request, kept)
-    # Last: an application whose sending crashed can be sent again with the same link.
-    kept.delete()
+    same_browser = request.session.get(SESSION_KEY) == kept.token_hash
+    anonymous = not request.user.is_authenticated
+    signed_in = not anonymous and _normalise_email(request.user.email) == kept.email
+    context = {"kept": kept, "token": token}
+    if not signed_in and not (same_browser and _may_sign_in(kept, user)):
+        here = f"{reverse('core:apply_confirm')}?token={token}"
+        context["sign_in_url"] = append_next(reverse("accounts:login"), here)
+        return render(request, "accounts/apply_confirm.html", context)
+    if request.method == "GET" and not (same_browser and (anonymous or signed_in)):
+        return render(request, "accounts/apply_confirm.html", context)
+    user = user or _create_user(kept.email)
+    if user is None:
+        return _invalid(request)
+    if not signed_in:
+        login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
+    # The activity log took its actor when the request began, before the sign-in.
+    with audit_context(actor=user):
+        link_people(user)
+        keep_on_account(request, user)
+        response = _send_application(request, kept)
+        # Last: an application whose sending crashed can be sent again with the same link.
+        kept.delete()
     return response
 
 
@@ -156,11 +175,12 @@ def _invalid(request):
     return render(request, "accounts/apply_invalid.html", {"days": KEPT_DAYS}, status=400)
 
 
-def _same_browser(request, token, kept) -> bool:
-    """This browser sent the form, and nobody else is signed in here."""
-    if request.session.get(SESSION_KEY) != token_hash(token):
+def _may_sign_in(kept, user) -> bool:
+    """The link is as fresh as a sign-in link must be: not past its lifetime, and ``user`` (None:
+    no account yet) has not signed in since it was mailed. The caller checks the browser."""
+    if kept.created_at <= timezone.now() - timedelta(seconds=settings.SESAME_MAX_AGE):
         return False
-    return not request.user.is_authenticated or _normalise_email(request.user.email) == kept.email
+    return user is None or user.last_login is None or user.last_login < kept.created_at
 
 
 def _send_application(request, kept):
@@ -178,7 +198,9 @@ def _send_application(request, kept):
             % {"tournament": tournament.name},
         )
         return redirect(page)
-    posted = QueryDict(mutable=True)
+    # Read while the request is still a GET: Django loads POST and FILES together, so a later first
+    # read of FILES would empty the POST set below.
+    posted = request.POST.copy()
     for name, values in kept.data.items():
         posted.setlist(name, values)
     # The signed-out page could not say that the organizers already have a record of them.

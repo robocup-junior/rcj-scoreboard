@@ -11,13 +11,14 @@ Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
 out into that approval and its roles (:func:`expire_holds`). An application nobody approved
-never runs out. A veto rejects it until the side that vetoed lifts it.
+never runs out. A veto rejects it until the side that vetoed lifts it; one that was on the
+waiting list then has its place there again (:func:`listed_since`).
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -286,6 +287,17 @@ def plan(
     raise Refused("Unknown decision.")
 
 
+def listed_since(people) -> dict[int, datetime]:
+    """``{person id: since when}`` for those of ``people`` whose application was on the waiting
+    list when it was vetoed: their last step before the veto (and any earlier veto and lift) put
+    it there. Lifting the veto gives them that place again."""
+    steps = ApplicationDecision.objects.filter(person__in=people).exclude(
+        action__in=(A.VETO, A.LIFT_VETO)
+    )
+    last = {step.person_id: step for step in steps.order_by("created_at", "id")}
+    return {pk: step.created_at for pk, step in last.items() if step.action == A.WAITLIST}
+
+
 def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDecision:
     """Save ``move`` on ``person`` and log it, returning the log row. ``roles``: those an
     approval that starts a hold gives if it runs out (:func:`expire_holds`).
@@ -294,7 +306,8 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     was planned from, someone else decided it in the meantime: the move is :class:`Refused` and
     nothing is written, so of two people deciding at once only one succeeds. The status goes
     through :func:`core.people.service.set_status` (reviewer rows follow; leaving Declined
-    cancels the open rejection notice). A veto leaves its row as a pending rejection notice.
+    cancels the open rejection notice). A veto leaves its row as a pending rejection notice. A
+    lifted veto puts back on the waiting list who was there (:func:`listed_since`).
     """
     with transaction.atomic():
         # No key update: a send under the notice lock inserts mail naming the person, and its
@@ -302,6 +315,11 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
         current = Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         if _state(current) != move.was:
             raise Refused(STALE)
+        since = None
+        if move.action == A.LIFT_VETO and move.status == S.APPLIED:
+            since = listed_since([person]).get(person.pk)
+            if since:
+                move = replace(move, status=S.WAITLISTED)
         set_status(
             person,
             move.status,
@@ -309,6 +327,7 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
             held_side=move.held_side,
             vetoed_side=move.vetoed_side,
             hold_until=move.hold_until,
+            decided_at=since,
         )
         return ApplicationDecision.objects.create(
             person=person,

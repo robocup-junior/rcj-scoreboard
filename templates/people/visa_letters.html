@@ -31,8 +31,9 @@
         <td data-label="Applied" class="text-nowrap">{{ row.person.applied_at|date:"j M Y"|default:"—" }}</td>
         <td data-label="State" class="text-nowrap">
           {% if not row.letter %}<span class="pill warn">To send</span>
-          {% elif row.letter.sent_at %}<span class="pill ok">Sent {{ row.letter.sent_at|date:"j M" }}</span>
-          {% else %}<span class="pill warn">E-mail not sent</span>{% endif %}
+          {% elif row.mail_failed %}<span class="pill warn">E-mail not sent</span>
+          {% elif row.mail.sent_at %}<span class="pill ok">Sent {{ row.mail.sent_at|date:"j M" }}</span>
+          {% else %}<span class="pill mute">Sending e-mail</span>{% endif %}
           {% if not row.accepted %}<div><small class="text-muted">Not accepted any more</small></div>{% elif not row.person.visa_letter %}<div><small class="text-muted">No longer asks for one</small></div>{% endif %}
         </td>
         <td class="text-end stack-actions" data-label="">
@@ -41,7 +42,8 @@
           <form method="post" class="d-inline">
             {% csrf_token %}
             <input type="hidden" name="person" value="{{ row.person.pk }}">
-            {% if sends and row.accepted and not row.letter.sent_at %}<button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">Send again</button>{% endif %}
+            <input type="hidden" name="token" value="{{ row.token }}">
+            {% if sends and row.accepted and row.mail_failed %}<button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">Send again</button>{% endif %}
             <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove" data-confirm-label="Remove the letter" data-confirm-danger data-confirm-button="Remove the letter of {{ row.person.full_name }}? They can no longer download it.">Remove</button>
           </form>
           {% if sends and row.accepted %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="visa-upload-{{ row.person.pk }}">Replace</button>{% endif %}
@@ -53,6 +55,7 @@
             <form method="post" enctype="multipart/form-data">
               {% csrf_token %}
               <input type="hidden" name="person" value="{{ row.person.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
               <h2 class="h6" id="visa-upload-{{ row.person.pk }}-title">Visa letter for {{ row.person.full_name }}</h2>
               <label class="form-label" for="visa-file-{{ row.person.pk }}">Letter (PDF)</label>
               <input class="form-control" type="file" name="letter" id="visa-file-{{ row.person.pk }}" accept="application/pdf" required aria-describedby="visa-help-{{ row.person.pk }}">

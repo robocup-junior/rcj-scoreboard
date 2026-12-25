@@ -17,7 +17,7 @@
 - **People** Beds have a waiting list of their own. Put a request on it when the beds are taken: the volunteer gets an e-mail, their application stays as it is, and you confirm a bed for them when one becomes free.
 - **People** One contact page for everybody, linked at the bottom of every page. Ask a tournament, or choose "None / other" for a general question. Signed in, you see all your earlier questions and the answers there.
 - **People** Your profile keeps what every volunteer application asks: name, gender, region, age, English, languages and T-shirt size. New applications start with these answers. They are kept when you save the profile, or send an application with "Retain my data" ticked, and you can delete them. The link "Profile" is in the sidebar.
-- **People** You can apply to volunteer, or use a join link, without signing in first. We send you a link to confirm your e-mail address, and opening it sends your application. The link works for 3 days.
+- **People** You can apply to volunteer, or use a join link, without signing in first. We send you a link to confirm your e-mail address, and opening it sends your application. The link works for 3 days. After an hour, or in another browser, you sign in first.
 - **People** The application asks for your region, and organizers can filter the applications by region and by age group.
 - **People** Applications and your profile ask which RoboCup tournaments you have been to, from one list for the whole site, and what you were at each: participant, volunteer or organizer. You can add one that is not on the list.
 - **People** International tournaments choose who sends visa invitation letters. Cvent: the volunteers who asked are in the Cvent file, with a new last column. The organizers: upload each letter under People, Visa letters; the volunteer gets an e-mail and downloads it from their volunteer page.
@@ -28,10 +28,10 @@
 
 ### Changed
 - **People** Past tournaments are no longer set up in each tournament's application settings. What volunteers had ticked is kept as "Volunteer". The people import takes any tournament name with its year.
-- **People** The contact form and "Ask the organizers a question" are now the contact page. Old links still work. It asks for no subject and no league any more: a question by someone whose roles are all in one league goes to that league.
+- **People** The contact form and "Ask the organizers a question" are now the contact page. Old links still work. It asks for no subject and no league any more: a question by someone whose roles are all in one league is filed under that league.
 - **People** A volunteer has one page per tournament with their application, checklist, accommodation, questions and "Retract your application". Sections with something to do are open. Old links still work.
 - **People** "Your data" moved to your profile, with a card for each tournament you applied to. Old links still work.
-- **People** With one application in a current tournament, the site opens on your volunteer page. With several, it opens on Home.
+- **People** With one application in a current tournament, the site opens on your volunteer page. With several, or with a team or a role in another current tournament, it opens on Home.
 - **People** The volunteer application starts with the days and the T-shirt size and asks in plainer words, for example "How well do you speak English?".
 - **People** A changed arrival or departure time no longer sends a confirmed bed back to the organizers; changed nights still do.
 

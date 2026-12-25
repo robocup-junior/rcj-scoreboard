@@ -128,14 +128,14 @@ TAB_STATUS = {
     "declined": (Person.Status.DECLINED,),
 }
 
-#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
-#: change since.
 #: The Journey filter: the "I don't know yet" ticks (``Person.arrival_unknown``).
 TRAVEL_CHOICES = {
     "arrival_unknown": "Arrival not known yet",
     "departure_unknown": "Departure not known yet",
 }
 
+#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
+#: change since.
 ACCEPTED_LISTED = (
     Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False) | ~Q(application_decided={})
 )
@@ -600,10 +600,16 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         elif decided.action == A.LIFT_VETO:
             messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
         elif decided.action == A.WAITLIST:
-            send_now(
+            if send_now(
                 volunteer_mail(tournament, Purpose.WAITLISTED, reader=person, applicant=person)
-            )
-            messages.success(request, f"Put {person.full_name} on the waiting list.")
+            ):
+                messages.success(request, f"Put {person.full_name} on the waiting list.")
+            else:
+                messages.warning(
+                    request,
+                    f"Put {person.full_name} on the waiting list, but the e-mail could not be "
+                    "sent.",
+                )
         elif decided.action == A.UNLIST:
             messages.success(request, f"Put {person.full_name} back to Waiting.")
         elif not outcome.accepted:

@@ -44,6 +44,7 @@ from core.people.accommodation import (
     to_confirm,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
+from core.people.accommodation_waiting_list import waitlist
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
@@ -384,6 +385,11 @@ def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_
     assert _block_items(tour, host) == {}
     take_role(person, roles["Referees"])
     assert key in _block_items(tour, host)
+
+    # On the waiting list the LOC still decides the bed.
+    waitlist(bed, side=Side.LOCAL, by=host)
+    assert key in _block_items(tour, host)
+    bed.refresh_from_db()
 
     # The LOC's yes keeps the block: nothing is left to check.
     confirm(bed, side=Side.LOCAL, by=host)

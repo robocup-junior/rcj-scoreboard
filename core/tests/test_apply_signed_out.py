@@ -5,6 +5,7 @@ import datetime
 import re
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.auth import get_user
 from django.core import mail
 from django.core.cache import cache
@@ -65,20 +66,49 @@ def test_opening_the_link_makes_the_account_and_sends_the_application(
     person = Person.objects.get()
     assert (person.first_name, person.status, person.user.email) == ("Ada", "applied", ADA)
     assert person.user == get_user(client)
+    entries = LogEntry.objects.get_for_object(person)
+    assert entries and {entry.actor for entry in entries} == {person.user}
     assert not UnconfirmedApplication.objects.exists()
     assert client.get(link).status_code == 400  # used
     assert Person.objects.count() == 1
 
 
-def test_another_browser_sends_only_after_the_button(client, public_tournament, answers):
-    """A mail scanner that opens the link sends nothing and does not use it up."""
+def test_another_browser_signs_in_first_and_sends_after_the_button(
+    client, public_tournament, answers
+):
+    """A mail scanner that opens the link sends nothing and does not use it up, and a forwarded
+    link lets nobody into the account."""
     link = _apply(client, volunteer_url(public_tournament), answers)
+    token = {"token": link.partition("token=")[2]}
     other = Client()
-    page = other.get(link)
-    assert page.status_code == 200 and b"Send my application" in page.content
+    for page in (other.get(link), other.post(CONFIRM, token)):
+        assert page.status_code == 200 and b"Send my application" not in page.content
     assert not Person.objects.exists() and not get_user(other).is_authenticated
-    other.post(CONFIRM, {"token": link.partition("token=")[2]})
+
+    sign_in = other.get(page.context["sign_in_url"])
+    other.post(reverse("accounts:login"), {"email": ADA, "next": sign_in.context["next_url"]})
+    page = other.get(_mailed_link(), follow=True)
+    assert b"Send my application" in page.content and not Person.objects.exists()
+    other.post(CONFIRM, token)
     assert Person.objects.get().user == get_user(other)
+
+
+@pytest.mark.parametrize("why", ["older than a sign-in link", "signed in since"])
+def test_the_link_signs_in_no_longer_than_a_sign_in_link(client, public_tournament, answers, why):
+    user = UserFactory(email=ADA)
+    link = _apply(client, volunteer_url(public_tournament), answers)
+    if why == "signed in since":
+        user.last_login = timezone.now()
+        user.save()
+    else:
+        kept = UnconfirmedApplication.objects.get()
+        kept.created_at = timezone.now() - datetime.timedelta(minutes=61)
+        kept.save()
+    assert "sign_in_url" in client.get(link).context
+    assert not get_user(client).is_authenticated and not Person.objects.exists()
+    client.force_login(user)
+    client.get(link)
+    assert Person.objects.get().user == user
 
 
 def test_a_link_opened_while_somebody_else_is_signed_in_asks_first(
@@ -141,6 +171,22 @@ def test_a_join_link_works_the_same_and_still_accepts_at_once(client, public_tou
     client.get(mailed)
     person = Person.objects.get()
     assert (person.status, person.user.email) == ("approved", ADA)
+
+
+def test_answers_that_no_longer_fit_are_shown_again_on_their_own_page(
+    client, public_tournament, answers
+):
+    join_link = JoinLink.create_for(
+        public_tournament, label="Helpers", roles=roles(public_tournament, "soccer.inspector")
+    )
+    page = reverse("core:join_code", args=[join_link.code])
+    mailed = _apply(client, page, answers)
+    public_tournament.roles.get(name="Runner").delete()
+    response = client.get(mailed)
+    form = response.context["form"]
+    assert form.errors and form["first_name"].value() == "Ada"
+    assert f'action="{page}"' in response.content.decode()
+    assert not Person.objects.exists()
 
 
 def test_an_old_link_is_refused_and_its_answers_are_deleted(client, public_tournament, answers):

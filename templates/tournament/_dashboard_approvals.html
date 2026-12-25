@@ -1,8 +1,8 @@
 {% load static ui %}{% comment %}
-  Requests waiting for the viewer's decision, the vetoes an approval group member may lift, then
-  the approved volunteers they may give roles to (collapsed: it is a management table, not a
-  summary). Context: decidable_requests, liftable_vetoes (core.people.applications.liftable_vetoes),
-  peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
+  Requests waiting for the viewer's decision, those on the waiting list, the vetoes an
+  approval group member may lift, then the approved volunteers they may give roles to
+  (collapsed: it is a management table, not a summary). Context: decidable_requests,
+  listed_requests, liftable_vetoes (all core.people.applications), peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
   The steps (people/_approval_actions.html) come back here when taken. An approval opens the role
   dialog: one that accepts (req.step) gives the ticked roles, one that starts a hold keeps them
@@ -13,31 +13,25 @@
 {% if decidable_requests %}
   {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
     {% for req in decidable_requests %}
-      <div class="dash-request">
-        <div class="dash-request-who">
-          <strong>{{ req.full_name }}</strong>
-          <span class="muted">{% if req.offers_to_referee %}referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
-        </div>
-        {% if req.hold and not req.can_approve %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
-        {% include "people/_approval_actions.html" with person=req %}
-        {% if req.comment_list or req.comment_choices %}
-          <details class="w-100" data-application-comments>
-            <summary><small>{% if req.comment_list %}{{ req.comment_list|length }} comment{{ req.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
-            {% include "people/_application_comments.html" with person=req comments=req.comment_list choices=req.comment_choices idp=req.pk %}
-          </details>
-        {% endif %}
-      </div>
+      {% include "tournament/_dashboard_request.html" %}
     {% endfor %}
   {% endcard %}
-  <script src="{% static 'js/dialogs.js' %}"></script>
 {% endif %}
+{% if listed_requests %}
+  {% card title="Waiting list" count=listed_requests|length id="waitlist" heading=2 flush=True %}
+    {% for req in listed_requests %}
+      {% include "tournament/_dashboard_request.html" %}
+    {% endfor %}
+  {% endcard %}
+{% endif %}
+{% if decidable_requests or listed_requests %}<script src="{% static 'js/dialogs.js' %}"></script>{% endif %}
 {% if liftable_vetoes %}
   {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
     {% for req in liftable_vetoes %}
       <div class="dash-request" data-liftable-veto>
         <div class="dash-request-who">
           <strong>{{ req.full_name }}</strong>
-          <span class="muted">Lifting the veto puts the application back to {% if req.held_side %}Held, with a fresh hold{% else %}Waiting{% endif %}.</span>
+          <span class="muted">Lifting the veto puts the application back {% if req.held_side %}to Held, with a fresh hold{% elif req.back_on_list %}on the waiting list, in its old place{% else %}to Waiting{% endif %}.</span>
         </div>
         {% include "people/_approval_actions.html" with person=req %}
       </div>

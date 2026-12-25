@@ -201,6 +201,28 @@ def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_us
     ]
 
 
+def test_the_beds_of_a_night_no_longer_offered_survive_a_save(tour, host_client):
+    everyone = AccommodationBlock.objects.get(tournament=tour)
+    past_the_end = "2027-04-11"
+    everyone.night_beds = tour.accommodation_night_beds = {past_the_end: 1}
+    everyone.save()
+    tour.save()
+
+    page = host_client.get(_url(tour, "accommodation_blocks")).content.decode()
+    for name in (f"night_{past_the_end}", f"blocks-0-night_{past_the_end}"):
+        assert f'name="{name}"' in page, name
+    kept = {"nights_differ": "on", f"night_{past_the_end}": "1"}
+    host_client.post(
+        _url(tour, "accommodation_blocks"),
+        _blocks_post([_row(everyone, name="Everyone", **kept)]) | kept,
+    )
+
+    everyone.refresh_from_db()
+    tour.refresh_from_db()
+    assert everyone.name == "Everyone"
+    assert everyone.night_beds == tour.accommodation_night_beds == {past_the_end: 1}
+
+
 def test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_ones(
     tour, host_client
 ):

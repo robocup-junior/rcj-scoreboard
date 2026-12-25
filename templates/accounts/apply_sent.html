@@ -9,8 +9,9 @@
 {% block auth_body %}
 <p class="mb-0" style="color:var(--ink-2)">
   {% blocktranslate trimmed %}
-    We send a link to the address you gave. Open it to send your application to the organizers. It
-    also signs you in. The link works for {{ days }} days; after that we delete what you filled in.
+    We send a link to the address you gave. Open it to send your application to the organizers.
+    If you open it within 1 hour in this browser, it also signs you in. Otherwise you sign in first.
+    The link works for {{ days }} days; after that we delete what you filled in.
   {% endblocktranslate %}
 </p>
 {% if new_accounts_busy %}

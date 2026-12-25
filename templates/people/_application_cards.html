@@ -103,6 +103,7 @@
 
 {% card title=form.titles.your_data id="your-data" collapsible=folds collapsed=open_sections|folded:"your-data" %}
   {% include "people/_consent_fields.html" %}
+  {% if starts_profile %}<p class="form-text" data-starts-profile>{% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>{% endif %}
 {% endcard %}
 
 <div class="d-flex gap-2 mb-4 form-actions">

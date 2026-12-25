@@ -241,6 +241,11 @@ class JoinView(FormView):
             return None
         return applicant_person(self.tournament, self.request.user)
 
+    @cached_property
+    def profile(self) -> dict:
+        """The answers of the caller's profile, which a new application starts with."""
+        return profile_answers(self.request.user)
+
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
 
@@ -259,7 +264,7 @@ class JoinView(FormView):
         if person is None:
             # Someone new here starts from their profile, and ticks the two boxes as they did at
             # their last tournament.
-            initial.update(profile_answers(user), **earlier_answers(user, self.tournament))
+            initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
             # An empty dietary section is stored as a clearing, so the form starts from the answers.
             # So do the note about the days and the team. The Cvent boxes start as stored, so an
@@ -286,9 +291,8 @@ class JoinView(FormView):
             join_tournament=self.tournament,
             link=self.link,
             link_roles=link_role_labels(self.link),
-            from_profile=self.request.user.is_authenticated
-            and self.own_person is None
-            and bool(profile_answers(self.request.user)),
+            from_profile=self.own_person is None and bool(self.profile),
+            starts_profile=self.own_person is None and not self.profile,
             **kwargs,
         )
 

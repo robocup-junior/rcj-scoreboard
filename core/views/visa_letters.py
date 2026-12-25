@@ -4,17 +4,20 @@ volunteer who asked for one, and the letter as a private download. The rules are
 
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, Stale, posted_token_matches
 from core.forms.visa_letter import VisaLetterForm
 from core.mixins import CapabilityRequiredMixin, OwnRecordVisibleMixin
 from core.people.models import Person
 from core.people.visa_letters import (
     MAX_FILE_MB,
+    letter_of,
     letter_rows,
+    letter_token,
     organizers_send,
     remove,
     resend,
@@ -55,6 +58,14 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
             messages.error(request, "Pick an accepted volunteer.")
             return back
         name = person.full_name
+        if not posted_token_matches(letter_token(person), request.POST):
+            letter = letter_of(person)
+            context = {
+                "error": Stale(letter) if letter else FORM_STALE,
+                "latest_url": back.url,
+                "settings": {"Volunteer": name},
+            }
+            return render(request, "crud/conflict.html", context, status=409)
         if action in ("upload", "resend") and not organizers_send(self.tournament):
             messages.error(request, "The organizers do not send the visa letters here.")
         elif action == "upload":
@@ -67,7 +78,7 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
                 f"{name} has the letter and got the e-mail.",
                 f"{name} has the letter, but the e-mail could not be sent. Use Send again.",
             )
-            upload(person, form.cleaned_data["letter"], request.user, report)
+            upload(person, form.cleaned_data["letter"], report)
         elif action == "resend":
             report = _report(
                 request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."

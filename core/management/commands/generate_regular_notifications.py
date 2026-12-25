@@ -8,6 +8,9 @@
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
+First it deletes the applications whose address nobody confirmed in time
+(``core.people.unconfirmed``), on the whole site; a failure there holds back nothing else either.
+
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. Each step of a tournament is saved on
 its own: one that fails is logged and left for the next run, the other steps and tournaments
@@ -85,7 +88,7 @@ def run_timed_work(tournament_id, now) -> bool:
 class Command(BaseCommand):
     help = (
         "Expire application holds and waiting bed changes, queue the timed volunteer mail and "
-        "unassign overdue enquiries (idempotent)."
+        "unassign overdue enquiries; delete the applications nobody confirmed (idempotent)."
     )
 
     def add_arguments(self, parser):
@@ -94,7 +97,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
-        delete_expired(now)
+        try:
+            delete_expired(now)
+        except Exception:
+            logger.exception("Deleting the unconfirmed applications failed")
+            self.stderr.write("Failed for the unconfirmed applications; see the server log.")
         live = Tournament.objects.filter(is_archived=False).order_by("pk")
         failed = []
         for tournament_id in live.values_list("pk", flat=True):

@@ -3,12 +3,13 @@ my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.ret
 Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-region, English level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, the notes,
+region, English level, languages, T-shirt size, dietary requirements, other limitations, the
+symposium and visa letter answers, when they arrive and leave, the team they travel with, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
 copies a decider last saw), the past tournaments they have been to, when they can help, their custom
 qualifications, the warnings recorded with their decisions (they quote those values), and the
-note and times of their request for a bed. What stays: the name, the
-sign-in account, the status and roles they had, the referee record and the matches it is on,
+note of their request for a bed. What stays: the name, the sign-in account, the status and roles
+they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
 collected, their Cvent registration (asked for, sent, registered), the nights and decision of
 their request for a bed, and the two answers themselves. So the tournament's records (who
@@ -18,7 +19,8 @@ The proof of travel of every request for a bed is deleted, whatever "Retain my d
 is every visa letter the organizers uploaded.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
-application, so its "Retain my data" was never given.
+application, so its "Retain my data" was never given. The same goes for the applications whose
+address nobody confirmed (``core.people.unconfirmed``); they count as drafts.
 
 Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
 or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
@@ -39,7 +41,11 @@ from django.db.models import Q
 
 from core.activity.audit import audit_context
 from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
-from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApplicationDraft,
+    UnconfirmedApplication,
+)
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
 from core.people.visa_letters import delete_letters
@@ -108,10 +114,13 @@ def people_to_blank(tournament):
     )
 
 
-def drafts_to_delete(tournament):
-    """The application drafts an archive of ``tournament`` would delete: all of them, as
-    sending an application deletes its draft."""
-    return ApplicationDraft.objects.filter(tournament=tournament)
+def drafts_to_delete(tournament) -> tuple:
+    """What an archive of ``tournament`` would delete of the applications nobody sent, a queryset
+    for each kind: all drafts and all unconfirmed applications, as sending one deletes it."""
+    return (
+        ApplicationDraft.objects.filter(tournament=tournament),
+        UnconfirmedApplication.objects.filter(tournament=tournament),
+    )
 
 
 class Blanked(NamedTuple):
@@ -126,8 +135,8 @@ class Blanked(NamedTuple):
 
 def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data", and delete the drafts nobody sent, every proof of travel and every visa letter. The
-    caller holds the tournament row lock in its transaction."""
+    data", and delete the drafts nobody sent, the unconfirmed applications, every proof of travel
+    and every visa letter. The caller holds the tournament row lock in its transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
         for person in people:
@@ -141,7 +150,7 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         for decision in _decisions_with_warnings().filter(person__in=people):
             decision.warnings = []
             decision.save(update_fields=["warnings"])
-        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+        drafts = sum(rows.delete()[0] for rows in drafts_to_delete(tournament))
         proofs = delete_proofs(tournament)
         letters = delete_letters(tournament)
     return Blanked(people=len(people), drafts=drafts, proofs=proofs, letters=letters)

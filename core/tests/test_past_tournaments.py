@@ -63,6 +63,13 @@ def test_an_incomplete_tournament_of_your_own_is_refused(own):
     assert answer is None and len(errors) == 1
 
 
+def test_a_saved_draft_is_compared_with_what_is_posted():
+    _, _, form = _clean(chosen=[f"organizer|2023|{LISTED}"], name="Own Open", year="2024")
+    field, draft = form.fields["past_tournaments"], form["past_tournaments"].value()
+    assert not field.has_changed(draft, draft)
+    assert field.has_changed(draft, {**draft, "entries": []})
+
+
 def test_a_tournament_of_a_later_year_is_not_offered():
     PastTournamentFactory(name="Sample Future Cup", year=datetime.date.today().year + 1)
     PastTournamentFactory(name="Sample Past Cup", year=2024)
