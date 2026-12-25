@@ -1,6 +1,8 @@
 """Languages: every text on a translated page is marked and translated, and visitors get the
 language they chose (core/i18n)."""
 
+import re
+
 import polib
 import pytest
 from django.urls import reverse
@@ -149,6 +151,51 @@ def test_consent_texts_stay_english_until_a_person_approves_them():
     assert catalogs.shown(entry)
 
 
+def _write(root, locale, *entries):
+    folder = root / locale / "LC_MESSAGES"
+    folder.mkdir(parents=True)
+    _catalog(*entries).save(str(folder / "django.po"))
+    return folder / "django.mo"
+
+
+FORMAL = catalogs.Variant("de", re.compile(r"\b(?:Du|Dein)\b"))
+
+
+def test_a_second_form_of_a_language_takes_the_same_texts_from_the_first(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalogs.VARIANTS, "de-formal", FORMAL)
+    _write(tmp_path, "de", _entry("Night", "Nacht"), _entry("Your bed", "Dein Bett"))
+    built = _write(
+        tmp_path,
+        "de_Formal",
+        _entry("Night", tcomment=catalogs.SAME),
+        _entry("Your bed", "Ihr Bett"),
+        _entry("Day"),
+    )
+    catalogs.compile_all(tmp_path)
+    assert {e.msgid: e.msgstr for e in polib.mofile(str(built))} == {
+        "Night": "Nacht",
+        "Your bed": "Ihr Bett",
+    }
+
+
+def test_a_second_form_needs_its_own_text_where_the_first_does_not_fit():
+    parent = _catalog(_entry("Night", "Nacht"), _entry("Your bed", "Dein Bett")), FORMAL.differs
+    messages = _messages(_entry("Night"), _entry("Your bed"))
+
+    def found(*entries):
+        lines = catalogs.problems(_catalog(*entries), messages, "de-formal", parent)
+        return [line.split(": ", 1)[1] for line in lines]
+
+    night = _entry("Night", tcomment=catalogs.SAME)
+    needed = ["needs its own wording: 'Your bed' (a.py)"]
+    assert found(night, _entry("Your bed", tcomment=catalogs.SAME)) == needed
+    assert found(night, _entry("Your bed", "Dein Bett")) == needed
+    assert found(night, _entry("Your bed", "Ihr Bett")) == []
+    assert found(_entry("Night"), _entry("Your bed", "Ihr Bett")) == [
+        "not translated: 'Night' (a.py)"
+    ]
+
+
 @pytest.mark.django_db
 def test_the_browser_language_is_offered_but_not_applied(client):
     html = client.get(LOGIN, **GERMAN).content.decode()
@@ -224,6 +271,14 @@ def _reviewed(english, was, forms, context=None, state="agent"):
         "state": state,
         "forms": forms,
     }
+
+
+def test_a_second_form_gets_its_own_wording_in_a_review(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda language: tmp_path)
+    _catalog(_entry("Send", tcomment=catalogs.SAME)).save(str(tmp_path / "django.po"))
+    _catalog().save(str(tmp_path / "djangojs.po"))
+    own = _reviewed(["Send"], [""], ["Abschicken"], state="same")
+    assert catalogs.apply({"de": [own]}) == (1, [])
 
 
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):

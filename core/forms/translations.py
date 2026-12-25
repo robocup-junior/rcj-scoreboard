@@ -9,6 +9,10 @@ from django.conf import settings
 from django.forms.utils import pretty_name
 
 from core.i18n import content
+from core.richtext import sanitize_host_html
+
+#: What a translation's box takes over from the box of the main text.
+_KEPT_ATTRS = {"rows", "data-rich-text"}
 
 
 @dataclass(frozen=True)
@@ -32,8 +36,7 @@ class TranslationsMixin:
     #: The model fields that can be translated; one the form does not have is left out.
     translated_fields = ("name", "description")
     token_extra_fields = ("translations",)
-    #: The languages of the fields; none until :meth:`add_translations`.
-    _languages = ()
+    _languages: list[str] | tuple = ()  # none before add_translations
 
     def add_translations(self, tournament, obj=None) -> None:
         """``obj``: what the texts belong to; default: the model form's instance."""
@@ -66,7 +69,7 @@ class TranslationsMixin:
         stored = content.entry(self._translated, language, text.field)
         widget = copy.deepcopy(text.widget)
         widget.attrs = {
-            **{key: value for key, value in widget.attrs.items() if key == "rows"},
+            **{key: value for key, value in widget.attrs.items() if key in _KEPT_ATTRS},
             "lang": language,
             "placeholder": self.built_in_translation(text.field, language),
         }
@@ -112,8 +115,16 @@ class TranslationsMixin:
         return field
 
     def save(self, *args, **kwargs):
-        self.instance.translations = self.merged_translations()
+        if self._languages:
+            self.instance.translations = self.merged_translations()
         return super().save(*args, **kwargs)
+
+    def clean_translated_html(self, cleaned: dict, field: str) -> None:
+        """Clean the translations of ``field`` as the main text is cleaned."""
+        for language in self._languages:
+            name = f"tr_{language}_{field}"
+            if name in cleaned:
+                cleaned[name] = sanitize_host_html(cleaned[name])
 
     def translation_errors(self) -> list[str]:
         """What is wrong with the translations, for a view that shows errors as messages."""

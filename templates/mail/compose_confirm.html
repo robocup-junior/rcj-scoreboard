@@ -26,14 +26,20 @@
       <p class="muted">{{ skipped }} selected team{{ skipped|pluralize }} ha{{ skipped|pluralize:"s,ve" }} no matching contact and will be skipped.</p>
     {% endif %}
     <p class="mb-1"><strong>Subject:</strong> {{ form.cleaned_data.subject }}</p>
-    {% if sample.team %}
-    <section class="mb-3" aria-label="Sample">
-      <p class="muted mb-1">As {{ sample.team.name }} would receive it:</p>
-      <p class="mb-1"><strong>Subject:</strong> {{ sample.subject }}</p>
-      <div class="border rounded p-2 mb-1">{{ sample.html|safe }}</div>
+    {% if languages %}
+    <p class="mb-1">Languages of the recipients:</p>
+    <ul>
+      {% for language in languages %}<li>{{ language.name }}: {{ language.count }}{% if not language.has_text %} <span class="badge text-bg-warning">No current translation</span> They get the {{ main_language_name }} text.{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% for sample in samples %}{% if sample.team %}
+    <section class="mb-3" aria-label="Sample{% if sample.language %} in {{ sample.language_name }}{% endif %}">
+      <p class="muted mb-1">As {{ sample.team.name }} would receive it{% if sample.language %} in {{ sample.language_name }}{% endif %}:</p>
+      <p class="mb-1"><strong>Subject:</strong> <span{% if sample.language %} lang="{{ sample.language }}"{% endif %}>{{ sample.subject }}</span></p>
+      <div class="border rounded p-2 mb-1"{% if sample.language %} lang="{{ sample.language }}"{% endif %}>{{ sample.html|safe }}</div>
       <pre class="border rounded p-2 mb-0" style="white-space: pre-wrap">{{ sample.plain }}</pre>
     </section>
-    {% endif %}
+    {% endif %}{% endfor %}
     <ul class="mb-3">
       {% for team in teams %}<li>{{ team.name }} <span class="muted">({{ team.league.abbrev }})</span></li>{% endfor %}
     </ul>

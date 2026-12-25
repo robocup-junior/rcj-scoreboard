@@ -3,7 +3,7 @@
 <details class="language-menu" data-popover>
   <summary class="btn btn-sm btn-outline-secondary" aria-label="{% translate "Language" %}: {{ page_language }}">
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="3" ry="6.5"/><path d="M1.5 8h13"/></svg>
-    <span aria-hidden="true">{{ page_language|upper }}</span>
+    <span aria-hidden="true">{{ page_language|slice:":2"|upper }}</span>
   </summary>
   <form method="post" action="{% url 'core:set_language' %}" class="language-list" data-language-form>
     {% csrf_token %}

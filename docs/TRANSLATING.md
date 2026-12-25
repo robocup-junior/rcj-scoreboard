@@ -60,3 +60,20 @@ Pages that are not listed there are shown in English as a whole, dates included.
    `date format` are formats too, for Django's `date` filter: change the order and the marks, and
    keep the month as a name and the zone (`T`).
 3. Run `python manage.py translations update` and translate the new files.
+
+A second form of a language, such as a formal one, also goes into `VARIANTS` in
+`core/i18n/catalogs.py`, with the words it never uses. Its files hold only the texts that read
+differently. Leave a text that reads the same empty and write `# same-as-parent` above it: it is
+taken from the first form, and follows its corrections. The check finds a text that uses a word of
+the other form, but not every one: an imperative may have no such word.
+
+Readers of one form get the texts an organizer wrote in the other, before those in the
+tournament's main language.
+
+## Mails to volunteers
+
+The standard texts are in `VOLUNTEER_DEFAULTS` (`core/mail/texts.py`) and are translated like any
+other text; keep the `${…}` placeholders and the HTML tags. A tournament that changed a text
+translates it itself, under Messages, Templates. After changing the English of a standard text,
+tournaments that saved the earlier wording keep it as their own text and it no longer comes
+translated.

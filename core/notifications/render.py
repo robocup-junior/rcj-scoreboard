@@ -16,10 +16,11 @@ from dataclasses import dataclass, field
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import translation
+from django.utils.translation import gettext
 
 from core import site_address
 from core.models import OutboundEmail
+from core.notifications.wording import speaking, why
 
 
 class BaseUrlMissing(Exception):
@@ -50,10 +51,14 @@ class Rendered:
     headers: dict = field(default_factory=dict)
 
 
-# Mails are English whatever language the page that causes them is shown in.
-@translation.override("en")
 def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) -> Rendered:
-    """Subject, bodies, tracking links and mail headers for ``delivery``."""
+    """Subject, bodies, tracking links and mail headers for ``delivery``, in the language it was
+    written in."""
+    with speaking(delivery.payload):
+        return _render(delivery, tracking_token)
+
+
+def _render(delivery: OutboundEmail, tracking_token: str | None) -> Rendered:
     token = tracking_token or secrets.token_urlsafe(32)
     payload = delivery.payload or {}
     click_map: dict = {}
@@ -72,13 +77,13 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
         # value through and puts the new one in bold. Other messages have lines only.
         "entries": payload.get("parts") or [{"line": line} for line in payload.get("lines") or []],
         "link_url": link_url,
-        "link_label": payload.get("link_label") or "Open the schedule",
+        "link_label": payload.get("link_label") or gettext("Open the schedule"),
         "manage_url": manage_url,
         "follow_stops": [
             {"team": stop["team"], "url": absolute_url(stop["path"])}
             for stop in payload.get("follow_stops", [])
         ],
-        "why": payload.get("why") or "an organizer added your address to the schedule emails",
+        "why": payload.get("why") or why(follower=False),
         "pixel_url": absolute_url(reverse("core:mail_open", args=[token])),
     }
     headers = {}

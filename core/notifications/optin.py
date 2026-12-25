@@ -13,8 +13,10 @@ contact or for everyone who has not had it.
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext
 
+from core.mail.language import language_of_address
 from core.models import (
     NotificationOptIn,
     NotificationRecipientState,
@@ -229,29 +231,38 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
 
 
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
-    who = (
-        "an organizer recorded your agreement"
-        if optin.source != Source.SELF
-        else "you asked for them"
-    )
     lines = [
-        f"You will get reminders and change notices about your matches by email, because {who}.",
-        "You can stop them at any time with the link below; it needs no sign-in.",
+        gettext(
+            "You will get reminders and change notices about your matches by email, because "
+            "you asked for them."
+        )
+        if optin.source == Source.SELF
+        else gettext(
+            "You will get reminders and change notices about your matches by email, "
+            "because an organizer recorded your agreement."
+        ),
+        gettext("You can stop them at any time with the link below; it needs no sign-in."),
     ]
     link = {
         "manage_path": f"/notify/{optin.manage_token}/",
-        "link_label": "Change or stop these emails",
+        "link_label": gettext("Change or stop these emails"),
     }
     if not _is_team_contact(optin):
         # A referee or staff member: the schedule they are told about is behind a login.
         lines.insert(
             1,
-            "To see your own schedule, sign in with this email address: you get a sign-in link "
-            "by email, there is no password.",
+            gettext(
+                "To see your own schedule, sign in with this email address: you get a sign-in "
+                "link by email, there is no password."
+            ),
         )
         link["link_path"] = reverse("accounts:login")
-        link["link_label"] = "Sign in to see your schedule"
-    return {"heading": "Schedule emails for " + tournament.name, "lines": lines, **link}
+        link["link_label"] = gettext("Sign in to see your schedule")
+    return {"heading": _welcome_title(tournament), "lines": lines, **link}
+
+
+def _welcome_title(tournament) -> str:
+    return gettext("Schedule emails for %(tournament)s") % {"tournament": tournament.name}
 
 
 def has_published_anything(tournament_id) -> bool:
@@ -290,6 +301,12 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
     # Team-scoped like every notification: committees see the welcome mail of their contacts.
     teams, is_referee = _contact_teams_and_referee(optin)
     sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
+    language = language_of_address(optin.tournament, optin.email)
+    with translation.override(language):
+        subject, payload = (
+            _welcome_title(optin.tournament),
+            welcome_payload(optin, optin.tournament),
+        )
     delivery, created = OutboundEmail.objects.get_or_create(
         dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
         defaults={
@@ -301,9 +318,10 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
             "team_name": team_name,
             "for_referee": is_referee,
             "send_after": timezone.now(),
-            "subject": f"Schedule emails for {optin.tournament.name}",
+            "subject": subject,
             "payload": {
-                **welcome_payload(optin, optin.tournament),
+                **payload,
+                "language": language,
                 "recipient_sports": {team.league.league_type: True for team in teams},
             },
         },

@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils.translation import gettext
 
 from core.models import Field, League, Stage, Team, Tournament
 from core.visibility import Visibility
@@ -360,7 +361,9 @@ class Match(models.Model):
         if team is not None:
             return team.name
         return (
-            "Opponent to be decided" if self.hide_placeholders else getattr(self, f"{side}_label")
+            gettext("Opponent to be decided")
+            if self.hide_placeholders
+            else getattr(self, f"{side}_label")
         )
 
     @property

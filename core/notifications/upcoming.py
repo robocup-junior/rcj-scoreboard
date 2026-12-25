@@ -18,7 +18,8 @@ from django.conf import settings
 
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
-from core.notifications.planner import fmt_when, plan_tournament, short_notice_minutes
+from core.notifications.planner import plan_tournament, short_notice_minutes
+from core.notifications.wording import fmt_when
 
 HORIZON = datetime.timedelta(days=7)
 
@@ -224,7 +225,7 @@ def planned_rows(
                     future=True,
                     key=f"reminder-{len(groups)}",
                     subject=f"Reminder: {up.title} at {fmt_when(up.start, tz)}",
-                    about=up.title,
+                    about=str(up.title),
                     category=up.item_kind,
                     mail_type=OutboundEmail.Kind.REMINDER,
                     mail_type_label=OutboundEmail.Kind.REMINDER.label,

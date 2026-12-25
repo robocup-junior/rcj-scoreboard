@@ -13,6 +13,7 @@ from core.mail.views import _template_pool, template_groups
 from core.mail.volunteer_texts import PURPOSES, ensure_volunteer_texts
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import MailTemplate
+from core.people.models import Role
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -155,18 +156,28 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
         self.guard_volunteer_text(template.purpose)
         return template
 
+    @staticmethod
+    def _translated(template) -> bool:
+        """Whether volunteers get this text: one of the volunteer flow, or a role's own."""
+        return (
+            template.purpose in VOLUNTEER_PURPOSES
+            or Role.objects.filter(acceptance_template=template).exists()
+        )
+
     def _context(self, template, form):
         return {"tournament": self.tournament, "form": form, "mail_template": template}
 
     def get(self, request, *args, **kwargs):
         template = self._template()
-        form = MailTemplateForm(instance=template)
+        form = MailTemplateForm(instance=template, translated=self._translated(template))
         return render(request, self.template_name, self._context(template, form))
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         template = self._template()
-        form = MailTemplateForm(request.POST, instance=template)
+        form = MailTemplateForm(
+            request.POST, instance=template, translated=self._translated(template)
+        )
         if form.is_valid():
             form.save()
             messages.success(request, "Template saved.")

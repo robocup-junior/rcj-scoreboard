@@ -11,8 +11,6 @@ from __future__ import annotations
 from core.ical.export import ExportItem, ExportRequest
 from core.teams.schedule import team_schedule
 
-_NO_PLACE = {"Field to be confirmed", "To be decided"}
-
 
 def export_items(request: ExportRequest) -> list[ExportItem]:
     if request.scope != "team" or request.team is None:
@@ -34,7 +32,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
                 summary=row.title,
                 starts_at=row.when,
                 ends_at=ends,
-                location="" if row.venue in _NO_PLACE else row.venue,
+                location=row.venue if row.placed else "",
                 categories=(team.league.abbrev,),
             )
         )

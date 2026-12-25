@@ -14,8 +14,9 @@ from core.models import (
     OutboundEmail,
 )
 from core.notifications import optin as optins
-from core.notifications.planner import fmt_when, plan_all
+from core.notifications.planner import plan_all
 from core.notifications.render import render_delivery
+from core.notifications.wording import fmt_when
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,

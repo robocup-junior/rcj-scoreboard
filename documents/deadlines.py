@@ -12,7 +12,9 @@ from functools import cache
 from zoneinfo import ZoneInfo, available_timezones
 
 from django.utils import timezone as dj_timezone
+from django.utils.formats import date_format
 from django.utils.html import format_html
+from django.utils.translation import gettext, pgettext
 
 from core.models import tournament_tz
 
@@ -119,7 +121,9 @@ def zone_groups(tournament) -> list:
 def deadline_text(deadline, zone, tournament) -> str:
     """``Fri 7 Nov 23:59 AoE`` (or ``... Europe/Berlin``): the deadline in the zone it was set in."""
     local = dj_timezone.localtime(deadline, zone_tz(zone, tournament))
-    return f"{local:%a} {local.day} {local:%b %H:%M} {zone_label(zone, tournament)}"
+    # The zone follows the date and time.
+    written = date_format(local, pgettext("date format", "D j M H:i"))
+    return f"{written} {zone_label(zone, tournament)}"
 
 
 def deadline_html(deadline, zone, tournament):
@@ -209,7 +213,7 @@ def team_deadline_texts(teams, tournament) -> dict:
             if deadline := submission.effective_deadline(config):
                 open_deadlines.append((deadline, config))
         if not open_deadlines:
-            result[team.pk] = "the date the organizers gave you"
+            result[team.pk] = gettext("the date the organizers gave you")
             continue
         deadline, config = min(open_deadlines, key=lambda pair: pair[0])
         result[team.pk] = deadline_text(deadline, config.deadline_zone, tournament)

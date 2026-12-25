@@ -13,6 +13,13 @@
         {% endwith %}
       {% endif %}
     </span>
+    {% if cal.languages and not archived and not host_only or cal.languages and not archived and is_host %}
+      <form method="post" action="{{ action_url }}" class="d-flex flex-wrap align-items-center gap-2 mt-2" role="group" aria-label="Language of the entries">{% csrf_token %}
+        <input type="hidden" name="action" value="language">
+        <span class="small">Language of the entries</span>
+        {% for code, name in cal.languages %}<button type="submit" name="language" value="{{ code }}" lang="{{ code }}" aria-pressed="{% if code == cal.language %}true{% else %}false{% endif %}" class="btn btn-sm btn-outline-secondary{% if code == cal.language %} active{% endif %}">{{ name }}</button>{% endfor %}
+      </form>
+    {% endif %}
     {% if host_only and not is_host %}<p class="text-muted small mt-2 mb-0">This link is shared with everyone who subscribed, so only the organizers can replace it or turn it off. Ask them if it has leaked.</p>{% endif %}
   {% elif not archived %}
     <p class="text-muted small mb-1">Get {{ who }} times in your phone or desktop calendar, kept up to date.</p>

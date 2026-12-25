@@ -37,6 +37,8 @@ TEMPLATES = (
     "people/volunteer_data.html",
     "people/volunteer_form.html",
     "people/volunteer_retract.html",
+    "notifications/email/message.html",
+    "notifications/email/message.txt",
     # Python renders these two, so no include leads to them.
     "widgets/picklist.html",
     "widgets/ranked_picker.html",
@@ -50,6 +52,7 @@ PYTHON = (
     "core/affiliation.py::ORGANIZATIONS_HELP,OrganizationsField,validate_organizations,"
     "validate_regions,add_regions_fields,clean_regions_fields",
     "core/calendar/hours.py",
+    "core/enquiries/service.py::_footer",
     "core/forms/accommodation.py::VolunteerAccommodationForm",
     "core/forms/availability.py",
     "core/forms/consent.py",
@@ -60,7 +63,18 @@ PYTHON = (
     "core/forms/referee_card.py",
     "core/forms/retract.py::RetractRequestForm",
     "core/forms/spoken.py",
-    "core/people/accommodation.py::_span,_and",
+    "core/ical/blocks.py",
+    "core/ical/team_events.py",
+    "core/ical/views.py::_scope_label,build_body",
+    "core/mail/texts.py::VOLUNTEER_DEFAULTS",
+    "core/mail/volunteer_texts.py::_role_names",
+    "core/notifications/archive_prompt.py::_texts",
+    "core/notifications/items.py::display_opponent,_side_name,soccer_team_items,"
+    "soccer_referee_items,rescue_run_item",
+    "core/notifications/optin.py::welcome_payload,_welcome_title",
+    "core/notifications/wording.py",
+    "core/people/accommodation.py::_span,_and,nights_count",
+    "core/people/approvers.py::waiting_summary,_span",
     "core/people/applications.py::record_application",
     "core/people/checklist.py",
     "core/people/consent.py::BUILT_IN_NOTICE,RETAIN_LABEL,OTHER_EVENTS_LABEL,BOXES_HELP",
@@ -74,7 +88,12 @@ PYTHON = (
     "core/views/volunteer_data.py",
     "core/views/volunteer_form.py",
     "core/web/widgets.py",
+    "documents/deadlines.py::deadline_text,team_deadline_texts",
+    "documents/review_digest.py::_texts",
     "documents/review_offers.py",
+    "rescue/calendar_feed.py::RescueFeed.ical",
+    "soccer/calendar/ical.py",
+    "soccer/fixtures/labels.py",
 )
 
 # The same for scripts, with "// not translated".

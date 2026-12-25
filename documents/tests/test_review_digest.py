@@ -130,6 +130,19 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
 
 
 @pytest.mark.sweep
+def test_digest_is_in_the_reviewers_language(world):
+    world.tournament.other_languages = ["de"]
+    world.tournament.save(update_fields=["other_languages"])
+    reviewer = world.reviewer()
+    reviewer.language = "de"
+    reviewer.save(update_fields=["language"])
+    world.changed(reviewer, "Alpha", "TDP", at(DAY, 14, 5))
+    assert plan_review_digest(NOW) == 1
+    row = world.digests().get()
+    assert row.payload["language"] == "de"
+
+
+@pytest.mark.sweep
 def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_ones(world):
     busy = world.reviewer()
     world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))

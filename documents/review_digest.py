@@ -19,9 +19,12 @@ import logging
 
 from django.db import IntegrityError, transaction
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext, ngettext
 
+from core.mail.language import reader_language
 from core.models import OutboundEmail, Tournament, User, tournament_tz
+from core.notifications.wording import fmt_when
 from documents.models import Review, SubmissionVersion
 from documents.review_todo import CHANGED, review_cards
 
@@ -80,8 +83,24 @@ def _changed_in_window(user, tournament, since, until):
 def _line(when, team, document, day, tz) -> str:
     """``Team · Document · 14:05 IST``; with the date when the change was not on the digest's day."""
     local = when.astimezone(tz)
-    shown = f"{local:%H:%M %Z}" if local.date() == day else f"{local:%a %-d %b %H:%M %Z}"
+    shown = f"{local:%H:%M %Z}" if local.date() == day else fmt_when(when, tz)
     return f"{team} · {document} · {shown}"
+
+
+def _texts(tournament, changed, day, until, tz) -> dict:
+    subject = ngettext(
+        "%(count)s document you review changed: %(tournament)s",
+        "%(count)s documents you review changed: %(tournament)s",
+        len(changed),
+    )
+    return {
+        "subject": subject % {"count": len(changed), "tournament": tournament.name},
+        "heading": gettext("Newer versions handed in up to %(when)s")
+        % {"when": fmt_when(until, tz)},
+        "lines": [_line(when, team, document, day, tz) for when, team, document in changed],
+        "link_label": gettext("Open My reviews"),
+        "why": gettext("you review documents in this tournament"),
+    }
 
 
 def _digests(tournament, now) -> list[OutboundEmail]:
@@ -113,23 +132,20 @@ def _digests(tournament, now) -> list[OutboundEmail]:
         changed = _changed_in_window(user, tournament, last.get(user.pk), until)
         if not changed:
             continue
-        lines = [_line(when, team, document, day, tz) for when, team, document in changed]
-        plural = "s" if len(lines) != 1 else ""
+        language = reader_language(tournament, user)
+        with translation.override(language):
+            texts = _texts(tournament, changed, day, until, tz)
         digests.append(
             OutboundEmail(
                 tournament=tournament,
                 to_email=user.email,
                 kind=OutboundEmail.Kind.REVIEW_DIGEST,
                 types=[OutboundEmail.Kind.REVIEW_DIGEST],
-                subject=f"{len(lines)} document{plural} you review changed: {tournament.name}"[
-                    :255
-                ],
+                subject=texts.pop("subject")[:255],
                 payload={
-                    "heading": f"Newer versions handed in up to {until:%a %-d %b %H:%M %Z}",
-                    "lines": lines,
+                    **texts,
+                    "language": language,
                     "link_path": reverse("documents:my_reviews", kwargs={"slug": tournament.slug}),
-                    "link_label": "Open My reviews",
-                    "why": "you review documents in this tournament",
                 },
                 send_after=now,
                 dedupe_key=_key(tournament, user.pk, day),

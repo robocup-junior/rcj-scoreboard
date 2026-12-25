@@ -401,9 +401,9 @@ class AutosaveSettingView(TeamPortalMixin, View):
 
 
 class TeamPortalCalendarView(TeamPortalMixin, View):
-    """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal
-    Overview: a team's feed is public-facing, so only a host replaces or turns it off. Under the
-    tournament lock, so an archived tournament refuses it."""
+    """POST ``action`` = create / language / rotate / revoke the team's own calendar link, from
+    its portal Overview: a team's feed is public-facing, so only a host changes, replaces or
+    turns it off. Under the tournament lock, so an archived tournament refuses it."""
 
     http_method_names = ["post"]
 
@@ -413,15 +413,21 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         from core.ical.views import is_host
 
         action = request.POST.get("action")
-        if action in ("rotate", "revoke") and not is_host(request.user, self.tournament):
+        shared = action in ("language", "rotate", "revoke")
+        if shared and not is_host(request.user, self.tournament):
             messages.error(
                 request,
-                "Only the organizers can replace or turn off a team's calendar link, because "
+                "Only the organizers can change or turn off a team's calendar link, because "
                 "other people may be subscribed to it. Ask them if it has leaked.",
             )
             return redirect(portal_url(self.team))
         message = links.apply_action(
-            action, self.tournament, "team", team=self.team, actor=request.user
+            action,
+            self.tournament,
+            "team",
+            team=self.team,
+            actor=request.user,
+            language=request.POST.get("language", ""),
         )
         if message is None:
             messages.error(request, "Choose what to do with the calendar link.")

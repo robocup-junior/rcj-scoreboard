@@ -6,12 +6,14 @@ the enquiry meanwhile."""
 
 from django.db import transaction
 from django.db.models import Q
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.html import escape, linebreaks
+from django.utils.translation import gettext
 
 from core.enquiries.mailboxes import mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.threads import MESSAGE_ID, new_message_id
+from core.mail.language import language_of_address
 from core.mail.models import OutboundEmail
 from core.mail.views import send_outbound_email
 from core.mail.volunteer_texts import page_url
@@ -143,6 +145,19 @@ def _answered_message_id(enquiry) -> str:
     return last if last and MESSAGE_ID.fullmatch(last) else ""
 
 
+def _footer(enquiry, reply_to: str) -> str:
+    """The line under a reply, in the asker's language."""
+    tournament = enquiry.tournament
+    with translation.override(language_of_address(tournament, enquiry.from_email)):
+        if reply_to:
+            return gettext(
+                "You can answer this e-mail. Your answer reaches the same people at %(tournament)s."
+            ) % {"tournament": tournament.name}
+        return gettext(
+            "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
+        ) % {"tournament": tournament.name, "link": page_url(tournament, "tournament:contact")}
+
+
 def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryMessage:
     """Keep ``body`` on ``enquiry`` as a reply and its e-mail as a row of Outgoing messages,
     claimed as ``sending`` so the outbox leaves it to ``deliver_reply``. Should the process die
@@ -156,15 +171,7 @@ def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> Enquiry
     mailbox = mailbox_of(tournament)
     reply_to = mailbox.address if mailbox else ""
     message_id = new_message_id(enquiry, reply_to)
-    if reply_to:
-        footer = (
-            f"You can answer this e-mail. Your answer reaches the same people at {tournament.name}."
-        )
-    else:
-        footer = (
-            f"Please do not answer this e-mail. To write to {tournament.name} again, use "
-            f"{page_url(tournament, 'tournament:contact')}"
-        )
+    footer = _footer(enquiry, reply_to)
     headers = {"Message-ID": message_id}
     if reply_to:
         headers["Reply-To"] = reply_to

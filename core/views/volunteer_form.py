@@ -25,7 +25,7 @@ from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
 from core.i18n import content
-from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
+from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.people.applications import (
@@ -303,7 +303,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if person.status == Person.Status.APPLIED:
             send_now(
                 volunteer_mail(
-                    tournament, Purpose.APPLICATION_RECEIVED, to=address(person), applicant=person
+                    tournament, Purpose.APPLICATION_RECEIVED, reader=person, applicant=person
                 )
             )
         if person.status == Person.Status.APPROVED:

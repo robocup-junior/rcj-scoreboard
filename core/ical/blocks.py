@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
+from core.team_events.categories import shown_label
 from core.team_events.display import published_view
 from core.team_events.models import VENUE_KINDS
 from core.team_events.service import scope_league_ids
@@ -59,7 +60,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
             summary=event.name,
             starts_at=event.starts_at,
             ends_at=event.ends_at,
-            categories=(event.get_kind_display().split(" (")[0],),
+            categories=(str(shown_label(event)),),
         )
         for event in events
     ]

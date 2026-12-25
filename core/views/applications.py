@@ -13,6 +13,7 @@ only new applications.
 from functools import cached_property, partial
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -28,6 +29,7 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
 from core.forms.notice import NoticeForm
 from core.forms.response_times import ResponseTimesForm
+from core.i18n.content import other_languages
 from core.mail.volunteer_texts import (
     acceptance_mails,
     address,
@@ -668,12 +670,19 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         mine = self.request.user.pk
         return [user for user in notice_handlers(self.tournament, self.target) if user.pk != mine]
 
-    def _editor(self, notice, subject, body, *, note: str, asked: str):
+    def _editor(self, notice, typed=None, *, note: str, asked: str):
+        """``typed``: the posted text, to keep; default: the saved text for this reader."""
+        language, *text = rejection_text(self.target)
+        subject, body = typed or text
         return self.render_to_response(
             self.get_context_data(
                 person=self.target,
                 notice=notice,
                 to=address(self.target),
+                language=language,
+                language_name=dict(settings.LANGUAGES)[language]
+                if other_languages(self.tournament)
+                else "",
                 subject=subject,
                 body=body,
                 note=note,
@@ -688,14 +697,12 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         if notice is None:
             messages.info(request, "No rejection notice is waiting for this applicant.")
             return self._back()
-        text = rejection_text(self.tournament)
         asked = str(notice.skip_asked_id or "")
-        return self._editor(
-            notice, text.subject, text.html_body, note=notice.skip_note, asked=asked
-        )
+        return self._editor(notice, note=notice.skip_note, asked=asked)
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
+        typed = request.POST.get("subject", ""), request.POST.get("body", "")
         note = (request.POST.get("skip_note") or "").strip()[:500]
         picked = request.POST.get("skip_asked") or ""
         asked = None
@@ -703,13 +710,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             asked = next((u for u in self._handlers() if str(u.pk) == picked), None)
             if asked is None:
                 messages.error(request, "Choose someone who handles this rejection notice.")
-                return self._editor(
-                    self._notice(),
-                    request.POST.get("subject", ""),
-                    request.POST.get("body", ""),
-                    note=note,
-                    asked="",
-                )
+                return self._editor(self._notice(), typed, note=note, asked="")
         skipped = False
         try:
             with transaction.atomic():
@@ -744,13 +745,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             # lift of this veto or an archive, which wait for the notice's row lock. It lets
             # only one of two approvers send it.
             if not self._send(request, decision):  # keep what was typed
-                return self._editor(
-                    decision,
-                    request.POST.get("subject", ""),
-                    request.POST.get("body", ""),
-                    note=note,
-                    asked=picked,
-                )
+                return self._editor(decision, typed, note=note, asked=picked)
         else:
             messages.error(request, "Choose send or skip.")
         return self._back()

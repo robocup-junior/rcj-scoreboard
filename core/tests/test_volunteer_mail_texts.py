@@ -182,7 +182,7 @@ class TestMailRecord:
 
         def mail():
             return volunteer_mail(
-                tournament, Purpose.ACCEPTED, to=person.email, applicant=person, dedupe_key="k:1"
+                tournament, Purpose.ACCEPTED, reader=person, applicant=person, dedupe_key="k:1"
             )
 
         row = mail()
@@ -210,7 +210,7 @@ class TestMailRecord:
             send(row)
 
         monkeypatch.setattr(volunteer_texts, "send_outbound_email", notifier_runs_first)
-        row = volunteer_mail(tournament, Purpose.ACCEPTED, to=person.email, applicant=person)
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, reader=person, applicant=person)
         assert send_now(row) is True
         assert len(mailoutbox) == 1
 
@@ -233,12 +233,12 @@ class TestMailRecord:
     def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
         person = make_applicant(tournament=tournament)
         for purpose in VOLUNTEER_PURPOSES:
-            queue(volunteer_mail(tournament, purpose, to=person.email, applicant=person))
+            queue(volunteer_mail(tournament, purpose, reader=person, applicant=person))
         to_approvers = {Purpose.APPROVAL_WAITING, Purpose.PENDING_APPROVALS, Purpose.NEW_COMMENT}
         logged = {kind for row in volunteer_mail_log(tournament) for kind in row.types[1:]}
         assert logged == {purpose.value for purpose in VOLUNTEER_PURPOSES - to_approvers}
 
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
-        row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, reader=UserFactory.build(email=""))
         assert queue(row) is False
         assert not OutboundEmail.objects.filter(tournament=tournament).exists()

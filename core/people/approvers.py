@@ -22,10 +22,10 @@ from functools import cache, partial
 
 from django.contrib.auth import get_user_model
 from django.db.models import Q
-from django.template.defaultfilters import pluralize
 from django.utils import timezone
+from django.utils.translation import ngettext, npgettext, pgettext
 
-from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, address, queue, volunteer_mail
+from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, queue, volunteer_mail
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
 from core.people.approval import A, Move, Refused, expiring_holds, held_by, hold_steps, plan
@@ -193,7 +193,7 @@ def notify_hold(person, decision) -> int:
                 volunteer_mail(
                     tournament,
                     Purpose.APPROVAL_WAITING,
-                    to=address(user),
+                    reader=user,
                     applicant=person,
                     dedupe_key=f"approval-waiting:{decision.pk}:{user.pk}",
                 )
@@ -204,22 +204,22 @@ def notify_hold(person, decision) -> int:
 def waiting_summary(count: int, waited) -> str:
     """What the approval digest says waits: ``count`` applications, the oldest of them for
     ``waited`` (a ``timedelta``). It names nobody."""
-    if count == 1:
-        return f"1 application is waiting for your approval. It has waited {_span(waited)}."
-    return (
-        f"{count} applications are waiting for your approval. "
-        f"The oldest has waited {_span(waited)}."
+    text = ngettext(
+        "%(count)s application is waiting for your approval. It has waited %(waited)s.",
+        "%(count)s applications are waiting for your approval. The oldest has waited %(waited)s.",
+        count,
     )
+    return text % {"count": count, "waited": _span(waited)}
 
 
 def _span(waited) -> str:
     """``waited`` in whole days, else in whole hours: "4 days", "1 hour", "less than an hour"."""
     days, hours = waited.days, waited.seconds // 3600
     if days:
-        return f"{days} day{pluralize(days)}"
+        return npgettext("waited", "%(count)s day", "%(count)s days", days) % {"count": days}
     if hours:
-        return f"{hours} hour{pluralize(hours)}"
-    return "less than an hour"
+        return npgettext("waited", "%(count)s hour", "%(count)s hours", hours) % {"count": hours}
+    return pgettext("waited", "less than an hour")
 
 
 def queue_pending_digest(tournament, now) -> int:
@@ -243,9 +243,9 @@ def queue_pending_digest(tournament, now) -> int:
                 volunteer_mail(
                     tournament,
                     Purpose.PENDING_APPROVALS,
-                    to=address(user),
+                    reader=user,
                     page=DASHBOARD_PAGE,
-                    waiting=waiting_summary(len(theirs), now - oldest),
+                    waiting=partial(waiting_summary, len(theirs), now - oldest),
                     dedupe_key=f"pending-approvals:{tournament.pk}:{user.pk}:{day}",
                 )
             )

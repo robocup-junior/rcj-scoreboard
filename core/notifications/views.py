@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
@@ -26,6 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches
 from core.ids import parse_pk
+from core.mail.language import language_of_address
 from core.mail.views import _MailScopeMixin
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -49,6 +50,7 @@ from core.notifications import reminders
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
+from core.notifications.wording import confirm_follow
 from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
@@ -337,7 +339,7 @@ class _NotificationScopeMixin(_MailScopeMixin):
 def _with_local_start(fp, tz):
     """A tracked item's fingerprint with its start, stored as an ISO instant, written in the
     tournament's zone (``Sat 14 Mar 14:20 CET``)."""
-    from core.notifications.planner import fmt_when
+    from core.notifications.wording import fmt_when
 
     if not fp:
         return fp
@@ -583,6 +585,9 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 follow.confirmed_at = None
                 follow.record("requested again")
             follow.save()
+            language = language_of_address(self.tournament, email)
+            with translation.override(language):
+                texts = confirm_follow(team, self.tournament)
             delivery = OutboundEmail.objects.create(
                 tournament=self.tournament,
                 to_email=email,
@@ -591,17 +596,11 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 sport=team.league.league_type,
                 team_name=team.name,
                 send_after=timezone.now(),
-                subject=f"Confirm: follow {team.name}",
+                subject=texts.pop("subject"),
                 payload={
-                    "heading": f"Follow {team.name}?",
-                    "lines": [
-                        f"Someone asked to follow {team.name} at {self.tournament.name} by email.",
-                        "If that was you, confirm below and you will get reminders and "
-                        "change notices about the team's schedule. If not, ignore this message.",
-                    ],
+                    **texts,
+                    "language": language,
                     "link_path": f"/notify/confirm/{follow.token}/",
-                    "link_label": "Confirm following",
-                    "why": "this address was entered on the team's public schedule page",
                 },
                 dedupe_key=f"fc:{follow.pk}:{secrets.token_hex(4)}",
             )

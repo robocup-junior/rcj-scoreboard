@@ -43,16 +43,17 @@ is deleted) and, for everyone, when the tournament is archived with the site swi
 import datetime
 from collections import Counter
 from dataclasses import dataclass
+from functools import partial
 
 from django.db.models import Prefetch, Q
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.utils.formats import date_format
 from django.utils.translation import gettext as _
-from django.utils.translation import pgettext
+from django.utils.translation import ngettext, pgettext
 
 from core.calendar.hours import availability_days, day_label
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, send_now, volunteer_mail
+from core.mail.volunteer_texts import send_now, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalMode, Side
 from core.people.approvers import group_sides
@@ -223,7 +224,8 @@ def night_words(keys, *, long=False) -> str:
 
 def nights_count(keys) -> str:
     """``3 nights: Thu 8 - Sat 10 Apr and Sun 11 - Mon 12 Apr``."""
-    return f"{len(keys)} night{'s' * (len(keys) != 1)}: {night_words(keys, long=True)}"
+    text = ngettext("%(count)s night: %(nights)s", "%(count)s nights: %(nights)s", len(keys))
+    return text % {"count": len(keys), "nights": night_words(keys, long=True)}
 
 
 def _and(words) -> str:
@@ -760,8 +762,6 @@ def _drop_change(request):
     request.changed_by = request.changed_at = None
 
 
-# Mails are English whatever language the page that causes them is shown in.
-@translation.override("en")
 def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""
@@ -769,11 +769,11 @@ def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     return volunteer_mail(
         person.tournament,
         MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
-        to=address(person),
+        reader=person,
         applicant=person,
         page="tournament:volunteer_accommodation",
         dedupe_key=dedupe_key,
-        nights=nights_count(request.confirmed_nights),
+        nights=partial(nights_count, request.confirmed_nights),
     )
 
 

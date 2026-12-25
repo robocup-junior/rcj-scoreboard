@@ -54,7 +54,7 @@ def mail_notice_change(tournament, by) -> int:
             volunteer_mail(
                 tournament,
                 Purpose.NOTICE_CHANGED,
-                to=address(person),
+                reader=person,
                 applicant=person,
                 page=DATA_PAGE,
                 dedupe_key=_key(person, notice),

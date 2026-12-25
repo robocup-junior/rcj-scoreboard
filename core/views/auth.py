@@ -24,13 +24,14 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import translation
 from django.utils.translation import gettext, gettext_noop
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
-from core.i18n.choice import keep_on_account
+from core.i18n.choice import keep_on_account, supported
 from core.people.service import link_people
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
@@ -125,14 +126,17 @@ def _send_login_link(request, user, email) -> bool:
     verify_url = request.build_absolute_uri(
         reverse("accounts:verify") + get_query_string(user) + f"&challenge={challenge}"
     )
+    # An account without a language: the one chosen in this browser.
+    with translation.override(supported(user.language) or translation.get_language()):
+        subject = gettext("Your RCJ Scoreboard sign-in link")
+        text = gettext(
+            "Click the link below to sign in. The link works only in the browser where you "
+            "requested it, and expires in 1 hour."
+        )
     try:
         send_mail(
-            subject="Your RCJ Scoreboard sign-in link",  # not translated: mails are English
-            message=(
-                "Click the link below to sign in. The link works only in the "  # not translated
-                "browser where you requested it, and expires in 1 hour.\n\n"
-                f"{verify_url}\n"
-            ),
+            subject=subject,
+            message=f"{text}\n\n{verify_url}\n",
             from_email=None,
             recipient_list=[email],
             fail_silently=False,

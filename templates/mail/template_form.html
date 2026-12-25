@@ -17,8 +17,9 @@
     {% csrf_token %}{{ form.token }}
     {% include "_error_summary.html" %}
     {% for field in form.visible_fields %}
-      {% include "tournament/_form_field.html" with field=field %}
+      {% if not field.field.is_translation %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
     {% endfor %}
+    {% include "_translations.html" %}
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-primary">Save</button>
       <a class="btn btn-outline-secondary"

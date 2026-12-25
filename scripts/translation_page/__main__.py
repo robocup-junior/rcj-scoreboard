@@ -122,6 +122,9 @@ def rows():
     languages = {
         language: {
             "name": names[language],
+            "parent": names.get(catalogs.VARIANTS[language].parent)
+            if language in catalogs.VARIANTS
+            else None,
             "forms": numbers_per_form(files[language, "django"]),
         }
         for language in catalogs.languages()

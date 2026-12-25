@@ -25,7 +25,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
 from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
-from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
+from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -355,7 +355,7 @@ class JoinView(FormView):
             return redirect("tournament:dashboard", slug=tournament.slug)
         send_now(
             volunteer_mail(
-                tournament, Purpose.APPLICATION_RECEIVED, to=address(applicant), applicant=applicant
+                tournament, Purpose.APPLICATION_RECEIVED, reader=applicant, applicant=applicant
             )
         )
         messages.success(self.request, _("Request sent. You will get an email once it is decided."))

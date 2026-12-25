@@ -17,9 +17,9 @@
   var pick = $("#template-pick"), subject = $('[name="subject"]'), body = $('[name="html_body"]');
   var purposeField = $('[name="purpose"]'), saveText = $("#save-as-text"), status = $("#template-status");
   var say = function (text) { status.textContent = text; };
-  var setBody = function (html) {
-    body.value = html;
-    if (body._quill) { body._quill.clipboard.dangerouslyPasteHTML(html); }
+  var setBox = function (box, html) {
+    box.value = html;
+    if (box._quill) { box._quill.clipboard.dangerouslyPasteHTML(html); }
   };
   // The picker is a single pick list (radio rows, "None" is the blank one).
   var picked = function () {
@@ -57,7 +57,9 @@
     var t = templates[picked()];
     if (!t) { saveText.hidden = true; return; }
     subject.value = t.subject;
-    setBody(t.html_body);
+    setBox(body, t.html_body);
+    // The translations were of the text it replaces.
+    $$('[name^="tr_"]').forEach(function (box) { setBox(box, ""); });
     purposeField.value = t.purpose || "";
     saveText.hidden = !t.purpose;
     saveText.textContent = t.purpose ? 'Save to "' + t.name + '"' : "";

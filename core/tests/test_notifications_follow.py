@@ -39,6 +39,14 @@ def set_follow(on):
     conf.save()
 
 
+def test_a_follow_is_confirmed_in_the_main_language_of_the_tournament(client, world):
+    world.tournament.main_language = "de"
+    world.tournament.save(update_fields=["main_language"])
+    follow(client, world)
+    d = OutboundEmail.objects.get()
+    assert d.payload["language"] == "de"
+
+
 def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_unsubscribes(
     client, world
 ):
