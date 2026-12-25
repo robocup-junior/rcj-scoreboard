@@ -1,19 +1,13 @@
-"""Rescue app models migrated from CMS slices.
+"""The Rescue models: a stage's rounds, maps and runs, ranking and publishing settings, tiles and
+element types (the rule sets are in :mod:`rescue.rules.models`).
 
-Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
-
-- ``RescueRound`` is **stage-scoped**: each Rescue stage plans its own rounds
-  (Main competition: 3 of 12 min; Technical Challenge: 1 of 20 min), so the
-  same "R1" can exist in several stages with its own run length.
-- The rescue fields (``core.Field`` rows with ``group="rescue"``) stay
-  **tournament-scoped**, shared across every league and stage in a tournament
-  (the source CMS ``Field`` carries only a ``competition`` FK and a ``name``).
-- ``RescueMap`` stays **stage-scoped**. Maps are genuinely per-league in the
-  source (``lineMap.league``), and a Rescue league's "Main competition"
-  stage is the natural owner of its maps in the target model.
+Rounds and maps belong to a stage, so the same "R1" can exist in several stages with its own run
+length. The fields runs are played on (``core.Field`` rows with ``group="rescue"``) belong to the
+tournament and are shared by its leagues.
 """
 
 import datetime
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -21,43 +15,38 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 
 from core.activity.audit import audit_register
+from core.activity.tags import GAMEPLAY, Tags
 from rescue.constants import (
+    RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 
-#: Stage types that own ``RescueMap`` rows -- Simulation runs have no map
-#: concept at all in the source (``models/simRun.js`` carries no ``map``
-#: field, unlike ``lineRun.js``/``mazeRun.js``), so it is deliberately
-#: excluded here even though it *is* a run stage (see ``RUN_STAGE_TYPES``).
+#: Stage types that own ``RescueMap`` rows: Simulation runs have no map.
 MAP_STAGE_TYPES = frozenset({RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE})
 
-#: Stage types that own ``RescueRun``/``RescueRankingConfig`` rows. Wider
-#: than ``MAP_STAGE_TYPES``: Simulation runs are scored (manually, or via
-#: the judge stopwatch UI) and ranked exactly like Line/Maze, just without
-#: a map to assign.
+#: Stage types that own ``RescueRun``/``RescueRankingConfig`` rows.
 RUN_STAGE_TYPES = frozenset(
     {RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE, RESCUE_STAGE_TYPE_SIMULATION}
 )
 
 
 def _validate_map_stage(stage):
-    if stage.league_app != "rescue" or stage.stage_type not in MAP_STAGE_TYPES:
+    if stage.league_app != RESCUE_APP_LABEL or stage.stage_type not in MAP_STAGE_TYPES:
         raise ValidationError("Rescue maps are only available for Line/Maze stages.")
 
 
 def _validate_run_stage(stage):
-    if stage.league_app != "rescue" or stage.stage_type not in RUN_STAGE_TYPES:
+    if stage.league_app != RESCUE_APP_LABEL or stage.stage_type not in RUN_STAGE_TYPES:
         raise ValidationError("Rescue runs are only available for Line/Maze/Simulation stages.")
 
 
 class RescueLeagueConfig(models.Model):
     """Rescue-only settings for one ``core.League`` (league_type=RESCUE),
-    kept in the rescue app the same way ``inspection.LeagueInspection``
-    keeps Soccer settings out of ``core``.
+    kept out of ``core``.
 
-    ``subleague`` is the one source-CMS league (``leagues.json``) the
+    ``subleague`` is the Rescue discipline the
     league competes in. It decides the Main competition stage type at
     creation time (``rescue.league_provisioning``) and is immutable
     afterwards: changing it would leave the provisioned stages, maps and
@@ -126,12 +115,9 @@ class RescueRound(models.Model):
 
 class RescueMap(models.Model):
     """A map/course assigned to runs within a Rescue Line or Maze stage.
-    Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
-    never own ``RescueMap`` rows.
 
     ``definition`` holds the ``rcj-rescue-map`` document (``rescue.maps.format``, version 2).
-    The UI never needs SQL to address a single tile, so it stays JSON per the migration plan's
-    JSON-vs-column rule. A map has no time: the limit is a rule (the rule graph's Time input).
+    A map has no time: the limit is a rule (the rule graph's Time input).
     """
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_maps")
@@ -143,7 +129,7 @@ class RescueMap(models.Model):
     live_victims = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(0)])
     dead_victims = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0)])
     definition = models.JSONField(default=dict, blank=True)
-    #: The on-field check (D95): ``{"x,y,z": {"by": {"id", "name"}, "at": iso time}}`` for each tile
+    #: The on-field check: ``{"x,y,z": {"by": {"id", "name"}, "at": iso time}}`` for each tile
     #: someone has ticked. A map is ready (``is_finished``) only through a complete check.
     course_check = models.JSONField(default=dict, db_default={}, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -159,7 +145,7 @@ class RescueMap(models.Model):
         return f"{self.stage}: {self.name}"
 
     def save(self, *args, **kwargs):
-        """A changed ``definition`` makes the map a Draft again and clears its check (D95): the one
+        """A changed ``definition`` makes the map a Draft again and clears its check: the one
         place every edit passes through. The check page's own writes name their ``update_fields``."""
         if (
             self.pk
@@ -191,9 +177,7 @@ class RescueRunCounter(models.Model):
 
 class RescueRun(models.Model):
     """One scheduled/scored Rescue Line, Maze, or Simulation run. ``map``
-    is required for Line/Maze and always null for Simulation (source:
-    ``models/simRun.js`` has no ``map`` field at all -- see
-    ``MAP_STAGE_TYPES``)."""
+    is required for Line/Maze and always null for Simulation."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Not started"
@@ -444,7 +428,7 @@ class RunPerson(models.Model):
 
 class RunNoteReview(models.Model):
     """The committee's decision about a run comment for the team's next judges
-    (``rescue.team_notes``), as ``soccer.MatchNoteReview`` is for referees. No note and no
+    (``inspection.team_notes``), as ``soccer.MatchNoteReview`` is for referees. No note and no
     condition is an explicit decision to carry nothing forward."""
 
     run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="note_reviews")
@@ -492,10 +476,43 @@ class RescueRankingConfig(models.Model):
     def __str__(self):
         return f"{self.stage}: {self.count_mode} (best {self.best_n})"
 
+    @property
+    def mean(self) -> bool:
+        return self.count_mode == self.Counting.MEAN
+
     def clean(self):
         super().clean()
         if self.stage_id:
             _validate_run_stage(self.stage)
+
+
+class RescueTechnicalChallengeScore(models.Model):
+    """One team's raw Technical Challenge score within one Technical
+    challenge stage. ``score`` is entered by hand, not computed."""
+
+    stage = models.ForeignKey(
+        "core.Stage",
+        on_delete=models.CASCADE,
+        related_name="rescue_technical_challenge_scores",
+    )
+    team = models.ForeignKey(
+        "core.Team",
+        on_delete=models.CASCADE,
+        related_name="rescue_technical_challenge_scores",
+    )
+    score = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal(0))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["stage", "team__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "team"], name="rescue_tc_score_stage_team_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.stage}: {self.team} = {self.score}"
 
 
 class RescuePublishing(models.Model):
@@ -545,9 +562,8 @@ class RescuePublishedRound(models.Model):
 
 
 class RescueTileDesign(models.Model):
-    """A Line tile: a drawing of shapes, its role (normal, start, end; D89,
-    D101), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the ``labels`` it
-    is filtered by.
+    """A Line tile: a drawing of shapes, its role (normal, start, end), the per-tile ``links`` to rule
+    set inputs (``[{"input", "count"}]``) and the ``labels`` it is filtered by.
 
     ``stage`` NULL is the site library (edited by site admins, not audited: it has no tournament to
     log under); otherwise the row is one Line stage's own copy of a library tile (``source``, cleared
@@ -557,7 +573,7 @@ class RescueTileDesign(models.Model):
     A tile that ships with the app has a ``bundled_id`` (the shipped file's stable id, never reused; the
     name is editable and nothing looks a tile up by it), the ``bundled_version`` it was loaded at and the
     ``bundled_hash`` of the content it was loaded with: a row whose content no longer hashes to it was
-    edited by an admin and a later load leaves it alone (D91; :mod:`rescue.maps.tile_library.library`).
+    edited by an admin and a later load leaves it alone (:mod:`rescue.maps.tile_library.library`).
 
     A stage's copy remembers ``source_hash``, the hash of the library content it holds, so "Update
     from the site library" can tell a newer library tile; ``edited`` says someone changed the copy
@@ -565,8 +581,7 @@ class RescueTileDesign(models.Model):
     input for when they became none: the tile asks to be relinked.
 
     ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
-    where its line meets the tile's edges, derived from them whenever the design is saved. A tile that
-    was a picture once is a drawing with no shapes: it shows blank and can be redrawn. Rules:
+    where its line meets the tile's edges, derived from them whenever the design is saved. Rules:
     :mod:`rescue.maps.tile_library`.
     """
 
@@ -637,10 +652,6 @@ class RescueTileDesign(models.Model):
         return self.name
 
     @property
-    def is_library(self) -> bool:
-        return self.stage_id is None
-
-    @property
     def builtin(self) -> bool:
         """Whether the tile ships with the app (it cannot be deleted)."""
         return bool(self.bundled_id)
@@ -653,13 +664,13 @@ class RescueTileDesign(models.Model):
 
 
 class RescueElementType(models.Model):
-    """An element type of the element library (spec D60 to D64, schema :mod:`rescue.elements`).
+    """An element type of the element library (schema :mod:`rescue.elements`).
 
     ``stage`` NULL is the site library (read by every stage, edited by site admins, not audited);
     otherwise the row belongs to one Line or Maze stage: its own copy of a site row (``source``,
     cleared when that row is deleted, as for rule sets) or a type made there, edited by whoever may
     configure the league. Another stage of the tournament keeps its own rows. A map embeds the types
-    it uses (R8-2): editing a row here never changes a map.
+    it uses: editing a row here never changes a map.
 
     A copy remembers the library row it was last given (``source_hash``, the content hash of the
     row then; empty for a type made in the stage, or a copy known to be older than its row) and
@@ -713,10 +724,6 @@ class RescueElementType(models.Model):
     def __str__(self):
         return self.name
 
-    @property
-    def is_library(self) -> bool:
-        return self.stage_id is None
-
     def set_document(self, document: dict) -> None:
         """Take ``document`` (already valid) and the columns that mirror it; the caller saves."""
         self.document = document
@@ -731,7 +738,7 @@ from rescue.rules.models import (  # noqa: E402
 
 
 class RescueOverallOverride(models.Model):
-    """An organizer's hand-set place for a team in a Rescue league's Overall ranking (RNK-021),
+    """An organizer's hand-set place for a team in a Rescue league's Overall ranking,
     set on the Ranking page's Overall tab. A run stage's place is a ``core.PlaceOverride``.
 
     The computed ranking is never changed; this row only changes the place shown, next to an
@@ -763,46 +770,42 @@ class RescueOverallOverride(models.Model):
         return f"RescueOverallOverride({self.league_id}, {self.team_id}, {self.place})"
 
 
-# Technical Challenge feature — model physically lives in
-# rescue/technical_challenge.py (alongside its view), per the migration
-# plan's file layout. The bare import registers it for migration autodetection.
-from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
-
-for _model, _path, _options in (
-    (RescueRound, "stage__league__tournament", {}),
-    (RescueMap, "stage__league__tournament", {}),
-    # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
-    (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
-    # Each assigned code is already logged on the run.
-    (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
-    (RunPerson, "run__stage__league__tournament", {}),
-    (
-        RunNoteReview,
-        "run__stage__league__tournament",
-        {
-            "mask_fields": ["reviewed_comment", "note"],
-            "mask_callable": "core.activity.audit.redact_for_audit",
-        },
-    ),
-    (RescuePublishing, "league__tournament", {}),
-    (RescuePublishedRound, "stage__league__tournament", {}),
-    # NULL tournament: the site library, which is not audited (as the checklist library).
-    (RescueRuleSet, "tournament", {"unscoped_rows": True}),
-    (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
-    (RescueStageRules, "stage__league__tournament", {}),
-    (RescueOverallOverride, "league__tournament", {}),
-    # NULL stage: the site element library, which is not audited (as the rule set library).
-    (
-        RescueElementType,
-        "stage__league__tournament",
-        {"unscoped_rows": True, "exclude_fields": ["source_hash"]},
-    ),
-    # NULL stage: the site tile library. ``edges`` is derived from the shapes, ``source_hash`` is
-    # bookkeeping for "Update from the site library".
-    (
-        RescueTileDesign,
-        "stage__league__tournament",
-        {"unscoped_rows": True, "exclude_fields": ["edges", "source_hash"]},
-    ),
-):
-    audit_register(_model, tournament=_path, **_options)
+_STAGE_SCOPE = "stage__league__tournament"
+audit_register(
+    RescueRound, RescueMap, RescuePublishedRound, RescueStageRules, tournament=_STAGE_SCOPE
+)
+# ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
+audit_register(
+    RescueRun, tournament=_STAGE_SCOPE, exclude=["version"], tags=Tags(GAMEPLAY, fields=())
+)
+# Each assigned code is already logged on the run.
+audit_register(
+    RescueRunCounter, tournament=_STAGE_SCOPE, exclude=["last_sequence"], tags=Tags(GAMEPLAY)
+)
+audit_register(
+    RunPerson,
+    tournament="run__stage__league__tournament",
+    tags=Tags(GAMEPLAY, teams=("run__team_id",), fields=("run__field_id",)),
+)
+audit_register(
+    RunNoteReview,
+    tournament="run__stage__league__tournament",
+    mask=["reviewed_comment", "note"],
+    tags=Tags(GAMEPLAY, fields=("run__field_id",)),
+)
+audit_register(RescuePublishing, tournament="league__tournament")
+audit_register(RescueOverallOverride, tournament="league__tournament", tags=Tags(GAMEPLAY))
+# Rows of the site libraries (no tournament, or no stage) are not audited.
+audit_register(RescueRuleSet, unscoped_rows=True)
+audit_register(RescueRuleSetVersion, tournament="rule_set__tournament", unscoped_rows=True)
+# ``source_hash`` is bookkeeping for "Update from the site library", and a tile's ``edges`` are
+# derived from its shapes.
+audit_register(
+    RescueElementType, tournament=_STAGE_SCOPE, unscoped_rows=True, exclude=["source_hash"]
+)
+audit_register(
+    RescueTileDesign,
+    tournament=_STAGE_SCOPE,
+    unscoped_rows=True,
+    exclude=["edges", "source_hash"],
+)

@@ -4,19 +4,40 @@ import pytest
 from django.core import signing
 
 from soccer.schedule import ripple
-from soccer.tests.calendar_moves_helpers import api, post, shift_body, undone
+from soccer.tests.calendar_moves_helpers import shift_body
 from soccer.tests.calendar_moves_helpers import w as w
 from soccer.tests.scheduling_helpers import at, scheduled_match
 from soccer.tests.team_event_scheduling_helpers import event
+from tests.facets import scenario
+from tests.helpers import post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
-def _case(host_client, w, disturbance):
-    url = api("calendar_shift", w.t)
+@pytest.mark.parametrize(
+    "disturbance",
+    [
+        "new_collision",
+        "watched_version",
+        "new_event",
+        "tampered_token",
+        "legacy_token",
+        "changed_minutes",
+        "unchanged",
+    ],
+)
+def facet_a_shift_takes_only_the_confirmed_preview(host_client, w, disturbance):
+    address = url("calendar_shift", w.t)
     payload = shift_body(w, [w.m], 50)
-    asked = post(host_client, url, payload)
+    asked = post_json(host_client, address, payload, tokens=True)
     assert asked.status_code == 409 and asked.json()["strong"]
+    weak = post_json(
+        host_client,
+        address,
+        {**payload, "confirm": {"shift": True, "published": True}},
+        tokens=True,
+    )
+    assert weak.status_code == 409 and weak.json()["strong"]
     if disturbance == "new_collision":
         scheduled_match(w.stage, sequence=4, code="new-clash", start=at(w.t, 9, 50), field=w.f2)
     elif disturbance == "watched_version":
@@ -33,13 +54,14 @@ def _case(host_client, w, disturbance):
         token = signing.dumps(legacy, salt=ripple.TOKEN_SALT)
     elif disturbance == "changed_minutes":
         payload["minutes"] = 75
-    confirmed = post(
+    confirmed = post_json(
         host_client,
-        url,
+        address,
         {
             **payload,
             "confirm": {"shift": True, "strong": True, "published": True, "token": token},
         },
+        tokens=True,
     )
     w.m.refresh_from_db()
     if disturbance == "unchanged":
@@ -49,19 +71,4 @@ def _case(host_client, w, disturbance):
         assert w.m.scheduled_start == at(w.t, 9)
 
 
-def test_selection_shift_only_accepts_the_original_confirmed_preview(host_client, w):
-    """One world, each disturbance rolled back afterwards: the calendar world costs more to build
-    than a case spends checking."""
-    for disturbance in [
-        "new_collision",
-        "watched_version",
-        "new_event",
-        "tampered_token",
-        "legacy_token",
-        "changed_minutes",
-        "unchanged",
-    ]:
-        with undone():
-            _case(host_client, w, disturbance)
-        for match in (w.m, w.o, w.x):
-            match.refresh_from_db()
+test_selection_shift_only_accepts_the_original_confirmed_preview = scenario("host_client", "w")

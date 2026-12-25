@@ -4,10 +4,16 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db.models.functions import Upper
 from django.utils.timezone import now
 
+from core.affiliation import clean_name, name_key
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
+# A domain has none of these characters, so the first one after it ends the address
+# ("a@x.org/b@x.org", "a@x.org!"); in front of a word the quotes and separators are not part of it.
+_ADDRESS_END_RE = re.compile(r"(@[\w.-]+)[!#$%&'*+/=?^`{|}~]+")
+_ADDRESS_START_RE = re.compile(r"(?<![\w.!#$%&'*+/=?^`{|}~@-])['*/`{|]+")
 # Never validate a substring cut from a longer address (including Unicode);
 # a sentence-ending period after the address is fine.
 _EMAIL_RE = re.compile(
@@ -17,10 +23,15 @@ _EMAIL_RE = re.compile(
 )
 
 
+def _addresses(text: str) -> list[str]:
+    text = _ADDRESS_START_RE.sub(" ", _ADDRESS_END_RE.sub(r"\1 ", text))
+    return _EMAIL_RE.findall(text)
+
+
 def legacy_contacts(mentor_email, mentor_name="", members=""):
     """Extract addresses only. Keep the original member text for host reference."""
     candidates = [(mentor_email.strip(), mentor_name, TeamContact.Kind.MENTOR)]
-    candidates.extend((email, "", TeamContact.Kind.MEMBER) for email in _EMAIL_RE.findall(members))
+    candidates.extend((email, "", TeamContact.Kind.MEMBER) for email in _addresses(members))
     seen = set()
     contacts = []
     max_length = TeamContact._meta.get_field("email").max_length
@@ -69,7 +80,7 @@ def clean_contact(kind, name, email, discord="", phone="", consent="", keep="", 
 
     Discord, phone and the two flags are optional cells. A key is in the result only when
     its cell had a value, so a blank cell can carry the stored value over on re-import.
-    A handle or phone needs ``consent`` = yes (#384); ``keep`` = yes needs it too.
+    A handle or phone needs ``consent`` = yes; ``keep`` = yes needs it too.
     ``kinds`` are the keys of the tournament's contact kinds (default: mentor and member).
     """
     kind = kind.strip().lower()
@@ -78,7 +89,7 @@ def clean_contact(kind, name, email, discord="", phone="", consent="", keep="", 
         raise ValidationError(f"choose {_or_list(sorted(kinds, key=_kind_rank))}.")
     contact = TeamContact(
         kind=kind,
-        name=name.strip(),
+        name=clean_name(name),
         email=email.strip().lower(),
         discord_handle=normalize_discord(discord),
         phone=normalize_phone(phone),
@@ -113,11 +124,11 @@ def contact_fields(contact: dict, old: dict | None, importer) -> dict:
     """The ``TeamContact`` field values to store for imported ``contact``.
 
     ``old`` is the same address's stored name, messaging and consent fields, snapshotted before
-    the team's contacts are replaced; blank cells carry them over, unless the name changed. Consent given in the
-    file is recorded as ``csv_import`` by ``importer``, unless the contact already had it.
+    the team's contacts are replaced; blank cells carry them over, unless the name changed.
+    Consent given in the file is recorded as ``csv_import`` by ``importer``, unless the contact already had it.
     """
     old = old or {}
-    if "name" in old and old["name"] != contact["name"]:
+    if "name" in old and clean_name(old["name"]) != contact["name"]:
         # The same address under another name is another person (the form's rule): the old
         # consent, keep flag and details do not carry over. Consent in the file still counts.
         old = {}
@@ -146,16 +157,11 @@ def contact_fields(contact: dict, old: dict | None, importer) -> dict:
 REPLACE, ADD, CHANGE, SKIP = "replace", "add", "change", "skip"
 
 
-def _fold(name: str) -> str:
-    return (name or "").strip().casefold()
-
-
 def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
     """The stored contacts whose consent the import would drop, each with the host's options.
 
     ``stored`` holds a team's contacts (``email``, ``name``, ``consent_at``); ``contacts`` is
-    the file's list for the team. The compare stays exact (the decided rule), so every entry
-    here is a contact that loses its consent and details unless the host picks another way:
+    the file's list for the team. The compare is exact, so every entry here is a contact that loses its consent and details unless the host picks another way:
 
     * ``name``: the same address under another name. Replace (the default), change (it is the
       same person: keep the record and its consent, take the new name) or skip (leave the
@@ -166,7 +172,7 @@ def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
     * ``removed``: nothing in the file matches. Replace (the default: the record goes) or
       skip (keep it).
 
-    Every entry's default is ``replace``; applying nothing but defaults is the old behaviour.
+    Every entry's default is ``replace``.
     """
     by_email = {c["email"]: c for c in contacts}
     stored_emails = {s["email"] for s in stored}
@@ -178,7 +184,7 @@ def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
         entry = {"stored_email": old["email"], "stored_name": old["name"]}
         incoming = by_email.get(old["email"])
         if incoming is not None:
-            if incoming["name"] == old["name"] or incoming.get("consent") is False:
+            if incoming["name"] == clean_name(old["name"]) or incoming.get("consent") is False:
                 continue  # unchanged, or consent withdrawn in the file itself
             entry |= {
                 "kind": "name",
@@ -191,8 +197,8 @@ def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
                 (
                     c
                     for c in contacts
-                    if _fold(c["name"])
-                    and _fold(c["name"]) == _fold(old["name"])
+                    if name_key(c["name"])
+                    and name_key(c["name"]) == name_key(old["name"])
                     and c["email"] not in stored_emails
                     and c["email"] not in claimed
                 ),
@@ -240,7 +246,7 @@ def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], 
 
     Returns ``(contacts, olds, keep)``: the contacts to write, the stored record each one
     carries over from (by email), and the stored emails that stay untouched. Every other stored
-    contact is deleted, as before.
+    contact is deleted.
     """
     contacts = [dict(c) for c in contacts]
     olds = dict(carried)
@@ -298,3 +304,17 @@ def linked_teams(user):
         .select_related("league__tournament")
         .distinct()
     )
+
+
+def linked_team_ids(users, team_ids) -> dict[int, set[int]]:
+    """``{user pk: {team pk}}``: the teams of ``team_ids`` each of ``users`` is a contact of, by
+    the rule of ``linked_teams``, in one query."""
+    user_of = {u.email.upper(): u.pk for u in users if u.is_authenticated and u.is_active}
+    linked: dict[int, set[int]] = {}
+    for email, team_id in (
+        TeamContact.objects.annotate(key=Upper("email"))
+        .filter(key__in=user_of, team_id__in=team_ids)
+        .values_list("key", "team_id")
+    ):
+        linked.setdefault(user_of[email], set()).add(team_id)
+    return linked

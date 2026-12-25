@@ -5,8 +5,6 @@ import datetime
 
 import pytest
 from django.core import mail
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -18,7 +16,7 @@ from core.people.models import Person
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, wishes
 from tests.audit_guard import unlogged_writes
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 
 
 def _draft(tournament, now, *, idle_days):
@@ -37,25 +35,19 @@ def _reminded(tournament):
     return [row.to_email for row in rows if Purpose.DRAFT_REMINDER in row.types]
 
 
-def _client(user):
-    client = Client()
-    client.force_login(user)
-    return client
-
-
 @pytest.mark.django_db
 def test_a_draft_is_kept_filled_in_again_replaced_and_deleted_when_the_application_is_sent(
     public_tournament, tournament
 ):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     user = UserFactory()
-    client = _client(user)
+    client = signed_in(user)
     runner = RoleFactory(tournament=public_tournament, name="Runner")
-    url = reverse("tournament:volunteer_form", kwargs={"slug": public_tournament.slug})
-    client.post(url, {"save_draft": "1", "first_name": "Grace", "application_note": "Fridays"})
+    form = url("volunteer_form", public_tournament)
+    client.post(form, {"save_draft": "1", "first_name": "Grace", "application_note": "Fridays"})
     assert draft_for(public_tournament, user).data["first_name"] == "Grace"
     assert not Person.objects.filter(tournament=public_tournament, user=user).exists()
-    page = client.get(url).content.decode()
+    page = client.get(form).content.decode()
     assert 'value="Grace"' in page
     assert "Fridays" in page
     assert not mail.outbox  # a draft tells nobody
@@ -65,7 +57,7 @@ def test_a_draft_is_kept_filled_in_again_replaced_and_deleted_when_the_applicati
     assert draft_for(tournament, user).data == {"first_name": "Ada"}
     assert ApplicationDraft.objects.filter(tournament=tournament, user=user).count() == 1
 
-    client.post(url, {"first_name": "Grace", "last_name": "Hopper", **TICK, **wishes(runner)})
+    client.post(form, {"first_name": "Grace", "last_name": "Hopper", **TICK, **wishes(runner)})
     person = Person.objects.get(tournament=public_tournament, user=user)
     assert person.status == Person.Status.APPLIED
     assert draft_for(public_tournament, user) is None
@@ -74,7 +66,7 @@ def test_a_draft_is_kept_filled_in_again_replaced_and_deleted_when_the_applicati
     assert Purpose.APPLICATION_RECEIVED in received.types
     assert [m.to for m in mail.outbox] == [[user.email]]
     # Someone who already applied saves no draft.
-    _client(person.user).post(url, {"save_draft": "1", "first_name": "Changed"})
+    signed_in(person.user).post(form, {"save_draft": "1", "first_name": "Changed"})
     assert draft_for(public_tournament, person.user) is None
     person.refresh_from_db()
     assert person.first_name != "Changed"
@@ -137,12 +129,12 @@ def test_a_draft_is_reminded_after_the_set_days_and_never_when_closed_or_applied
 @pytest.mark.django_db
 def test_the_reminder_button(tournament, host, host_client):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    url = reverse("tournament:applications_remind_drafts", kwargs={"slug": tournament.slug})
+    button = url("applications_remind_drafts", tournament)
     now = timezone.now()
     # It reminds every draft at once, but once a day.
     drafts = [_draft(tournament, now, idle_days=0), _draft(tournament, now, idle_days=9)]
-    host_client.post(url)
-    host_client.post(url)
+    host_client.post(button)
+    host_client.post(button)
     assert sorted(_reminded(tournament)) == sorted(draft.user.email for draft in drafts)
     for draft in drafts:
         draft.refresh_from_db()
@@ -150,10 +142,8 @@ def test_the_reminder_button(tournament, host, host_client):
     # One draft is reminded alone and the draft keeps who asked.
     one, other = _draft(tournament, now, idle_days=5), _draft(tournament, now, idle_days=5)
     saved = one.updated_at
-    response = host_client.post(url, {"draft": one.pk})
-    assert response["Location"] == reverse(
-        "tournament:applications_drafts", kwargs={"slug": tournament.slug}
-    )
+    response = host_client.post(button, {"draft": one.pk})
+    assert response["Location"] == url("applications_drafts", tournament)
     assert _reminded(tournament)[-1] == one.user.email and len(_reminded(tournament)) == 3
     one.refresh_from_db()
     other.refresh_from_db()
@@ -162,9 +152,9 @@ def test_the_reminder_button(tournament, host, host_client):
     assert one.updated_at == saved  # "last saved" stays the volunteer's own
     # A draft named by no number is refused ("²" is a digit to str.isdigit(), not to int()).
     for bad in ("x", "²"):
-        assert host_client.post(url, {"draft": bad}).status_code == 400
+        assert host_client.post(button, {"draft": bad}).status_code == 400
     assert len(_reminded(tournament)) == 3
     # A volunteer manager of one league may press it.
-    committee = _client(make_caller("soccer.committee", tournament))
-    committee.post(url)
+    committee = signed_in(make_caller("soccer.committee", tournament))
+    committee.post(button)
     assert _reminded(tournament)[-1] == other.user.email and len(_reminded(tournament)) == 4

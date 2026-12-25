@@ -1,18 +1,11 @@
 """Helpers shared between tests, moved out of ``test_team_events_publish``."""
 
-import datetime
-
 import pytest
 
 from core.fields.locations import room
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory
-
-
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(
-        tournament.start_date, datetime.time(hour, minute), tzinfo=datetime.UTC
-    )
+from tests.helpers import at
 
 
 def make(tournament, team, **fields):

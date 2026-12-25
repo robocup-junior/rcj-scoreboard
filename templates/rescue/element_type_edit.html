@@ -12,10 +12,7 @@
   </div>
   <div class="main-head-actions">
     {% if can_delete %}
-    <form method="post" data-confirm="Delete {{ row.name }}?{% if not row.stage_id %} Stage copies stay as they are.{% endif %} Maps keep the types they embed." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
-      <input type="hidden" name="action" value="delete">
-      <button type="submit" class="btn btn-outline-danger">Delete</button>
-    </form>
+    {% post_button "Delete" action="delete" css="btn btn-outline-danger" form_css="" confirm="Delete {{ row.name }}?{{ row.stage_id|yesno:', Stage copies stay as they are.' }} Maps keep the types they embed." confirm_label="Delete the type" danger=True %}
     {% endif %}
   </div>
 </div>
@@ -25,7 +22,7 @@
 {% if builder_tabs %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 <link rel="stylesheet" href="{% static 'css/rescue_element_form.css' %}">
 <form method="post" data-element-form enctype="multipart/form-data" aria-label="{{ row.name|default:'New type' }}" novalidate>{% csrf_token %}
-  {% for err in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ err }}</div>{% endfor %}
+  {% include "_error_summary.html" %}{{ form.token }}
 
   {% card title="Type" %}
   <div class="row g-3">
@@ -42,7 +39,7 @@
   {% card title="On the map" %}
   <div class="row g-4">
     <div class="col-md-8">
-      <div class="mb-3" data-icon-field><span class="form-label d-block">Icon</span>
+      <div class="mb-3"><span class="form-label d-block">Icon</span>
         <div class="d-flex flex-wrap gap-2 align-items-center" role="radiogroup" aria-label="Icon">
           {% for value, label, svg, data in icon_buttons %}
           <input type="radio" class="btn-check" name="icon" id="icon-{{ value|default:'none' }}" value="{{ value }}"{% if data %} data-icon="{{ data }}"{% endif %}{% if value == "text" or value == "upload" %} hidden{% endif %}{% if form.icon.value == value %} checked{% endif %}>
@@ -103,7 +100,7 @@
     <div class="form-text">{{ form.link_input.help_text }}</div>
     {% for err in form.link_input.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
     {% for g in link_groups %}
-    <div class="mt-2 ms-3 ps-3 border-start" data-link-values="{{ g.input }}"{% if form.link_input.value != g.input %} hidden{% endif %}>
+    <div class="mt-2 ms-3 ps-3 border-start" data-reveal-when="link_input" data-reveal-value="{{ g.input }}"{% if form.link_input.value != g.input %} hidden{% endif %}>
       {% for f in g.fields %}
       <div class="mb-2"><span class="form-label d-block">{{ f.label }}</span>
         {% include "rescue/_element_radios.html" with field=f label=f.label %}
@@ -112,7 +109,7 @@
     </div>
     {% endfor %}
     {% if form.cognitive_rings %}
-    <div class="mt-2 ms-3 ps-3 border-start" data-link-rings hidden>
+    <div class="mt-2 ms-3 ps-3 border-start" data-reveal-when="link_input" data-reveal-value="{% for g in link_groups %}{{ g.input }} {% endfor %}-" hidden>
       <div class="form-check"><input class="form-check-input" type="checkbox" name="cognitive_rings" id="{{ form.cognitive_rings.id_for_label }}"{% if form.cognitive_rings.value %} checked{% endif %}><label class="form-check-label" for="{{ form.cognitive_rings.id_for_label }}">{{ form.cognitive_rings.label }}</label></div>
       <div class="form-text mt-0">The state is read from five coloured rings.</div>
     </div>

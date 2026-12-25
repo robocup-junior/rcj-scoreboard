@@ -7,7 +7,7 @@
   const C = window.RCJCalendarParts;
   if (!C) return; // no calendar on this page
   const {
-    root, $, $$, VENUE, WINDOW, RO, PUB_WORDS, S, bulk, hhmm, h, realMatches, realEvents, mkey, realKey, hue,
+    root, $, $$, VENUE, WINDOW, RO, PUB_WORDS, S, hhmm, h, realMatches, realEvents, mkey, realKey, hue,
     matchState, eventState, selLeague, gridFor, toast, ask, post, shownDays, Y, sliceTables, inLane, columns,
     laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,
@@ -15,7 +15,7 @@
 
   /* ---- rendering the grid ---- */
   const host = () => $('[data-calendar-host]');
-  /* ---- the proposed layer (P-C16): events the Add events screen will create, drawn hatched on the
+  /* ---- the proposed layer: events the Add events screen will create, drawn hatched on the
      real calendar. They have negative ids, can be dragged (time and table) and resized (bottom
      edge) and are never saved by the calendar: the form owns them (see add_events.js). Items:
      {id, name, day, start, end, tables: [ids], level: 'ok'|'amber'|'red', reasons: []}. ---- */
@@ -336,7 +336,7 @@
       if (S.area) return;
       if (x.shiftKey && S.anchor && S.anchor !== key) { selectRange(S.anchor, key); refreshSel(); return; } // never clears
       if (x.ctrlKey || x.metaKey || x.shiftKey) { S.anchor = key; toggleSel(key); return; }
-      // A plain click selects just this one, or unselects it when it is the only one (CAL-12 a);
+      // A plain click selects just this one, or unselects it when it is the only one;
       // Enter or a double click opens it.
       const only = S.sel.size === 1 && S.sel.has(key);
       S.anchor = only ? null : key; S.sel.clear(); if (!only) S.sel.add(key); refreshSel();
@@ -374,51 +374,27 @@
   function selection() {
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? C.EVENT[id] : C.MATCH[k] }; }).filter((s) => s.item);
   }
-  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/notifications/reminders_describe.py ---- */
+  /* ---- the Reminders panel: one question first, which level; see core/notifications/reminders_describe.py ---- */
   const REM = { open: false, level: 'items', data: null, timer: 0, seq: 0 };
-  const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
-  const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };
-  /* The rows are the shared reminder rows (notifications/_reminder_rows.html + _reminder_at_rows.html, handled
-   * by reminder_rows.js): the DOM holds them, nothing is mirrored in a list. */
+  /* The rows are the shared reminder rows (reminder_rows.js): the DOM holds them, nothing is mirrored in a list. */
   const remBox = () => $('[data-rem-rows]');
-  const remMinutes = () => $$('[data-reminder-row]', remBox()).filter((r) => !r.closest('template')).map((r) => {
-    const v = r.querySelector('input[type=number]'), u = window.RCJReminderRows.unit(r); // the unit is a pick list
-    return Math.round(+v.value * remUnits.find((x) => x[0] === u)[1]);
-  }).filter((m) => m > 0);
-  const remAt = () => $$('input[name="rem_at"]', remBox()).map((i) => i.value).filter(Boolean).map((v) => ({ at: v }));
-  const remRows = () => remMinutes().concat(remAt());
+  const remPicked = () => REM.data && REM.data.levels.find((x) => x.id === REM.level); // the level chosen
+  const remFill = () => { const l = remPicked() || {}; RCJReminderRows.fill(remBox(), l.rows || [], l.at || []); };
   const remLevel = () => {
-    const l = REM.data && REM.data.levels.find((x) => x.id === REM.level);
+    const l = remPicked();
     if (!l) return { type: 'items' };
     return l.type === 'league' ? { type: 'league', league: l.league } : l.type === 'discipline' ? { type: 'discipline', discipline: l.discipline } : { type: l.type };
   };
   const remKeys = () => [...S.sel].filter((k) => /^(match|event|run):/.test(k));
-  function remSetRows(minutes, at) {
-    const box = remBox(), rowsBox = box.querySelector('[data-reminder-rows]'), list = rowsBox.querySelector('[data-reminder-list]');
-    list.replaceChildren();
-    for (const m of minutes || []) {
-      const [value, unit] = remSplit(m);
-      const row = window.RCJReminderRows.append(rowsBox, unit);
-      row.querySelector('input[type=number]').value = value;
-    }
-    const atList = box.querySelector('[data-once-list]');
-    atList.replaceChildren();
-    for (const v of at || []) {
-      const li = h('li', { class: 'mb-1' }), input = h('input', { type: 'datetime-local', name: 'rem_at', class: 'form-control form-control-sm d-inline-block', style: 'width: 14rem' });
-      input.value = v;
-      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove'));
-      atList.append(li);
-    }
-  }
   async function remLoad() {
     const seq = ++REM.seq, keys = remKeys();
     if (!keys.length) { REM.data = null; remRender(); return; }
-    const r = await fetch(C.D.urls.reminders + '?items=' + encodeURIComponent(keys.join(',')), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const answer = await rcj.api.get(C.D.urls.reminders, { items: keys.join(',') });
     if (seq !== REM.seq) return;
-    REM.data = await r.json();
-    if (!REM.data.levels.some((l) => l.id === REM.level)) REM.level = 'items';
-    { const l = REM.data.levels.find((x) => x.id === REM.level) || { rows: [], at: [] }; remSetRows(l.rows, l.at); }
-    remRender();
+    REM.data = answer.ok ? answer.body : null;
+    const err = $('[data-rem-error]'); err.hidden = answer.ok; err.textContent = answer.ok ? '' : answer.message;
+    if (!remPicked()) REM.level = 'items';
+    remFill(); remRender();
   }
   function remRender() {
     const box = $('[data-rem]'), d = REM.data;
@@ -428,10 +404,10 @@
     const lv = $('[data-rem-levels]'); lv.replaceChildren();
     if (d) for (const l of d.levels) {
       const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
-      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || [], l.at || []); remRender(); });
+      radio.addEventListener('change', () => { REM.level = l.id; remFill(); remRender(); });
       lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none'))));
     }
-    const cur = d && d.levels.find((l) => l.id === REM.level);
+    const cur = remPicked();
     $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : '';
     for (const b of $$('[data-rem-do]')) b.disabled = !d;
     const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
@@ -443,22 +419,22 @@
     REM.timer = setTimeout(async () => {
       const banner = $('[data-rem-summary]'), ul = $('ul', banner); ul.replaceChildren(); banner.hidden = true;
       if (!REM.data) return;
-      const rows = remRows(), verb = 'replace';
-      const r = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? verb : 'remove', rows, preview: true });
-      if (r.json.bullets && r.json.bullets.length) { for (const b of r.json.bullets) ul.append(h('li', {}, b)); banner.hidden = false; }
+      const rows = RCJReminderRows.read(remBox());
+      const { body } = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? 'replace' : 'remove', rows, preview: true });
+      if (body.bullets && body.bullets.length) { for (const b of body.bullets) ul.append(h('li', {}, b)); banner.hidden = false; }
     }, 150);
   }
   async function remDo(verb) {
     const err = $('[data-rem-error]'); err.hidden = true;
-    const rows = remRows();
+    const rows = RCJReminderRows.read(remBox());
     if (verb === 'remove') {
       const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
       if (!a.ok) return;
     }
-    const r = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows, reminder_token: REM.data.reminder_token });
-    if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
-    err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
-    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab'));
+    const answer = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows, reminder_token: REM.data.reminder_token });
+    if (answer.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
+    err.textContent = answer.message; err.hidden = false;
+    if (answer.kind === 'stale') err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab'));
   }
   function remToggle(open) {
     REM.open = open;
@@ -467,7 +443,7 @@
     if (open) { REM.level = 'items'; remLoad(); }
   }
 
-  /* ---- shift-click range (P-C21): see calendar_range.js ---- */
+  /* ---- shift-click range: see calendar_range.js ---- */
   function layoutOf(key) {
     const R = window.CalendarRange, tabs = sliceTables(), days = shownDays();
     const dayIx = (d) => days.findIndex((x) => x.date === d);
@@ -534,17 +510,13 @@
     sb.disabled = !okShift;
     sb.title = okShift ? 'Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)'
       : 'Select matches of one stage, or runs, that you may move to shift them';
-    for (const b of bulk) {
-      const btn = $('[data-bulk="' + b.id + '"]');
-      if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
-    }
     if (REM.open) remLoad();
     root.dispatchEvent(new CustomEvent('rcj-calendar-selection', { detail: { selection: selection() } }));
   }
 
   // For the other files of the calendar.
   Object.assign(C, {
-    host, PROP, renderGrid, wireItem, openInfo, selection, REM, remBox, remSetRows, remRender, remPreview, remDo,
+    host, PROP, renderGrid, wireItem, openInfo, selection, REM, remBox, remFill, remRender, remPreview, remDo,
     remToggle, selectable, allSelected, refreshSel,
   });
 })();

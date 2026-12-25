@@ -1,8 +1,6 @@
 """Held-action authority follows current ordinary recipient roles."""
 
 import pytest
-from django.core.cache import cache
-from django.urls import reverse
 
 from core.models import (
     NotificationOptIn,
@@ -16,7 +14,7 @@ from core.tests.factories import LeagueFactory, UserFactory
 from core.tests.notification_held_helpers import hold_a_change
 from core.tests.notification_held_helpers import world as world
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -34,25 +32,16 @@ def _follower(world, email):
     """A contact who also follows the team publicly."""
     world.home.contacts.create(email=email, kind="mentor")
     optins.record_optin(world.tournament, email, source="host")
-    url = reverse(
-        "tournament:team_follow",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.home.pk,
-        },
-    )
-    assert world.client.post(url, {"email": email}).status_code == 302
+    assert world.client.post(url("team_follow", world.home), {"email": email}).status_code == 302
     follow = TeamFollow.objects.get(email=email)
-    assert world.client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
+    assert world.client.post(url("core:notify_confirm", token=follow.token)).status_code == 200
 
 
 def test_held_actions_follow_the_current_roles_of_the_recipient(world):
     """One held change per recipient in one world, then each role acts on it (slow: nine recipients)."""
-    cache.clear()
-    conf = NotificationSettings.objects.get(tournament=world.tournament)
-    conf.public_follow_enabled = True
-    conf.save(update_fields=["public_follow_enabled"])
+    change(
+        NotificationSettings.objects.get(tournament=world.tournament), public_follow_enabled=True
+    )
     LeagueFactory(tournament=world.tournament, league_type="rescue")
     managers = {  # (role, action) -> the referee's address
         ("host", "send_now"): "ref-host-send@example.test",
@@ -73,14 +62,12 @@ def test_held_actions_follow_the_current_roles_of_the_recipient(world):
     hold_a_change(world)
     for email in followers.values():
         personal = NotificationOptIn.objects.get(tournament=world.tournament, email=email)
-        manage = reverse("core:notify_manage", args=[personal.manage_token])
+        manage = url("core:notify_manage", token=personal.manage_token)
         assert world.client.post(manage, {"action": "optout"}).status_code == 200
         assert world.home.contacts.filter(email=email).exists()
     assignment.delete()
-    inactive.active = False
-    inactive.save(update_fields=["active"])
-    elsewhere.person.user = UserFactory(email="new-login@example.test")
-    elsewhere.person.save(update_fields=["user"])
+    change(inactive, active=False)
+    change(elsewhere.person, user=UserFactory(email="new-login@example.test"))
 
     def act(role, email, action):
         world.client.force_login(make_caller(role, world.tournament))

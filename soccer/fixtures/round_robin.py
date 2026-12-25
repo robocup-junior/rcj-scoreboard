@@ -1,36 +1,18 @@
-"""Round-robin (Berger tables) fixture generator."""
+"""Round-robin (Berger tables) fixture planner."""
 
 import logging
 
-from django.db import transaction
-
-from soccer.fixtures.common import (
-    actor_context,
-    assert_no_existing_matches,
-    group_sort_key,
-    lock_stage,
-)
-from soccer.fixtures.edits import commit_review, review
-from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.proposal import (
-    FixtureProposal,
-    ProposedMatch,
-    Seat,
-    load_roster,
-    match_code,
-)
+from soccer.fixtures.common import FixtureGenerationError, group_sort_key
+from soccer.fixtures.proposal import FixtureProposal, ProposedMatch, Seat
 from soccer.models import STAGE_TYPE_ROUND_ROBIN
+from soccer.models.match import match_code
 
 logger = logging.getLogger(__name__)
 
 
-def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
-    """The round-robin ``stage`` would generate, without writing anything.
-
-    One seat per (group, position by seed); ``roster`` defaults to the active entries.
-    """
-    if roster is None:
-        roster = load_roster(stage)
+def plan_round_robin(stage, config, roster) -> FixtureProposal:
+    """The round-robin ``stage`` would generate, one seat per (group, position by seed);
+    writes nothing."""
     declared = set(stage.entries.values_list("group", flat=True)) | {r.group for r in roster}
     groups = {group: [] for group in sorted(declared, key=group_sort_key)}
     for row in sorted(roster, key=lambda r: (r.seed is None, r.seed or 0, r.entry_id or 10**12)):
@@ -83,16 +65,6 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
         matches=matches,
         roster=list(roster),
     )
-
-
-def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
-    """Generate every round-robin match for ``stage`` inside one locked transaction."""
-    with transaction.atomic(), actor_context(actor):
-        stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN)
-        assert_no_existing_matches(stage)
-        result = review(stage, config, plan_round_robin, load_roster(stage, for_update=True), edits)
-        matches = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
-    return matches
 
 
 def _ordered_pairings(stage, groups, rr_legs):

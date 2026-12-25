@@ -5,22 +5,35 @@ class SoccerConfig(AppConfig):
     name = "soccer"
 
     def ready(self):
-        from core.standings_pdf import tables
-        from inspection.sports import register
-        from soccer import inspection_gate
-        from soccer.calendar import (
-            feed,  # noqa: F401  (registers the matches provider)
-            mover,  # noqa: F401  (registers the matches' calendar mover)
-        )
-        from soccer.referees import conflict_alerts
+        from core import league_apps
+        from core.notifications.passes import register_planner
+        from soccer import todo
+        from soccer.calendar.feed import SoccerFeed
+        from soccer.calendar.mover import MOVER
+        from soccer.inspection_gate import KIND
+        from soccer.league_provisioning import provision_catalog_league
+        from soccer.publish.notices import notices
+        from soccer.referees.conflict_alerts import notify_new_conflicts
+        from soccer.results import tournament_export
         from soccer.views.standings import pdf_tables
 
-        conflict_alerts.register()
-        tables.register("soccer", pdf_tables)
-        register("soccer", inspection_gate.KIND)
-        inspection_gate.KIND.connect_signals()
-
-        from core.setup import tournament_export
-        from soccer.results import tournament_export as export_provider
-
-        tournament_export.register("soccer", export_provider)
+        league_apps.register(
+            league_apps.LeagueApp(
+                key="soccer",
+                calendar=SoccerFeed(),
+                mover=MOVER,
+                occasions=KIND,
+                todo=todo,
+                export=tournament_export,
+                notices=notices,
+                standings_tables=pdf_tables,
+                provision=provision_catalog_league,
+            )
+        )
+        KIND.connect_signals()
+        # Toasts, for the changes that did not call it themselves: no mail to forecast.
+        register_planner(
+            "referee conflicts",
+            lambda tournament, now: [],
+            write=lambda tournament, now: notify_new_conflicts(tournament),
+        )

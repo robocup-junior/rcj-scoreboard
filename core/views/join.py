@@ -10,7 +10,7 @@ import segno
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -19,37 +19,24 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.archive import TournamentArchived, lock_tournament
-from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
-from core.forms.qualification_fields import initial_values
-from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
-from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import (
-    JoinLink,
-    PendingToast,
-    Tournament,
-    TournamentMembership,
-    normalize_join_code,
-)
-from core.people.applications import WAITING, applicant_person, record_application
+from core.archive import TournamentArchived
+from core.archive_views import TournamentLockedPostMixin
+from core.forms.join import REGISTRATION_FIELDS, ApplicationForm, JoinLinkForm
+from core.forms.person_fields import DIETARY_FIELDS
+from core.mixins import CapabilityRequiredMixin
+from core.models import JoinLink, Tournament, normalize_join_code
+from core.people.applications import WAITING, applicant_person
 from core.people.approval import Rejected
-from core.people.consent import earlier_answers, record_answers
-from core.people.default_roles import (
-    HOST_ADDED,
-    RoleTick,
-    chosen_roles,
-    in_role_order,
-    is_committee,
-    role_ticks,
-)
+from core.people.consent import earlier_answers
+from core.people.default_roles import in_role_order, is_committee
 from core.people.join_links import forget_default
 from core.people.models import Person
-from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
+from core.people.submit import State, submit_application
 from core.ratelimit import client_ip
-from core.roles import ROLES, Cap, Sport
+from core.roles import Cap
 from core.web.nav import safe_next_url
+from core.web.post_actions import PostActions
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -73,7 +60,7 @@ def qr_svg(url, *, title) -> SafeString:
 
 def link_role_labels(link) -> list[str]:
     """The labels of the roles ``link`` names, in role order. A link that approves at once never
-    gives a committee role (``approve_without_decider``), so it does not name one either."""
+    gives a committee role (``core.people.submit``), so it does not name one either."""
     roles = link.roles.all()
     if link.approves_at_once:
         roles = [role for role in roles if not is_committee(role)]
@@ -139,9 +126,7 @@ class JoinView(FormView):
     """
 
     template_name = "join/form.html"
-    form_class = VolunteerForm
-    #: Days an approved referee's application left as they were (``record_application``).
-    availability_kept: list = []
+    form_class = ApplicationForm
 
     def dispatch(self, request, *args, **kwargs):
         # Before any lookup, so a signed-out caller learns nothing about the code.
@@ -231,28 +216,19 @@ class JoinView(FormView):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
 
     def get_initial(self):
-        # The custom qualification values of the person this application updates, so an
-        # untouched yes/no box posts back as it is stored instead of clearing it.
         user, person = self.request.user, self.own_person
-        initial = {
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "token": VolunteerForm.application_token(self.tournament, person),
-            **(initial_values(person) if person else {}),
-        }
+        initial = ApplicationForm.start_values(self.tournament, user, person)
         if person is None:
             # Someone new here ticks the two boxes as they did at their last tournament.
-            initial.update(earlier_answers(user, self.tournament))
-        else:
-            # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # The Cvent boxes start as stored, so an untouched box keeps its answer: an
-            # accepted volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
-            initial.update({name: getattr(person, name) for name in stored})
-        return initial
+            return {**initial, **earlier_answers(user, self.tournament)}
+        # An empty dietary section is stored as a clearing, so the form starts from the answers.
+        # The Cvent boxes start as stored, so an untouched box keeps its answer: an accepted
+        # volunteer's unticked box is saved as no.
+        stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
+        return {**initial, **{name: getattr(person, name) for name in stored}}
 
     def get_form_kwargs(self):
-        # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
+        # A link for Rescue or OnStage volunteers asks no "Can referee".
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
         return {**kwargs, "join_link": self.link, "person": self.own_person}
 
@@ -268,45 +244,8 @@ class JoinView(FormView):
 
     def form_valid(self, form):
         user, link, tournament = self.request.user, self.link, self.tournament
-        data = form.cleaned_data
-        can = list(data.get("leagues", []))
-        wanted = list(data.get("wanted_leagues", []))
         try:
-            with transaction.atomic():
-                # Re-checks the archive on the locked row: a tournament archived since the
-                # code was looked up takes no new referees.
-                lock_tournament(tournament.pk)
-                if tournament.people.filter(user=user, status__in=WAITING).exists():
-                    # An application waits (a double submit, or one sent or held since the page
-                    # checked): it stays with its deciders, and not even an auto-approve link
-                    # accepts it past a hold. The page says it is on the wait list.
-                    return redirect("core:join_code", code=link.code)
-                if not form.check_application(tournament, user):
-                    return self.render_to_response(self.get_context_data(form=form), status=409)
-                if link.approves_at_once:
-                    referee = self._join_at_once(form, can, wanted)
-                    notify_hosts(
-                        tournament,
-                        f"{data['first_name']} {data['last_name']} joined {tournament.name} "
-                        + ("as a referee." if referee else "as a volunteer."),
-                        exclude=user,
-                    )
-                else:
-                    applicant = self._ask(form, can, wanted)
-                    if applicant.status == Person.Status.APPROVED:
-                        # Already a volunteer: nothing waits, so the link's sports apply now;
-                        # its roles do not (organizers give roles).
-                        applicant.set_disciplines(
-                            [*applicant.discipline_list, *link.join_disciplines]
-                        )
-                        applicant.save(update_fields=["league_type", "disciplines"])
-                    else:
-                        notify_hosts(
-                            tournament,
-                            f"{applicant.full_name} asked to join {tournament.name} "
-                            f"through the link {link.label!r}.",
-                            exclude=user,
-                        )
+            sent = submit_application(tournament, user, form, link)
         except Rejected as exc:
             messages.error(self.request, str(exc))
             return redirect("core:join_code", code=link.code)
@@ -323,89 +262,35 @@ class JoinView(FormView):
             ):
                 return self._my_matches()
             raise
+        if sent.state is State.STALE:
+            return self.render_to_response(self.get_context_data(form=form), status=409)
         # Whichever way they joined: days kept as they were are said once.
-        warn_kept_days(self.request, self.availability_kept)
-        if link.approves_at_once:
+        warn_kept_days(self.request, sent.days_kept)
+        if sent.state is State.JOINED:
             if link.gives_referee:
                 messages.success(self.request, f"You joined {tournament.name} as a referee.")
                 return self._my_matches()
             text = f"You joined {tournament.name} as a volunteer."
-            if self._offers(can, wanted):
+            if sent.offer_waits:
                 text += " Your offer to referee waits for the organizers."
             messages.success(self.request, text)
             return redirect("tournament:dashboard", slug=tournament.slug)
-        if applicant.status == Person.Status.APPROVED:
+        if sent.state is State.UPDATED:
             messages.info(
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
-        send_now(
-            volunteer_mail(
-                tournament, Purpose.APPLICATION_RECEIVED, to=address(applicant), applicant=applicant
+        if sent.state is State.SENT:
+            messages.success(
+                self.request, "Request sent. You will get an email once it is decided."
             )
-        )
-        messages.success(self.request, "Request sent. You will get an email once it is decided.")
-        return redirect("core:join_code", code=link.code)
-
-    def _ask(self, form, can, wanted) -> Person:
-        """The application a person who joined through a link leaves for the approvers: their
-        wishes, then the wanted leagues ranked before the ones they only can referee."""
-        person = record_application(
-            self.tournament,
-            self.request.user,
-            first_name=form.cleaned_data["first_name"],
-            last_name=form.cleaned_data["last_name"],
-            wishes=form.wishes(),
-            leagues=[*wanted, *(league for league in can if league not in wanted)],
-            referee=self.link.enlists_referee,
-            join_link=self.link,
-            details=form.details(),
-            review_counts=form.review_counts(),
-            referee_answers=form.referee_answers(),
-            availability=form.availability_picks(),
-            qualifications=form.qualification_values(),
-        )
-        record_answers(person, **form.consent_answers())
-        self.availability_kept = getattr(person, "availability_kept", [])
-        return person
-
-    def _offers(self, can, wanted) -> bool:
-        """At once through a link without the referee role, they picked leagues to referee: an
-        offer that waits for a decider (Ruling AT)."""
-        link = self.link
-        return link.enlists_referee and not link.gives_referee and bool(can or wanted)
-
-    def _join_at_once(self, form, can, wanted) -> Referee | None:
-        """Auto-approve: volunteer and preset roles, with no approver; a referee only when the
-        link names the referee role (Ruling AT)."""
-        # Imported here: volunteer_form imports this module.
-        from core.views.volunteer_form import approve_without_decider
-
-        link = self.link
-        person = approve_without_decider(
-            self.request,
-            link,
-            form.cleaned_data["first_name"],
-            form.cleaned_data["last_name"],
-            can,
-            wanted,
-            referee=link.gives_referee,
-            offer=self._offers(can, wanted),
-            details=form.details(),
-            review_counts=form.review_counts(),
-            referee_answers=form.referee_answers(),
-            availability=form.availability_picks(),
-            qualifications=form.qualification_values(),
-        )
-        record_answers(person, **form.consent_answers())
-        self.availability_kept = getattr(person, "availability_kept", [])
-        return person.referee if link.gives_referee else None
+        return redirect("core:join_code", code=link.code)  # it says that the application waits
 
 
 def warn_kept_days(request, kept) -> None:
     """Say which days an approved referee's application left as they were (``kept``: the
-    ``availability_kept`` of ``record_application``'s person; nothing when empty)."""
+    ``days_kept`` of the ``Submission``; nothing when empty)."""
     if kept:
         messages.warning(
             request,
@@ -414,182 +299,70 @@ def warn_kept_days(request, kept) -> None:
         )
 
 
-def notify_hosts(tournament, text, *, exclude) -> None:
-    """Toast ``text`` to the tournament's active hosts, except the ``exclude`` user."""
-    hosts = tournament.memberships.filter(
-        role=TournamentMembership.Role.HOST, user__is_active=True
-    ).exclude(user=exclude)
-    PendingToast.objects.bulk_create(
-        PendingToast(recipient_id=user_id, level=PendingToast.Level.INFO, text=text)
-        for user_id in hosts.values_list("user_id", flat=True)
-    )
+class JoinLinkActionView(
+    TournamentLockedPostMixin, PostActions, CapabilityRequiredMixin, NoJoinLinksMixin, View
+):
+    """POST ``action=create|save|recreate|delete``: hosts manage the tournament's join links.
 
-
-class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
-    """POST ``action=create|save|deactivate|recreate|disable|enable|delete``: hosts manage the
-    tournament's join links.
-
-    ``create`` and ``save`` take a ``label``, the ticked ``roles``, ``auto_approve`` and (when the
-    form shows it, ``active_shown``) ``active``; the roles are clamped like any role tick list
-    (never host). ``create`` with ``then=edit`` opens the new link's page. ``recreate`` gives a
-    link a new code (the old link and QR code stop working) and turns it on; ``deactivate`` ends
-    a link for good (the code is kept) until ``recreate``. ``delete`` removes it (people who
-    joined through it keep their roles; a default link is not made again,
+    ``create`` and ``save`` post :class:`core.forms.join.JoinLinkForm`; ``create`` with
+    ``then=edit`` opens the new link's page. ``recreate`` gives a link a new code (the old link
+    and QR code stop working) and turns it on. ``delete`` removes it (people who joined through
+    it keep their roles; a default link is not made again,
     :func:`core.people.join_links.forget_default`) and goes back to the Join links page.
     """
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
 
-    def post(self, request, *args, **kwargs):
-        try:
-            with transaction.atomic():
-                # Under the row lock, so an archive that committed since dispatch refuses.
-                self.tournament = lock_tournament(self.tournament.pk)
-                return self._apply(request)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+    @cached_property
+    def link(self) -> JoinLink:
+        return get_object_or_404(self.tournament.join_links, pk=self.kwargs.get("pk"))
 
     def _back(self, request):
         # The Join links page and the setup wizard send ``next`` to come back to.
-        return redirect(
-            safe_next_url(request)
-            or reverse("tournament:join_links", kwargs={"slug": self.tournament.slug})
+        return redirect(safe_next_url(request) or self.url("tournament:join_links"))
+
+    def _save(self, request, link=None):
+        """Save the posted form: a new link, or ``link``."""
+        form = JoinLinkForm(
+            request.POST, instance=link, tournament=self.tournament, actor=request.user
         )
-
-    def _fields(self, request) -> dict | None:
-        label = (request.POST.get("label") or "").strip()[:100]
-        if not label:
-            messages.error(request, "Give the join link a label, e.g. Referees.")
-            return None
-        fields = {"label": label, "auto_approve": request.POST.get("auto_approve") == "on"}
-        if "active_shown" in request.POST:
-            fields["active"] = request.POST.get("active") == "on"
-        # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
-        # A link never gives a committee role, so its form offers none. The referee role has no
-        # permission set: it is ticked as ``REFEREE_TICK``, for whoever may give it.
-        if "roles_shown" in request.POST or "roles" in request.POST:
-            posted = request.POST.getlist("roles")
-            chosen = chosen_roles(posted, self.tournament, request.user)
-            roles = [role for role in chosen if not is_committee(role)]
-            referee = _giveable_referee_role(self.tournament, request.user)
-            if REFEREE_TICK in posted and referee is not None:
-                roles.append(referee)
-            fields["roles"] = roles
-        return fields
-
-    def _apply(self, request):
-        tournament = self.tournament
-        action = request.POST.get("action")
-        if "pk" not in self.kwargs:  # the collection URL only creates
-            if action == "create":
-                fields = self._fields(request)
-                if fields is not None:
-                    link = JoinLink.create_for(tournament, created_by=request.user, **fields)
-                    messages.success(request, f"Join link {link.label!r} created.")
-                    if request.POST.get("then") == "edit":
-                        return redirect(
-                            "tournament:join_link_edit", slug=tournament.slug, pk=link.pk
-                        )
-            return self._back(request)
-        link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
-        if action == "save":
-            form = JoinLinkForm(
-                request.POST,
-                instance=link,
-                role_groups=link_role_groups(tournament, request.user, link),
-            )
-            if form.stale:
-                return render(
-                    request,
-                    "crud/conflict.html",
-                    {
-                        "form": form,
-                        "latest_url": reverse(
-                            "tournament:join_link_edit", args=[tournament.slug, link.pk]
-                        ),
-                    },
-                    status=409,
-                )
-            fields = self._fields(request)
-            if fields is not None:
-                roles = fields.pop("roles", None)
-                if link.is_revoked:
-                    fields.pop("active", None)  # only a new code turns it on again
-                for key, value in fields.items():
-                    setattr(link, key, value)
-                link.save(update_fields=list(fields))
-                if roles is not None:
-                    # The tick list shows the permission roles and the referee role; a custom
-                    # role stays.
-                    kept = link.roles.filter(permission="", is_referee=False)
-                    link.roles.set([*kept, *roles])
-                messages.success(request, f"Join link {link.label!r} saved.")
-        elif action == "deactivate" and not link.is_revoked:
-            link.deactivate()
-            messages.success(
+        if form.is_valid():
+            saved = form.save()
+            done = "saved" if link else "created"
+            messages.success(request, f"Join link {saved.label!r} {done}.")
+            if link is None and request.POST.get("then") == "edit":
+                return redirect(self.url("tournament:join_link_edit", pk=saved.pk))
+        elif form.stale:
+            latest_url = self.url("tournament:join_link_edit", pk=link.pk)
+            return render(
                 request,
-                f"The link and QR code of {link.label!r} stop working for good. People who "
-                "already joined keep their roles.",
+                "crud/conflict.html",
+                {"form": form, "latest_url": latest_url},
+                status=409,
             )
-        elif action == "recreate":
-            link.recreate()
-            messages.success(
-                request,
-                f"{link.label!r} has a new code and is on. The old link and QR code stop working.",
-            )
-        elif action == "delete":
-            label = link.label
-            forget_default(link, request.user)
-            link.delete()
-            messages.success(
-                request, f"Join link {label!r} deleted. People who joined keep their roles."
-            )
-        elif action == "disable" and link.active:
-            link.active = False
-            link.save(update_fields=["active"])
-            messages.success(
-                request, f"Join link {link.label!r} turned off. Its link and QR code stop working."
-            )
-        elif action == "enable" and not link.active and not link.is_revoked:
-            link.active = True
-            link.save(update_fields=["active"])
-            messages.success(request, f"Join link {link.label!r} turned on.")
+        else:
+            messages.error(request, form.errors["label"][0])
         return self._back(request)
 
+    def do_create(self, request):
+        return self._save(request)
 
-#: The value of the join link grid's tick for the referee role.
-REFEREE_TICK = "referee"
+    def do_save(self, request):
+        return self._save(request, self.link)
 
-
-def _giveable_referee_role(tournament, actor):
-    """The tournament's referee role if ``actor`` may give it, else None."""
-    role = referee_role(tournament)
-    return role if assignable_roles(actor, tournament).filter(pk=role.pk).exists() else None
-
-
-def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
-    """The tick list of a join link form as ``(sport label, [(column label, tick)])`` grid
-    groups: the link's roles, or the tournament default, never a committee role (a link never
-    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector",
-    "Soccer: Referee" is "Referee". The referee role closes the soccer group (it has no
-    permission set, so no key of its own)."""
-    ticked = None if link is None else [role.permission for role in link.roles.all()]
-    groups: dict[str, list] = {}
-    for tick in role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED):
-        role = ROLES[tick.key]
-        if not role.committee:
-            sport = role.sport.label
-            groups.setdefault(sport, []).append((tick.label.removeprefix(f"{sport}: "), tick))
-    referee = _giveable_referee_role(tournament, actor)
-    if referee is not None:
-        tick = RoleTick(
-            key=REFEREE_TICK,
-            label=referee.name,
-            summary=REFEREE_SUMMARY,
-            checked=link is not None and any(r.is_referee for r in link.roles.all()),
-            disabled=False,
+    def do_recreate(self, request):
+        self.link.recreate()
+        messages.success(
+            request,
+            f"{self.link.label!r} has a new code and is on. The old link and QR code stop working.",
         )
-        sport = Sport.SOCCER.label
-        groups.setdefault(sport, []).append((referee.name.removeprefix(f"{sport}: "), tick))
-    return list(groups.items())
+        return self._back(request)
+
+    def do_delete(self, request):
+        forget_default(self.link, request.user)
+        self.link.delete()
+        messages.success(
+            request, f"Join link {self.link.label!r} deleted. People who joined keep their roles."
+        )
+        return self._back(request)

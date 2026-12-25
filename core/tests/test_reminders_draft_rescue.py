@@ -2,7 +2,6 @@
 draft; their teams get no reminder until the stage opens (N-05, 2026-12-13)."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import Stage
 from core.notifications import optin as optins
@@ -12,6 +11,7 @@ from core.tests.notification_planner_helpers import at, deliveries, plan, raw
 from core.tests.notification_planner_helpers import world as world
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.tests.factories import RescueRunFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -39,22 +39,25 @@ def test_the_setup_step_and_the_calendar_panel_count_runs_of_draft_stages_and_ma
     host_client, tournament, line
 ):
     """One shared world for several facets of one scenario; a world costs more than a check."""
-    url = reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug})
+    page_url = url("setup_reminders", tournament)
     league = host_client.get(
-        url, {"category": "match", "level": f"l:teams:{line['league'].pk}"}
+        page_url, {"category": "match", "level": f"l:teams:{line['league'].pk}"}
     ).json()
     assert league["line"] == "every Match of Rescue Line (3, 2 in draft stages)"
     assert (league["count"], league["draft"]) == (3, 2)
-    one = host_client.get(url, {"category": "match", "level": f"t:{line['teams'][1].pk}"}).json()
+    one = host_client.get(
+        page_url, {"category": "match", "level": f"t:{line['teams'][1].pk}"}
+    ).json()
     assert one["line"].endswith("(1, 1 in a draft stage)")
-    opened = host_client.get(url, {"category": "match", "level": f"t:{line['teams'][0].pk}"}).json()
+    opened = host_client.get(
+        page_url, {"category": "match", "level": f"t:{line['teams'][0].pk}"}
+    ).json()
     assert opened["line"].endswith("(1)") and opened["draft"] == 0
 
     # the calendar panel
     draft, opened = line["drafts"][0], line["opened"]
     data = host_client.get(
-        reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),
-        {"items": f"run:{draft.pk},run:{opened.pk}"},
+        url("calendar_reminders", tournament), {"items": f"run:{draft.pk},run:{opened.pk}"}
     ).json()
     assert [i["name"] for i in data["categories"][0]["items"]] == [
         f"Rescue run {draft.reference} (draft)",

@@ -6,15 +6,25 @@ per import, so the confirm step only has to write rows.
 
 from __future__ import annotations
 
-import csv
-import io
 from typing import IO
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
+from django_countries import Countries
 
+from core.affiliation import clean_name, name_key
 from core.csv_safe import csv_safe, csv_unsafe
+from core.importing import (
+    ParsedImport,
+    ParsedRow,
+    check_email,
+    check_length,
+    csv_text,
+    flag_same,
+    read_table,
+    row_errors,
+    summarize,
+)
 from core.models import Person
 from core.people.models import REFEREE_WISH
 from core.people.role_tokens import DEACTIVATED, role_names
@@ -24,16 +34,6 @@ from core.people.service import (
     builtin_role_names,
     held_permissions,
     refused_message,
-)
-from core.teams.csv_import import (
-    _COUNTRY_CODES,
-    _EXTRA_CELLS_KEY,
-    ParsedImport,
-    ParsedRow,
-    _check_length,
-    _email_validator,
-    read_csv,
-    summarize,
 )
 
 # Documented order for the header row shown on the upload page.
@@ -51,8 +51,7 @@ COLUMN_ORDER = (
     "assigned_roles",
     "notes",
 )
-EXPECTED_COLUMNS = frozenset(COLUMN_ORDER)
-CSV_TEMPLATE_HEADER = ",".join(COLUMN_ORDER)
+_COUNTRY_CODES = frozenset(dict(Countries()))
 
 LIST_SEPARATOR = ";"
 # "Rescue · Maze Judge", "Rescue - Maze Judge" and "Rescue/Maze Judge" all address one
@@ -65,13 +64,13 @@ _AMBIGUOUS = object()
 def _put(index: dict, key: str | tuple, value):
     """Second entry under one key makes it ambiguous, never a silent overwrite."""
     if isinstance(key, str):
-        key = key.strip().lower()
+        key = name_key(key)
     index[key] = _AMBIGUOUS if key in index else value
 
 
 def _name_key(first: str, last: str) -> tuple[str, str]:
     """A tuple, so no character inside a name can shift where first ends and last begins."""
-    return first.strip().lower(), last.strip().lower()
+    return name_key(first), name_key(last)
 
 
 def _split_role(entry: str) -> tuple[str, str]:
@@ -199,14 +198,14 @@ def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
 
 
 def _split_list(value: str) -> list[str]:
-    return [part.strip() for part in value.split(LIST_SEPARATOR) if part.strip()]
+    return [clean_name(part) for part in value.split(LIST_SEPARATOR) if part.strip()]
 
 
 def _resolve_events(entries, events, errors) -> list[int]:
     """Event names to pks, preserving order; first failure wins the field's error slot."""
     pks: list[int] = []
     for entry in entries:
-        found = events.get(entry.lower())
+        found = events.get(name_key(entry))
         if found is None:
             errors.setdefault(
                 "experience",
@@ -247,7 +246,7 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         return f"Missing role name in {entry!r}."
     league_pk = None
     if league_name:
-        league_pk = catalog.leagues.get(league_name.lower())
+        league_pk = catalog.leagues.get(name_key(league_name))
         if league_pk is None:
             return (
                 f"Unknown league {league_name!r} in {entry!r}. "
@@ -256,9 +255,9 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         if league_pk is _AMBIGUOUS:
             return f"Ambiguous league {league_name!r} in {entry!r}."
 
-    existing = catalog.roles.get(_role_key(league_name, role_name).lower())
+    existing = catalog.roles.get(name_key(_role_key(league_name, role_name)))
     if existing is None and not league_name:
-        labelled = catalog.role_labels.get(role_name.lower())
+        labelled = catalog.role_labels.get(name_key(role_name))
         if labelled is _AMBIGUOUS:
             existing = _AMBIGUOUS
         elif labelled is not None:
@@ -307,29 +306,22 @@ def _resolve_roles(entries, catalog, errors) -> list[dict]:
 
 
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
-    errors: dict[str, str] = {}
+    errors = row_errors(raw)
 
     def cell(key: str) -> str:
         return csv_unsafe((raw.get(key) or "").strip())
 
-    if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
-        errors["__all__"] = "Row has extra cells beyond the header columns."
-
     external_id = cell("id")
-    _check_length(external_id, "id", 64, errors)
+    check_length(external_id, "id", 64, errors)
 
-    first_name, last_name = cell("first_name"), cell("last_name")
+    first_name, last_name = clean_name(cell("first_name")), clean_name(cell("last_name"))
     if not first_name:
         errors["first_name"] = "Required."
     if not last_name:
         errors["last_name"] = "Required."
 
     email = cell("email").lower()
-    if email:
-        try:
-            _email_validator(email)
-        except ValidationError:
-            errors["email"] = f"Not a valid email: {email!r}"
+    check_email(email, "email", errors)
 
     age = _parse_age(cell("age"), errors)
 
@@ -339,9 +331,9 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         country = ""
 
     notes = cell("notes")
-    _check_length(notes, "notes", 1000, errors)
+    check_length(notes, "notes", 1000, errors)
     preferences = cell("preferences")
-    _check_length(preferences, "preferences", 1000, errors)
+    check_length(preferences, "preferences", 1000, errors)
 
     data = {
         "external_id": external_id,
@@ -360,12 +352,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         "assigned_role_specs": _resolve_roles(_split_list(cell("assigned_roles")), catalog, errors),
     }
 
-    row = ParsedRow(
-        row_number=row_number,
-        action="error" if errors else "create",
-        data=data,
-        errors=errors,
-    )
+    row = ParsedRow(row_number, "create", data, errors=errors)
     _classify(row, catalog)
     _check_staff_account(row, catalog)
     return row
@@ -386,8 +373,7 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     else:
         problem = catalog.staff_account_problem(email, staff_keys)
     if problem:
-        row.action = "error"
-        row.errors["assigned_roles"] = problem
+        row.refuse("assigned_roles", problem)
 
 
 def _classify(row: ParsedRow, catalog: _Catalog) -> None:
@@ -405,8 +391,7 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
     elif data["first_name"] and data["last_name"]:
         found = catalog.by_name.get(_name_key(data["first_name"], data["last_name"]))
         if found is _AMBIGUOUS:
-            row.action = "error"
-            row.errors.setdefault(
+            row.refuse(
                 "last_name",
                 "Several volunteers already share this name; add an id or email to say which one.",
             )
@@ -415,10 +400,7 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
 
     email_owner = catalog.by_email.get(data["email"]) if data["email"] else None
     if email_owner is not None and email_owner != row.existing_pk:
-        row.action = "error"
-        row.errors.setdefault(
-            "email", "Another volunteer in this tournament already uses that email address."
-        )
+        row.refuse("email", "Another volunteer in this tournament already uses that email address.")
     if row.existing_pk is not None and row.action == "create":
         row.action = "update"
 
@@ -441,58 +423,27 @@ def _identity_keys(row: ParsedRow) -> list[tuple]:
     return keys
 
 
-def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
-    """Two rows for one person would silently overwrite each other on confirm.
-
-    Rows are linked through any shared identity (existing volunteer, id, email), so a
-    row with an id and a row with only that person's email land in one group.
-    """
-    candidates = [row for row in rows if row.action != "error"]
-    parent = list(range(len(candidates)))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    first_with: dict[tuple, int] = {}
-    for index, row in enumerate(candidates):
-        for key in _identity_keys(row):
-            owner = first_with.setdefault(key, index)
-            parent[find(index)] = find(owner)
-
-    groups: dict[int, list[ParsedRow]] = {}
-    for index, row in enumerate(candidates):
-        groups.setdefault(find(index), []).append(row)
-    for dup_rows in groups.values():
-        if len(dup_rows) < 2:
-            continue
-        for row in dup_rows:
-            others = ", ".join(str(r.row_number) for r in dup_rows if r is not row)
-            row.action = "error"
-            row.errors["first_name"] = f"Same person as row(s) {others} in this file."
-
-
 def parse_volunteers_csv(
-    file_like: IO[bytes], tournament, grantable=None, default_keys=()
+    upload: IO[bytes], tournament, grantable=None, default_keys=()
 ) -> ParsedImport:
     """``grantable``: the staff role keys the importing user may grant (``None``: any);
     a row giving any other staff role is an error, as it would be on People.
     ``default_keys``: the tournament's default roles (#413), which every new volunteer with
     an email also gets on confirm, so the preview counts them as staff grants."""
-    data_rows = read_csv(file_like, EXPECTED_COLUMNS)
-    if isinstance(data_rows, ParsedImport):
-        return data_rows
-
-    emails = {(raw.get("email") or "").strip().lower() for raw in data_rows} - {""}
+    table = read_table(upload, COLUMN_ORDER)
+    emails = {(raw.get("email") or "").strip().lower() for _, raw in table.rows} - {""}
     catalog = _Catalog(tournament, emails, grantable)
-    rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
-    _flag_file_duplicates(rows)
+    rows = [_parse_row(raw, row_number, catalog) for row_number, raw in table.rows]
+    flag_same(
+        rows,
+        _identity_keys,
+        "first_name",
+        lambda row, others: f"Same person as row(s) {others} in this file.",
+    )
     summary = summarize(rows)
     summary["new_roles"] = len(new_role_specs(row.data for row in rows if row.action != "error"))
     summary.update(_staff_effects(rows, catalog, default_keys))
-    return ParsedImport(rows=rows, file_errors=[], summary=summary)
+    return ParsedImport(rows=rows, summary=summary)
 
 
 def _staff_effects(rows, catalog, default_keys=()) -> dict:
@@ -512,11 +463,6 @@ def _staff_effects(rows, catalog, default_keys=()) -> dict:
         if row.data["email"] not in catalog.accounts:
             new_accounts.add(row.data["email"])
     return {"staff_grants": grants, "new_accounts": len(new_accounts), "emails": grants}
-
-
-def needs_staff_confirmation(summary: dict) -> bool:
-    """Whether confirming grants staff roles, creates accounts or sends mail."""
-    return bool(summary.get("staff_grants") or summary.get("new_accounts") or summary.get("emails"))
 
 
 def new_role_specs(rows_data) -> list[dict]:
@@ -555,8 +501,4 @@ def csv_template(tournament) -> str:
         else "Registration Desk",
         "notes": "Available from Friday",
     }
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(COLUMN_ORDER)
-    writer.writerow([example[column] for column in COLUMN_ORDER])
-    return buffer.getvalue()
+    return csv_text(COLUMN_ORDER, [example], "\n")

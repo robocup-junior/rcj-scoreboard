@@ -6,6 +6,7 @@ import os
 
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models.signals import post_delete
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,17 @@ def delete_storage_file_on_commit(field_file, label):
             logger.warning("Failed to delete %s %r from storage", label, name, exc_info=True)
 
     transaction.on_commit(_delete_file)
+
+
+def delete_files_with(model, *fields, label) -> None:
+    """Delete the stored files of ``model``'s file ``fields`` with their row, however it goes
+    (a page, the admin, a cascade)."""
+
+    def delete_files(sender, instance, **kwargs):
+        for field in fields:
+            delete_storage_file_on_commit(getattr(instance, field), label)
+
+    post_delete.connect(delete_files, sender=model, weak=False)
 
 
 def delete_storage_folder_on_commit(folder, label):

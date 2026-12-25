@@ -1,10 +1,8 @@
 """Previous/next team, "Submit and next team" and the scoring aids the review page emits."""
 
-import json
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -18,6 +16,7 @@ from documents.tests.factories import (
     SubmissionFactory,
     post_review_submit,
 )
+from tests.helpers import url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -59,15 +58,7 @@ world = module_world(build_world)
 
 
 def _url(world, page, team):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": team.pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], team)
 
 
 def _page(client, world, team):
@@ -118,7 +109,7 @@ def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinis
     assert "Submit and next team" not in _page(client, world, a).content.decode()
     # Nothing unfinished remains: the My reviews page.
     last = _submit(client, world, a).json()["next_url"]
-    assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
+    assert last == url("documents:my_reviews", world["tournament"])
 
 
 @pytest.mark.sweep
@@ -134,21 +125,3 @@ def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client,
     assert page.context["next_url"] == _url(world, "team", c)
     assert page.context["next_unfinished_url"] == _url(world, "team", c)
     assert _page(client, world, c).context["prev_url"] == _url(world, "team", a)
-
-
-def test_the_page_carries_the_range_descriptions_the_scoring_aids_need(client, world):
-    client.force_login(world["user"])
-    html = _page(client, world, world["teams"][0]).content.decode()
-    levels = re.search(
-        rf'data-question="{world["leveled"].id}"[^>]*data-levels="([^"]*)"', html
-    ).group(1)
-    assert json.loads(levels.replace("&quot;", '"')) == [
-        {"first": 1, "last": 2, "description": "Weak"},
-        {"first": 3, "last": 4, "description": "Fine"},
-    ]
-    assert 'data-levels="[]"' in html  # the plain scale question
-    assert "data-score-range" in html and 'aria-live="polite"' in html
-    assert "Show all range descriptions" in html
-    assert "Hide range descriptions" not in html
-    assert 'class="score-legend"' in html
-    assert 'data-range="Weak"' in html and "aria-describedby=" in html

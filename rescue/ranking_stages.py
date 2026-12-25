@@ -5,8 +5,8 @@ from decimal import Decimal
 
 from core.models import Stage
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
-from rescue.models import RUN_STAGE_TYPES, RescueRankingConfig, RescueTechnicalChallengeScore
-from rescue.ranking import compute_ranking
+from rescue.models import RUN_STAGE_TYPES, RescueTechnicalChallengeScore
+from rescue.ranking import Ranking, compute_ranking
 
 HUNDRED = Decimal(100)
 
@@ -31,23 +31,25 @@ def _share_of_best(values: dict[int, Decimal]) -> dict[int, Decimal]:
     return {k: (v / best * HUNDRED if best else Decimal(0)) for k, v in values.items()}
 
 
-def stage_values(stage) -> dict[int, Decimal]:
+def technical_challenge_scores(stage) -> dict[int, Decimal]:
+    """``{team id: score}`` as entered; a team with no score yet is not in it."""
+    return dict(
+        RescueTechnicalChallengeScore.objects.filter(stage=stage).values_list("team_id", "score")
+    )
+
+
+def stage_values(stage, ranking: Ranking | None = None) -> dict[int, Decimal]:
     """``{team id: 0 to 100}`` of the teams that have a result in ``stage`` (a run stage: ranked
     runs; the Technical Challenge: a saved score). Other teams are not in the result.
 
     A run stage counting ``mean``: the mean of the best runs normalized per group (0 to 1) x 100;
     counting ``sum``: the sum of the best runs as a share of the league's best team. The
-    Technical Challenge: the raw score as a share of the stage's best raw score."""
+    Technical Challenge: the raw score as a share of the stage's best raw score. ``ranking``: the
+    run stage's ``compute_ranking``, when the caller has it."""
     if stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE:
-        raw = dict(
-            RescueTechnicalChallengeScore.objects.filter(stage=stage).values_list(
-                "team_id", "score"
-            )
-        )
-        return _share_of_best({team_id: Decimal(score) for team_id, score in raw.items()})
-    config = RescueRankingConfig.objects.filter(stage=stage).first()
-    rows, count_mode, _best_n = compute_ranking(stage, config=config)
-    finals = {row.team.pk: row.final_score for row in rows}
-    if count_mode == RescueRankingConfig.Counting.MEAN:
+        return _share_of_best(technical_challenge_scores(stage))
+    ranking = ranking or compute_ranking(stage)
+    finals = {row.team.pk: row.final_score for row in ranking.rows}
+    if ranking.config.mean:
         return {team_id: score * HUNDRED for team_id, score in finals.items()}
     return _share_of_best(finals)

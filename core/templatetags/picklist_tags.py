@@ -1,6 +1,7 @@
 from django import template
+from django.utils.html import format_html
 
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 
 register = template.Library()
 
@@ -15,10 +16,36 @@ def picklist(name, choices, selected=(), **options):
     single list with no ``selected`` has nothing ticked.
     """
     attrs = {"id": options.pop("id")} if "id" in options else None
-    # A single list starts empty unless the template passes the value to tick.
-    options.setdefault("start_empty", True)
-    value = (selected or None) if options.get("single") else list(selected)
-    return PickList(choices=choices, **options).render(name, value, attrs)
+    if options.pop("single", False):
+        widget = PickOne(choices=choices, **{"start_empty": True} | options)
+        return widget.render(name, selected or None, attrs)
+    return PickList(choices=choices, **options).render(name, list(selected), attrs)
+
+
+@register.simple_tag
+def filter_pick(label, name, choices, popover="", **options):
+    """A pick list with its label in a filter bar (``_saved_filter_bar.html``):
+    ``{% filter_pick "Status" "status" choices selected=status single=True id="f-status" %}``.
+    ``popover`` names its button when that is not the label; the rest is as for ``picklist``."""
+    field = picklist(name, choices, popover=popover or label, label=label, **options)
+    return format_html('<div><span class="fbar-label">{}</span>{}</div>', label, field)
+
+
+@register.inclusion_tag("components/filter_input.html", takes_context=True)
+def filter_input(context, label, name, value, id, placeholder="", type="search"):
+    """A typed filter (``type``: ``search`` or ``date``) with its label in a filter bar:
+    ``{% filter_input "Team" "q" q id="f-q" placeholder="Search teams" %}``. A link with
+    ``?focus=<name>`` opens the page with the cursor in it."""
+    request = context.get("request")
+    return {
+        "label": label,
+        "name": name,
+        "value": value or "",
+        "id": id,
+        "placeholder": placeholder,
+        "type": type,
+        "autofocus": request is not None and request.GET.get("focus") == name,
+    }
 
 
 @register.filter

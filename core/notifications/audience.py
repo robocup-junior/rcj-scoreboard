@@ -7,7 +7,9 @@ nothing (a removed contact or a deactivated referee stops getting mail on the ne
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from core.models import NotificationOptIn, TeamContact, TeamFollow
+from django.db.models import Q
+
+from core.models import NotificationOptIn, NotificationSettings, TeamContact, TeamFollow
 
 
 @dataclass
@@ -20,7 +22,7 @@ class FollowerPrefs:
     source: str = "follow"
 
 
-#: Other kinds of people who can be notified (#435: the accounts running an event). Each
+#: Other kinds of people who can be notified (the accounts running an event). Each
 #: source is ``fn(tournament) -> iterable of (email, (scope_kind, id))``; the scope is where
 #: a provider's items for that person are filed (``Item.scope``). A source answers who COULD
 #: be notified; the person's own opt-in still decides whether they are.
@@ -37,6 +39,29 @@ def audience_source(fn: Callable) -> Callable:
 def role_check(fn: Callable) -> Callable:
     ROLE_CHECKS.append(fn)
     return fn
+
+
+def extra_scopes(tournament, email: str) -> set[tuple[str, int]]:
+    """The seats ``AUDIENCE_SOURCES`` give an address here, whether or not it opted in."""
+    email = email.strip().lower()
+    return {
+        scope
+        for source in AUDIENCE_SOURCES
+        for found, scope in source(tournament)
+        if (found or "").lower() == email
+    }
+
+
+def referees_at(tournament, email: str):
+    """The active referees reached at ``email``: the address of their account, else the one an
+    organizer recorded."""
+    return tournament.referees.filter(active=True).filter(
+        Q(person__user__email__iexact=email)
+        | (
+            (Q(person__user__isnull=True) | Q(person__user__email=""))
+            & Q(person__email__iexact=email)
+        )
+    )
 
 
 def has_extra_role(user, tournament) -> bool:
@@ -115,8 +140,6 @@ def audience(tournament, *, conf=None) -> dict[str, Audience]:
 
 
 def follows_on(tournament) -> bool:
-    from core.models import NotificationSettings
-
     return NotificationSettings.objects.filter(
         tournament=tournament, enabled=True, public_follow_enabled=True
     ).exists()

@@ -1,12 +1,12 @@
 // Calendar item categories: Delete opens the one red dialog on this page instead of a separate
-// confirmation page (CA-09, dialog part). A category with calendar items asks where they go.
-// Without JS the link still leads to the old confirmation page. The delete itself is a plain
+// confirmation page. A category with calendar items asks where they go.
+// Without JS the link leads to the confirmation page. The delete itself is a plain
 // POST to the same URL as that page, so the server rules (and the audit log) are unchanged.
 (function () {
   "use strict";
   document.addEventListener("click", function (event) {
     var link = event.target.closest && event.target.closest("[data-category-delete]");
-    if (!link || !window.rcj || !window.rcj.dialog) return;
+    if (!link) return;
     event.preventDefault();
     var count = parseInt(link.dataset.count || "0", 10) || 0;
     var others = [];
@@ -17,7 +17,7 @@
       : ["No calendar item is in this category."];
     var warning = "The category goes for good. Reminder rules set for it go with it" +
       (count ? "; the moved calendar items follow the rules of the category they move to" : "") + ".";
-    window.rcj.dialog
+    rcj.dialog
       .ask({
         title: "Delete the category " + link.dataset.label,
         body: body,
@@ -30,22 +30,11 @@
       })
       .then(function (answer) {
         if (!answer.ok) return;
-        var form = document.createElement("form");
-        form.method = "post";
-        form.action = link.getAttribute("href");
-        form.hidden = true;
-        function field(name, value) {
-          var input = document.createElement("input");
-          input.type = "hidden";
-          input.name = name;
-          input.value = value;
-          form.appendChild(input);
-        }
-        field("csrfmiddlewaretoken", window.rcj.csrf());
-        if (count && answer.value) field("move_to", answer.value);
+        var form = rcj.el("form", { method: "post", action: link.getAttribute("href"), hidden: true, "data-swap": "#categories-form" },
+          rcj.el("input", { type: "hidden", name: "csrfmiddlewaretoken", value: rcj.csrf() }),
+          count && answer.value ? rcj.el("input", { type: "hidden", name: "move_to", value: answer.value }) : null);
         document.body.appendChild(form);
-        form.dataset.swap = "#categories-form";
-        window.rcj.form(form);
+        rcj.form(form);
       });
   });
 })();

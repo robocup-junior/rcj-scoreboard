@@ -9,28 +9,28 @@ from decimal import Decimal
 
 import pytest
 
-from core.referees.csv_import import (
+from core.affiliation import split_organizations
+from core.tests.factories import TeamFactory
+from core.tests.referee_import_parser_helpers import HEADER, _day, _parse
+from core.tests.referee_import_parser_helpers import vis as vis
+from soccer.referees.csv_import import (
     LEGACY_POSITION_WARNING,
     parse_referee_file,
-    parse_windows,
 )
-from core.tests.factories import TeamFactory
-from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
-from core.tests.referee_import_parser_helpers import vis as vis
+from soccer.referees.windows import parse_windows
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
+from tests.helpers import at, change, file_errors
 
 pytestmark = pytest.mark.django_db
 
 
 def _berlin(tournament, start, end):
     """The demo tournament's zone and dates: no clock change inside them."""
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date, tournament.end_date = start, end
-    tournament.save()
+    change(tournament, timezone="Europe/Berlin", start_date=start, end_date=end)
     return zoneinfo.ZoneInfo("Europe/Berlin")
 
 
@@ -111,7 +111,6 @@ def test_the_diff_of_an_update_says_what_changes(tournament, league):
     # The legacy position column is accepted, ignored and warned about; its cell never changes
     # an existing referee.
     result = _parse(tournament, "Quin,Schulz,3", header="first_name,last_name,position")
-    assert result.file_errors == []
     (row,) = result.rows
     assert (row.action, row.errors) == ("create", {})
     assert "position" not in row.data and "position" not in result.columns
@@ -124,12 +123,8 @@ def test_the_diff_of_an_update_says_what_changes(tournament, league):
     for hours in ((9, 13), (12, 16)):
         PersonAvailabilityFactory(
             referee=ref,
-            starts_at=datetime.datetime.combine(
-                tournament.start_date, datetime.time(hours[0]), tzinfo=_tz(tournament)
-            ),
-            ends_at=datetime.datetime.combine(
-                tournament.start_date, datetime.time(hours[1]), tzinfo=_tz(tournament)
-            ),
+            starts_at=at(tournament, hours[0]),
+            ends_at=at(tournament, hours[1]),
         )
     assert _one(tournament, "Eve,Lang,3", "first_name,last_name,experience").warnings == {}
 
@@ -166,13 +161,14 @@ def test_names_headers_and_unicode_shapes(tournament, league, vis):
     # Columns the format does not have are refused.
     for column in ("email", "priority"):
         raw = f"first_name,last_name,{column}\nMia,Schulz,x\n".encode()
-        result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
-        assert result.file_errors == [f"Unexpected columns: {column}"], column
-        assert result.rows == []
+        errors = file_errors(parse_referee_file, io.BytesIO(raw), "refs.csv", tournament)
+        assert errors == [f"Unexpected columns: {column}"], column
     # A header-only file has no rows.
-    assert _parse(tournament).file_errors == ["The file has no referee rows."]
-    blank = parse_referee_file(io.BytesIO(b"first_name,last_name\n\n,\n"), "r.csv", tournament)
-    assert blank.file_errors == ["The file has no referee rows."]
+    assert file_errors(_parse, tournament) == ["The file has no referee rows."]
+    blank = io.BytesIO(b"first_name,last_name\n\n,\n")
+    assert file_errors(parse_referee_file, blank, "r.csv", tournament) == [
+        "The file has no referee rows."
+    ]
 
     # Names: spaces collapse, umlauts and accents survive as written, decomposed ones match.
     row = _one(tournament, "  Peter ,  van   der Berg ", "first_name,last_name")
@@ -249,6 +245,7 @@ def test_experience_events_organizations_regions_and_consent_cells(tournament):
         "first_name,last_name,organizations",
     )
     assert (row.errors, row.data["organizations"]) == ({}, ["Gymnasium Nord", "robo club"])
+    assert split_organizations("Robo Club \n Zilina") == ["Robo Club", "Zilina"]
     json.dumps(row.data)
     many = "; ".join(f"School {i}" for i in range(11))
     result = _parse(
@@ -328,6 +325,8 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
     for cell in ("03.03.2027 09:00-17:00", "2027-03-04T09:00-12:00", "2027-03-04 22:00-24:30"):
         row = _one(tournament, f'Mia,Schulz,"{cell}"', header)
         assert "Expected" in row.errors["available_windows"], cell
+    row = _one(tournament, 'Mia,Schulz,"2027-03-04 17:00-09:00"', header)
+    assert "ends before it starts" in row.errors["available_windows"]
 
     # Overlapping windows warn but do not block.
     row = _one(tournament, 'Mia,Schulz,"2027-03-04 09:00-13:00; 2027-03-04 12:00-16:00"', header)
@@ -370,6 +369,9 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
         datetime.datetime.fromisoformat(v) for v in row.data["windows"][2]
     )
     assert overnight_end - overnight_start == datetime.timedelta(hours=7)
+    row = _one(tournament, 'Mia,Schulz,"2027-03-28 02:30-04:00"', header)
+    assert row.action == "error"
+    assert "doesn't exist in Europe/Berlin" in row.errors["available_windows"]
 
 
 @pytest.mark.sweep

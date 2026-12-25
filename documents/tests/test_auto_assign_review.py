@@ -3,7 +3,6 @@
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamContact
@@ -15,7 +14,6 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
     TournamentFactory,
-    add_staff,
 )
 from documents.auto_assign import build_proposal, eligible_reviewers
 from documents.conflicts import save_rules
@@ -26,8 +24,8 @@ from documents.tests.factories import (
     ReviewBlockFactory,
     ReviewFactory,
     SubmissionFactory,
-    login_host,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -198,8 +196,7 @@ def test_the_proposal_gives_every_team_three_distinct_reviewers_within_their_num
     assert sum(row.total for row in proposal.reviewers) == 9
 
     capped = ReviewOffer.objects.get(person=volunteers[0])
-    capped.count = 1
-    capped.save()
+    change(capped, count=1)
 
     proposal = build_proposal(document)
 
@@ -237,6 +234,7 @@ def test_a_conflicted_reviewer_is_left_out_a_short_team_says_why_and_no_reviewer
     proposal = build_proposal(document)
 
     assert proposal.pairs == [] and len(proposal.short) == len(teams)
+    assert all(s.have == 0 for s in proposal.short)
     assert "No eligible reviewer" in proposal.short[0].reason
 
 
@@ -307,20 +305,18 @@ def test_existing_assignments_count_but_not_an_unconfirmed_conflicted_or_declare
 # ---------------------------------------------------------------------------
 
 
-def _url(tournament):
-    return reverse("documents:reviewers", kwargs={"slug": tournament.slug})
-
-
 def test_the_preview_shows_the_proposal_and_saves_nothing(client, four):
     tournament, _unused, document, _blocks, volunteers, teams = four
     for volunteer in volunteers[2:]:
         volunteer.delete()
-    volunteers[0].preferred_roles = [_wish("Document reviewer", None)]
-    volunteers[0].save()
+    change(volunteers[0], preferred_roles=[_wish("Document reviewer", None)])
     ReviewOffer.objects.filter(person=volunteers[1]).delete()
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
 
-    page = client.post(_url(tournament), {"action": "auto_preview", "document": document.pk})
+    page = client.post(
+        url("documents:reviewers", tournament),
+        {"action": "auto_preview", "document": document.pk},
+    )
 
     assert page.status_code == 200
     html = page.content.decode()
@@ -333,16 +329,19 @@ def test_the_preview_shows_the_proposal_and_saves_nothing(client, four):
 
 def test_applying_writes_every_section_audited_recomputes_and_a_rerun_adds_nothing(client, four):
     tournament, _unused, document, blocks, volunteers, teams = four
-    client.force_login(add_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     for action in ("auto_preview", "auto_apply"):
-        resp = client.post(_url(tournament), {"action": action, "document": document.pk})
+        resp = client.post(
+            url("documents:reviewers", tournament),
+            {"action": action, "document": document.pk},
+        )
         assert resp.status_code == 403, "another sport's committee"
     assert not ReviewAssignment.objects.exists()
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
     post = {"action": "auto_apply", "document": document.pk}
 
     resp = client.post(
-        _url(tournament),
+        url("documents:reviewers", tournament),
         {**post, "reviewer": [_holder(volunteers[0], document).pk], "team": [999999]},
     )  # a posted proposal is ignored: the server computes its own
 
@@ -356,7 +355,7 @@ def test_applying_writes_every_section_audited_recomputes_and_a_rerun_adds_nothi
     assert logged.first().additional_data["auto_assigned"] is True
     assert any("Auto-assigned 9" in str(m) for m in get_messages(resp.wsgi_request))
 
-    again = client.post(_url(tournament), post)
+    again = client.post(url("documents:reviewers", tournament), post)
 
     assert ReviewAssignment.objects.count() == 9 * len(blocks)
     assert logged.count() == 9 * len(blocks)

@@ -1,8 +1,8 @@
 # RCJ Scoreboard
 
 Tournament manager for [RoboCupJunior](https://junior.robocup.org/) —
-schedules, fixtures, scoring, standings, and robot inspection. Soccer
-first, extensible to Rescue/OnStage.
+schedules, fixtures, scoring, standings, and robot inspection, for Soccer
+and Rescue. OnStage leagues use the shared pages (teams, people, documents).
 
 Built with Django 6 on Python 3.14, managed with [uv](https://docs.astral.sh/uv/).
 House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-junior/rcj-slot-manager).
@@ -26,7 +26,7 @@ referees, inspectors, reviewers) who run the event day-to-day:
   greedy auto-place with conflict validation, schedule templates.
 - **Results entry** — per-match form and a fast results-entry grid for
   paper scoresheets, with optimistic locking, reopen flow, and a JSON
-  endpoint for the (planned) Android referee app.
+  API for the referee app ([`docs/referee-api.md`](docs/referee-api.md)).
 - **Standings** — full tiebreaker chain with deterministic fallback,
   per-stage and per-league.
 - **Robot inspection** (shared `inspection/` app for soccer and rescue) — a
@@ -36,43 +36,26 @@ referees, inspectors, reviewers) who run the event day-to-day:
   an authorization-checked view), a "Due today" list, and block or warn
   before a match or run. Soccer adds the tournament-wide module (MAC)
   registry. `seed_inspection_demo --slug <tournament>` fills a dev tournament.
-- **Volunteer manager** — volunteer profiles (gender, age, country, English,
-  past events, wishes in their own words, sport). Volunteers get the app's staff
-  roles directly (the same grant the People pages make) plus host-made custom
-  roles that are labels only (`<league abbrev> <name>`; no league = general).
-  Assignments autosave from a table or grid, with staffing statistics; manual
+- **People and volunteers** — one record per person and tournament. Volunteers
+  apply with a form or a join link, and organizers decide. A tournament's roles
+  are the built-in ones, which carry the staff permissions, and roles the hosts
+  add. Assignments autosave from a table or grid, with staffing statistics; manual
   entry or CSV import (template, preview-then-confirm, an `id` column updates
   instead of duplicating).
 - **Auth & audit** — passwordless magic-link login
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
-  admins and tournament hosts, plus six hardcoded staff roles granted per
-  tournament (Rescue committee, judge and document reviewer; Soccer committee,
-  referee and robot inspector), and
+  admins and tournament hosts, plus twelve hardcoded staff roles granted per
+  tournament (Rescue committee, judge, robot inspector, document reviewer and
+  interviewer; OnStage committee, judge and document reviewer; Soccer committee,
+  robot inspector, document reviewer and interviewer) and the referee role, and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 
-The full product spec lives in
-[`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
-the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
+The UI design language is in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
 CatiGoal tournaments can be imported wholesale — the operator's guide
 is [`docs/catigoal.md`](docs/catigoal.md). What the app keeps about
 people, and the open questions on retention, are in
 [`docs/data-protection.md`](docs/data-protection.md).
-
-## Application flow
-
-The areas of the website and how people reach them. Open the image for the full chart:
-every page, the journeys between them and who can use each page.
-
-[![Application flow overview: the areas of the website and how people reach them](docs/flow/scoreboard-flow-overview.svg)](docs/flow/scoreboard-flow.drawio.svg)
-
-Download [`docs/flow/scoreboard-flow.drawio`](docs/flow/scoreboard-flow.drawio) (diagrams.net also
-opens the full-chart `.drawio.svg`) and open it at [diagrams.net](https://app.diagrams.net/) with
-File → Open From → Device. To update it, edit it there and export again as `.drawio.svg`
-(File → Export as → SVG, tick "Include a copy of my diagram"), save the `.drawio` beside it, and
-update the "Last updated" line in its title block; or regenerate the full chart and this overview
-together with the local generator if you have it. The overview is not editable: change it in the
-generator.
 
 ## Repository layout
 
@@ -127,6 +110,8 @@ documented password printed by the command.
 [http://localhost:1080](http://localhost:1080)):
 
 ```sh
+docker compose run --rm web python manage.py migrate   # first run, and after pulling new migrations
+docker compose run --rm web python manage.py createsuperuser
 docker compose up
 ```
 
@@ -136,32 +121,23 @@ stack (below).
 
 ## Tests and linting
 
+CI does not run on pushes or pull requests. The checks to run before you ask for a review, and
+how to record them, are in [CONTRIBUTING.md](CONTRIBUTING.md#run-the-checks-yourself).
+
 ```sh
 uv run pytest -n auto --dist loadgroup   # the suite without sweeps, parallel; CI runs it nightly
-uv run pytest -n auto -m sweep   # only the sweeps
-uv run ruff check .
-uv run ruff format --check .
-uv run python scripts/check_file_size.py
-uv run python manage.py makemigrations --check --dry-run
+uv run pytest -n auto --dist loadgroup -m sweep   # only the sweeps
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`, run by
 [prek](https://github.com/j178/prek); enable them once with
 `uv run prek install`) run ruff and hygiene
-checks on every commit. CI does not run on pushes or pull requests: it runs
-once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
-`uv run pytest` before asking for a review, and record the run on Prehistoriq
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). The sweep tier (marker `sweep`) is
+checks on every commit. The sweep tier (marker `sweep`) is
 deselected by default and runs nightly in `.github/workflows/sweeps.yml`. It holds the
 exhaustive route sweeps, link crawls, the glossary scan and migration tests (set in
 `conftest.py`), exhaustive variants, and tests whose lines the default run already covers
-(marked in the test file; they only keep the default run short). Run it yourself with
-`-m sweep` after changing routes, permissions, navigation, user-facing wording or migrations,
-and for any code the default run covers only thinly.
-
-The default run should stay short: before a pull request is finished, fold its new tests into
-the existing ones or move them to the sweeps ([docs/TESTING.md](docs/TESTING.md) says how, and
-how to cut the run when it grows).
+(marked in the test file; they only keep the default run short). How the default run is kept
+short is in [docs/TESTING.md](docs/TESTING.md).
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
@@ -177,13 +153,13 @@ on a migration it already applied; run once with `--create-db`.
 
 ### Browser smoke tests
 
-`tests/browser/` holds a few Playwright tests (magic-link login, league page and Progress,
-Enter results, stage schedule; each also fails on any browser console error). They are
+`tests/browser/` holds the Playwright tests (magic-link login, the calendar, the map builders,
+the judge screens and more; each also fails on any browser console error). They are
 excluded from `uv run pytest` and need a real browser, so they run inside the official
 Playwright image through one script, with Docker or Podman and nothing installed on the host:
 
 ```sh
-scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
+scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all of them
 scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
 BROWSER_WORKERS=2 scripts/browser-tests.sh  # default 4 pytest-xdist workers; -n 0 for one process
 ```
@@ -226,9 +202,10 @@ moving parts:
 | File | Role |
 |---|---|
 | `Dockerfile` | Multi-stage production image (non-root, build-time collectstatic) |
-| `docker-compose.portainer.yml` | The stack: `web` + `db` + volumes + healthchecks |
+| `docker-compose.portainer.yml` | The stack: `web` + `scheduler` + `db` + volumes + healthchecks |
 | `.env.portainer.example` | Every environment variable the stack needs |
 | `scripts/start-web.sh` | Container entrypoint: wait for DB → migrate → gunicorn |
+| `scripts/run-scheduler.sh` | The `scheduler` service: sends the queued mail and queues the timed ones |
 | `.github/workflows/deploy.yml` | POSTs to the Portainer webhook on every push to `main` |
 
 The settings module carries production-safety tripwires: with
@@ -239,9 +216,6 @@ The settings module carries production-safety tripwires: with
 
 - **Conventional Commits** (`feat:`, `fix:`, `chore:`, …) with bodies
   that explain motivation and implementation.
-- **Design-spec driven**: larger features start as a spec under
-  `docs/superpowers/specs/` and are tracked as GitHub issues generated
-  from the spec's acceptance criteria.
 - **Server-rendered HTML** with a small, token-based CSS design system
   (`docs/DESIGN.md`) — no JS framework.
 - **Model-level invariants**: anything that must hold gets a DB

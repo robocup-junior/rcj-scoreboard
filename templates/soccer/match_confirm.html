@@ -1,0 +1,51 @@
+{% extends "tournament/_base_confirm.html" %}
+{% comment %}
+  The second step of a change on the match page (soccer.views.match_edit.confirm_page): what it
+  breaks, and a form that posts the same request back with the confirmation. Expects question,
+  lead, warnings (a list) or warning with its consequence, posted (hidden name and value pairs),
+  submit; optionally heading, red (the stronger confirmation), confirm_red and tick (the label of
+  a box to tick) with tick_error.
+{% endcomment %}
+
+{% block title %}{{ question }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block confirm_heading %}{{ heading|default:question }}{% endblock %}
+
+{% block confirm_lead %}
+  <p>{{ lead }}</p>
+{% endblock %}
+
+{% block confirm_warning %}
+  {% if warnings %}
+    <ul class="mb-0">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+  {% else %}
+    <strong>{{ warning }}</strong>
+    {{ consequence }}
+  {% endif %}
+{% endblock %}
+
+{% block confirm_error %}
+  {% if tick_error %}
+    <div id="confirm_error" class="alert alert-danger" role="alert">{{ tick_error }}</div>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% for name, value in posted %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {% if tick %}
+    <div class="form-check mb-3">
+      <input class="form-check-input{% if tick_error %} is-invalid{% endif %}" type="checkbox"
+             name="confirm_conflict" id="confirm_conflict" value="on" required
+             {% if tick_error %}aria-invalid="true" aria-describedby="confirm_error"{% endif %}>
+      <label class="form-check-label" for="confirm_conflict">
+        {{ tick }}
+      </label>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-{% if red %}danger{% else %}warning{% endif %}"{% if confirm_red %} name="confirm_red" value="1"{% endif %}{% if red %} data-confirm-level="red"{% endif %}>{{ submit }}</button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}

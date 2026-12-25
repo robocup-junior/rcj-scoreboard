@@ -9,13 +9,13 @@ screens and the Runs and run edit pages. A league whose inspection setup has no 
 from __future__ import annotations
 
 from django.db.models import F
-from django.urls import reverse
 
 from core.models import tournament_tz
 from inspection.occasions import OccasionKind
-from inspection.service import day_bounds, robots_per_team, tournament_today
+from inspection.service import day_bounds, tournament_today
 from inspection.sports import SportDefaults
 from rescue.models import RescueRun
+from rescue.views.base import stage_url
 
 
 def run_labels(runs) -> dict[int, str]:
@@ -45,20 +45,6 @@ def run_label(run) -> str:
     return run_labels([run])[run.pk]
 
 
-def run_error(robot, setup, run, *, correcting=False) -> str | None:
-    """Why a full inspection cannot be recorded for ``run`` (None when it can)."""
-    if setup.mode != setup.Mode.EVERY_GAME:
-        return "This league does not inspect before every run."
-    # Checked before the status: the key may be another tournament's run.
-    if run.team_id != robot.team_id:
-        return "That is not a run of this team."
-    if not correcting and run.status not in RescueRun.OPEN_STATUSES:
-        return "That is not an upcoming run."
-    if robot.number > robots_per_team(setup):
-        return "This robot does not play that run."
-    return None
-
-
 class RescueOccasions(OccasionKind):
     """Rescue's occasions: the runs of a team (``run:<pk>``)."""
 
@@ -68,6 +54,7 @@ class RescueOccasions(OccasionKind):
     noun_plural = "runs"
     start_field = "start_time"
     open_statuses = RescueRun.OPEN_STATUSES
+    reported_statuses = RescueRun.FINISHED_STATUSES
     pregame_word = "pre-run"
     names_single_robot = True
     panel_id = "before-run"
@@ -91,9 +78,6 @@ class RescueOccasions(OccasionKind):
     def code(self, run) -> str:
         return run_label(run)
 
-    def error(self, robot, setup, run, *, correcting=False) -> str | None:
-        return run_error(robot, setup, run, correcting=correcting)
-
     def before_each_warning(self, league) -> str | None:
         tournament = league.tournament
         start, end = day_bounds(tournament_today(tournament), tournament_tz(tournament))
@@ -107,16 +91,7 @@ class RescueOccasions(OccasionKind):
         return self.warning_text(count) if count else None
 
     def confirm_url(self, run) -> str:
-        league = run.stage.league
-        return reverse(
-            "rescue:stage_run_inspection_confirm",
-            kwargs={
-                "slug": league.tournament.slug,
-                "abbrev": league.abbrev,
-                "pk": run.stage_id,
-                "run_pk": run.pk,
-            },
-        )
+        return stage_url("rescue:stage_run_inspection_confirm", run.stage, run_pk=run.pk)
 
     def block_pill(self, block):
         if block.blocked:

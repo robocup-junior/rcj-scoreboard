@@ -2,17 +2,13 @@
 
 import pytest
 from django.contrib.messages import get_messages
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    add_member,
-    add_staff,
 )
 from documents.models import ReviewAssignment, Submission
 from documents.submissions import submission_rows
@@ -24,6 +20,7 @@ from documents.tests.factories import (
     ReviewFactory,
     ReviewQuestionFactory,
 )
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -41,16 +38,11 @@ def build_world():
         "blocks": [ReviewBlockFactory(document=document) for _ in range(2)],
         "reviewer": ReviewerFactory(league=league),
         "teams": [TeamFactory(league=league) for _ in range(3)],
-        "host": add_member(tournament, TournamentMembership.Role.HOST),
+        "host": make_caller("host", tournament),
     }
 
 
 world = module_world(build_world)
-
-
-def _tab(tournament):
-    """The Reviewers tab, where reviewers are assigned."""
-    return reverse("documents:reviewers", kwargs={"slug": tournament.slug})
 
 
 def _messages(resp):
@@ -65,7 +57,7 @@ def test_assigning_and_removing_a_reviewer_on_the_tab(client, world):
     """Slow: one world, then add and remove walked through in order (a post and a check each)."""
     tournament, document, blocks = world["tournament"], world["document"], world["blocks"]
     reviewer, teams = world["reviewer"], world["teams"]
-    tab = _tab(tournament)
+    tab = url("documents:reviewers", tournament)
     second = ReviewerFactory(league=world["league"])
     kept = ReviewAssignmentFactory(
         review_block=ReviewBlockFactory(document=DocumentFactory(league=world["league"])),
@@ -75,7 +67,7 @@ def test_assigning_and_removing_a_reviewer_on_the_tab(client, world):
     mine = ReviewAssignmentFactory(review_block=blocks[0], reviewer=reviewer)
 
     # Another sport's committee may neither remove nor assign on this document.
-    client.force_login(add_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     body = {"action": "remove", "document": document.pk, "reviewer": reviewer.pk}
     assert client.post(tab, body).status_code == 403
     assert ReviewAssignment.objects.filter(pk=mine.pk).exists()
@@ -142,7 +134,7 @@ def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client, w
     ReviewAssignmentFactory(review_block=ReviewBlockFactory(document=other), reviewer=reviewer)
     client.force_login(world["host"])
 
-    page = client.get(_tab(tournament), {"document": document.pk})
+    page = client.get(url("documents:reviewers", tournament), {"document": document.pk})
 
     (row,) = page.context["assignments"]
     assert row["document"] == document and row["reviewer"] == reviewer
@@ -150,8 +142,8 @@ def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client, w
     assert not row["all_teams"]
     assert teams[0].name in page.content.decode()
     # The document is the user's saved filter now: a bare visit restores it, clearing drops it.
-    assert len(client.get(_tab(tournament)).context["assignments"]) == 1
-    cleared = client.get(_tab(tournament), {"clear": 1})
+    assert len(client.get(url("documents:reviewers", tournament)).context["assignments"]) == 1
+    cleared = client.get(url("documents:reviewers", tournament), {"clear": 1})
     assert len(cleared.context["assignments"]) == 2
 
 
@@ -181,14 +173,12 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     )
 
     (row,) = [
-        r
-        for r in submission_rows(tournament, [league], with_reviewers=True)
-        if r.team == team and r.config == document
+        r for r in submission_rows(tournament, [league]) if r.team == team and r.config == document
     ]
 
     assert (row.reviewers_done, row.reviewers_expected, row.reviewers_missing) == (1, 3, True)
     done, halfway, untouched = row.reviewers
-    assert (done.state, done.submitted_at) == ("submitted", done_at)
+    assert (done.state, done.review.submitted_at) == ("submitted", done_at)
     assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
     assert (untouched.state, untouched.answered) == ("not_started", 0)
 
@@ -216,9 +206,9 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
         submitted_at=timezone.now(),
     )
     client.force_login(world["host"])
-    url = reverse("documents:submissions", kwargs={"slug": tournament.slug})
+    page_url = url("documents:submissions", tournament)
 
-    table = client.get(url).context["reviewer_table"]
+    table = client.get(page_url).context["reviewer_table"]
 
     first, second = table
     assert first["reviewer"] == everyone.user
@@ -228,35 +218,35 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
     assert [line["progress"].state for line in second["lines"]] == ["not_started"]
     assert (second["done"], second["total"], second["left"]) == (0, 1, 1)
     # The main table's filters leave this table alone; it has its own.
-    assert len(client.get(url, {"q": teams[1].name}).context["reviewer_table"]) == 2
-    by_email = client.get(url, {"r_q": "b@x"}).context["reviewer_table"]
+    assert len(client.get(page_url, {"q": teams[1].name}).context["reviewer_table"]) == 2
+    by_email = client.get(page_url, {"r_q": "b@x"}).context["reviewer_table"]
     assert [e["reviewer"] for e in by_email] == [one_team.user]
-    done_only = client.get(url, {"r_status": "done"}).context["reviewer_table"]
+    done_only = client.get(page_url, {"r_status": "done"}).context["reviewer_table"]
     assert [(e["reviewer"], len(e["lines"]), e["total"]) for e in done_only] == [
         (everyone.user, 1, 2)
     ]
     other = LeagueFactory(tournament=tournament, league_type="soccer")
-    assert client.get(url, {"r_league": other.pk}).context["reviewer_table"] == []
+    assert client.get(page_url, {"r_league": other.pk}).context["reviewer_table"] == []
 
 
 def test_only_a_host_saves_the_conflict_rules_and_the_tab_shows_them(client, world):
     from documents.conflicts import RULES, switched_off
 
     tournament = world["tournament"]
-    client.force_login(add_staff(tournament, "soccer.committee"))
-    page = client.get(_tab(tournament))
+    client.force_login(make_caller("soccer.committee", tournament))
+    page = client.get(url("documents:reviewers", tournament))
     assert page.status_code == 200 and not page.context["can_set_rules"]
     rules = {"action": "rules", "rules": []}
-    assert client.post(_tab(tournament), rules).status_code == 403
+    assert client.post(url("documents:reviewers", tournament), rules).status_code == 403
     assert switched_off(tournament) == set()
 
     client.force_login(world["host"])
-    client.post(_tab(tournament), {**rules, "rules": ["contacts", "region"]})
+    client.post(url("documents:reviewers", tournament), {**rules, "rules": ["contacts", "region"]})
 
     assert switched_off(tournament) == set(RULES) - {"contacts", "region"}
-    shown = client.get(_tab(tournament)).context["conflict_rules"]
+    shown = client.get(url("documents:reviewers", tournament)).context["conflict_rules"]
     assert {key: on for key, _text, on in shown} == {
         key: key in ("contacts", "region") for key in RULES
     }
-    client.post(_tab(tournament), rules)
+    client.post(url("documents:reviewers", tournament), rules)
     assert switched_off(tournament) == set(RULES)

@@ -1,4 +1,4 @@
-"""Notifications (#184): per-tournament settings, the outbox and send log, the worker heartbeat.
+"""Notifications: per-tournament settings, the outbox and send log, the worker heartbeat.
 
 Models live here and are bottom-imported in ``core/models/__init__.py``, like ``core.mail.models``.
 
@@ -20,7 +20,7 @@ from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 CHANNEL_EMAIL = "email"
-#: ``channel`` values reserved for later (#384): only email sends today.
+#: ``channel`` values reserved for later: only email sends.
 CHANNEL_CHOICES = [("email", "Email"), ("discord", "Discord"), ("whatsapp", "WhatsApp")]
 
 
@@ -99,7 +99,7 @@ class NotificationSettings(models.Model):
 
 
 class ReminderRule(models.Model):
-    """What reminds whom, how long before (C2 section 1.2). One table for every level.
+    """What reminds whom, how long before. One table for every level.
 
     The selectors say where the rule applies; which are set is its *level*: nothing set is
     the tournament, ``discipline``, ``league``, ``team`` (a team implies its league) or
@@ -194,19 +194,19 @@ class NotifierStatus(models.Model):
         """The row if it exists; unlike ``get`` it never writes, so a GET page can use it."""
         return cls.objects.filter(pk=1).first()
 
-    def age_seconds(self, now=None) -> float | None:
+    def age_seconds(self) -> float | None:
         if self.last_pass_at is None:
             return None
-        return ((now or timezone.now()) - self.last_pass_at).total_seconds()
+        return (timezone.now() - self.last_pass_at).total_seconds()
 
-    def is_stale(self, now=None) -> bool:
-        age = self.age_seconds(now)
+    def is_stale(self) -> bool:
+        age = self.age_seconds()
         return age is None or age > settings.NOTIFIER_STALE_SECONDS
 
-    def health_problem(self, now=None) -> str:
+    def health_problem(self) -> str:
         """Why the scheduler is unhealthy (``send_due_notifications --check``), or "". Only the
         scheduler's own runs count, so a "Run now" never makes a stopped scheduler look fine."""
-        now = now or timezone.now()
+        now = timezone.now()
         stale = datetime.timedelta(seconds=settings.NOTIFIER_STALE_SECONDS)
         if self.scheduler_pass_at is None or now - self.scheduler_pass_at > stale:
             return "No recent scheduler pass of send_due_notifications."
@@ -336,7 +336,7 @@ class NotifiedItemState(models.Model):
     title = models.CharField(max_length=200, blank=True)
     pending_since = models.DateTimeField(null=True, blank=True)
     reminded_for = models.DateTimeField(null=True, blank=True)
-    # With several reminders per item: ``{"start": ISO, "sent": [point keys]}`` (S16).
+    # With several reminders per item: ``{"start": ISO, "sent": [point keys]}``.
     reminded_points = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 

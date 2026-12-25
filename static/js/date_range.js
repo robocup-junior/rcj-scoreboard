@@ -1,4 +1,4 @@
-/* A small month calendar to pick a tournament's first and last day by clicking (S3): click the
+/* A small month calendar to pick a tournament's first and last day by clicking: click the
  * first day, then the last; the range is highlighted. The two plain date inputs stay on the
  * page and are the real fields: without this script they work as they are, and typing in them
  * moves the calendar. Any length works. */
@@ -83,17 +83,11 @@
   }
 
   function button(text, label, handler, key) {
-    var b = document.createElement('button');
-    if (key) b.setAttribute('data-key', key);
-    b.type = 'button';
-    b.textContent = text;
-    if (label) b.setAttribute('aria-label', label);
-    b.addEventListener('click', handler);
-    return b;
+    return rcj.el('button', { type: 'button', 'data-key': key, 'aria-label': label, onclick: handler }, text);
   }
 
   function render() {
-    // Every press rebuilds the buttons: put the keyboard focus back on the same one (V5-13).
+    // Every press rebuilds the buttons: put the keyboard focus back on the same one.
     var focused = document.activeElement;
     var focusKey = focused && box.contains(focused) ? focused.getAttribute('data-key') : null;
     draw();
@@ -106,30 +100,16 @@
   function draw() {
     var a = parse(startInput.value);
     var z = parse(endInput.value) || a;
-    box.textContent = '';
+    box.replaceChildren(rcj.el('div', { class: 'date-range-head' },
+      button('‹', 'Previous month', function () { shift(-1); }, 'prev'),
+      rcj.el('strong', null, view.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })),
+      button('›', 'Next month', function () { shift(1); }, 'next')));
 
-    var head = document.createElement('div');
-    head.className = 'date-range-head';
-    var title = document.createElement('strong');
-    title.textContent = view.toLocaleDateString('en-GB', {
-      month: 'long', year: 'numeric', timeZone: 'UTC'
-    });
-    head.appendChild(button('‹', 'Previous month', function () { shift(-1); }, 'prev'));
-    head.appendChild(title);
-    head.appendChild(button('›', 'Next month', function () { shift(1); }, 'next'));
-    box.appendChild(head);
-
-    var grid = document.createElement('div');
-    grid.className = 'date-range-grid';
-    WEEKDAYS.forEach(function (name) {
-      var cell = document.createElement('span');
-      cell.className = 'dn';
-      cell.textContent = name;
-      grid.appendChild(cell);
-    });
+    var grid = rcj.el('div', { class: 'date-range-grid' },
+      WEEKDAYS.map(function (name) { return rcj.el('span', { class: 'dn' }, name); }));
     var y = view.getUTCFullYear(), mo = view.getUTCMonth();
     var offset = (new Date(Date.UTC(y, mo, 1)).getUTCDay() + 6) % 7;
-    for (var i = 0; i < offset; i++) grid.appendChild(document.createElement('span'));
+    for (var i = 0; i < offset; i++) grid.appendChild(rcj.el('span'));
     var count = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
     for (var n = 1; n <= count; n++) {
       (function (day) {
@@ -145,9 +125,7 @@
     }
     box.appendChild(grid);
 
-    var info = document.createElement('p');
-    info.className = 'form-text mb-0';
-    info.setAttribute('aria-live', 'polite');
+    var info = rcj.el('p', { class: 'form-text mb-0', 'aria-live': 'polite' });
     if (a) {
       var days = Math.round(((parse(endInput.value) || a) - a) / DAY) + 1;
       info.textContent = picking

@@ -20,36 +20,21 @@
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var finals = []; // {button, type}: kinds a graph holds exactly one of
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
+  var el = rcj.el;
 
   function paragraph(title, text) {
-    var p = el("p", "mb-2");
-    p.appendChild(el("strong", "", title + ": "));
-    p.appendChild(document.createTextNode(text));
-    return p;
+    return el("p", { class: "mb-2" }, el("strong", null, title + ": "), text);
   }
 
   function exampleTable(example) {
-    var wrap = el("div", "rg-example");
-    wrap.appendChild(el("p", "mb-1", example.steps));
-    var table = el("table", "table table-sm table-borderless mb-2");
-    var head = el("tr", "");
-    example.head.forEach(function (text) { head.appendChild(el("th", "", text)); });
-    var thead = el("thead", ""); thead.appendChild(head); table.appendChild(thead);
-    var tbody = el("tbody", "");
-    example.rows.forEach(function (row, index) {
-      var tr = el("tr", example.total && index === example.rows.length - 1 ? "fw-bold" : "");
-      row.forEach(function (text) { tr.appendChild(el("td", "", text)); });
-      tbody.appendChild(tr);
-    });
-    table.appendChild(tbody);
-    wrap.appendChild(table);
-    return wrap;
+    var cells = function (tag, row) { return row.map(function (text) { return el(tag, null, text); }); };
+    return el("div", { class: "rg-example" },
+      el("p", { class: "mb-1" }, example.steps),
+      el("table", { class: "table table-sm table-borderless mb-2" },
+        el("thead", null, el("tr", null, cells("th", example.head))),
+        el("tbody", null, example.rows.map(function (row, index) {
+          return el("tr", { class: example.total && index === example.rows.length - 1 ? "fw-bold" : null }, cells("td", row));
+        }))));
   }
 
   var openTips = [];
@@ -58,21 +43,14 @@
     var help = types[type] && types[type].help;
     if (!help) return null;
     var label = "About " + types[type].label;
-    var tip = el("details", "info-tip");
-    var summary = el("summary", "", "i");
-    summary.setAttribute("aria-label", label);
-    summary.title = label;
-    var body = el("div", "info-tip-body rg-info");
-    body.appendChild(el("strong", "", types[type].label));
-    body.appendChild(el("p", "mb-2", help.what));
-    body.appendChild(paragraph("In", help.inputs));
-    body.appendChild(paragraph("Out", help.output));
-    help.examples.forEach(function (example, index) {
-      body.appendChild(el("strong", "", help.examples.length > 1 ? "Example " + (index + 1) : "Example"));
-      body.appendChild(exampleTable(example));
-    });
-    tip.appendChild(summary);
-    tip.appendChild(body);
+    var summary = el("summary", { "aria-label": label, title: label }, "i");
+    var body = el("div", { class: "info-tip-body rg-info" },
+      el("strong", null, types[type].label), el("p", { class: "mb-2" }, help.what),
+      paragraph("In", help.inputs), paragraph("Out", help.output),
+      help.examples.map(function (example, index) {
+        return [el("strong", null, help.examples.length > 1 ? "Example " + (index + 1) : "Example"), exampleTable(example)];
+      }).flat());
+    var tip = el("details", { class: "info-tip" }, summary, body);
     tip.addEventListener("toggle", function () {
       if (!tip.open) return;
       openTips.forEach(function (other) { if (other !== tip) other.open = false; });
@@ -96,39 +74,27 @@
 
   ((RG.palette && RG.palette.groups) || []).forEach(function (group, index) {
     if (!byGroup[group]) return;
-    var box = el("div", "rg-pgroup");
-    box.setAttribute("role", "group");
-    var title = el("h3", "rg-palette-title", group);
-    title.id = "rg-palette-group-" + index;
-    box.setAttribute("aria-labelledby", title.id);
-    var items = el("div", "rg-palette-items");
+    var titleId = "rg-palette-group-" + index;
+    var items = el("div", { class: "rg-palette-items" });
     byGroup[group].forEach(function (type) {
-      var button = el("button", "btn btn-sm btn-outline-secondary rg-chip", types[type].label);
-      button.type = "button";
-      button.draggable = true;
-      button.dataset.type = type;
+      var blurbId = "rg-blurb-" + type;
+      var button = el("button", {
+        type: "button", class: "btn btn-sm btn-outline-secondary rg-chip", draggable: "true", "data-type": type,
+        title: types[type].blurb, "aria-describedby": blurbId, onclick: function () { RG.addNode(type); },
+      }, types[type].label);
       button.style.setProperty("--c", types[type].color);
-      button.title = types[type].blurb;
-      var blurb = el("span", "visually-hidden", types[type].blurb);
-      blurb.id = "rg-blurb-" + type;
-      button.setAttribute("aria-describedby", blurb.id);
-      button.addEventListener("click", function () { RG.addNode(type); });
       button.addEventListener("dragstart", function (ev) {
         ev.dataTransfer.setData(MIME, type);
         ev.dataTransfer.setData("text/plain", types[type].label);
         ev.dataTransfer.effectAllowed = "copy";
       });
-      var box = el("span", "rg-chipbox");
-      box.appendChild(button);
-      var tip = RG.helpTip(type);
-      if (tip) box.appendChild(tip);
-      items.appendChild(box);
-      items.appendChild(blurb);
+      items.append(
+        el("span", { class: "rg-chipbox" }, button, RG.helpTip(type)),
+        el("span", { class: "visually-hidden", id: blurbId }, types[type].blurb));
       if (types[type].kind === "final") finals.push({ button: button, type: type });
     });
-    box.appendChild(title);
-    box.appendChild(items);
-    host.appendChild(box);
+    host.appendChild(el("div", { class: "rg-pgroup", role: "group", "aria-labelledby": titleId },
+      el("h3", { class: "rg-palette-title", id: titleId }, group), items));
   });
 
   // A graph has exactly one Final score: its button waits until the node is gone.
@@ -144,21 +110,13 @@
 
   // ---- the legend of the link colours --------------------------------------------------------------
   // At the bottom of the palette: the kinds of link this graph's catalogue can make (the server lists them).
-  var legendBox = el("div", "rg-pgroup rg-legend-box", "");
-  legendBox.appendChild(el("h3", "rg-palette-title", "Links"));
-  var legend = el("ul", "rg-legend list-unstyled", "");
-  legend.setAttribute("aria-label", "Link colors");
-  Object.keys(linkTypes).forEach(function (type) {
-    var item = document.createElement("li");
-    var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");
-    swatch.style.setProperty("--c", linkTypes[type].color);
-    swatch.setAttribute("aria-hidden", "true");
-    item.appendChild(swatch);
-    item.appendChild(document.createTextNode(linkTypes[type].label));
-    legend.appendChild(item);
-  });
-  legendBox.appendChild(legend);
-  host.appendChild(legendBox);
+  host.appendChild(el("div", { class: "rg-pgroup rg-legend-box" },
+    el("h3", { class: "rg-palette-title" }, "Links"),
+    el("ul", { class: "rg-legend list-unstyled", "aria-label": "Link colors" }, Object.keys(linkTypes).map(function (type) {
+      return el("li", null,
+        el("span", { class: "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), style: "--c: " + linkTypes[type].color, "aria-hidden": "true" }),
+        linkTypes[type].label);
+    }))));
 
   // ---- drop a button on the canvas ------------------------------------------------------------------
   canvas.addEventListener("dragover", function (ev) {

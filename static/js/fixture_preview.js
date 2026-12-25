@@ -1,4 +1,4 @@
-// Fixture preview (#375): tap a team, then tap another, to swap them between pairings.
+// Fixture preview: tap a team, then tap another, to swap them between pairings.
 // The seat <select>s stay the source of truth (they are what the forms submit), so the
 // page works without this script; here each select is hidden behind a button. Changing the
 // bench or bring-in lists changes the structure, so those re-render the preview from the
@@ -59,11 +59,10 @@
   }
 
   root.querySelectorAll("select.seat-select").forEach(function (select) {
-    var chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "btn btn-sm seat-chip";
-    chip.setAttribute("aria-pressed", "false");
-    chip.setAttribute("aria-label", select.getAttribute("aria-label") + ": " + label(select));
+    var chip = rcj.el("button", {
+      type: "button", class: "btn btn-sm seat-chip", "aria-pressed": "false",
+      "aria-label": select.getAttribute("aria-label") + ": " + label(select),
+    });
     chip._select = select;
     refresh(chip);
     chip.addEventListener("click", function () {
@@ -81,13 +80,8 @@
     return control && control.name ? control.name + "=" + control.value : "";
   }
   function restore() {
-    var saved = null;
-    try {
-      saved = JSON.parse(window.sessionStorage.getItem(KEY) || "null");
-      window.sessionStorage.removeItem(KEY);
-    } catch (e) {
-      return;
-    }
+    var saved = rcj.session.read(KEY);
+    rcj.session.write(KEY, null);
     if (!saved || saved.path !== window.location.pathname) return;
     window.scrollTo(0, saved.y || 0);
     var match = Array.prototype.find.call(
@@ -100,18 +94,7 @@
     announce("Preview updated.");
   }
   function resubmit(control) {
-    try {
-      window.sessionStorage.setItem(
-        KEY,
-        JSON.stringify({
-          path: window.location.pathname,
-          y: window.scrollY,
-          key: controlKey(control),
-        })
-      );
-    } catch (e) {
-      /* storage can be blocked: the preview still reloads */
-    }
+    rcj.session.write(KEY, { path: window.location.pathname, y: window.scrollY, key: controlKey(control) });
     announce("Updating the preview.");
     if (update && update.form) update.form.requestSubmit(update);
   }

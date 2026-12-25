@@ -5,16 +5,11 @@
 // (data-drop-warning). A save the server refuses having changed nothing (data.revert) puts the
 // row back as it was last saved. Without JS both post through the "Save" fallback button. The filter
 // bar swaps the table in place (tab_swap.js), so listeners hang on the document and the rows
-// are set up again on `content:swapped`.
+// are set up again after a swap.
 (function () {
   "use strict";
 
   var TABLE = "[data-volunteer-table]";
-  var csrf = document.querySelector('meta[name="csrf-token"]');
-
-  function note(message, level) {
-    if (window.rcjToast) window.rcjToast(message, { level: level });
-  }
 
   // The row's league type ("" when not set: then every role is offered): the pick of its
   // [data-row-type] pick list, or the hidden copy a committee's read-only row carries.
@@ -68,30 +63,15 @@
     var anchor = row.querySelector('input[type="hidden"][name="row"]');
     row.querySelectorAll("input[data-shown-staff]").forEach(function (input) { input.remove(); });
     keys.forEach(function (key) {
-      var input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "shown_" + pk;
-      input.value = key;
-      input.setAttribute("data-shown-staff", "");
-      anchor.after(input);
+      anchor.after(rcj.el("input", { type: "hidden", name: "shown_" + pk, value: key, "data-shown-staff": true }));
     });
   }
 
-  function readJson(response) {
-    var type = response.headers.get("content-type") || "";
-    if (type.indexOf("application/json") === -1) {
-      throw new Error("Save failed (HTTP " + response.status + "). Reload the page.");
-    }
-    return response.json().then(function (data) {
-      if (!response.ok || !data.ok) {
-        // A refusal that changed nothing puts the row back (data.revert): no reload needed.
-        var reload = data.revert ? "" : " Reload the page and try again.";
-        var error = new Error((data.message || "Save failed.") + reload);
-        error.revert = !!data.revert;
-        throw error;
-      }
-      return data;
-    });
+  function whyNot(answer) {
+    if (!answer.status) return "Save failed (network error). Reload the page.";
+    if (!Object.keys(answer.body).length) return "Save failed (HTTP " + answer.status + "). Reload the page.";
+    // A refusal that changed nothing puts the row back (body.revert): no reload needed.
+    return (answer.message || "Save failed.") + (answer.body.revert ? "" : " Reload the page and try again.");
   }
 
   // One save in flight per row. Changes made meanwhile collapse into one follow-up save of
@@ -142,38 +122,29 @@
     shownStaff(row).forEach(function (key) { body.append("shown_" + pk, key); });
 
     row.classList.add("row-saving");
-    fetch(row.closest(TABLE).dataset.volunteerTable, {
-      method: "POST",
-      body: body,
-      credentials: "same-origin",
-      headers: { "X-CSRFToken": csrf ? csrf.content : "", "X-Requested-With": "fetch" },
-    })
-      .then(readJson)
-      .then(function (data) {
+    rcj.api.post(row.closest(TABLE).dataset.volunteerTable, body).then(function (answer) {
+      if (answer.ok) {
         setShownStaff(row, sentStaff);
         saved[pk] = sent;
-        note(data.message, "success");
+        rcj.toast(answer.message, { level: "success" });
         // The counts belong to the whole tournament, so they move with every save.
         var stats = document.querySelector("[data-volunteer-stats]");
-        if (stats && data.stats) stats.innerHTML = data.stats;
-      })
-      .catch(function (error) {
-        var network = error instanceof TypeError;
-        if (error.revert) {
+        if (stats && answer.body.stats) stats.innerHTML = answer.body.stats;
+      } else {
+        if (answer.body.revert) {
           delete queued[pk]; // the row goes back to what is saved: nothing is left to send
           restore(row);
         }
-        note(network ? "Save failed (network error). Reload the page." : error.message, "error");
-      })
-      .finally(function () {
-        delete inFlight[pk];
-        if (queued[pk]) {
-          delete queued[pk];
-          save(row);
-        } else {
-          row.classList.remove("row-saving");
-        }
-      });
+        rcj.toast(whyNot(answer), { level: "error" });
+      }
+      delete inFlight[pk];
+      if (queued[pk]) {
+        delete queued[pk];
+        save(row);
+      } else {
+        row.classList.remove("row-saving");
+      }
+    });
   }
 
   document.addEventListener("change", function (event) {
@@ -185,20 +156,18 @@
       save(row);
     } else if (target.matches("[data-role-type]")) {
       var warning = target.getAttribute("data-drop-warning");
-      if (warning && !target.checked && window.rcjConfirm) {
+      if (warning && !target.checked) {
         // Taking a reviewer role drops the reviews they submitted: say so before saving.
         target.checked = true;
-        window.rcjConfirm(
-          warning + ". Remove the role anyway?",
-          function () {
-            target.checked = false;
-            target.removeAttribute("data-drop-warning");
-            summarise(row);
-            save(row);
-          },
-          "Remove the role",
-          { danger: true, anchor: target }
-        );
+        rcj.dialog.confirm({
+          body: warning + ". Remove the role anyway?", action: "Remove the role", danger: true, anchor: target,
+        }).then(function (yes) {
+          if (!yes) return;
+          target.checked = false;
+          target.removeAttribute("data-drop-warning");
+          summarise(row);
+          save(row);
+        });
         return;
       }
       summarise(row);
@@ -206,7 +175,7 @@
     }
   });
 
-  function init() {
+  rcj.onContent(function () {
     document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(function (row) {
       saved[row.dataset.volunteerRow] = rowState(row);
       syncRoles(row);
@@ -214,8 +183,5 @@
     // The manual button is the no-JS fallback; autosave makes it noise.
     var fallback = document.querySelector("[data-table-save-fallback]");
     if (fallback) fallback.hidden = true;
-  }
-
-  init();
-  document.addEventListener("content:swapped", init); // the filter bar swapped the table in
+  });
 })();

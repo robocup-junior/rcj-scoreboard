@@ -1,4 +1,4 @@
-/* The calendar item page (P-C16; add and edit): the form places the items, the small calendar
+/* The calendar item page (add and edit): the form places the items, the small calendar
  * in "When and where" (mini_calendar.js) draws them as a proposed layer, the user drags and resizes them
  * there or types the Day and From-to, and Save sends them back as items_json. Placing is done by
  * the server (core/team_events/plan.py): one request per change. The cards draw their choices as chips
@@ -11,7 +11,6 @@
   const edit = form.dataset.edit === '1', excludeEvent = form.dataset.excludeEvent || '';
   const val = (n) => (field(n) ? field(n).value : '');
   const out = field('items_json');
-  const CSRF = form.querySelector('[name=csrfmiddlewaretoken]').value;
   let timer = 0, seq = 0;
   // Where a single item is pinned (a drag on a table, the Day and From typed, a drag in the small
   // calendar): the server places it exactly there until "Schedule the calendar items" is pressed.
@@ -39,21 +38,10 @@
     if (edit && excludeEvent) b.exclude_event = +excludeEvent;
     return b;
   }
-  // A request that gets no answer (offline, the server restarting) reads as a failed one, never
-  // as a "Placing…" that stays.
-  async function post(url, payload) {
-    let r;
-    try {
-      r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: JSON.stringify(payload) });
-    } catch (e) {
-      return { status: 0, json: { error: 'The server could not be reached. Try again in a moment.' } };
-    }
-    let j = {}; try { j = await r.json(); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; }
-    return { status: r.status, json: j };
-  }
+  const OFFLINE = 'The server could not be reached. Try again in a moment.';
   const cal = () => window.RCJCalendar;
   const mini = () => window.RCJMini;
-  const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const { hhmm, day } = RCJLocalTime;
   const minutes = (v) => (/^\d{2}:\d{2}/.test(v || '') ? +v.slice(0, 2) * 60 + +v.slice(3, 5) : null);
 
   /* ---- the items: the small calendar, the checks, the Day and From-to ---- */
@@ -64,7 +52,7 @@
     out.value = JSON.stringify(items.map((i) => ({ start: i.start, end: i.end, tables: i.tables, team: i.team, name: i.name })));
     const w = $('[data-proposed-warnings]'), ul = $('ul', w), bad = items.filter((i) => i.level !== 'ok');
     ul.replaceChildren();
-    for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
+    for (const i of bad) for (const r of i.reasons) ul.append(rcj.el('li', null, i.name + ': ' + r));
     const n = bad.reduce((a, i) => a + i.reasons.length, 0);
     w.hidden = !n; $('[data-proposed-count]', w).textContent = n + ' warning' + (n === 1 ? '' : 's') + ' ';
     if (checksNone) checksNone.hidden = serverChecks || n > 0;
@@ -73,15 +61,14 @@
     if (line && items[0]) line.textContent = editLine(items[0]);
     if (items.length === 1) fillWhen(items[0]);
   }
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function editLine(i) { // i: a placed item (s, e) or a proposed one (start, end)
-    const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
+    const names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end)
+    return day(new Date(i.day + 'T12:00:00')) + ' ' + hhmm(i.s ?? i.start) + '–' + hhmm(i.e ?? i.end)
       + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something
-    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, team: p.team || null }));
+    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hhmm(p.start), end: p.day + 'T' + hhmm(p.end), tables: p.tables, team: p.team || null }));
   }
   // A placement or a check the server could not answer says so in the Checks box.
   const checkError = $('[data-check-error]');
@@ -89,28 +76,28 @@
   async function place() {
     const my = ++seq, status = $('[data-place-status]');
     const payload = body();
-    if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan (no teams would mean every team)
+    if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan
       failed(''); countSlots(); show([]); status.textContent = 'Pick the teams that each get a slot.'; return;
     }
     status.textContent = 'Placing…';
-    const r = await post(form.dataset.planUrl, payload);
+    const r = await rcj.api.post(form.dataset.planUrl, payload);
     if (my !== seq) return;
-    if (r.status !== 200 || !Array.isArray(r.json.items)) {
-      const text = r.json.error || 'Could not schedule the calendar items.';
+    if (r.status !== 200 || !Array.isArray(r.body.items)) {
+      const text = r.status ? r.message || 'Could not schedule the calendar items.' : OFFLINE;
       status.textContent = text; failed(text); return;
     }
     failed('');
-    syncTeams(r.json.teams); show(r.json.items);
-    if (mode() === 'per_team' && !r.json.items.length) status.textContent = 'Pick the teams that each get a slot.';
+    syncTeams(r.body.teams); show(r.body.items);
+    if (mode() === 'per_team' && !r.body.items.length) status.textContent = 'Pick the teams that each get a slot.';
     if (mode() !== 'once') useDrag = false;
   }
   async function reprobe() {
     const items = fromCalendar(), my = ++seq;
-    const r = await post(form.dataset.probeUrl, Object.assign(body(), { items }));
+    const r = await rcj.api.post(form.dataset.probeUrl, Object.assign(body(), { items }));
     if (my !== seq) return;
-    if (r.status !== 200 || !Array.isArray(r.json.items)) { failed('The warnings could not be checked: ' + (r.json.error || 'the server answered ' + r.status + '.') + ' Saving checks again.'); return; }
+    if (r.status !== 200 || !Array.isArray(r.body.items)) { failed('The warnings could not be checked: ' + (r.status ? r.body.error || 'the server answered ' + r.status + '.' : OFFLINE) + ' Saving checks again.'); return; }
     failed('');
-    show(r.json.items);
+    show(r.body.items);
   }
   // Before the user picks, the Teams pick list shows the teams "Who it is for" planned.
   function syncTeams(teams) {
@@ -134,7 +121,7 @@
   const whenError = $('[data-when-error]');
   let whenBad = false;
   const setIn = (el, v) => { if (el && el.value !== v) el.value = v; };
-  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hh(i.s)); setIn(toIn, hh(i.e)); whenProblem(''); }
+  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hhmm(i.s)); setIn(toIn, hhmm(i.e)); whenProblem(''); }
   function whenProblem(text) {
     whenBad = !!text;
     if (whenBad) { ++seq; clearTimeout(timer); } // no answer may overwrite what is being typed
@@ -150,9 +137,9 @@
     const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: checked('tables').map(Number), team: null };
     const item = Object.assign({}, p, { day: d, start: s, end: e });
     mini().show([item]);
-    out.value = JSON.stringify([{ start: d + 'T' + hh(s), end: d + 'T' + hh(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
+    out.value = JSON.stringify([{ start: d + 'T' + hhmm(s), end: d + 'T' + hhmm(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
     const line = $('[data-edit-line]'); if (line) line.textContent = editLine({ day: d, s, e, tables: item.tables });
-    if (!edit) { day0 = d; start0 = hh(s); useDrag = true; if (field('length')) field('length').value = String(e - s); }
+    if (!edit) { day0 = d; start0 = hhmm(s); useDrag = true; if (field('length')) field('length').value = String(e - s); }
     schedule();
   }
   for (const el of [dayIn, fromIn, toIn]) if (el) { el.addEventListener('input', typedWhen); el.addEventListener('change', typedWhen); }
@@ -200,7 +187,7 @@
     if (items.length === 1) {
       const p = items[0], want = (p.tables || []).map(String), list = $('[data-loc-pick] [data-picklist]');
       if (list && list.picklist && want.join() !== checked('tables').join()) { locSync = true; list.picklist.set(want); locSync = false; drawLocations(); }
-      if (!edit && mode() === 'once') { day0 = p.day; start0 = hh(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
+      if (!edit && mode() === 'once') { day0 = p.day; start0 = hhmm(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
     }
     reprobe();
   });
@@ -216,14 +203,10 @@
 
   /* ---- chips over the pick lists ---- */
   function chip(text, o) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'item-chip' + (o.cls ? ' ' + o.cls : '');
-    if (o.colour) b.style.setProperty('--chip', o.colour);
-    b.textContent = text;
-    if (o.label) b.setAttribute('aria-label', o.label);
-    if (o.expanded != null) b.setAttribute('aria-expanded', o.expanded ? 'true' : 'false');
-    b.addEventListener('click', o.click);
-    return b;
+    return rcj.el('button', {
+      type: 'button', class: 'item-chip' + (o.cls ? ' ' + o.cls : ''), style: o.colour && '--chip: ' + o.colour,
+      'aria-label': o.label, 'aria-expanded': o.expanded == null ? null : String(!!o.expanded), onclick: o.click,
+    }, text);
   }
   const tick = (box, on) => { box.checked = on; box.dispatchEvent(new Event('change', { bubbles: true })); };
   const labelOf = (box) => { const row = box.closest('[data-pl-row]'); const l = row && row.querySelector('label'); return l ? l.textContent.trim() : box.value; };
@@ -237,8 +220,7 @@
   function redrawOn(details, draw) { if (details) details.addEventListener('toggle', draw); }
 
   /* What: the categories, the ones picked filled in their colour (the calendar's when none is set). */
-  const catNode = document.getElementById('category-info');
-  let CAT = {}; try { CAT = JSON.parse(catNode ? catNode.textContent : '{}'); } catch (e) { CAT = {}; }
+  const CAT = rcj.data('category-info') || {};
   const KIND_HUE = { lunch: 'hsl(38 85% 50%)', ceremony: 'hsl(330 45% 50%)', award: 'hsl(330 45% 50%)', briefing: 'hsl(205 50% 50%)', recap: 'hsl(205 50% 50%)' };
   const catColour = (k) => (CAT[k] && /^#[0-9a-f]{6}$/i.test(CAT[k].colour) ? CAT[k].colour : KIND_HUE[k] || 'hsl(260 25% 50%)');
   const catPick = $('[data-cat-pick]'), catChips = $('[data-cat-chips]');
@@ -261,7 +243,7 @@
     if (!locChips) return;
     const on = $$('input[name="tables"]', locPick).filter((b) => b.checked);
     const chips = on.map((b) => { const name = labelOf(b); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
-    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'No location: the item sits in the Calendar items lane.'; chips.push(none); }
+    if (!chips.length) chips.push(rcj.el('span', { class: 'item-none' }, 'No location: the item sits in the Calendar items lane.'));
     locChips.replaceChildren(...chips, opener(locPick, '+ add location'));
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') drawLocations(); });
@@ -348,14 +330,14 @@
       const head = b.closest('[data-pl-head]'), name = head ? head.querySelector('.pl-title').textContent.trim() : labelOf(b);
       chips.push(chip(name + ' ×', { cls: 'on', label: 'Remove ' + name, click: () => { touched.audience = true; tick(b, false); drawAudience(); } }));
     }
-    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'Nobody yet.'; chips.push(none); }
+    if (!chips.length) chips.push(rcj.el('span', { class: 'item-none' }, 'Nobody yet.'));
     audChips.replaceChildren(...chips, opener(audPick, '+ search or pick to add'));
   }
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, drawAudience);
   redrawOn(audPick, drawAudience);
   drawAudience();
 
-  /* People (#553): per role a chip for each person picked and an amber "? pick" for each seat
+  /* People: per role a chip for each person picked and an amber "? pick" for each seat
      the first category still needs; roles nobody is needed for and nobody holds here wait
      under "Other roles". */
   const people = $('[data-people]'), neededBox = $('[data-people-needed]'), moreBox = $('[data-people-more]');

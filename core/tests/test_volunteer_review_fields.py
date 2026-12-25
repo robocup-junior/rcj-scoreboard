@@ -8,7 +8,7 @@ from core.people.models import validate_preferred_roles
 from core.tests.factories import PersonFactory
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
-from tests.facets import facet, run_facets
+from tests.facets import scenario
 
 pytestmark = pytest.mark.django_db
 
@@ -23,8 +23,9 @@ def facet_a_wish_list_in_the_slot_manager_shape_is_valid():
     )
 
 
-def facet_preferred_roles_unknown_value_is_refused():
-    for bad in [
+@pytest.mark.parametrize(
+    "bad",
+    [
         {"rank": 1},
         "wishes",
         [{"rank": 1, "role_name": "Judge"}],
@@ -33,9 +34,11 @@ def facet_preferred_roles_unknown_value_is_refused():
         [{"rank": 1, "role_name": " ", "league": None}],
         [{"rank": 1, "role_name": "Judge", "league": 3}],
         [{"rank": 1, "role_name": "Judge", "league": None, "extra": 1}],
-    ]:
-        with facet((bad,)), pytest.raises(ValidationError):
-            validate_preferred_roles(bad)
+    ],
+)
+def facet_preferred_roles_unknown_value_is_refused(bad):
+    with pytest.raises(ValidationError):
+        validate_preferred_roles(bad)
 
 
 def facet_a_review_number_above_50_is_refused():
@@ -49,11 +52,4 @@ def facet_a_review_number_above_50_is_refused():
         offer.full_clean()
 
 
-def test_wishes_and_review_numbers_are_validated():
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_wish_list_in_the_slot_manager_shape_is_valid,
-        facet_preferred_roles_unknown_value_is_refused,
-        facet_a_review_number_above_50_is_refused,
-    )
+test_wishes_and_review_numbers_are_validated = scenario()

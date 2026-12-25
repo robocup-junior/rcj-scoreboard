@@ -92,10 +92,12 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
     g.add("c", "count", binds="line.exit")
     g.add("ok", "tick", binds="line.exit")
     g.add("other", "tick", binds="sim.score")
+    g.add("calc", "number")
+    model.node(g.graph, "calc")["binds"] = "line.exit"  # a calculation reads nothing
     notes = model.normalize_binds(g.graph)
-    assert len(notes) == 2
+    assert len(notes) == 3
     binds = {n["id"]: n["binds"] for n in g.graph["nodes"] if "binds" in n}
-    assert binds["c"] == "" and binds["other"] == "" and binds["ok"] == "line.exit"
+    assert binds == {**binds, "c": "", "other": "", "calc": "", "ok": "line.exit"}
 
 
 @pytest.mark.sweep

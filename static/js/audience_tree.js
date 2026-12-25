@@ -40,26 +40,17 @@
       if (!head) return;
       var wrap = wraps[forValue];
       if (!wrap) {
-        wrap = document.createElement("span");
-        wrap.className = "aud-contacts";
-        wrap.appendChild(document.createTextNode("for:"));
+        wrap = rcj.el("span", { class: "aud-contacts" }, "for:");
         head.insertBefore(wrap, head.querySelector("[data-pl-n]"));
         wrap.hidden0 = [];
         wraps[forValue] = wrap;
       }
-      var label = document.createElement("label");
-      var box = document.createElement("input");
-      box.type = "checkbox";
-      box.className = "form-check-input";
-      box.checked = !hidden.disabled;
-      box.setAttribute("aria-label", hidden.getAttribute("data-label") + " of " + forValue);
-      box.addEventListener("change", function () {
-        hidden.disabled = !box.checked;
-        refresh();
+      var kind = hidden.getAttribute("data-label");
+      var box = rcj.el("input", {
+        type: "checkbox", class: "form-check-input", checked: !hidden.disabled, "aria-label": kind + " of " + forValue,
+        onchange: function () { hidden.disabled = !box.checked; refresh(); },
       });
-      label.appendChild(box);
-      label.appendChild(document.createTextNode(" " + hidden.getAttribute("data-label")));
-      wrap.appendChild(label);
+      wrap.appendChild(rcj.el("label", null, box, " " + kind));
       wrap.hidden0.push(hidden);
       pairs.push([box, hidden]);
     });
@@ -100,22 +91,12 @@
       var params = new URLSearchParams();
       values().forEach(function (v) { params.append("audience", v); });
       var mine = ++seq;
-      fetch(previewUrl + "?" + params.toString(), { headers: { Accept: "application/json" }, credentials: "same-origin" })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (data) {
-          if (!data || mine !== seq) return;
-          live.replaceChildren();
-          if (!data.lines.length) {
-            live.textContent = "nobody yet";
-          } else {
-            var ul = document.createElement("ul");
-            data.lines.forEach(function (line) {
-              var li = document.createElement("li");
-              li.textContent = line;
-              ul.appendChild(li);
-            });
-            live.appendChild(ul);
-          }
+      rcj.api.get(previewUrl, params)
+        .then(function (answer) {
+          var data = answer.body;
+          if (!answer.ok || mine !== seq) return;
+          live.replaceChildren(!data.lines.length ? "nobody yet"
+            : rcj.el("ul", null, data.lines.map(function (line) { return rcj.el("li", null, line); })));
           var included = {};
           (data.included || []).forEach(function (v) { included[v] = true; });
           var people = root.querySelector("[data-aud-people]");
@@ -126,17 +107,13 @@
               row.classList.toggle("pl-covered", !!on);
               var note = row.querySelector(".aud-included");
               if (on && !note) {
-                note = document.createElement("span");
-                note.className = "pl-via aud-included";
-                note.textContent = "already included";
-                row.appendChild(note);
+                row.appendChild(rcj.el("span", { class: "pl-via aud-included" }, "already included"));
               } else if (!on && note) {
                 note.remove();
               }
             });
           }
-        })
-        .catch(function () {});
+        });
     }
 
     function refresh() {
@@ -177,10 +154,9 @@
     root.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function init() {
-    document.querySelectorAll("[data-audience-tree]").forEach(setup);
-  }
-  window.RCJAudienceTree = { init: init, set: set };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  window.RCJAudienceTree = { set: set };
+  rcj.onContent(function (part) {
+    if (part.matches && part.matches("[data-audience-tree]")) setup(part);
+    part.querySelectorAll("[data-audience-tree]").forEach(setup);
+  });
 })();

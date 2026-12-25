@@ -1,22 +1,18 @@
-"""Rescue's to-do items (#386): setup, then runs and ranking per run stage."""
+"""Rescue's to-do items: setup, then runs and ranking per run stage."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from django.db.models import Count, Min, Q
-from django.urls import reverse
 
 from core.models import Field, League
 from core.roles import Cap
-from core.setup.todo import (
-    PHASE_SETUP,
-    PHASE_STAGE_STEP,
-    PHASE_STAGES,
-    TodoContext,
-    TodoItem,
-    TodoSport,
-)
+from core.setup.todo import PHASE_STAGE_STEP, TodoContext, TodoItem
+from core.setup.todo_items import LeagueItems
+from core.web.saved_filters import ONCE_PARAM
+from inspection.team_notes import notes_to_review
+from rescue.inspection_gate import KIND
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -25,7 +21,6 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.team_notes import pending_reviews
 
 
 @dataclass
@@ -89,165 +84,105 @@ def load(ctx: TodoContext) -> RescueData:
             )
         ),
         runs=runs,
-        note_reviews=(
-            pending_reviews(ctx.tournament)
-            if ctx.setup
-            and not ctx.tournament.is_archived
-            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="rescue"))
-            else []
-        ),
+        note_reviews=notes_to_review(ctx, KIND),
     )
 
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data: RescueData = ctx.data["rescue"]
-    slug = ctx.tournament.slug
-    league_kw = {"slug": slug, "abbrev": league.abbrev}
-    stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "rescue"]
-    run_stages = [s for s in stages if s.stage_type in RUN_STAGE_TYPES]
-    out: list[TodoItem] = []
-
-    def add(**kwargs):
-        out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
-
-    add(
+    stages = [
+        s
+        for s in ctx.stages_by_league.get(league.pk, [])
+        if s.league_app == "rescue" and s.stage_type in RUN_STAGE_TYPES
+    ]
+    out = LeagueItems(league, stages, ctx)
+    out.setup(
+        0,
+        "fields",
         key="tournament:rescue_fields",
         league=None,
-        stage=None,
-        phase=PHASE_SETUP,
         title="Rescue fields",
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
-        url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
+        url=out.url("tournament:locations") + "?sport=rescue",
         cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
-        required=True,
-        due=ctx.event_start,
         done=data.fields > 0,
-        step="fields",
     )
-    team_count = ctx.team_counts.get(league.pk, 0)
-    add(
-        key=f"league:{league.pk}:teams",
-        stage=None,
-        phase=PHASE_SETUP + 2,
-        title="Add the teams",
-        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
-        url=reverse("tournament:team_list", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
-        required=True,
-        due=ctx.event_start,
-        done=team_count > 0,
-        step="teams",
-    )
-    for index, stage in enumerate(run_stages):
-        kw = {**league_kw, "pk": stage.pk}
-        base = PHASE_STAGES + index * PHASE_STAGE_STEP
+    out.teams()
+    for stage in stages:
         stats = data.runs.get(stage.pk, RunStats())
-
-        def stage_item(step, number, *, stage=stage, base=base, **kwargs):
-            out.append(
-                ctx.item(
-                    key=f"league:{league.pk}:stage:{stage.pk}:{step}",
-                    league=league,
-                    stage=stage,
-                    phase=base + number,
-                    step=step,
-                    **kwargs,
-                )
-            )
-
-        stage_item(
-            "ranking_settings",
+        out.stage(
+            stage.pk,
             0,
+            "ranking_settings",
             title=f"Ranking settings for {stage.name}",
             hint="Defaults are used until you change them.",
-            url=reverse("rescue:stage", kwargs=kw),
+            url=out.url("rescue:ranking_runs") + f"?league={league.pk}&{ONCE_PARAM}=1",
             cap=Cap.LEAGUE_CONFIGURE,
             required=False,
             due=ctx.event_start,
             done=stage.pk in data.ranking_configs,
         )
         if stage.stage_type in MAP_STAGE_TYPES:
-            stage_item(
-                "map",
+            out.stage(
+                stage.pk,
                 1,
+                "map",
                 title=f"Finish a map for {stage.name}",
-                hint="Runs need a finished map.",
-                url=reverse("rescue:stage_maps", kwargs=kw),
+                url=out.league_url("rescue:stage_maps", pk=stage.pk),
                 cap=Cap.LEAGUE_CONFIGURE,
-                required=True,
                 due=ctx.event_start,
                 done=stage.pk in data.finished_maps,
             )
-        stage_item(
-            "schedule_runs",
+        runs_url = out.league_url("rescue:stage_runs", pk=stage.pk)
+        out.stage(
+            stage.pk,
             2,
+            "schedule_runs",
             title=f"Schedule the runs of {stage.name}",
             hint="" if stage.pk in data.rounds else "Set up the rounds first.",
-            url=reverse("rescue:stage_runs", kwargs=kw),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
+            url=runs_url,
             due=stats.first_start or ctx.event_start,
             done=stats.total > 0,
         )
-        stage_item(
-            "enter_results",
+        out.stage(
+            stage.pk,
             3,
+            "enter_results",
             title=f"Score the runs of {stage.name}",
             hint=(
                 f"{stats.unscored_past} run(s) started without a score."
                 if stats.unscored_past
                 else ("" if stats.total else "Schedule the runs first.")
             ),
-            url=reverse("rescue:stage_runs", kwargs=kw),
+            url=runs_url,
             cap=Cap.RESULTS_ENTER,
-            required=True,
             due=stats.oldest_unscored,
             done=stats.total > 0 and not stats.unscored_past,
             ready=stats.total > 0,
         )
-    if run_stages:
-        last = run_stages[-1]
+    if stages:
+        last = stages[-1]
         stats = data.runs.get(last.pk, RunStats())
         ready = stats.total > 0 and not stats.unscored_past
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:stage:{last.pk}:final_ranking",
-                league=league,
-                stage=last,
-                phase=PHASE_STAGES + len(run_stages) * PHASE_STAGE_STEP,
-                step="final_ranking",
-                title="Ranking",
-                hint="Open the ranking." if ready else "When every run has a score.",
-                url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=Cap.RANKING_VIEW,
-                required=True,
-                due=ctx.now if ready else None,
-                done=False,
-                ready=ready,
-            )
+        out.stage(
+            last.pk,
+            PHASE_STAGE_STEP,  # after every stage's own items
+            "final_ranking",
+            title="Ranking",
+            hint="Open the ranking." if ready else "When every run has a score.",
+            url=out.league_url("rescue:stage_ranking", pk=last.pk),
+            cap=Cap.RANKING_VIEW,
+            due=ctx.now if ready else None,
+            ready=ready,
         )
     for run in data.note_reviews:
-        if run.stage.league_id != league.pk:
-            continue
-        add(
-            key=f"league:{league.pk}:run_note:{run.pk}",
-            stage=run.stage,
-            phase=PHASE_STAGES,
-            step="run_note",
+        out.note_review(
+            run.stage_id,
+            "run_note",
+            row=run.pk,
             title=f"Review the note on run {run.reference}",
             hint=f"{run.team.name}. Decide what the next judges should see.",
-            url=reverse(
-                "rescue:stage_run_note_review",
-                kwargs={**league_kw, "pk": run.stage_id, "run_pk": run.pk},
-            ),
-            cap=Cap.RESULTS_CORRECT,
-            required=True,
-            requires_confirmation=True,
-            during_event=True,
+            url=out.league_url("rescue:stage_run_note_review", pk=run.stage_id, run_pk=run.pk),
             due=run.next_start,
-            done=False,
         )
     return out
-
-
-SPORT = TodoSport(load=load, items=items)

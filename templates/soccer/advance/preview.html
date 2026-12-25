@@ -1,16 +1,5 @@
-{% extends "tournament/_base_tournament.html" %}
-{% load static %}
-
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Advance</span>
-{% endblock %}
-
-{% block page_title %}{{ league.abbrev }} Advance · {{ stage.name }} · {% endblock %}
-{% block tournament_heading %}
-  <span class="lg-code">{{ league.abbrev }}</span>
-  Advance · <span class="mono">{{ stage.name }}</span>
-{% endblock %}
+{% extends "soccer/advance/_base.html" %}
+{% load static ui %}
 
 {% block tournament_content %}
   <div class="panel">
@@ -49,9 +38,9 @@
       </div>
     {% endif %}
 
-    {% if state.source and state.rows %}
+    {% if state.plan.rows %}
       <div class="panel-subhead">Ranking in {{ state.source.name }}</div>
-      {% include "soccer/standings/_table.html" with rows=state.rows cut=state.cut qual_ids=state.cut.qualifying_team_ids tie_phrase=tie_phrase only %}
+      {% include "soccer/standings/_table.html" with rows=state.plan.rows cut=state.plan qual_ids=state.plan.suggested_ids tie_phrase=tie_phrase only %}
       {% include "soccer/standings/_cap_note.html" %}
     {% endif %}
 
@@ -59,43 +48,26 @@
       <form id="advance-form" method="post"
             action="{% url 'soccer:advance_teams' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
-        {% if confirmed_cut_token %}
-          <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
-        {% endif %}
 
-        {% if state.tie_at_cut %}
+        {% if state.plan.snapshot %}
           <div class="panel-subhead">Level at the cut line</div>
           <div class="alert alert-warning" role="alert" id="advance-tie">
             Qualification at the cut line was decided by start number: the teams below are
             level and nothing in the results separates them. The ones ticked in the list further
             down go through. Tick other teams if you want them instead, or keep this order.
           </div>
-          <div class="table-wrap">
-            <table class="table table-sm align-middle" id="advance-tied">
-              <thead>
-                <tr>
-                  <th scope="col">Start #</th>
-                  <th scope="col">Team</th>
-                  <th scope="col" class="text-end">Points</th>
-                  <th scope="col" class="text-end"><abbr title="Goal difference">GD</abbr></th>
-                  <th scope="col" class="text-end">Between them</th>
-                  <th scope="col">Goes through</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for row in tie_rows %}
-                  <tr>
-                    <td>{{ row.team.start_number|default:"—" }}</td>
-                    <td>{{ row.team.name }}{% if row.is_withdrawn %} <span class="muted">(withdrawn)</span>{% endif %}</td>
-                    <td class="text-end">{{ row.points }}</td>
-                    <td class="text-end">{{ row.goal_diff }}</td>
-                    <td class="text-end">{{ row.h2h_points }} pts, {{ row.h2h_goal_diff }} GD</td>
-                    <td>{% if row.qualifies_for_target %}Yes{% else %}No{% endif %}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+          {% table "Start #" "Team" end:"Points" end:'<abbr title="Goal difference">GD</abbr>' end:"Between them" "Goes through" css="align-middle" id="advance-tied" %}
+            {% for row in tie_rows %}
+              <tr>
+                <td>{{ row.team.start_number|default:"—" }}</td>
+                <td>{{ row.team.name }}{% if row.is_withdrawn %} <span class="muted">(withdrawn)</span>{% endif %}</td>
+                <td class="text-end">{{ row.points }}</td>
+                <td class="text-end">{{ row.goal_diff }}</td>
+                <td class="text-end">{{ row.h2h_points }} pts, {{ row.h2h_goal_diff }} GD</td>
+                <td>{% if row.qualifies_for_target %}Yes{% else %}No{% endif %}</td>
+              </tr>
+            {% endfor %}
+          {% endtable %}
           <label style="padding:0 18px;display:block">
             <input type="checkbox" name="tie_ok" value="1" id="advance-tie-ok">
             Keep this order (start number decides)
@@ -114,7 +86,6 @@
       </form>
     {% endif %}
   </div>
-  <script src="{% static 'js/submit_once.js' %}" defer></script>
 {% endblock %}
 
 {% block page_actions %}

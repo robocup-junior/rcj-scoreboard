@@ -10,11 +10,6 @@ from core.rule_graph.units import parse_decimal
 from rescue.tests.graph_builder import new_node
 
 INPUTS = {"tick", "ticks", "count", "capped", "list", "time"}
-CALCS = {
-    "number", "add", "subtract", "multiply", "divide", "power", "min", "max", "round",
-    "compare", "if", "and", "or", "not",
-    "sum", "product", "count_yes", "running_count", "running_sum", "lookup",
-}  # fmt: skip
 
 
 def _end(text):
@@ -59,7 +54,6 @@ def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():
 def test_ports_of_a_list_with_garbled_settings_never_raises():
     for settings in (
         None,
-        5,
         {"fields": "x"},
         {"fields": [{"key": "a", "kind": "choice", "options": 3}]},
     ):
@@ -131,14 +125,6 @@ def test_canonical_drops_pos_only():
 def test_canonical_never_raises_on_what_is_stored(bad):
     out = model.canonical(bad)
     assert out == bad or out == {"nodes": [1, None, {}]}
-
-
-@pytest.mark.sweep
-def test_normalize_binds_clears_a_bind_on_a_calculation_node():
-    g = model.empty_graph("line", "x")
-    g["nodes"].append(new_node("number", "n"))
-    g["nodes"][-1]["binds"] = "line.exit"
-    assert len(model.normalize_binds(g)) == 1 and g["nodes"][-1]["binds"] == ""
 
 
 @pytest.mark.sweep

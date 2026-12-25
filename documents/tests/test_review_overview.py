@@ -5,11 +5,9 @@ from datetime import timedelta
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.graphs.rubric import scores_for_document
 from documents.models import Review, ReviewAssignment, Submission
 from documents.submissions import submission_rows
@@ -22,6 +20,7 @@ from documents.tests.factories import (
     SubmissionFactory,
     assign_reviewer,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -39,8 +38,7 @@ def build_world():
     submission = SubmissionFactory(
         team=team, document=config, submitted_at=timezone.now() - timedelta(hours=1)
     )
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    host = make_caller("host", tournament)
     return {
         "tournament": tournament,
         "league": league,
@@ -58,10 +56,8 @@ world = module_world(build_world)
 
 def _reviewer(world, name):
     reviewer = ReviewerFactory(league=world["league"])
-    reviewer.user.first_name = name
     # Columns are ordered by email; factory emails carry a sequence number ("user9" > "user10").
-    reviewer.user.email = f"{name.lower()}@example.test"
-    reviewer.user.save(update_fields=["first_name", "email"])
+    change(reviewer.user, first_name=name, email=f"{name.lower()}@example.test")
     assign_reviewer(world["block"], reviewer)
     return reviewer
 
@@ -78,15 +74,7 @@ def _review(world, reviewer, score, **fields):
 
 
 def _url(world, team=None, page="overview"):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": (team or world["team"]).pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], team or world["team"])
 
 
 def _columns(response):
@@ -135,9 +123,7 @@ def test_open_shows_every_reviewer_with_state_and_says_why_a_review_is_not_count
     }
     assert response.context["totals"]["average"] == 5, "the total counts submitted reviews only"
 
-    bob_review.conflict_declared_at = timezone.now()
-    bob_review.conflict_reason = "Mentor"
-    bob_review.save()
+    change(bob_review, conflict_declared_at=timezone.now(), conflict_reason="Mentor")
     _review(world, cy, 6, unassigned_at=timezone.now())
     ReviewAssignment.objects.filter(reviewer=cy).delete()
     eve = _reviewer(world, "Eve")
@@ -198,8 +184,7 @@ def test_status_points_equal_the_open_total_the_graph_score_and_the_late_penalty
     )
     assert row().reviews_counted == 5
 
-    world["submission"].penalty_percent = 50
-    world["submission"].save()
+    change(world["submission"], penalty_percent=50)
     response = client.get(_url(world))
     totals = response.context["totals"]
     assert totals["average"] == row().points == 1.5

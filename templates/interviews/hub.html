@@ -29,7 +29,8 @@
             <td data-label="" class="text-nowrap"><div class="d-flex gap-2 align-items-center">
               <a class="btn btn-sm btn-outline-secondary" href="{{ item.edit_url }}">Edit</a>
               {% if not tournament.is_archived %}
-              <form method="post" action="{% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ i.name }} from {{ row.league.abbrev }}? Its rubric, its interviewers and every score and comment are deleted too." data-confirm-label="Delete the interview" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>
+              {% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk as delete_url %}
+              {% post_button "Delete" url="{{ delete_url }}{{ sport_query }}" confirm="Delete {{ i.name }} from {{ row.league.abbrev }}? Its rubric, its interviewers and every score and comment are deleted too." confirm_label="Delete the interview" danger=True %}
               {% endif %}
             </div></td>
           </tr>

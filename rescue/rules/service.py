@@ -115,15 +115,15 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
     tournament = stage.league.tournament
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
-    ).first() or library.copy_one(site, tournament)
+    ).first() or library.LIBRARY.copy(site, tournament)
     label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
     link, made = RescueStageRules.objects.get_or_create(
         stage=stage, defaults={"rule_set": copy, "tile_label": label}
     )
     if made:  # a new stage (or a new league type): it gets its own copies of the element library
-        from rescue.elements import copies
+        from rescue.elements import library as element_library
 
-        copies.provision(stage)
+        element_library.provision(stage)
         if label:  # and a Line stage its own copies of the tiles labelled with its default's name
             from rescue.maps.tile_library import stage_tiles
 
@@ -179,14 +179,15 @@ def _scored(run, graph: dict, values: dict, log: dict) -> dict:
     return fields
 
 
-def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
+def compute(run, payload: dict, graph: dict, *, stored: bool = False, entry=None) -> dict:
     """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
     earns ``run`` under the rule ``graph``, which the caller has found usable
     (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
     that does not fit the map. Writes nothing. ``stored``: ``payload`` is a log saved earlier and
-    scored again, which a Maze log is read leniently for (a judge's post is read strictly)."""
+    scored again, which a Maze log is read leniently for (a judge's post is read strictly).
+    ``entry``: whether the stage is a Line Entry one, when the caller of many runs knows it."""
     options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
+        {"entry": wanted_variant(run.stage) == "entry" if entry is None else entry}
         if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
         else {"strict": False}
         if stored and run.stage.stage_type == RESCUE_STAGE_TYPE_MAZE
@@ -276,10 +277,7 @@ def copy_rescue_stage_rules(pairs) -> None:
         source = link.rule_set
         key = (source.pk, tournament.pk)
         if key not in copies:
-            copy = library.copy_one(source, tournament, link=False)
-            copy.source = source.source
-            copy.save(update_fields=["source"])
-            copies[key] = copy
+            copies[key] = library.LIBRARY.copy(source, tournament)
         RescueStageRules.objects.create(
             stage=twin, rule_set=copies[key], tile_label=link.tile_label
         )

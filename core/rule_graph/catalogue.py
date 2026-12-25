@@ -1,14 +1,16 @@
 """Node types, link types, ports and the wiring rules.
 
 A wire carries a ``number`` or a ``yesno``. Whether a value is one number or one per row of a List
-is worked out by the check and the evaluator, not by the wire type (see the 2026-12-08 design).
+is worked out by the check and the evaluator, not by the wire type.
 """
 
 from dataclasses import asdict, dataclass, field, replace
 from functools import cache
 
 from core.rule_graph import model
+from core.rule_graph.node_help import help_json
 from core.rule_graph.units import decimal_text, parse_decimal
+from core.rule_graph.wiring import Wiring
 
 GROUPS = [
     "Input",
@@ -20,7 +22,6 @@ GROUPS = [
     "Final",
 ]
 JUDGING_SCOPES = ("line", "maze", "simulation")
-COMPARE_OPS = ("gt", "gte", "lt", "lte", "eq")
 FIELD_KINDS = ("tick", "count", "capped", "number", "choice")
 
 
@@ -75,8 +76,7 @@ def _out(id, type, label):
 
 
 def _setting(node, key):
-    settings = node.get("settings")
-    return settings.get(key) if isinstance(settings, dict) else None
+    return (node.get("settings") or {}).get(key)
 
 
 def list_fields(node) -> list[dict]:
@@ -285,8 +285,8 @@ def _row_label(row) -> str:
     return row["label"] if isinstance(row.get("label"), str) and row["label"] else row["key"]
 
 
-def _scoring_input(type, label, blurb, ports, defaults=None):
-    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
+def _scoring_input(type, label, blurb, ports, defaults):
+    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults, ports, SCORING)
 
 
 FACTOR_HINT = "1 when handed in on time, else (100 minus the late penalty %) / 100. The percent is the team's late penalty on this document, set on the document or by the host on the hand-in."
@@ -332,6 +332,20 @@ _calc("trim", "Trimmed average", "Combine judges",
 _calc("median", "Median", "Combine judges", "Per question the middle score of the judges.",
       ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
 COMBINE_TYPES = ("avg", "trim", "median")
+
+REDUCERS = ("sum", "product", "count_yes")  # take a column, give one value
+COLUMN_IN = (*REDUCERS, "running_count", "running_sum")  # take a column
+SCALAR_ONLY = ("normalize", "places", "weighted", "mean", "part_score", "hand")  # one value a team
+
+#: The list behind a port of one question: always one row, so any two of them fit together.
+ONE_QUESTION = ("one question",)
+
+
+def question_list(node_id, port_id):
+    """Which list of questions a judges' scores output of an ``assessed`` node holds. Columns made
+    from two different lists do not combine: nothing says that they have the same questions."""
+    return node_id if port_id == "scores" else ONE_QUESTION
+
 
 _one("mean", "Mean", "Numbers", "The average of the numbers wired in; 0 for none.",
      [_num("terms", "terms", 1, None)])  # fmt: skip
@@ -390,6 +404,12 @@ def ports_of(node: dict) -> list[Port]:
     return spec.ports(node) if spec else []
 
 
+def label_of(node: dict) -> str:
+    """The name users see for a node: its label, else its type's name."""
+    spec = NODE_TYPES.get(node["type"])
+    return node.get("label") or (spec.label if spec else node["type"])
+
+
 def port_of(node: dict, port_id) -> Port | None:
     return next((p for p in ports_of(node) if p.id == port_id), None)
 
@@ -400,34 +420,14 @@ def drop_vanished_links(graph: dict, node_id) -> int:
     node = model.node(graph, node_id)
     ports = {p.id for p in ports_of(node)} if node else set()
 
-    def vanished(link):
-        for side in ("from", "to"):
-            end = link.get(side) or {}
-            if end.get("node") == node_id and end.get("port") not in ports:
-                return True
-        return False
-
-    kept = [link for link in graph["links"] if not vanished(link)]
+    kept = [
+        link
+        for link in graph["links"]
+        if all(end["node"] != node_id or end["port"] in ports for end in (link["from"], link["to"]))
+    ]
     count = len(graph["links"]) - len(kept)
     graph["links"] = kept
     return count
-
-
-def _reaches(graph: dict, start, goal) -> bool:
-    seen, stack = set(), [start]
-    while stack:
-        current = stack.pop()
-        if current == goal:
-            return True
-        if current in seen:
-            continue
-        seen.add(current)
-        stack.extend(
-            link["to"]["node"]
-            for link in model.links_from(graph, current)
-            if "node" in (link.get("to") or {})
-        )
-    return False
 
 
 def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, str]:
@@ -446,17 +446,15 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
             f"{LINK_TYPES[a.type].label} cannot go into a {LINK_TYPES[b.type].label.lower()} input. "
             "Links connect only matching types."
         )
-    others = graph["links"]
+    wiring = Wiring(graph["links"])
+    wired = wiring.into.get((to_node, to_port), [])
     if any(
-        (link.get("from") or {}) == {"node": from_node, "port": from_port}
-        and (link.get("to") or {}) == {"node": to_node, "port": to_port}
-        for link in others
+        link["from"]["node"] == from_node and link["from"]["port"] == from_port for link in wired
     ):
         return False, "Already wired."
-    used = sum(1 for link in others if (link.get("to") or {}) == {"node": to_node, "port": to_port})
-    if b.max is not None and used >= b.max:
+    if b.max is not None and len(wired) >= b.max:
         return False, f"“{b.label}” takes at most {b.max} link{'' if b.max == 1 else 's'}."
-    if _reaches(graph, to_node, from_node):
+    if from_node in wiring.reach([to_node]):
         return False, "That would make a loop: a node cannot depend on its own result."
     return True, ""
 
@@ -478,24 +476,20 @@ def _row_kinds(types: dict) -> set[str]:
 
 
 @cache
-def link_kinds(scope=None) -> tuple[str, ...]:
+def link_kinds(scope: str) -> tuple[str, ...]:
     """The kinds of link (``LINK_TYPES`` keys, legend order) a graph of ``scope`` can produce. The legend
     lists exactly these, and no port shows a kind outside them."""
     types = {
         t.type: {"kind": t.kind, "ports": [asdict(p) for p in t.ports({"settings": t.defaults})]}
         for t in NODE_TYPES.values()
-        if scope is None or scope in t.scopes
+        if scope in t.scopes
     }
     wires = {p["type"] for t in types.values() for p in t["ports"]} | _row_kinds(types)
-    return tuple(k for k in LINK_TYPES if scope is None or k in wires)
+    return tuple(k for k in LINK_TYPES if k in wires)
 
 
-def describe(scope=None) -> dict:
-    """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
-    from core.rule_graph.node_help import (
-        help_json,  # it reads the node functions, which read this module
-    )
-
+def describe(scope: str) -> dict:
+    """JSON for the palette: the types, groups and link types of ``scope``."""
     types = {
         t.type: {
             "label": t.label,
@@ -508,7 +502,7 @@ def describe(scope=None) -> dict:
             "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],
         }
         for t in NODE_TYPES.values()
-        if scope is None or scope in t.scopes
+        if scope in t.scopes
     }
     return {
         "types": types,

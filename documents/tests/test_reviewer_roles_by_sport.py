@@ -1,7 +1,6 @@
 """One reviewer role per sport, each mirrored into its own sport's leagues."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import League
 from core.people.service import take_role
@@ -9,7 +8,7 @@ from core.roles import Cap
 from core.scopes import can, staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from documents.models import Reviewer
-from tests.helpers import give_permission, permission_assignments
+from tests.helpers import give_permission, permission_assignments, url
 
 pytestmark = pytest.mark.django_db
 
@@ -67,7 +66,7 @@ def test_new_soccer_league_gets_reviewer_rows(client, world):
     host = make_caller("host", tournament)
     client.force_login(host)
     response = client.post(
-        reverse("tournament:league_create", kwargs={"slug": tournament.slug}),
+        url("league_create", tournament),
         {
             "name": "Open",
             "abbrev": "OPN",

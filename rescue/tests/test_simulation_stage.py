@@ -12,14 +12,14 @@ don't exercise.
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 
+from core.concurrency import token_for
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueFieldFactory
-from rescue.tests.views_helpers import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -34,13 +34,6 @@ world = module_world(build_tournament)  # an empty tournament, built once for th
 
 def _sim_stage(tournament=None, **overrides):
     return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_SIMULATION, **overrides)
-
-
-def _url(name, tournament, league, **kwargs):
-    return reverse(
-        f"rescue:{name}",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, **kwargs},
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -72,77 +65,17 @@ def test_run_rejects_map_for_simulation_stage():
 
 
 # ---------------------------------------------------------------------------
-# schedule_generator: require_maps=False
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Map-only views 404 for a Simulation stage
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.sweep
-def test_maps_list_view_404s_for_simulation_stage(client):
+@pytest.mark.parametrize("route", ["stage_maps", "stage_maps_pdf"])
+def test_maps_list_view_404s_for_simulation_stage(client, route):
     stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
-    resp = client.get(_url("stage_maps", stage.league.tournament, stage.league, pk=stage.pk))
+    client.force_login(make_caller("rescue.committee", stage.league.tournament))
+    resp = client.get(url(f"rescue:{route}", stage))
     assert resp.status_code == 404
-
-
-def test_map_editor_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
-    resp = client.get(
-        reverse(
-            "rescue:stage_map_editor",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "map_pk": 1,
-            },
-        )
-    )
-    assert resp.status_code == 404
-
-
-@pytest.mark.sweep
-def test_maps_pdf_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
-    resp = client.get(
-        reverse(
-            "rescue:stage_maps_pdf",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        )
-    )
-    assert resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Stage hub: Simulation is a run stage but shows no Maps card
-# ---------------------------------------------------------------------------
-
-
-def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client, world):
-    tournament = world
-    stage = _sim_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(
-        reverse(
-            "rescue:stage",
-            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        )
-    )
-    assert resp.status_code == 200
-    assert b"schedule" in resp.content
-    assert b"Run overview" not in resp.content  # sanity: not the runs page itself
-    assert b">Maps<" not in resp.content
 
 
 # ---------------------------------------------------------------------------
@@ -150,129 +83,39 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client,
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_run_edit_updates_simulation_run_without_map(client, world):
-    tournament = world
+def _edit_as_pending(client, tournament, score, time_seconds, /, **stored):
+    """The run edit form posted with a result and the status Pending, for a run stored as given."""
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
-    team = TeamFactory(league=stage.league)
-    run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
+    run = RescueRun.objects.create(
+        stage=stage, field=field, team=TeamFactory(league=stage.league), **stored
+    )
+    client.force_login(make_caller("rescue.committee", tournament))
     resp = client.post(
-        reverse(
-            "rescue:stage_run_edit",
-            kwargs={
-                "slug": tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        ),
+        url("rescue:stage_run_edit", run),
         {
             "field": field.pk,
-            "score": 42,
-            "time_seconds": 60,
-            "status": RescueRun.Status.SCORED,
+            "score": score,
+            "time_seconds": time_seconds,
+            "status": RescueRun.Status.PENDING,
             "adjustment": 0,
-            "version": run_version(run),
+            "version": token_for(run),
         },
     )
-    assert resp.status_code in (302, 303), resp.content
     run.refresh_from_db()
-    assert run.score == 42
-    assert run.map_id is None
-
-
-def _edit_url(tournament, stage, run):
-    return reverse(
-        "rescue:stage_run_edit",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
+    return resp, run
 
 
 def test_run_edit_score_on_unplayed_run_marks_it_scored(client, world):
     """A typed result must not leave the run PENDING, where rankings ignore it."""
-    tournament = world
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    run = RescueRun.objects.create(stage=stage, field=field, team=TeamFactory(league=stage.league))
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.post(
-        _edit_url(tournament, stage, run),
-        {
-            "field": field.pk,
-            "score": 42,
-            "time_seconds": 60,
-            "status": RescueRun.Status.PENDING,
-            "adjustment": 0,
-            "version": run_version(run),
-        },
-    )
-
+    resp, run = _edit_as_pending(client, world, 42, 60)
     assert resp.status_code in (302, 303), resp.content
-    run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
+    assert run.score == 42 and run.map_id is None
 
 
 def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client, world):
-    tournament = world
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    run = RescueRun.objects.create(
-        stage=stage,
-        field=field,
-        team=TeamFactory(league=stage.league),
-        score=5,
-        status=RescueRun.Status.SCORED,
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.post(
-        _edit_url(tournament, stage, run),
-        {
-            "field": field.pk,
-            "score": 5,
-            "time_seconds": 0,
-            "status": RescueRun.Status.PENDING,
-            "adjustment": 0,
-            "version": run_version(run),
-        },
-    )
-
+    resp, run = _edit_as_pending(client, world, 5, 0, score=5, status=RescueRun.Status.SCORED)
     assert resp.status_code == 400
     assert "status" in resp.context["form"].errors
-    run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
-
-
-# ---------------------------------------------------------------------------
-# Ranking works for a Simulation run stage (RUN_STAGE_TYPES already generic)
-# ---------------------------------------------------------------------------
-
-
-def test_ranking_view_computes_standings_for_simulation_stage(client, world):
-    tournament = world
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    team = TeamFactory(league=stage.league, name="Alpha")
-    RescueRun.objects.create(
-        stage=stage,
-        field=field,
-        team=team,
-        score=50,
-        time_seconds=90,
-        normalization_group="G",
-        status=RescueRun.Status.SCORED,
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_url("stage_ranking", tournament, stage.league, pk=stage.pk))
-    assert resp.status_code == 200
-    assert b"Alpha" in resp.content

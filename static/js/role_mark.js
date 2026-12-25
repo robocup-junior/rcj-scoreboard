@@ -29,10 +29,8 @@
   function show(mark) {
     hide();
     shown = mark;
-    bubble = document.createElement("div");
-    bubble.className = "role-mark-bubble";
-    bubble.setAttribute("aria-hidden", "true"); // the mark's own label says it
-    bubble.textContent = mark.dataset.roleMark;
+    // Hidden from assistive tech: the mark's own label says it.
+    bubble = rcj.el("div", { class: "role-mark-bubble", "aria-hidden": "true" }, mark.dataset.roleMark);
     (document.fullscreenElement || mark.closest("dialog[open]") || document.body).append(bubble);
     place();
   }

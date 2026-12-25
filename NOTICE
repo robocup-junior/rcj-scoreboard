@@ -11,5 +11,5 @@ This product includes third-party software and assets, each under its own licens
 - Quill 2.0.3, BSD-3-Clause: static/js/quill.min.js, static/css/quill.snow.min.css
   (license: static/js/quill.min.js.LICENSE.txt)
 - RoboCupJunior Rescue CMS (https://github.com/robocup-junior/rcj-rescue-cms), MIT:
-  the Rescue map tiles under static/images/rescue/ and the map, path-finding and scoring
-  logic ported in rescue/ and static/js/rescue_*.js (license: licenses/rcj-rescue-cms.txt)
+  the map, path-finding and scoring logic ported in rescue/ and static/js/rescue_*.js
+  (license: licenses/rcj-rescue-cms.txt)

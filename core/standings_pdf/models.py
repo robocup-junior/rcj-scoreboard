@@ -12,7 +12,7 @@ class StandingsTemplate(models.Model):
     # (``core.artwork_files``).
     background = models.FileField(upload_to=standings_path, max_length=255, default="")
     # The uploaded PDF, only ever offered as a download, never rendered again; empty for sheets
-    # stored before #748.
+    # whose upload was not kept.
     original = models.FileField(upload_to=standings_path, max_length=255, blank=True, default="")
     # SHA-256 of the rendered page: Activity shows a replaced sheet, and the editor sends the one
     # it showed so a placement never lands on artwork its host did not see.

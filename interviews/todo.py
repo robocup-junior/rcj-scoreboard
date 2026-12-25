@@ -15,7 +15,8 @@ from core.models import League, Team
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from interviews.models import Interview, InterviewAssignment, InterviewBlock
+from interviews.models import Interview, InterviewBlock
+from interviews.scoring import assignments_qs
 
 
 @dataclass
@@ -24,7 +25,8 @@ class LeagueInterview:
     has_rubric: bool
     #: Holders of the sport's interviewer role (who "Assign" spreads).
     interviewers: int
-    #: Teams with fewer assignments than ``interviewers_per_team``.
+    #: Teams with fewer interviewers than ``interviewers_per_team`` (a declared conflict does
+    #: not count).
     short: int
 
 
@@ -48,9 +50,9 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
         Team.objects.filter(league_id__in=league_ids).values_list("pk", "league_id")
     )
     given = Counter(
-        InterviewAssignment.objects.filter(interview__in=interviews).values_list(
-            "interview_id", "team_id"
-        )
+        assignments_qs(interviews)
+        .filter(conflict_declared=False)
+        .values_list("interview_id", "team_id")
     )
     leagues = {league.pk: league for league in ctx.leagues}
     out: dict[int, list[LeagueInterview]] = {}

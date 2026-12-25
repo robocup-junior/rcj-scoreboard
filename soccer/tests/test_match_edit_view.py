@@ -4,10 +4,8 @@ from unittest.mock import patch
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db.models import F
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
@@ -17,9 +15,11 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.publish import matches as publishing
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -27,16 +27,11 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
 )
 from soccer.tests.match_edit_view_helpers import _post, _url, _write_elsewhere
-from soccer.tests.match_edit_view_helpers import match as match
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, patched
-from tests.helpers import assert_access, make_scorer
+from tests.facets import facet, scenario
+from tests.helpers import assert_access, change, make_scorer, url
 
 pytestmark = pytest.mark.django_db
-
-
-def _dashboard(match):
-    return reverse("tournament:dashboard", kwargs={"slug": match.stage.league.tournament.slug})
 
 
 def _cancel_elsewhere(match):
@@ -70,8 +65,7 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
     with facet(
         scorer_client, match, tournament
     ):  # the scheduled start shows in the tournament's timezone
-        tournament.timezone = "Asia/Tokyo"
-        tournament.save(update_fields=["timezone"])
+        change(tournament, timezone="Asia/Tokyo")
         # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
         fields = {"scheduled_start": datetime(2026, 6, 27, 23, 30, tzinfo=UTC)}
         with unlogged_writes("test data: a scheduled start"):
@@ -95,14 +89,13 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
     with facet(scorer_client):  # the match is scoped to the tournament in the URL
         other = TournamentFactory(is_public=True)
         scorer_client.force_login(make_scorer(other))
-        url = reverse("soccer:match_edit", kwargs={"slug": other.slug, "number": match.number})
-        assert scorer_client.get(url).status_code == 404
+        address = url("soccer:match_edit", other, match)
+        assert scorer_client.get(address).status_code == 404
 
 
 def facet_saving_a_result(client, scorer, tournament, stage, match):
     """Completed, cancelled and forfeited saves; the audit entry; downstream propagation."""
-    login = lambda user: client.force_login(user)  # noqa: E731
-    login(scorer)
+    client.force_login(scorer)
 
     with facet(client, match):  # a comment marks its team (or none when blank)
         for comment, expected in [("Home bumper is loose", (True, False)), ("  ", (False, False))]:
@@ -130,13 +123,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         # The CAS bypasses auto_now and the auditlog signal, so both are written explicitly.
         assert before < match.updated_at
         assert timezone.now() - match.updated_at < timedelta(seconds=5)
-        entry = (
-            LogEntry.objects.filter(
-                content_type=ContentType.objects.get_for_model(Match), object_pk=str(match.pk)
-            )
-            .order_by("-timestamp")
-            .first()
-        )
+        entry = log_entries(match).last()
         assert entry.action == LogEntry.Action.UPDATE
         assert entry.actor == scorer
         assert {"updated_at", "status"} <= set(entry.changes_dict)
@@ -194,7 +181,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         SoccerStageConfigFactory(stage=elim, se_bracket_size=4, third_place_match=False)
         for seed in range(1, 5):
             StageEntryFactory(stage=elim, seed=seed)
-        by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_single_elim(elim)}
+        by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_fixtures(elim)}
         semi, final = by_label["SF1"], by_label["F"]
         assert final.home_team is None
         assert _post(client, semi, home_goals="3", away_goals="1").status_code == 302
@@ -209,7 +196,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         MatchRefereeFactory(
             match=published, referee=RefereeFactory(tournament=tournament, person__user=user)
         )
-        login(user)
+        client.force_login(user)
         response = _post(client, published, status="cancelled", home_goals="", away_goals="")
         page = client.get(response["Location"]).content.decode()
         assert "Remember to publish this change so teams get notified." in page
@@ -220,7 +207,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         assert "publish-reminder" not in client.get(response["Location"]).content.decode()
         published.refresh_from_db()
         assert published.status == Match.Status.CANCELLED
-        login(scorer)
+        client.force_login(scorer)
 
     with facet(client):  # an internal match shows no reminder
         internal = MatchFactory(stage=stage, visibility="internal")
@@ -239,6 +226,15 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         match.refresh_from_db()
         assert match.status == Match.Status.SCHEDULED
         assert match.version == 0
+
+    for status in ("completed", "forfeited"):
+        with facet(scorer_client):  # no result while a team is still to come from another match
+            waiting = MatchFactory(stage=match.stage, home_team=None, away_placeholder="Winner")
+            response = _post(scorer_client, waiting, status=status, forfeit_side="home")
+            assert response.status_code == 400
+            assert "status" in response.context["form"].errors
+            waiting.refresh_from_db()
+            assert waiting.status == Match.Status.SCHEDULED
 
     with facet(scorer_client, match):  # a forged status outside the allowed choices
         _write_elsewhere(match, scorer, version=0)
@@ -259,7 +255,9 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         scorer_client, match
     ):  # a model error on a field the form does not show is a non-field error
         with monkeypatch.context() as patched:
-            patched.setattr(Match, "_validation_errors", lambda self: {"code": ["duplicate code"]})
+            patched.setattr(
+                Match, "_validation_errors", lambda self, stored: {"code": ["duplicate code"]}
+            )
             response = _post(scorer_client, match)
         assert response.status_code == 400
         content = response.content.decode()
@@ -271,8 +269,8 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
 
 def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
     """Stale submits: the 409 page, the three resolutions and the terminal guard."""
-    client.force_login(scorer)
 
+    client.force_login(scorer)
     with facet(client, match):  # the second scorer on the same version gets a 409 with both values
         alice = UserFactory(email="alice@example.test")
         bob = UserFactory(email="bob@example.test")
@@ -293,9 +291,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
 
     with facet(client, match):  # the banner never names the viewer
         _write_elsewhere(match, scorer)
-        LogEntry.objects.filter(
-            content_type=ContentType.objects.get_for_model(Match), object_pk=str(match.pk)
-        ).delete()
+        log_entries(match).delete()
         response = _post(client, match, home_goals="2", away_goals="2")
         assert response.status_code == 409
         content = response.content.decode()
@@ -309,7 +305,12 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
             _write_elsewhere(match, scorer)
             match.refresh_from_db()
             response = _post(
-                client, match, home_goals="9", away_goals="0", comment="mine", resolution=resolution
+                client,
+                match,
+                home_goals="9",
+                away_goals="0",
+                comment="mine",
+                resolution=resolution,
             )
             assert response.status_code == 302
             match.refresh_from_db()
@@ -317,21 +318,26 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
             assert match.version == 2
 
     with facet(client, match):  # a save that loses the race offers the current version
-        from soccer.views import match_edit
+        from soccer.services import match_writes
 
-        real = match_edit.commit_match_result_cas
+        real = match_writes.commit_match_result_cas
 
         def race(**kwargs):
             _write_elsewhere(match, scorer)
             return real(**kwargs)
 
-        with patch.object(match_edit, "commit_match_result_cas", race):
+        with patch.object(match_writes, "commit_match_result_cas", race):
             lost = _post(client, match, home_goals="9", away_goals="0", comment="mine")
         assert lost.status_code == 409
         version = lost.context["form"]["version"].value()
         assert version == "1"
         response = _post(
-            client, match, version=version, home_goals="9", away_goals="0", resolution="keep_mine"
+            client,
+            match,
+            version=version,
+            home_goals="9",
+            away_goals="0",
+            resolution="keep_mine",
         )
         assert response.status_code == 302
         match.refresh_from_db()
@@ -413,7 +419,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
                 resolution=resolution,
             )
             assert response.status_code == 302
-            assert response["Location"] == _dashboard(match)
+            assert response["Location"] == url("dashboard", match)
             match.refresh_from_db()
             assert match.status == Match.Status.CANCELLED
             assert match.version == 1
@@ -519,50 +525,5 @@ def facet_device_time(scorer_client, scorer, match):
         assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None
 
 
-@pytest.mark.django_db
-def test_scenarios_part_1(request, scorer, tournament, match):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    with facet(request, scorer, tournament, match) as get:  # saving_a_result
-        facet_saving_a_result(
-            client=get("client"),
-            scorer=scorer,
-            tournament=tournament,
-            stage=get("stage"),
-            match=match,
-        )
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios_part_2(request, scorer, tournament, match):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request, scorer, tournament, match) as get:  # the_edit_page
-        facet_the_edit_page(
-            scorer_client=get("scorer_client"),
-            client_for=get("client_for"),
-            scorer=scorer,
-            tournament=tournament,
-            match=match,
-        )
-    with (
-        facet(request, scorer, tournament, match) as get,
-        patched() as p,
-    ):  # validation_errors
-        facet_validation_errors(
-            scorer_client=get("scorer_client"),
-            scorer=scorer,
-            league=get("league"),
-            match=match,
-            monkeypatch=p.monkeypatch,
-        )
-    with facet(request, scorer, tournament, match) as get:  # conflicting_edits
-        facet_conflicting_edits(
-            client=get("client"),
-            scorer=scorer,
-            tournament=tournament,
-            league=get("league"),
-            match=match,
-            caplog=get("caplog"),
-        )
-    with facet(request, scorer, tournament, match) as get:  # device_time
-        facet_device_time(scorer_client=get("scorer_client"), scorer=scorer, match=match)
+test_scenarios_part_1 = scenario("scorer", "match", facets=[facet_saving_a_result])
+test_scenarios_part_2 = pytest.mark.sweep(scenario("scorer", "match"))

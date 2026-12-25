@@ -1,7 +1,7 @@
 {% load tz %}
 {% comment %}
   Confirm step of adding conflicts for a referee still assigned to upcoming matches of
-  those teams (core.forms.referee.UnassignConfirmMixin). The checkbox value lists the
+  those teams (soccer.referees.forms.RefereeCardForm). The checkbox value lists the
   matches shown, so a match assigned after this page was drawn asks again.
 {% endcomment %}
 {% if form.unassign_matches %}

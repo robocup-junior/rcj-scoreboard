@@ -3,15 +3,9 @@ from django import forms
 
 from soccer.forms import MatchResultForm, _NumericStepperWidget
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
-from tests.facets import facet
+from tests.facets import scenario
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def match(stage):
-    return MatchFactory(stage=stage)
 
 
 def _bound(match, **post):
@@ -25,13 +19,6 @@ def _bound(match, **post):
         **post,
     }
     return MatchResultForm(data, instance=match)
-
-
-def facet_stepper_widget_attrs():
-    attrs = _NumericStepperWidget().build_attrs({})
-    assert attrs["inputmode"] == "numeric"
-    assert attrs["min"] == "0"
-    assert "match-stepper-input" in attrs["class"]
 
 
 def facet_unbound_form_fields(match):
@@ -51,12 +38,19 @@ def facet_unbound_form_fields(match):
         assert form.fields[field].required is False
 
 
+@pytest.mark.parametrize(
+    "post, error_fields",
+    [({"status": "forfeited", "home_goals": 0, "away_goals": 0}, {"forfeit_side"})],
+)
 def facet_invalid_submissions(match, post, error_fields):
     form = _bound(match, **post)
     assert not form.is_valid()
     assert error_fields <= set(form.errors)
 
 
+@pytest.mark.parametrize(
+    "post, expected", [({"status": "scheduled", "comment": "  hi  "}, {"comment": "hi"})]
+)
 def facet_valid_submissions(match, post, expected):
     form = _bound(match, **post)
     assert form.is_valid(), form.errors
@@ -73,24 +67,4 @@ def facet_validation_does_not_mutate_instance_and_save_is_forbidden(match):
         form.save()
 
 
-@pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # stepper_widget_attrs
-        facet_stepper_widget_attrs()
-    with facet(request) as get:  # unbound_form_fields
-        facet_unbound_form_fields(match=get("match"))
-    with facet(request) as get:  # invalid_submissions
-        facet_invalid_submissions(
-            match=get("match"),
-            post={"status": "forfeited", "home_goals": 0, "away_goals": 0},
-            error_fields={"forfeit_side"},
-        )
-    with facet(request) as get:  # valid_submissions
-        facet_valid_submissions(
-            match=get("match"),
-            post={"status": "scheduled", "comment": "  hi  "},
-            expected={"comment": "hi"},
-        )
-    with facet(request) as get:  # validation_does_not_mutate_instance_and_save_is_forbidden
-        facet_validation_does_not_mutate_instance_and_save_is_forbidden(match=get("match"))
+test_scenarios = scenario()

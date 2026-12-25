@@ -1,35 +1,38 @@
 """Seed a stage's entries (any type) from the source stage's standings (no fixtures)."""
 
+import enum
 import logging
 from collections import Counter
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from itertools import chain
 from types import SimpleNamespace
 from typing import NamedTuple
 
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.activity.audit import audit_context, created_changes, log_bulk
-from core.archive import TournamentArchived, lock_tournament
+from core.activity.audit import audit_context, log_created
+from core.archive import lock_tournament
 from core.models import Stage, StageEntry, Team
 from core.setup import wizard
 from soccer.fixtures.common import actor_context
-from soccer.fixtures.single_elim import is_planned_row
+from soccer.fixtures.single_elim import drawn_matches, team_count_problem
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    Match,
-    SoccerStageConfig,
-)
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.results import stage_ranking as ranking
 from soccer.results import standings
-from soccer.stages.intake import capacity, cut_place, places, take
+from soccer.results.place_overrides import qualify_forced
+from soccer.stages.intake import (
+    capacity,
+    cut_place,
+    places,
+    snake_groups,
+    take,
+    takes_group_by_group,
+)
 
 logger = logging.getLogger(__name__)
-
-_SOURCE_STATUSES = [StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN]
 
 
 class AutoSeedError(Exception):
@@ -37,29 +40,15 @@ class AutoSeedError(Exception):
 
 
 class AutoSeedTieAtCut(AutoSeedError):
-    """The fallback decided qualification at the cut; the host must confirm."""
+    """The fallback decided qualification at the cut of ``plan``; the host must confirm."""
 
-    def __init__(
-        self,
-        tied_teams: list[Team],
-        source_rows: list[standings.Row],
-        snapshot: ConfirmedCutSnapshot,
-    ):
-        self.tied_teams = tied_teams
-        self.source_rows = source_rows
-        self.snapshot = snapshot
-        self.cut_position = snapshot.cut_position
-        names = ", ".join(t.name for t in tied_teams)
+    def __init__(self, plan: SelectionPlan):
+        self.plan = plan
+        names = ", ".join(t.name for t in plan.tied_run)
         super().__init__(
-            f"Tie at qualification cut ({self.cut_position}): {names}. "
+            f"Tie at qualification cut ({plan.snapshot.cut_position}): {names}. "
             f"Host must confirm before fixtures are seeded."
         )
-
-
-@dataclass(frozen=True)
-class AutoSeedResult:
-    entries: list[StageEntry]
-    tied_at_cut: list[Team]
 
 
 class ConfirmedCutSnapshot(NamedTuple):
@@ -74,26 +63,9 @@ class ConfirmedCutSnapshot(NamedTuple):
     qualifying_ids: frozenset[int]
 
 
-def _is_grouped(source: Stage) -> bool:
-    """A round-robin stage whose entries sit in groups (the wizard's group phase)."""
-    return (
-        source.stage_type == STAGE_TYPE_ROUND_ROBIN
-        and source.entries.filter(group__isnull=False).exists()
-    )
-
-
-def _group_first(target: Stage | None) -> bool:
-    """A knockout takes its teams tier by tier (the groups' winners, then the runners-up, then
-    the best of the next place; S04), whatever an older save stored for it. Another receiver
-    follows its intake: explicit best N uses overall standings; legacy/targetless callers keep
-    group order."""
-    if target is None or target.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return True
-    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
-    return info.get("intake") != "best_n"
-
-
-def source_ranking(source: Stage, target: Stage | None = None):
+def source_ranking(
+    source: Stage, target: Stage | None = None, rankings: ranking.Rankings | None = None
+):
     """The source's teams in the order they are seeded.
 
     A knockout is ranked by its bracket placement (``ranking.stage_ranking``: the third-place
@@ -101,16 +73,19 @@ def source_ranking(source: Stage, target: Stage | None = None):
     knockout are renumbered to that order, and a row sharing the place of the one above it is
     marked ``resolved_by_fallback`` (level, as the tie at the cut is read from that flag).
     """
-    if _is_grouped(source) and _group_first(target):
-        return _grouped_ranking(source)
-    rows = standings.compute(source)
+    rankings = rankings or ranking.Rankings()
+    tables = rankings.tables(source)
+    if tables.by_group and takes_group_by_group(target):
+        return _grouped_ranking(tables.by_group)
+    rows = tables.overall
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return rows
+    rows = [replace(row) for row in rows]  # renumbered below; the tables stay as they are
     by_team = {row.team.pk: row for row in rows}
     place_of: dict[int, int] = {}
     display_place_of: dict[int, int | None] = {}
     ordered = []
-    for placed in ranking.stage_ranking(source):
+    for placed in rankings.final(source).rows:
         row = by_team.get(placed.team.pk)
         if row is None or row.team.pk in place_of:
             continue
@@ -121,39 +96,32 @@ def source_ranking(source: Stage, target: Stage | None = None):
         if row.team.pk not in place_of:
             place_of[row.team.pk] = len(rows) + 1
             ordered.append(row)
-    place_counts = Counter(p for p in display_place_of.values() if p is not None)
+    held = standings.shared_places(display_place_of.values())
     previous = None
     for index, row in enumerate(ordered, start=1):
         row.rank = index
         row.place = display_place_of.get(row.team.pk)
-        row.shared = row.place is not None and place_counts[row.place] > 1
+        row.shared = row.place in held
         row.resolved_by_fallback = place_of[row.team.pk] == previous
         previous = place_of[row.team.pk]
     return ordered
 
 
-def _grouped_ranking(source: Stage):
+def _grouped_ranking(by_group: dict[int, list[standings.Row]]):
     """The rows of a group phase: every group ranked on its own, then the groups' firsts,
     seconds and so on one after the other, so "places 1..K x groups" are exactly the top K of
     each group. Within one place, the better record (points, goal difference, goals scored)
     goes first. Two rows of one place come from different groups, so nothing else compares
     them: rows with an equal place and record are level (marked ``resolved_by_fallback``), as
     only the team id orders them. The group's own flag stays in ``group_fallback`` (the tie
-    inside a group is read from it, see ``_detect_group_cut_ties``)."""
-    groups = sorted(
-        set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
-    )
-    if any(g is not None for g in groups):
-        # A team added without a group has no place in any group's ranking; ``compute`` with
-        # ``group=None`` would rank every team again (V5-6).
-        groups = [g for g in groups if g is not None]
-    place_in_group: dict[int, int] = {}
-    rows = []
-    for group in groups:
-        for row in standings.compute(source, group=group):
-            place_in_group[row.team.pk] = row.rank
-            row.group_fallback = row.resolved_by_fallback
-            rows.append(row)
+    inside a group is read from it, see ``_detect_group_cut_ties``). A team without a group has no
+    place in any group's ranking, so it is left out."""
+    rows = [
+        replace(row, group_fallback=row.resolved_by_fallback)
+        for table in by_group.values()
+        for row in table
+    ]
+    place_in_group = {row.team.pk: row.rank for row in rows}
 
     def record(r):
         return (place_in_group[r.team.pk], -r.points, -r.goal_diff, -r.goals_for)
@@ -171,7 +139,7 @@ def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
     """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean.
 
     A row is fallback-resolved when it was level with the row above on every criterion of the
-    league's tiebreak order (#432), so the cut is a tie exactly when row N+1 is.
+    league's tiebreak order, so the cut is a tie exactly when row N+1 is.
     """
     if len(rows) <= n or not getattr(rows[n], fallback):
         return []
@@ -215,32 +183,79 @@ def _detect_group_cut_ties(rows, group_of, *, cut, across=()):
     return tied
 
 
-def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
-    """The source rows that may be seeded into a stage of ``stage_type``.
+@dataclass(frozen=True)
+class Qualification:
+    """Which teams qualify from a stage for the one after it, by the results alone.
 
-    A bracket keeps withdrawn teams in its pool, as the host confirms them on the tie page;
-    Swiss and round-robin targets only take teams still playing.
+    The one answer behind the marks on the standings page (``run_state``) and the teams Advance
+    pre-ticks (``selection_plan``); both put the organizers' qualified / not qualified marks on
+    top. A withdrawn team never qualifies, and nobody takes its place automatically.
     """
-    if stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return rows
-    withdrawn = set(
-        source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list("team_id", flat=True)
-    )
-    return [row for row in rows if row.team.pk not in withdrawn]
+
+    #: The source's teams in the order they are seeded (``source_ranking``).
+    rows: list[standings.Row]
+    #: How many places the target takes; ``None`` for every team from the first place on.
+    capacity: int | None
+    #: The rows in those places, withdrawn teams included.
+    top: list[standings.Row]
+    withdrawn: frozenset[int]
+    #: The last place taken (0 without a fixed number of places).
+    cut: int
+    #: Teams level at the cut, which only the forced order separates.
+    tied: list[Team]
+    #: Every group is ranked on its own and cut place by place, not in one table.
+    by_group: bool
+    #: Names of group-phase teams left out of ``rows`` because they have no group.
+    no_group: list[str]
+
+    @property
+    def qualifying(self) -> list[standings.Row]:
+        return [row for row in self.top if row.team.pk not in self.withdrawn]
 
 
-def capacity_for(stage_type: str, se_bracket_size, config, candidates: list) -> int:
-    """How many teams a stage takes from its source (``soccer.stages.intake.capacity``)."""
-    return capacity(stage_type, se_bracket_size, config, candidates)
-
-
-def seed_candidates(target: Stage, source: Stage, rows: list[standings.Row]):
-    return candidate_rows(target.stage_type, source, rows)
-
-
-def target_capacity(target: Stage, source: Stage, candidates: list) -> int:
+def qualification(
+    target: Stage, source: Stage, rankings: ranking.Rankings | None = None
+) -> Qualification:
+    """The teams ``target`` takes from ``source``. ``target`` needs its ``soccer_config``."""
     config = target.soccer_config
-    return capacity_for(target.stage_type, config.se_bracket_size, config, candidates)
+    rankings = rankings or ranking.Rankings()
+    rows = source_ranking(source, target, rankings)
+    by_group = bool(rankings.tables(source).by_group) and takes_group_by_group(target)
+    # One read of the entries for the withdrawn teams and the teams without a group.
+    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
+    first, last = places(config)
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
+        count = capacity(target.stage_type, config.se_bracket_size, config, rows)
+        top = take(config, rows, count)
+        cut = cut_place(config, count)
+    else:
+        count, cut = None, 0
+        top = rows[first - 1 :]  # no last place: every team that still plays qualifies
+    # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced), so
+    # the tie is looked for there, not after the withdrawn teams are removed.
+    tied = _detect_cut_tie(rows, n=cut)
+    no_group = []
+    if by_group:
+        if cut:
+            # The tie between groups and the one inside a group can overlap: show both.
+            group_of = {team_id: group for team_id, _s, group, _n in entries}
+            inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
+            rank = {row.team.pk: row.rank for row in rows}
+            tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
+        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
+        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
+    return Qualification(
+        rows=rows,
+        capacity=count,
+        top=top,
+        withdrawn=frozenset(
+            team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
+        ),
+        cut=cut,
+        tied=tied,
+        by_group=by_group,
+        no_group=no_group,
+    )
 
 
 @dataclass(frozen=True)
@@ -265,25 +280,43 @@ class SelectionPlan:
 
     target: Stage
     source: Stage
-    config: SoccerStageConfig
-    rows: list[standings.Row]
-    capacity: int | None
+    found: Qualification
     suggested: list[standings.Row]
     withdrawn_qualifiers: list[Team]
-    choices: list[QualifierChoice] = field(default_factory=list)
-    snapshot: ConfirmedCutSnapshot | None = None
-    tied_run: list[Team] = field(default_factory=list)
-    #: Names of group-phase teams left out of the ranking because they have no group (Q54 a).
-    no_group: list[str] = field(default_factory=list)
+    choices: list[QualifierChoice]
 
     @property
-    def seeded_rows(self) -> list[standings.Row]:
-        """The pre-ticked rows: what a plain Advance or Reset to source seeds."""
-        return self.suggested
+    def rows(self) -> list[standings.Row]:
+        return self.found.rows
+
+    @property
+    def capacity(self) -> int | None:
+        return self.found.capacity
+
+    @property
+    def tied_run(self) -> list[Team]:
+        return self.found.tied
+
+    @property
+    def line_after(self) -> int | None:
+        """The place the cut line is drawn after, as on ``run_state.CutInfo``."""
+        return self.found.cut or None
 
     @property
     def suggested_ids(self) -> list[int]:
+        """The pre-ticked teams in seed order: what a plain Advance or Reset to source seeds."""
         return [row.team.pk for row in self.suggested]
+
+    @property
+    def snapshot(self) -> ConfirmedCutSnapshot | None:
+        """What a confirmed tie at the cut must match; ``None`` when the cut is clean."""
+        if not (self.found.capacity and self.found.tied):
+            return None
+        return ConfirmedCutSnapshot(
+            cut_position=self.found.cut,
+            tied_ids=frozenset(t.pk for t in self.found.tied),
+            qualifying_ids=frozenset(self.suggested_ids),
+        )
 
     @property
     def note(self) -> str:
@@ -305,43 +338,26 @@ class SelectionPlan:
 
     @property
     def no_group_note(self) -> str:
-        if not self.no_group:
+        if not self.found.no_group:
             return ""
-        return f"Not placed, no group: {', '.join(self.no_group)}."
-
-
-def _withdrawn_ids(source: Stage) -> set[int]:
-    return set(
-        source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list("team_id", flat=True)
-    )
+        return f"Not placed, no group: {', '.join(self.found.no_group)}."
 
 
 def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
-    """The pre-ticked qualifiers and the pick list for ``target``; reads only, never refuses
-    for supply. The top N by standings are ticked, minus withdrawn teams (no automatic
-    replacement)."""
-    config = getattr(target, "soccer_config", None)
-    if source is None or config is None:
-        config = _target_config(target)
-        source = config.seed_source_stage
-    _assert_source_invariants(target, source)
-    rows = source_ranking(source, target)
-    # One read of the entries for the withdrawn teams and the teams without a group.
-    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
-    withdrawn = {
-        team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
-    }
-    first, last = places(config)
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
-        capacity = capacity_for(target.stage_type, config.se_bracket_size, config, rows)
-        top = take(config, rows, capacity)
-    else:
-        capacity = None
-        top = rows[first - 1 :]  # no last place: every team that still plays qualifies
+    """The one answer to "who advances into ``target``": the pre-ticked qualifiers and the pick
+    list. Reads only, never refuses for supply or a tie at the cut (``plan.snapshot``). The top N
+    by standings are ticked, minus withdrawn teams (no automatic replacement).
+
+    ``source`` stands in for a seed source that is not linked yet. Raises ``AutoSeedError`` when
+    the stages are not set up to follow each other.
+    """
+    if refusal := next(_setup_refusals(target, source), None):
+        raise AutoSeedError(refusal.message)
+    source = source or target.soccer_config.seed_source_stage
+    found = qualification(target, source)
+    rows, top, withdrawn = found.rows, found.top, found.withdrawn
     # An organizer's qualified / not qualified mark on the computed cut is followed here; Advance
     # still lets the host tick anyone.
-    from soccer.results.place_overrides import qualify_forced
-
     forced = qualify_forced(source)
     if forced:
         top_ids = {row.team.pk for row in top}
@@ -349,47 +365,126 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         added = [row for row in rows if forced.get(row.team.pk) and row.team.pk not in top_ids]
         top = sorted([*keep, *added], key=lambda row: row.rank)
     suggested = [row for row in top if row.team.pk not in withdrawn]
-    lost = [row.team for row in top if row.team.pk in withdrawn]
     ticked = {row.team.pk for row in suggested}
-    choices = [
-        QualifierChoice(row.team, row.rank, row.team.pk in ticked, row.team.pk in withdrawn, True)
-        for row in rows
-    ]
-    in_source = {row.team.pk for row in rows}
-    others = Team.objects.filter(league_id=target.league_id).exclude(pk__in=in_source)
-    choices += [
-        QualifierChoice(t, None, False, False, False) for t in others.order_by("name", "pk")
-    ]
-    cut = cut_place(config, capacity) if capacity else 0
-    # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
-    # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
-    tied = _detect_cut_tie(rows, n=cut)
-    if cut and _is_grouped(source) and _group_first(target):
-        # The tie between groups and the one inside a group can overlap: show both.
-        group_of = dict(source.entries.values_list("team_id", "group"))
-        inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
-        rank = {row.team.pk: row.rank for row in rows}
-        tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
-    snapshot = None
-    if capacity and tied:
-        snapshot = ConfirmedCutSnapshot(
-            cut_position=cut,
-            tied_ids=frozenset(t.pk for t in tied),
-            qualifying_ids=frozenset(ticked),
-        )
-    no_group = []
-    in_groups = source.stage_type == STAGE_TYPE_ROUND_ROBIN and any(
-        g is not None for _t, _s, g, _n in entries
+    others = Team.objects.filter(league_id=target.league_id).exclude(
+        pk__in=[row.team.pk for row in rows]
     )
-    if in_groups and _group_first(target):
-        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
-        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
     return SelectionPlan(
-        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied, no_group
+        target=target,
+        source=source,
+        found=found,
+        suggested=suggested,
+        withdrawn_qualifiers=[row.team for row in top if row.team.pk in withdrawn],
+        choices=[
+            QualifierChoice(
+                row.team, row.rank, row.team.pk in ticked, row.team.pk in withdrawn, True
+            )
+            for row in rows
+        ]
+        + [QualifierChoice(t, None, False, False, False) for t in others.order_by("name", "pk")],
     )
 
 
-def _resolve_selection(target, source, rows, selected_team_ids):
+# --- what stops a stage from being seeded ---------------------------------------------------
+
+
+class Reason(enum.StrEnum):
+    TARGET_NO_CONFIG = "target_no_config"
+    TARGET_NO_BRACKET_SIZE = "target_no_bracket_size"
+    TARGET_NO_SEED_SOURCE = "target_no_seed_source"
+    TARGET_SOURCE_INVARIANTS_BROKEN = "target_source_invariants_broken"
+    TARGET_HAS_MATCHES = "target_has_matches"
+    TARGET_FROZEN = "target_frozen"
+    SOURCE_INCOMPLETE = "source_incomplete"
+    #: Nothing played, so nothing to rank.
+    SOURCE_NO_RESULTS = "source_no_results"
+
+
+class Refusal(NamedTuple):
+    reason: Reason
+    message: str  # for the host
+    #: ``SOURCE_INCOMPLETE``: how many matches of the source are still to play.
+    outstanding: int = 0
+
+
+def gate(target: Stage, source: Stage | None = None) -> Refusal | None:
+    """The first thing that stops ``target`` from being seeded from ``source`` (its seed source
+    when not given), or ``None``: what the Advance pages show and what seeding raises."""
+    return next(chain(_setup_refusals(target, source), _state_refusals(target, source)), None)
+
+
+# Both are read for their first refusal only: every line may rely on the ones above it.
+
+
+def _setup_refusals(target, source) -> Iterator[Refusal]:
+    """How the two stages are set up."""
+    config = getattr(target, "soccer_config", None)
+    if config is None:
+        yield Refusal(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
+        yield Refusal(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
+    source = source or config.seed_source_stage
+    if source is None:
+        yield Refusal(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
+    broken = Reason.TARGET_SOURCE_INVARIANTS_BROKEN
+    if source.pk == target.pk:
+        yield Refusal(broken, "seed_source_stage cannot be the stage itself.")
+    if source.league_id != target.league_id:
+        yield Refusal(broken, "Source and target are in different leagues.")
+    if source.order >= target.order:
+        yield Refusal(
+            broken,
+            f"seed_source_stage must come before the target stage "
+            f"(source order {source.order}, target order {target.order}).",
+        )
+
+
+def _state_refusals(target, source) -> Iterator[Refusal]:
+    """What is in the two stages now."""
+    source = source or target.soccer_config.seed_source_stage
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if drawn_matches(target).exists():
+        yield Refusal(Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance.")
+    if target.entries.filter(frozen_at__isnull=False).exists():
+        yield Refusal(
+            Reason.TARGET_FROZEN,
+            "Target has locked teams. Delete all matches of the target stage first.",
+        )
+    played = source_played_matches(source)
+    if outstanding := played.filter(status=Match.Status.SCHEDULED).count():
+        yield Refusal(
+            Reason.SOURCE_INCOMPLETE,
+            f"Source stage has {outstanding} matches outstanding.",
+            outstanding,
+        )
+    if message := no_results_message(source, target):
+        yield Refusal(Reason.SOURCE_NO_RESULTS, message)
+
+
+def source_played_matches(source):
+    """The source's matches that can rank anyone: not byes, and not Swiss rounds planned ahead
+    and never paired (advancing drops those)."""
+    return Match.objects.filter(stage=source, is_bye=False).exclude(
+        stage_round__isnull=False, stage_round__paired_at__isnull=True
+    )
+
+
+def no_results_message(source, target=None) -> str:
+    """Host-facing sentence for a source nothing was played in (it would seed in start-number
+    order), else empty."""
+    if source_played_matches(source).exists():
+        return ""
+    where = f"the {target.name} stage" if target is not None else "this stage"
+    return (
+        f"{source.name} has no results yet, so there is no ranking to advance from. "
+        f"Play it first, or add the teams to {where} by hand."
+    )
+
+
+# --- seeding --------------------------------------------------------------------------------
+
+
+def _resolve_selection(target, rows, selected_team_ids):
     """The host's ticked teams as seed rows: source teams in standings order, then the
     others by id. Raises ``AutoSeedError`` for a team outside the league or a count the
     target cannot take."""
@@ -403,8 +498,6 @@ def _resolve_selection(target, source, rows, selected_team_ids):
         )
     config = target.soccer_config
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        from soccer.fixtures.single_elim import team_count_problem
-
         if len(ids) > config.se_bracket_size:
             raise AutoSeedError(
                 f"{len(ids)} teams are ticked but the knockout takes {config.se_bracket_size}: "
@@ -423,27 +516,21 @@ def _resolve_selection(target, source, rows, selected_team_ids):
     return ranked + others
 
 
-def _selection_audit(plan_rows, resolved, withdrawn, selected_ids):
+def _selection_audit(plan, resolved):
     """What the host picked, against what was pre-ticked, for the audit entries."""
+    pre_ticked = {row.team.pk: row.team.name for row in plan.suggested}
+    withdrawn = plan.found.withdrawn
+    selected = {row.team.pk for row in resolved}
     return {
         "advance_selection": {
             "selected": [row.team.name for row in resolved],
             "selected_ids": [row.team.pk for row in resolved],
-            "not_pre_ticked": [row.team.name for row in resolved if row.team.pk not in plan_rows],
-            "unticked_qualifiers": [
-                name for pk, name in plan_rows.items() if pk not in set(selected_ids)
-            ],
+            "not_pre_ticked": [row.team.name for row in resolved if row.team.pk not in pre_ticked],
+            "unticked_qualifiers": [name for pk, name in pre_ticked.items() if pk not in selected],
             "outside_source": [row.team.name for row in resolved if row.rank is None],
             "withdrawn_picked": [row.team.name for row in resolved if row.team.pk in withdrawn],
         }
     }
-
-
-def preview_auto_seed(target_stage: Stage, source: Stage | None = None) -> SelectionPlan:
-    """The plan ``auto_seed_from_source`` follows when the host changes nothing, without
-    locks or writes. ``source`` stands in for a seed source that is not linked yet. A tie at
-    the cut is reported on the plan (``plan.snapshot``), not raised."""
-    return selection_plan(target_stage, source)
 
 
 def auto_seed_from_source(
@@ -454,8 +541,8 @@ def auto_seed_from_source(
     selected_team_ids=None,
     keep_seed_order=None,
     discard_planned_rounds=True,
-) -> AutoSeedResult:
-    """Replace ``target_stage``'s entries with the source's top-N by standings.
+) -> list[StageEntry]:
+    """Replace ``target_stage``'s entries with the source's top-N by standings; return them.
 
     ``selected_team_ids`` is the host's own selection (Advance): those teams advance, seeded
     by the source standings, whatever the supply or the cut; the tie confirm does not apply.
@@ -469,69 +556,28 @@ def auto_seed_from_source(
     ``discard_planned_rounds`` is off (the wizard's Teams step: they go when it generates).
     """
     with transaction.atomic(), actor_context(actor):
-        # The tournament row first, as every writer that locks it does; an archive that
-        # committed after the view's check refuses (#213).
-        try:
-            lock_tournament(target_stage.league.tournament_id)
-        except TournamentArchived as exc:
-            raise AutoSeedError(str(exc)) from exc
-        target = Stage.objects.select_for_update().get(pk=target_stage.pk)
-        config = _target_config(target)
-        # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
-        source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
-        _assert_source_invariants(target, source)
-        assert_source_has_results(source, target)
-        _assert_target_empty(target)
-        _lock_source(source)
-        # Swiss rounds that were planned ahead but will not be played go (one entry each).
+        lock_tournament(target_stage.league.tournament_id)
+        target = Stage.objects.get(pk=target_stage.pk)
+        config = getattr(target, "soccer_config", None)
+        source = config and config.seed_source_stage
+        if source is not None:
+            source = Stage.objects.get(pk=source.pk)
+        if refusal := gate(target, source):
+            raise AutoSeedError(refusal.message)
         if discard_planned_rounds:
             discard_unpaired_rounds(source)
+        plan = selection_plan(target, source)
         if selected_team_ids is None:
-            # The host changed nothing: the pre-ticked set (a tie at the cut still needs
-            # the host's confirmation).
-            plan = selection_plan(target, source)
             if plan.snapshot is not None and confirm_cut != plan.snapshot:
-                raise AutoSeedTieAtCut(
-                    tied_teams=plan.tied_run, source_rows=plan.rows, snapshot=plan.snapshot
-                )
-            return _seed_selection(
-                target, source, config, plan.suggested_ids, actor, tied_at_cut=plan.tied_run
-            )
-        return _seed_selection(
-            target, source, config, selected_team_ids, actor, keep_seed_order=keep_seed_order
-        )
-
-
-def _seed_selection(
-    target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
-):
-    _assert_source_settled(source)
-    rows = source_ranking(source, target)
-    # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
-    if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
-        raise AutoSeedError(
-            "standings.compute() returned rows out of rank order; auto-seed refuses "
-            "to seed a stage from an unordered standings list."
-        )
-    resolved = _resolve_selection(target, source, rows, selected_team_ids)
-    if keep_seed_order:
-        # Kept teams in their hand-set order; each new team is slotted in at the place its
-        # source rank gives it (``resolved`` is in rank order), as far as the list reaches.
-        by_team = {row.team.pk: row for row in resolved}
-        slotted = [by_team[t] for t in keep_seed_order if t in by_team]
-        kept = {row.team.pk for row in slotted}
-        for position, row in enumerate(resolved):
-            if row.team.pk not in kept:
-                slotted.insert(min(position, len(slotted)), row)
-        resolved = slotted
-    suggestion = selection_plan(target, source)
-    pre_ticked = {row.team.pk: row.team.name for row in suggestion.suggested}
-    withdrawn = _withdrawn_ids(source)
-    data = _selection_audit(pre_ticked, resolved, withdrawn, [row.team.pk for row in resolved])
-    with audit_context(additional_data=data):
-        entries = _replace_target_entries(target, resolved)
-        config.auto_seeded_at = timezone.now()
-        config.save(update_fields=["auto_seeded_at"])
+                raise AutoSeedTieAtCut(plan)
+            selected_team_ids = plan.suggested_ids
+        resolved = _resolve_selection(target, plan.rows, selected_team_ids)
+        if keep_seed_order:
+            resolved = _slot_in(resolved, keep_seed_order)
+        with audit_context(additional_data=_selection_audit(plan, resolved)):
+            entries = _replace_target_entries(target, [row.team for row in resolved])
+            config.auto_seeded_at = timezone.now()
+            config.save(update_fields=["auto_seeded_at"])
     logger.info(
         "Auto-seed (host selection): target=%s source=%s selected=%d actor=%s",
         target.pk,
@@ -539,127 +585,24 @@ def _seed_selection(
         len(entries),
         getattr(actor, "username", None),
     )
-    return AutoSeedResult(entries=entries, tied_at_cut=list(tied_at_cut))
+    return entries
 
 
-def source_played_matches(source):
-    """The source's matches that can rank anyone: not byes, and not Swiss rounds planned ahead
-    and never paired (advancing drops those)."""
-    return Match.objects.filter(stage=source, is_bye=False).exclude(
-        stage_round__isnull=False, stage_round__paired_at__isnull=True
-    )
+def _slot_in(resolved, kept_team_ids):
+    """``resolved`` (in rank order) with the teams of ``kept_team_ids`` in that order: each other
+    team goes in at the place its source rank gives it, as far as the list reaches."""
+    by_team = {row.team.pk: row for row in resolved}
+    slotted = [by_team[t] for t in kept_team_ids if t in by_team]
+    kept = {row.team.pk for row in slotted}
+    for position, row in enumerate(resolved):
+        if row.team.pk not in kept:
+            slotted.insert(min(position, len(slotted)), row)
+    return slotted
 
 
-def no_results_message(source, target=None) -> str:
-    """Host-facing sentence for a source nothing was played in."""
-    where = f"the {target.name} stage" if target is not None else "this stage"
-    return (
-        f"{source.name} has no results yet, so there is no ranking to advance from. "
-        f"Play it first, or add the teams to {where} by hand."
-    )
-
-
-def assert_source_has_results(source, target=None):
-    """A source without a single match has no ranking: it would seed in start-number order.
-
-    The same rule as the Reset button (``stage_source.source_has_results``): matches exist
-    and none is still scheduled (an early end or cancelled matches are fine). The scheduled
-    part is refused with its own message by ``_assert_source_settled``.
-    """
-    if not source_played_matches(source).exists():
-        raise AutoSeedError(no_results_message(source, target))
-
-
-def _assert_source_settled(source):
-    n_open = (
-        Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
-        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
-        .count()
-    )
-    if n_open:
-        raise AutoSeedError(
-            f"Source stage {source.name!r} has {n_open} scheduled match(es); "
-            f"finish or cancel them before seeding."
-        )
-
-
-def _target_config(target):
-    config = getattr(target, "soccer_config", None)
-    if config is None:
-        raise AutoSeedError(f"Stage {target.name!r} has no SoccerStageConfig.")
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        raise AutoSeedError(f"Stage {target.name!r} has no se_bracket_size configured.")
-    if config.seed_source_stage_id is None:
-        raise AutoSeedError(
-            f"Stage {target.name!r} has no seed_source_stage set; "
-            f"configure one before auto-seeding."
-        )
-    return config
-
-
-def _assert_source_invariants(target, source):
-    if source.pk == target.pk:
-        raise AutoSeedError("seed_source_stage cannot be the stage itself.")
-    if source.league_id != target.league_id:
-        raise AutoSeedError("seed_source_stage must belong to the same league as the target stage.")
-    if source.order >= target.order:
-        raise AutoSeedError(
-            f"seed_source_stage must come before the target stage "
-            f"(source order {source.order}, target order {target.order})."
-        )
-
-
-def _assert_target_empty(target):
-    """No matches, no pipeline-status entries, no frozen entries (those need the audited unfreeze)."""
-    # Rows planned ahead (no teams) are filled in later by label, so they do not count.
-    n = sum(not is_planned_row(m) for m in Match.objects.filter(stage=target))
-    if n:
-        raise AutoSeedError(
-            f"Target stage {target.name!r} has {n} match row(s); reset fixtures before re-seeding."
-        )
-    bad = set(
-        target.entries.filter(
-            status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
-        ).values_list("status", flat=True)
-    )
-    if bad:
-        raise AutoSeedError(
-            f"Target stage {target.name!r} has entries with pipeline "
-            f"status(es) [{', '.join(sorted(bad))}]; auto-seed refuses to replace them."
-        )
-    frozen = target.entries.filter(frozen_at__isnull=False).count()
-    if frozen:
-        raise AutoSeedError(
-            f"Target stage {target.name!r} has {frozen} frozen entry/entries; "
-            f"delete all matches of that stage before re-seeding so the audit trail is "
-            f"preserved."
-        )
-
-
-def _lock_source(source):
-    """Lock the rows standings.compute() reads: entries, matches and (pk-ordered) teams."""
-    list(source.entries.select_for_update().filter(status__in=_SOURCE_STATUSES))
-    list(Match.objects.select_for_update().filter(stage=source))
-    team_ids = source.entries.filter(status__in=_SOURCE_STATUSES).values_list("team_id", flat=True)
-    list(Team.objects.select_for_update().filter(pk__in=list(team_ids)).order_by("pk"))
-
-
-def _replace_target_entries(target, top_rows):
-    """Wholesale delete + ``bulk_create`` (logged per row); re-checks the league invariant."""
-    leagues = dict(
-        Team.objects.filter(pk__in=[row.team.pk for row in top_rows]).values_list("pk", "league_id")
-    )
-    offenders = [row.team for row in top_rows if leagues.get(row.team.pk) != target.league_id]
-    if offenders:
-        names = ", ".join(t.name for t in offenders)
-        raise AutoSeedError(
-            f"Refusing to seed: source contains team(s) from a different "
-            f"league than target ({names}). Inspect source StageEntry rows."
-        )
-    from soccer.stages.series import snake_groups
-
+def _replace_target_entries(target, teams):
+    """Wholesale delete + ``bulk_create`` (logged per row), dealt into groups for a group phase."""
     info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
-    teams = [row.team for row in top_rows]
     count = info.get("groups") if target.stage_type == STAGE_TYPE_ROUND_ROBIN else None
     pairs = snake_groups(teams, count) if count else [(team, None) for team in teams]
     target.entries.all().delete()
@@ -672,5 +615,5 @@ def _replace_target_entries(target, top_rows):
         ]
     )
     entries = list(target.entries.select_related("team").order_by("seed", "id"))
-    log_bulk(entries, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    log_created(entries)
     return entries

@@ -1,0 +1,36 @@
+{% extends "tournament/_base_tournament.html" %}
+{# A hand-in beside its scores: two panes, tabs on a small screen (static/js/review_layout.js). Pages fill review_top, scores and review_end. Needs answer_blocks, outline and newest_late. #}
+{% load static %}
+
+{% block tournament_content %}
+{% block review_top %}{% endblock %}
+
+<div class="review-panes has-doc" data-review-panes>
+<div class="review-tabs" role="tablist" aria-label="Review sections">
+  <button type="button" role="tab" class="review-tab" data-tab="document" id="review-tab-document" aria-controls="review-pane-document" aria-selected="true">Document</button>
+  <button type="button" role="tab" class="review-tab" data-tab="scores" id="review-tab-scores" aria-controls="review-pane-scores" aria-selected="false" tabindex="-1">Scores</button>
+</div>
+<div class="review-pane" data-pane="document" id="review-pane-document" role="tabpanel" aria-labelledby="review-tab-document">
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+{% if outline %}
+<nav class="review-outline" data-outline aria-label="Sections of the document">
+  {% for item in outline %}<a href="#block-{{ item.id }}"{% if item.changed %} class="is-changed"{% endif %}>{{ item.title|default:"Untitled section" }}{% if item.changed %} <span class="visually-hidden">(changed)</span>{% endif %}</a>{% endfor %}
+</nav>
+{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks %}
+  </div>
+</div>
+</div>
+<div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
+<div class="review-pane" data-pane="scores" id="review-pane-scores" role="tabpanel" aria-labelledby="review-tab-scores">
+{% block scores %}{% endblock %}
+</div>
+</div>
+{% block review_end %}{% endblock %}
+<script src="{% static 'js/review_layout.js' %}"></script>
+{% endblock %}

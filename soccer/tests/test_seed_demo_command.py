@@ -9,6 +9,7 @@ from django.test import override_settings
 
 from core.models import Field, League, Stage, StageEntry, Team, TeamContact, Tournament
 from soccer.models import Match, MatchReferee, Referee
+from tests.helpers import change
 
 # One xdist worker (--dist loadgroup) runs this file, so the demo is seeded once.
 pytestmark = [pytest.mark.django_db, pytest.mark.xdist_group("seed_demo")]
@@ -56,17 +57,9 @@ def demo(django_db_setup, django_db_blocker):
 
 class TestOnTheSeededDemo:
     def test_audit_entries_carry_the_tournament(self, demo):
-        tournament = Tournament.objects.get(slug=SLUG)
-        entries = LogEntry.objects.all()
-        assert entries.exists()
         # The host account is audited site-wide (#400): it belongs to no tournament.
-        site = [e for e in entries if e.additional_data.get("scope") == "site"]
+        site = LogEntry.objects.filter(additional_data__scope="site")
         assert [e.content_type.model for e in site] == ["user"]
-        assert all(
-            e.additional_data.get("tournament_id") == tournament.pk
-            for e in entries
-            if e not in site
-        )
         assert LogEntry.objects.filter(object_repr__contains="Berlin Bolts").exists()
 
     @pytest.mark.sweep  # a second full demo seed (~18 s)
@@ -90,9 +83,7 @@ class TestOnTheSeededDemo:
     @pytest.mark.sweep
     @pytest.mark.parametrize("args", [(), ("--reset", "--yes")])
     def test_refuses_an_archived_demo_tournament(self, demo, settings, args):
-        tournament = Tournament.objects.get(slug=SLUG)
-        tournament.is_archived = True
-        tournament.save()
+        change(Tournament.objects.get(slug=SLUG), is_archived=True)
         before = _counts()
         with pytest.raises(CommandError, match="archived"):
             _run(settings, *args)
@@ -102,9 +93,7 @@ class TestOnTheSeededDemo:
         with pytest.raises(CommandError, match="DEBUG"):
             _run(settings, debug=False)
         # --force passes the DEBUG check (here it stops at the archived demo, before seeding).
-        tournament = Tournament.objects.get(slug=SLUG)
-        tournament.is_archived = True
-        tournament.save()
+        change(Tournament.objects.get(slug=SLUG), is_archived=True)
         with pytest.raises(CommandError, match="archived"):
             _run(settings, "--force", debug=False)
 

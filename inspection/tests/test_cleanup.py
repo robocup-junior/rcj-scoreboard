@@ -11,13 +11,7 @@ from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.models import Photo
 from inspection.tests.factories import PhotoFactory, RobotFactory
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def media_root(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 def test_deleting_tournament_removes_photo_files(media_root, django_capture_on_commit_callbacks):

@@ -1,5 +1,5 @@
 {% load picklist_tags %}
-{# The accommodation block on an approval that accepts (core.people.accommodation.block_choices, set by ApplicationDecideView._approve). Needs picks and idp. #}
+{# The accommodation block on an approval that accepts (core.people.accommodation_beds.block_choices, saved by core.people.decisions.take_decision). Needs picks and idp. #}
 <div class="form-label mb-1 mt-2">Accommodation block</div>
 {% picklist "accommodation_block" picks selected="role" single=True submit=False label="Accommodation block" id=idp %}
 <p class="form-text">Where their bed is counted if they ask for one. The role's block: the block of their first role that names one, else the default block.</p>

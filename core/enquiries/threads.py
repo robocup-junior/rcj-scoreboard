@@ -27,7 +27,7 @@ def _domain(address: str) -> str:
     return domain if re.fullmatch(r"[a-z0-9.-]+", domain) else "localhost"
 
 
-def new_message_id(enquiry, reply_address: str = "") -> str:
+def new_message_id(enquiry, reply_address: str) -> str:
     """The Message-ID of a new reply to ``enquiry``, on the domain of ``reply_address`` (the
     site's sender address when empty)."""
     nonce = secrets.token_urlsafe(9)

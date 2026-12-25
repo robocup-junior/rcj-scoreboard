@@ -4,20 +4,20 @@ import datetime as dt
 
 import pytest
 from django.test import Client
-from django.urls import reverse
 
-from core.audience import empty
+from core.audience import Audience
 from core.fields.locations import room
 from core.models import League, TeamEvent
 from core.publish import bar as publish_bar
 from core.scopes import staff_snapshot
-from core.setup.todo import tournament_todo
+from core.setup.todo import TodoContext, tournament_todo
 from core.team_events.writes import publish_events
 from core.tests.factories import LeagueFactory
 from soccer.models import Match
 from soccer.tests import publish_changes_helpers as _base
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.django_db
 
 
 def _page(client, w, name):
-    return client.get(reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})).content.decode()
+    return client.get(url(name, w.t)).content.decode()
 
 
 def _moved_published(w):
@@ -54,7 +54,7 @@ def facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears
 
     # It links the most urgent item and the review to the calendar.
     html = _page(host_client, world, "dashboard")
-    calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
+    calendar = url("calendar", world.t)
     review = f"{calendar}?review=1&amp;focus=match%3A{m.pk}"
     assert "data-publish-bar-newest" in html and "newest came in" in html
     urgent = html.split("data-publish-bar-urgent>")[1].split("</span>")[0]
@@ -65,7 +65,9 @@ def facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears
     staff = staff_snapshot(host, world.t)
 
     def titles():
-        items = [i for v in tournament_todo(world.t, staff=staff).values() for i in v]
+        items = [
+            i for v in tournament_todo(TodoContext.load(world.t, staff=staff)).values() for i in v
+        ]
         return [i for i in items if i.step == "publish_changes"]
 
     (item,) = titles()
@@ -88,7 +90,7 @@ def facet_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_o
         return publish_bar.build(world.t, [world.league.pk], now=now)
 
     close = bar(soon.scheduled_start - dt.timedelta(minutes=15))
-    assert close.changes_by_stage == {world.stage.pk: 2}
+    assert close.changes == 2
     assert close.urgent.key == f"match:{soon.pk}" and close.urgent_minutes == 15
     assert close.urgent_text == "02, Thu 15:00 UTC (starts in 15 min)"
     # Outside the short-notice warning time it is still named, without the countdown.
@@ -165,8 +167,7 @@ def facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host(wo
     publish_events(world.t, [moved, kept])
     moved.refresh_from_db()
     moved.fields.set([room(world.t, "Room C")])
-    moved.starts_at = dt.datetime(2030, 3, 14, 11, tzinfo=dt.UTC)
-    moved.save()
+    change(moved, starts_at=dt.datetime(2030, 3, 14, 11, tzinfo=dt.UTC))
     bar = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert (bar.draft_events, bar.changed_events) == (4, 1)
     assert bar.parts == ["1 change not published", "4 calendar items not published"]
@@ -177,16 +178,9 @@ def facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host(wo
     assert bar.newest == max(draft.updated_at, moved.updated_at)
 
     # A draft for named people only counts but is never the most urgent.
-    event("Interview", audience={**empty(), "people": [host.pk]})
+    event("Interview", audience=Audience(people=(host.pk,)).to_json())
     named = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert named.draft_events == 5 and named.urgent.key == f"event:{moved.pk}"
 
 
-def test_the_publish_bar(public_tournament, client, host_client, client_for, world, host):
-    """The publish bar: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_on_publish,
-        facet_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_off_matches,
-        facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host,
-    )
+test_the_publish_bar = scenario("public_tournament", "host_client", "world")

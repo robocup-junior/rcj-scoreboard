@@ -9,17 +9,10 @@
   "use strict";
 
   const E = (root.RCJEditor = root.RCJEditor || {});
-  const NS = "http://www.w3.org/2000/svg";
   const TILE_MM = 300;
   const MARKER_MM = 25;
 
-  function svg(name, attrs, parent, text) {
-    const node = document.createElementNS(NS, name);
-    Object.keys(attrs || {}).forEach((k) => node.setAttribute(k, attrs[k]));
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.appendChild(node);
-    return node;
-  }
+  const svg = rcj.svg;
 
   // The circle arc a -> b -> c: centre, radius, how it turns.
   function arcGeom(a, b, c) {
@@ -110,11 +103,6 @@
     return g;
   }
 
-  function initials(name) {
-    const words = String(name || "?").trim().split(/\s+/);
-    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
-  }
-
   // The src of an svg or png icon for an <image>: an image never runs script or loads anything, so
   // whatever a file or a draft holds is drawn without being parsed here. null: nothing to draw.
   function iconSrc(ic, colour) {
@@ -134,9 +122,9 @@
     if (src) {
       svg("image", { href: src, x: -r, y: -r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid meet" }, g);
     } else if (ic && ic.kind !== "text") {
-      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * 1.15, "font-weight": 700, fill: colour }, g, initials(type.name));
+      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * 1.15, "font-weight": 700, fill: colour }, g, rcj.initials(type.name));
     } else {
-      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * (ic ? 1.5 : 1.15), "font-weight": 700, fill: colour }, g, ic ? ic.value : initials(type.name));
+      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * (ic ? 1.5 : 1.15), "font-weight": 700, fill: colour }, g, ic ? ic.value : rcj.initials(type.name));
     }
     return g;
   }
@@ -186,5 +174,5 @@
     return g;
   }
 
-  E.draw = { svg, shapeD, design, placement, face, rings, icon, glyph, dial, isSmiley, ringsField, initials, TILE_MM };
+  E.draw = { design, placement, face, rings, icon, glyph, dial, isSmiley, ringsField, TILE_MM };
 })(this);

@@ -1,66 +1,86 @@
-"""Rescue's runs on the calendar (#553): the ``"run"`` provider of ``core.calendar.feed``.
+"""Rescue's runs on the calendar: rescue's ``Provider`` of ``core.calendar.feed``.
 
 A run with a start shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league, on its
-rescue field, opening its run page (``rescue.run_page``). Runs are movable (user decision
-2026-11-18, replacing D-RES-03-1): a caller with ``Cap.SCHEDULE_EDIT`` in the league drags them
-(``rescue.calendar_moves``) while the tournament is not archived; to that caller a run with no
-start waits in the tray.
+rescue field, opening its run page (``rescue.run_page``). A caller with ``Cap.SCHEDULE_EDIT`` in
+the league drags them (``rescue.calendar_moves``) while the tournament is not archived; to that
+caller a run with no start waits in the tray.
 """
 
 from __future__ import annotations
 
-from core.calendar.feed import FeedContext, minutes, register
+from core.calendar.entries import IN_THE_TRAY, ScheduleEntry
+from core.calendar.feed import FeedContext
+from core.ical.export import ExportItem
 from core.models import Stage
 from core.people import seats as people
 from core.roles import Cap
 from rescue.models import RescueRun
+from rescue.publishing import published_runs
 from rescue.rules.service import time_limits
+
+#: What an entry reads of a run.
+_RELATED = ("stage__league", "team", "field", "round")
+
+
+def _what(run) -> str:
+    """``#3 · X: Team (IR, Round 1)``: the run in a calendar feed."""
+    where = ", ".join([run.stage.league.abbrev, *([run.round.name] if run.round_id else [])])
+    return f"#{run.reference}: {run.team.name if run.team_id else 'Rescue run'} ({where})"
+
+
+def entries(runs) -> list[ScheduleEntry]:
+    """The ``runs`` (a list) as schedule entries, in their order. Never with a score: Rescue shows
+    it only for rounds the committee published."""
+    limits = time_limits({run.stage_id for run in runs})
+    return [
+        ScheduleEntry(
+            kind="run",
+            pk=run.pk,
+            code=f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
+            title=f"Rescue run {run.reference}",
+            summary=f"Rescue run {_what(run)}",
+            stage=run.stage,
+            group_key=f"run-s{run.stage_id}",
+            group=f"{run.stage.league.abbrev} {run.stage.name}",
+            round=run.round.name if run.round_id else "",
+            home=run.team.name if run.team_id else "No team",
+            away="",
+            home_team_id=run.team_id,
+            away_team_id=None,
+            start=run.start_time,
+            length=run.length_with(limits[run.stage_id]),
+            field=run.field,
+            done=run.status in RescueRun.FINISHED_STATUSES,
+        )
+        for run in runs
+    ]
 
 
 class RescueFeed:
-    key = "run"
+    @staticmethod
+    def published(leagues, team):
+        runs = published_runs(RescueRun.objects.select_related(*_RELATED))
+        if team is None:
+            return entries(list(runs.filter(stage__league__in=leagues)))
+        return entries(list(runs.filter(team=team, stage__league=team.league)))
 
     @staticmethod
-    def ical(request):
-        """The feed's runs (``core.ical.providers``). A league or whole-tournament feed carries
-        the placed runs of its rescue leagues as the public sees them (no draft stage), with the team and the field; a referee feed the runs the referee's
-        account judges. A team's runs come with its schedule (``core.ical.team``)."""
-        from core.ical.export import ExportItem
-
-        if request.scope in ("event", "league"):
-            runs = RescueRun.objects.filter(
-                stage__league__in=[lg for lg in request.leagues if lg.league_type == "rescue"]
-            ).exclude(stage__status=Stage.Status.DRAFT)
-            word = "Rescue run"
-        elif request.scope == "referee" and request.referee and request.referee.person.user_id:
-            runs = (
-                RescueRun.objects.filter(
-                    stage__league__tournament=request.tournament,
-                    people__user_id=request.referee.person.user_id,
-                )
-                .exclude(stage__status=Stage.Status.DRAFT)
-                .distinct()
-            )
-            word = "Judge"
-        else:
+    def seats(referee):
+        """The runs the referee's account judges."""
+        if not referee.person.user_id:
             return []
         runs = list(
-            runs.filter(start_time__isnull=False).select_related(
-                "stage__league", "team", "field", "map", "round"
+            published_runs(RescueRun.objects.select_related(*_RELATED))
+            .filter(
+                stage__league__tournament=referee.tournament_id,
+                people__user_id=referee.person.user_id,
+                start_time__isnull=False,
             )
+            .distinct()
         )
-        limits = time_limits({r.stage_id for r in runs})
         return [
-            ExportItem(
-                key=f"run-{run.pk}",
-                summary=f"{word} #{run.reference}: {run.team.name if run.team_id else 'Rescue run'} "
-                f"({run.stage.league.abbrev}{f', {run.round.name}' if run.round_id else ''})",
-                starts_at=run.start_time,
-                ends_at=run.start_time + run.length_with(limits[run.stage_id]),
-                location=run.field.name,
-                categories=(run.stage.league.abbrev, "Run"),
-            )
-            for run in runs
+            ExportItem.of(row, f"Judge {_what(run)}", "Run")
+            for run, row in zip(runs, entries(runs), strict=True)
         ]
 
     def items(self, ctx: FeedContext) -> list[dict]:
@@ -71,32 +91,20 @@ class RescueFeed:
         locked = ctx.tournament.is_archived
         runs = list(
             RescueRun.objects.filter(stage__league__in=leagues)
-            .select_related("stage__league", "team", "field", "map", "round")
+            .select_related(*_RELATED)
             .order_by("start_time", "pk")
         )
         runs = [r for r in runs if r.start_time is not None or edit[r.stage.league_id]]
         seated = people.run_people(ctx.tournament, [r.pk for r in runs]) if ctx.people_ok else {}
-        limits = time_limits({r.stage_id for r in runs})
         out = []
-        for run in runs:
+        for run, shown in zip(runs, entries(runs), strict=True):
             item = {
-                "id": run.pk,
-                "kind": "run",
-                "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
-                "league": run.stage.league_id,
-                "stage": run.stage_id,
-                "stageName": run.stage.name,
-                "group": f"{run.stage.league.abbrev} {run.stage.name}",
-                "groupKey": f"run-s{run.stage_id}",
-                "home": run.team.name if run.team_id else "No team",
-                "away": "",
-                "homeTeam": run.team_id,
-                "awayTeam": None,
+                **shown.card(),
                 "pending": False,
                 "draft": run.stage.status == Stage.Status.DRAFT,
                 "version": run.version,
                 "token": run.version,
-                "done": run.status in RescueRun.FINISHED_STATUSES,
+                "done": shown.done,
                 "edit": edit[run.stage.league_id] and not locked,
                 "url": ctx.url(
                     "rescue:stage_run",
@@ -104,22 +112,8 @@ class RescueFeed:
                     pk=run.stage_id,
                     run_pk=run.pk,
                 ),
-                "dur": int(run.length_with(limits[run.stage_id]).total_seconds() // 60),
+                "dur": shown.minutes,
                 "people": ctx.people(people.RUN_NEEDS, seated.get(run.pk, [])),
             }
-            if run.start_time is None:
-                out.append({**item, "day": None, "start": None, "table": None})
-                continue
-            start = ctx.local(run.start_time)
-            out.append(
-                {
-                    **item,
-                    "day": start.date().isoformat(),
-                    "start": minutes(start),
-                    "table": run.field_id,
-                }
-            )
+            out.append({**item, **(shown.slot(ctx) if shown.start else IN_THE_TRAY)})
         return out
-
-
-register(RescueFeed())

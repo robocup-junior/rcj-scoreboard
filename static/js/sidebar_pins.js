@@ -5,7 +5,7 @@
   if (!panel) return;
   const list = panel.querySelector("[data-pin-list]");
   const entries = new Map();
-  let pins = JSON.parse(document.getElementById("nav-pin-keys").textContent);
+  let pins = rcj.data("nav-pin-keys");
   function busy(value) {
     document.querySelectorAll(".side-pin").forEach(button => {
       button.setAttribute("aria-disabled", String(value));
@@ -13,18 +13,16 @@
   }
 
   function star(entry) {
-    const button = document.createElement("button");
-    button.className = "side-pin";
-    button.type = "button";
+    const button = rcj.el("button", { type: "button", class: "side-pin" });
     button.addEventListener("click", async function () {
       if (button.getAttribute("aria-disabled") === "true") return;
       busy(true);
-      const reply = await window.rcj.api.post(panel.dataset.url, {
+      const reply = await rcj.api.post(panel.dataset.url, {
         key: entry.key, pinned: !pins.includes(entry.key)
       });
       busy(false);
       if (!reply.ok) {
-        window.rcj.toast(reply.message || "Could not save your shortcuts.", { level: "error" });
+        rcj.toast(reply.message || "Could not save your shortcuts.", { level: "error" });
         return;
       }
       const fromList = list.contains(button);
@@ -47,9 +45,7 @@
   }
 
   function row(control, button) {
-    const wrap = document.createElement("div");
-    wrap.className = "side-pin-row";
-    if (control.classList.contains("side-tool")) wrap.classList.add("side-pin-tool");
+    const wrap = rcj.el("div", { class: "side-pin-row" + (control.classList.contains("side-tool") ? " side-pin-tool" : "") });
     control.before(wrap);
     wrap.append(control, button);
     return wrap;

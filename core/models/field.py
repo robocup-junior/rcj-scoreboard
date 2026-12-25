@@ -4,9 +4,8 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.signals import m2m_changed
-from django.dispatch import receiver
 
+from core.models.guards import keep_in_tournament
 from core.models.league import League
 from core.models.tournament import Tournament
 
@@ -44,15 +43,10 @@ class FieldType(models.Model):
         return self.name
 
 
-def _names_outside(rows, tournament_id) -> str:
-    """Sorted, comma-joined names of queryset ``rows`` outside ``tournament_id``."""
-    outside = rows.exclude(tournament_id=tournament_id).order_by("name")
-    return ", ".join(outside.values_list("name", flat=True))
-
-
 def _leagues_error(leagues, tournament_id, verb) -> str:
     """Error text for ``leagues`` outside the field's tournament ("" when all fit)."""
-    names = _names_outside(leagues, tournament_id)
+    outside = leagues.exclude(tournament_id=tournament_id).order_by("name")
+    names = ", ".join(outside.values_list("name", flat=True))
     return names and (
         f"All {verb} leagues must belong to the field's tournament. Wrong tournament: {names}."
     )
@@ -163,11 +157,6 @@ class Field(models.Model):
         """The group of the locations ``league`` plays in."""
         return cls.LEAGUE_GROUPS[league.league_type]
 
-    @property
-    def rename_page(self) -> str:
-        """Where a host renames this location (named by the importers' clash messages)."""
-        return "the Fields & rooms page"
-
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
         """Locations of ``league``'s own group it may use: listing it, or listing no league.
@@ -223,16 +212,4 @@ class Field(models.Model):
             raise ValidationError({"leagues": error})
 
 
-@receiver(m2m_changed, sender=Field.leagues.through)
-def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
-    if action != "pre_add" or not pk_set:
-        return
-    if reverse:
-        candidates = Field.objects.filter(pk__in=pk_set)
-    elif instance.tournament_id is None:
-        return
-    else:
-        candidates = League.objects.filter(pk__in=pk_set)
-    names = _names_outside(candidates, instance.tournament_id)
-    if names:
-        raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
+keep_in_tournament(Field.leagues)

@@ -1,23 +1,23 @@
 """Team events as notification items (#435 E5).
 
-One provider for ``core.notifications.items``; the planner, outbox, batching, opt-in, log and
-"Why wasn't I notified?" are #184's. A calendar event is announced as a schedule item of every
+The calendar items of ``core.notifications.items``; the planner, outbox, batching, opt-in, log and
+"Why wasn't I notified?" are that package's. A calendar event is announced as a schedule item of every
 team in its scope (its own teams, the teams of its leagues and disciplines, or every team for
 the whole competition, as of now):
 
 * ``draft`` events produce nothing; ``teams`` events go to the teams' opted-in contacts;
   ``public`` events also to people who follow a team.
 * a time or place change, a cancellation, a team added or removed and a newly published event
-  all reach people as #184's "new / changed / no longer" lines, batched and revert-suppressed
+  all reach people as "new / changed / no longer" lines, batched and revert-suppressed
   by the planner, so a first publish of 150 interview slots is one message per contact.
 * the reminders are the event's own item rule (``event:<pk>``) when it has one, else the reminder
   rules of its event category (``core.notifications.reminders``; an item rule ``event:<pk>`` adds fixed
-  times); the wording reads "Interview in 15 minutes, Room B".
+  times); the wording is that of any item: its name, its start and its place.
 * the people running an event (its linked referees, and referees linked to its accounts) get
   the same items on their own referee seat: a reminder and the same change lines ("when
-  assigned to referee, to interview etc."). They need their own #184 opt-in, like anyone, and
+  assigned to referee, to interview etc."). They need their own opt-in, like anyone, and
   an account that is not a referee in this tournament has no seat to notify.
-* accounts that run an event (volunteer and staff accounts, not only referees) are a #184 audience
+* accounts that run an event (volunteer and staff accounts, not only referees) are an audience
   of their own: each has an opt-in toggle (self-service on "Events you run", or recorded by a
   host with consent on the "People running events" page) and is told as above. They are filed
   under the scope ``("user", id)``.
@@ -28,13 +28,13 @@ from __future__ import annotations
 
 from django.utils import timezone
 
+from core.audience import Directory, effective, seen
 from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
-from core.notifications.items import Item, provider
+from core.notifications.items import Item
 from core.notifications.reminders_describe import scope_target
-from core.team_events.categories import attach_labels
 from core.team_events.display import published_view
-from core.team_events.models import SEAT_ROWS, VENUE_KINDS, TeamEvent
+from core.team_events.models import VENUE_KINDS, TeamEvent
 
 
 def linked_referees(directory, referee_ids) -> set[int]:
@@ -49,21 +49,13 @@ def linked_referees(directory, referee_ids) -> set[int]:
     }
 
 
-def reached_scopes(tournament, events, directory, *, as_seen: bool) -> dict:
+def reached_scopes(events, directory, *, as_seen: bool) -> dict:
     """``{event pk: Recipients}``: who each event's audience reaches (as people saw it at the
     last Publish when ``as_seen``, else as saved)."""
-    from core import audience as audience_module
-    from core import audience_readers
-
-    out = {}
-    for event in events:
-        a = (
-            audience_readers.seen(event, directory)
-            if as_seen
-            else audience_readers.effective(event)
-        )
-        out[event.pk] = audience_module.resolve(tournament, a, directory)
-    return out
+    return {
+        event.pk: (seen(event, directory) if as_seen else effective(event)).reached(directory)
+        for event in events
+    }
 
 
 def notifiable_users(tournament):
@@ -103,32 +95,26 @@ def may_toggle_event_emails(user, tournament) -> bool:
     return notifiable_users(tournament).filter(pk=user.pk).exists()
 
 
-@provider
 def team_event_items(tournament) -> list[Item]:
     events = list(
-        TeamEvent.objects.filter(
-            tournament=tournament, published_at__isnull=False
-        ).prefetch_related(
-            "teams__league", "leagues", "staff_referees", "staff_users", "fields", *SEAT_ROWS
-        )
+        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False).for_schedule()
     )
     if not events:
         return []
-    from core import audience as audience_module
-
-    directory = audience_module.Directory(tournament)
-    reach = reached_scopes(tournament, events, directory, as_seen=True)
+    directory = Directory(tournament)
+    reach = reached_scopes(events, directory, as_seen=True)
     now = timezone.now()
     team_ids = set().union(*(r.teams for r in reach.values()))
     league_of = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     items = []
-    events = published_view(attach_labels(tournament, events))
+    events = published_view(events)
     for event in events:
         # Category changes take effect at Publish, including becoming a venue-only item.
         if event.kind in VENUE_KINDS:
             continue
         fp = {
             "start": event.starts_at.isoformat(),
+            "end": event.ends_at.isoformat(),
             "field": event.place_label,
             "name": event.name,
             "status": event.status,
@@ -172,7 +158,6 @@ def team_event_items(tournament) -> list[Item]:
                     fp=fp,
                     finished=event.ends_at < now,
                     cancelled=event.is_cancelled,
-                    extra={"kind_label": event.get_kind_display()},
                     public=event.public,
                     category=event.kind,
                     discipline=discipline,
@@ -195,19 +180,16 @@ def affected_recipients(tournament, events) -> dict | None:
     conf = NotificationSettings.objects.filter(tournament=tournament, enabled=True).first()
     if conf is None:
         return None
-    from core import audience as audience_module
-    from core import audience_readers
-
     events = list(events)
-    directory = audience_module.Directory(tournament)
-    reach = reached_scopes(tournament, events, directory, as_seen=False)
+    directory = Directory(tournament)
+    reach = reached_scopes(events, directory, as_seen=False)
     team_ids = set().union(*(r.teams for r in reach.values())) if events else set()
     staff_ids = set()
     staff_scopes = set()
     contact_emails = set()
     for r in reach.values():
-        staff_ids |= linked_referees(directory, audience_readers.referee_ids_of(r, directory))
-        staff_scopes |= {("user", u) for u in audience_readers.user_ids_of(r, directory)}
+        staff_ids |= linked_referees(directory, r.referee_ids)
+        staff_scopes |= {("user", u) for u in r.user_ids}
         contact_emails |= {e for kind in r.contacts.values() for _, e in kind}
     public = any(e.public for e in events)
     addresses, staff_addresses = set(), set()

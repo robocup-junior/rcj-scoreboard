@@ -1,7 +1,11 @@
 """Spreadsheet-safe cells for every CSV the app hands out."""
 
-# A cell starting with one of these is run as a formula by Excel, LibreOffice and Sheets.
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+import re
+
+# A cell starting with one of these is run as a formula by Excel, LibreOffice and Sheets. Text
+# that already has apostrophes in front of one gets another, so that taking one off is exact.
+_NEEDS_GUARD = re.compile(r"'*[=+\-@\t\r]")
+_GUARDED = re.compile(r"'+[=+\-@\t\r]")
 
 
 def csv_safe(value) -> str:
@@ -11,7 +15,7 @@ def csv_safe(value) -> str:
     a literal of the app's own.
     """
     text = "" if value is None else str(value)
-    return "'" + text if text[:1] in _FORMULA_PREFIXES else text
+    return "'" + text if _NEEDS_GUARD.match(text) else text
 
 
 def csv_unsafe(value: str) -> str:
@@ -20,6 +24,4 @@ def csv_unsafe(value: str) -> str:
     A template cell the app guarded comes back with its apostrophe, which would stop a
     league or event named ``-Line`` from matching. Cells that never had one are unchanged.
     """
-    if value[:1] == "'" and value[1:2] in _FORMULA_PREFIXES:
-        return value[1:]
-    return value
+    return value[1:] if _GUARDED.match(value) else value

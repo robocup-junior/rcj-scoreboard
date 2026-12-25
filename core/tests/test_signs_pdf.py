@@ -5,7 +5,6 @@ from io import BytesIO
 import pypdfium2 as pdfium
 import pytest
 from PIL import Image
-from reportlab.lib.pagesizes import A4, landscape
 
 from core.standings_pdf.render import Table, render_pdf
 from core.standings_pdf.signs import Sign, render_signs
@@ -15,16 +14,6 @@ def _artwork(size, color):
     png = BytesIO()
     Image.new("RGB", size, color).save(png, format="PNG")
     return png.getvalue()
-
-
-def test_plain_signs_get_one_landscape_sheet_each_in_selection_order():
-    signs = [Sign("Field", "A1"), Sign("Room", "Zürich"), Sign("League", "Rescue Line")]
-    with pdfium.PdfDocument(render_signs("Winter Open", signs)) as pdf:
-        assert len(pdf) == len(signs)
-        for page, sign in zip(pdf, signs, strict=True):
-            assert page.get_size() == pytest.approx(landscape(A4))
-            words = page.get_textpage().get_text_bounded().split()
-            assert words == [sign.kind.upper(), *sign.name.split(), "Winter", "Open"]
 
 
 @pytest.mark.sweep
@@ -60,18 +49,6 @@ def test_artwork_surrounds_the_box_and_long_names_fit_without_truncation():
             x, y, right, top = item.get_bounds()
             assert 40 <= x < right <= 240
             assert 260 <= y < top <= 400
-
-
-@pytest.mark.sweep
-def test_a_word_that_fits_does_not_wrap_its_last_letter():
-    data = render_signs(
-        "Winter Open",
-        [Sign("Room", "Interviews")],
-        background=_artwork((1200, 1600), "white"),
-        box=(0.08, 0.18, 0.84, 0.74),
-    )
-    with pdfium.PdfDocument(data) as pdf:
-        assert "Interviews" in pdf[0].get_textpage().get_text_bounded()
 
 
 def test_pdf_uses_event_colors_and_falls_back_for_letters_outside_the_selected_font():

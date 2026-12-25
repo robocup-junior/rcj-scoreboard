@@ -10,7 +10,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.forms.availability import availability_initial
+from core.forms.person_fields import availability_initial
 from core.people.availability import day_picks, save_days
 from core.people.models import Person
 from core.people.role_tokens import assigned_tokens

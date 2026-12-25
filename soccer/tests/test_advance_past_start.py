@@ -6,36 +6,27 @@ Advance, Generate fixtures and Generate next Swiss round share the check.
 import datetime as dt
 
 import pytest
-from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import StageRound
 from core.tests.factories import FieldFactory
-from soccer.fixtures import generate_swiss_round, plan_fixtures
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import change_schedule
+from soccer.tests.advance_wizard_helpers import _advance
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import FieldAvailabilityFactory, make_soccer_stage
-from soccer.tests.schedule_changes_helpers import change
+from soccer.tests.schedule_changes_helpers import change_schedule, slot_change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 PAST = "The start time has already passed."
 MIN = dt.timedelta(minutes=1)
-
-
-def _url(stage, name):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
-
-
-def _advance(client, target, **data):
-    return client.post(_url(target, "soccer:advance_confirm"), data)
 
 
 def _planned(host_client, advanceable, tournament, *starts):
@@ -47,13 +38,11 @@ def _planned(host_client, advanceable, tournament, *starts):
         starts_at=dt.time(9, 0),
         ends_at=dt.time(17, 0),
     )
-    resp = host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+    resp = host_client.post(url("tournament:stage_plan_fixtures_confirm", target))
     assert resp.status_code == 302
     semis = list(target.matches.order_by("sequence"))[: len(starts)]
     for match, start in zip(semis, starts, strict=True):
-        match.scheduled_start = start
-        match.field = tournament.fields.first()
-        match.save()
+        change(match, scheduled_start=start, field=tournament.fields.first())
     return target, semis
 
 
@@ -91,11 +80,7 @@ def facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advanc
     past.refresh_from_db()
     assert past.home_team.name == "Team1" and past.away_team.name == "Team4"
     assert past.scheduled_start == before
-    entry = LogEntry.objects.get(
-        content_type__model="match",
-        object_pk=str(past.pk),
-        changes__has_key="confirmed_short_notice",
-    )
+    entry = log_entries(past, changes__has_key="confirmed_short_notice").get()
     assert entry.changes["confirmed_short_notice"] == ["", PAST]
 
 
@@ -109,20 +94,17 @@ def facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged(stage):
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(timezone, "now", lambda: now)
-        change_schedule([change(match, field, at(tournament, 9))])  # no warning, no confirmation
+        change_schedule(
+            [slot_change(match, field, at(tournament, 9))]
+        )  # no warning, no confirmation
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
-    assert not LogEntry.objects.filter(
-        content_type__model="match",
-        object_pk=str(match.pk),
-        changes__has_key="confirmed_short_notice",
-    ).exists()
+    assert not log_entries(match, changes__has_key="confirmed_short_notice").exists()
 
 
 def _in_the_past(row):
-    row.scheduled_start = timezone.now() - dt.timedelta(hours=2)
-    row.save()
+    change(row, scheduled_start=timezone.now() - dt.timedelta(hours=2))
     return row
 
 
@@ -134,17 +116,18 @@ def facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confi
     )
     plan_single_elim(stage)
     semi = _in_the_past(stage.matches.order_by("sequence").first())
-    url = _url(stage, "tournament:stage_generate_fixtures_confirm")
-    fingerprint = host_client.get(url).context["plan"].preview.fingerprint
+    address = url("tournament:stage_generate_fixtures_confirm", stage)
+    fingerprint = host_client.get(address).context["plan"].preview.fingerprint
 
-    html = host_client.post(url, {"fingerprint": fingerprint}).content.decode()
+    html = host_client.post(address, {"fingerprint": fingerprint}).content.decode()
 
     assert html.count(f"{semi.code}: {PAST}") == 1
     assert "minutes from now" not in html
     assert not stage.matches.filter(home_team__isnull=False).exists()
 
     resp = host_client.post(
-        url, {"fingerprint": fingerprint, "confirm_blocked": "1", "confirm_kinds": "short_notice"}
+        address,
+        {"fingerprint": fingerprint, "confirm_blocked": "1", "confirm_kinds": "short_notice"},
     )
 
     assert resp.status_code == 302
@@ -154,15 +137,15 @@ def facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confi
 
 def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     row = _in_the_past(
         Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence").first()
     )
 
     resp = host_client.post(
-        _url(stage, "tournament:stage_next_round"),
-        {"fingerprint": plan_fixtures(stage).fingerprint()},
+        url("tournament:stage_next_round", stage),
+        {"fingerprint": review_fixtures(stage).proposal.fingerprint()},
     )
 
     html = resp.content.decode()
@@ -174,16 +157,11 @@ def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, lea
     ).exists()
 
 
-def test_the_past_start_notice(client, host, host_client, advanceable, tournament, stage, league):
-    """The past-start notice on Advance, Generate and the next Swiss round: one world per facet, each rolled back (run_facets)."""
-    # ``stage`` takes its order from a sequence, which can hit ``advanceable``'s 1 and 2; later
-    # stages of the league never get 0.
-    stage.order = 0
-    stage.save(update_fields=["order"])
-    run_facets(
-        locals(),
-        facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs,
-        facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged,
-        facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed,
-        facet_generate_next_swiss_round_shows_the_past_start_notice,
-    )
+@pytest.fixture
+def stage(stage):
+    """Its order comes from a sequence, which can hit ``advanceable``'s 1 and 2; later stages of
+    the league never get 0."""
+    return change(stage, order=0)
+
+
+test_the_past_start_notice = scenario("host_client", "advanceable", "stage")

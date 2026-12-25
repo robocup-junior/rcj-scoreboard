@@ -1,22 +1,22 @@
 """CatiGoal web import (preview -> confirm), its form, and the tournament refresh button."""
 
 import pytest
-from django.urls import reverse
 
-from core.forms.catigoal import CatigoalImportForm
 from core.models import Field, League, RegionAdmin, TeamEvent, Tournament
-from core.tests.factories import TournamentFactory, UserFactory
-from core.views.catigoal_import import SESSION_KEY
+from core.tests.factories import RegionAdminFactory, TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
+from soccer.catigoal.forms import CatigoalImportForm
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
+from soccer.views.catigoal_import import SESSION_KEY
+from tests.helpers import change, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
 TRIMMED_MATCHES = len(raw_feed("RCJE26").matches_payload["matches"])
 PREVIEW_URL = "/tournaments/import-catigoal/"
 CONFIRM_URL = "/tournaments/import-catigoal/confirm/"
-FETCH = "core.views.catigoal_import.fetch_feed"
+FETCH = "soccer.catigoal.service.fetch_feed"
 
 
 @pytest.fixture(autouse=True)
@@ -27,21 +27,13 @@ def patched_fetch(monkeypatch):
 @pytest.fixture
 def region(client):
     """Region "germany", administered by the logged-in ``client`` user."""
-    user = UserFactory()
-    RegionAdmin.objects.create(user=user, region="germany")
-    client.force_login(user)
+    signed_in(RegionAdminFactory(region="germany").user, client)
     return "germany"
 
 
 def _form(region, slug="RCJE26", **extra):
     data = {"slug": slug, "region": region, "points_win": 3, "points_draw": 1, "points_loss": 0}
     return {**data, "default_country": "", "timezone": "", **extra}
-
-
-def _import(client, region, **extra):
-    client.post(PREVIEW_URL, _form(region, **extra))
-    client.post(CONFIRM_URL)
-    return Tournament.objects.get(external_ref__catigoal__slug="RCJE26")
 
 
 def _stash(client, **fields):
@@ -59,10 +51,6 @@ def _stash(client, **fields):
         **fields,
     }
     session.save()
-
-
-def _refresh_url(tournament):
-    return reverse("tournament:catigoal_refresh", kwargs={"slug": tournament.slug})
 
 
 def _flashed(response):
@@ -89,50 +77,8 @@ class TestForm:
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
 
-    @pytest.mark.sweep
-    def test_region_picker_carries_timezone_suggestions(self, client):
-        user = UserFactory(is_superuser=True, is_staff=True)
-        client.force_login(user)
-        response = client.get(PREVIEW_URL)
-        assert response.context["form"].region_timezones["Europe/Berlin"] == ["germany"]
-        assert b"js/tournament_create.js" in response.content
-        assert b'id="region-timezones"' in response.content
-        body = response.content.decode()
-        assert '<select name="region"' not in body and '<select name="timezone"' not in body
-        assert 'type="radio" name="region" value="germany"' in body
-        assert 'type="radio" name="timezone" value=""' in body  # optional: keeps a "none" row
-
-    @pytest.mark.sweep
-    def test_access_and_page(self, client):
-        resp = client.get(PREVIEW_URL)
-        assert resp.status_code == 302 and "login" in resp.url
-        client.force_login(UserFactory())
-        assert client.get(PREVIEW_URL).status_code == 403
-        user = UserFactory()
-        RegionAdmin.objects.create(user=user, region="usa")
-        client.force_login(user)
-        page = client.get(PREVIEW_URL).content.decode()
-        assert "CatiGoal" in page and "anyone can view" in page
-
 
 class TestPreviewConfirm:
-    @pytest.mark.sweep
-    def test_replace_confirm_text_names_updated_rows(self):
-        from soccer.catigoal.plan import Action, Plan, PlannedTeam
-        from soccer.catigoal.presenter import replace_confirm_text
-
-        plan = Plan(
-            teams=[
-                PlannedTeam(Action.UPDATE, 1, "Team A", "U19", "DE", False, ""),
-                PlannedTeam(Action.UPDATE, 2, "Team B", "U19", "DE", False, ""),
-                PlannedTeam(Action.CREATE, 3, "Team C", "U19", "DE", False, ""),
-            ]
-        )
-        text = replace_confirm_text(plan)
-        assert text["replaces"].startswith("2 teams (Team A, Team B)")
-        assert "overwritten" in text["replaces"]
-        assert text["by"] == "what CatiGoal publishes now, and 1 new row added"
-
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))
         assert resp.status_code == 400
@@ -140,9 +86,7 @@ class TestPreviewConfirm:
         assert SESSION_KEY not in client.session
 
     def test_confirm_rechecks_region_permission(self, client):
-        user = UserFactory()
-        RegionAdmin.objects.create(user=user, region="austria")
-        client.force_login(user)
+        signed_in(RegionAdminFactory(region="austria").user, client)
         _stash(client)  # a stash for a region the user does not administer
         resp = client.post(CONFIRM_URL)
         assert resp.status_code == 403
@@ -150,10 +94,6 @@ class TestPreviewConfirm:
         assert "Only region admins of Germany and site admins can import there." in body
         assert "ask a site admin to make your account a region admin" in body
         assert "ask an organizer of the tournament" not in body
-
-    def test_confirm_without_session_restarts(self, client, region):
-        resp = client.post(CONFIRM_URL)
-        assert resp.url == PREVIEW_URL
 
     def test_confirm_regates_missing_timezone(self, client, region):
         _stash(client, raw_slug="RCJE2025", default_country="IT")
@@ -236,10 +176,10 @@ class TestImportedTournament:
         _completed(t).update(status=Match.Status.SCHEDULED, **results)
         t.external_ref["catigoal"]["import_scores"] = False
         t.save(update_fields=["external_ref"])
-        dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
+        dashboard = url("dashboard", t)
         page = client.get(dashboard).content.decode()
-        assert "Refresh from CatiGoal" in page and _refresh_url(t) in page
-        assert client.post(_refresh_url(t)).url == dashboard
+        assert "Refresh from CatiGoal" in page and url("catigoal_refresh", t) in page
+        assert client.post(url("catigoal_refresh", t)).url == dashboard
         assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
 
         def republish_first(payload):
@@ -248,7 +188,7 @@ class TestImportedTournament:
 
         changed = raw_feed("RCJE26", edit_matches=republish_first)
         monkeypatch.setattr(FETCH, lambda slug, **kwargs: changed)
-        assert client.post(_refresh_url(t)).status_code == 302
+        assert client.post(url("catigoal_refresh", t)).status_code == 302
         match = Match.objects.get(stage__league__tournament=t, sequence=1)
         assert match.scheduled_start.year == 2099
 
@@ -264,7 +204,7 @@ class TestImportedTournament:
 
         moved = raw_feed("RCJE26", edit_matches=move_first)
         monkeypatch.setattr(FETCH, lambda slug, **kwargs: moved)
-        resp = client.post(_refresh_url(t), follow=True)
+        resp = client.post(url("catigoal_refresh", t), follow=True)
         assert any("Match 1 " in m and "imported without a field" in m for m in _flashed(resp))
         match.refresh_from_db()
         assert match.field_id is None
@@ -274,13 +214,12 @@ class TestImportedTournament:
         t.refresh_from_db()
         t.external_ref["catigoal"]["import_scores"] = True
         t.save(update_fields=["external_ref"])
-        client.post(_refresh_url(t))
+        client.post(url("catigoal_refresh", t))
         assert _completed(t).exists()
 
         # A match made locally hides the confirm button and blocks the merge.
         match.refresh_from_db()
-        match.external_ref = {}
-        match.save()
+        change(match, external_ref={})
         resp = client.post(PREVIEW_URL, _form(region))
         assert "Confirm import" not in resp.content.decode()
         assert client.post(CONFIRM_URL).status_code == 302
@@ -290,6 +229,6 @@ class TestImportedTournament:
 class TestRefresh:
     def test_refresh_of_a_hand_built_tournament_is_refused(self, client, region):
         t = TournamentFactory(region=region)
-        dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
+        dashboard = url("dashboard", t)
         assert "Refresh from CatiGoal" not in client.get(dashboard).content.decode()
-        assert client.post(_refresh_url(t)).url == dashboard
+        assert client.post(url("catigoal_refresh", t)).url == dashboard

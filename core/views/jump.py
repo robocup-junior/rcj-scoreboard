@@ -20,7 +20,7 @@ class JumpView(RoleRequiredMixin, View):
 
     allow_when_archived = True  # Lookup and redirect only.
 
-    def has_required_role(self, user, tournament):
+    def has_required_role(self):
         self.soccer = Cap.RESULTS_ENTER in self.staff.caps(sport=Sport.SOCCER)
         self.rescue = Cap.RESULTS_ENTER in self.staff.caps(sport=Sport.RESCUE)
         self.judge = JUDGE in self.staff.grants

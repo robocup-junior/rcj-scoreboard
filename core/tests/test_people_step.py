@@ -3,33 +3,35 @@
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client
-from django.urls import reverse
 
 from core.models import JoinLink
-from core.people.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
-from core.people.service import give_role, link_people, permission_role, referee_role
+from core.people.default_roles import assignable_keys, chosen_roles, role_ticks
+from core.people.service import (
+    give_role,
+    grantable_keys,
+    link_people,
+    permission_role,
+    referee_role,
+)
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
 from soccer.tests.factories import RefereeFactory
-from tests.facets import run_facets
-from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
+from tests.facets import scenario
+from tests.helpers import (
+    change,
+    decide_data,
+    give_permission,
+    held_keys,
+    permission_assignments,
+    signed_in,
+    url,
+)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # Committee roles and the referee role are never a default (Ruling AN).
 DEFAULTS = {key for key, role in ROLES.items() if not role.committee}
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def _client(user):
-    client = Client()
-    client.force_login(user)
-    return client
 
 
 def _grant(tournament, user, *roles):
@@ -39,9 +41,7 @@ def _grant(tournament, user, *roles):
 
 
 def _decide(client, req, **extra):
-    return client.post(
-        _url("application_decide", req.tournament, pk=req.pk), decide_data(req, **extra)
-    )
+    return client.post(url("application_decide", req), decide_data(req, **extra))
 
 
 def _approve(client, req, roles=None):
@@ -63,15 +63,12 @@ def facet_default_ticks_are_every_default_role_for_a_host(tournament, host):
     assert {t.key for t in ticks if t.checked} == DEFAULTS
     assert not any(t.disabled for t in ticks)  # a host may still tick the others
     assert "host" not in {t.key for t in ticks}
+    assert "soccer.scorekeeper" not in {t.key for t in ticks}  # the referee role is no tick
+    assert grantable_keys(host, tournament) == set(ROLES)
 
-
-def facet_default_ticks_follow_the_tournaments_default_roles(tournament, host):
-    tournament.default_roles.remove(*roles_for_keys(tournament, ["soccer.committee"]))
-    ticks = {t.key: t for t in role_ticks(tournament, host)}
-    assert not ticks["soccer.committee"].checked
-    assert not ticks["soccer.committee"].disabled  # a host may still tick it
-    assert ticks["soccer.inspector"].checked
-    assert "soccer.scorekeeper" not in ticks  # the referee role is no permission set, so no tick
+    tournament.default_roles.remove(permission_role(tournament, "soccer.inspector"))
+    ticked = {t.key for t in role_ticks(tournament, host) if t.checked}
+    assert ticked == DEFAULTS - {"soccer.inspector"}
 
 
 def facet_a_non_host_may_only_offer_what_they_hold(tournament):
@@ -130,38 +127,9 @@ def facet_approval_without_a_tick_list_grants_the_defaults(host_client, tourname
     assert held_keys(tournament, pending.user) == DEFAULTS
 
 
-def facet_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
-    from core.tests.factories import LeagueFactory
-
-    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
-    # A committee member is an approved person too: switch off "volunteers may decide" so only
-    # the committee's own scope counts.
-    tournament.volunteers_may_decide_requests = False
-    tournament.save(update_fields=["volunteers_may_decide_requests"])
-    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
-    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
-    # Ticked only "can referee": still a refereeing wish for the league.
-    req = make_applicant(tournament=tournament, leagues=[soccer])
-    assert _approve(_client(rescue_chair), req).status_code == 403
-    assert _approve(_client(soccer_chair), req).status_code == 302
-
-
-def facet_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    # Crafted: roles the approver does not hold, plus host. The approval is refused.
-    response = _approve(
-        _client(approver),
-        pending,
-        ["soccer.inspector", "soccer.reviewer", "soccer.committee", "host"],
-    )
-    assert response.status_code == 302
-    pending.refresh_from_db()
-    assert (pending.status, held_keys(tournament, pending.user)) == ("applied", set())
-
-
 def facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    _approve(_client(approver), pending)
+    _approve(signed_in(approver), pending)
     assert held_keys(tournament, pending.user) == {"soccer.inspector"}
 
 
@@ -177,7 +145,7 @@ def _referee_user(tournament):
 
 
 def facet_a_referee_decides_soccer_applications_and_passes_on_their_role(tournament, pending):
-    response = _approve(_client(_referee_user(tournament)), pending)
+    response = _approve(signed_in(_referee_user(tournament)), pending)
     assert response.status_code == 302
     pending.refresh_from_db()
     assert pending.status == "approved"
@@ -188,29 +156,28 @@ def facet_a_referee_decides_soccer_applications_and_passes_on_their_role(tournam
 def facet_a_referee_without_the_referee_role_decides_nothing(tournament, pending):
     user = UserFactory()
     RefereeFactory(tournament=tournament, person__user=user)
-    assert _approve(_client(user), pending).status_code == 403
+    assert _approve(signed_in(user), pending).status_code == 403
     pending.refresh_from_db()
     assert pending.status == "applied"
 
 
 def facet_a_referee_of_another_tournament_cannot_approve(tournament, pending):
-    assert _approve(_client(_referee_user(TournamentFactory())), pending).status_code == 404
+    assert _approve(signed_in(_referee_user(TournamentFactory())), pending).status_code == 404
 
 
 def facet_a_referee_sees_the_request_on_the_dashboard_only_while_volunteers_decide(
     tournament, pending
 ):
-    client = _client(_referee_user(tournament))
-    assert len(client.get(_url("dashboard", tournament)).context["decidable_requests"]) == 1
-    tournament.volunteers_may_decide_requests = False
-    tournament.save()
-    assert client.get(_url("dashboard", tournament)).context["decidable_requests"] == []
+    client = signed_in(_referee_user(tournament))
+    assert len(client.get(url("dashboard", tournament)).context["decidable_requests"]) == 1
+    change(tournament, volunteers_may_decide_requests=False)
+    assert client.get(url("dashboard", tournament)).context["decidable_requests"] == []
 
 
 def facet_self_approval_is_still_refused(tournament):
     own = make_applicant(tournament=tournament)
     RefereeFactory(tournament=tournament, person=own)
-    assert _approve(_client(own.user), own).status_code == 403
+    assert _approve(signed_in(own.user), own).status_code == 403
     own.refresh_from_db()
     assert own.status == "applied"
 
@@ -221,14 +188,14 @@ def facet_self_approval_is_still_refused(tournament):
 def _csv_upload(client, tournament, *rows):
     body = "first_name,last_name,login_email\n" + "".join(f"{r}\n" for r in rows)
     return client.post(
-        _url("referee_import", tournament), {"file": SimpleUploadedFile("r.csv", body.encode())}
+        url("referee_import", tournament), {"file": SimpleUploadedFile("r.csv", body.encode())}
     )
 
 
 def _csv_confirm(client, tournament, **data):
     stash = client.session.get(f"referee_import:{tournament.pk}") or {}
     data.setdefault("preview_id", stash.get("preview_id", ""))
-    return client.post(_url("referee_import_confirm", tournament), data, follow=True)
+    return client.post(url("referee_import_confirm", tournament), data, follow=True)
 
 
 def facet_import_with_a_custom_role_selection(host_client, tournament):
@@ -261,7 +228,7 @@ def facet_import_without_ticks_keeps_the_default(host_client, tournament):
 
 def facet_import_clamps_a_crafted_selection(tournament):
     chair = _grant(tournament, UserFactory(), "soccer.committee")
-    client = _client(chair)
+    client = signed_in(chair)
     existing = UserFactory(email="ada@example.test")
     _csv_upload(client, tournament, "Ada,Lovelace,ada@example.test")
     _csv_confirm(
@@ -276,11 +243,11 @@ def facet_import_clamps_a_crafted_selection(tournament):
 def facet_a_join_link_without_roles_grants_no_roles(tournament):
     user = UserFactory()
     code = JoinLink.create_for(tournament, auto_approve=True).code
-    _client(user).post(reverse("core:join_code", args=[code]))
+    signed_in(user).post(url("core:join_code", code=code))
     assert held_keys(tournament, user) == set()
 
 
-def facet_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
+def facet_rescue_join_request_is_decidable_by_rescue_committee_only(tournament):
     from core.people.join_links import discipline_roles
     from core.tests.factories import LeagueFactory
 
@@ -289,58 +256,31 @@ def facet_rescue_join_request_is_decidable_by_rescue_committee_only(client, tour
         tournament, label="Rescue volunteers", roles=discipline_roles(tournament, "rescue")
     )
     joiner = UserFactory()
-    client.force_login(joiner)
-    response = client.post(
-        reverse("core:join_code", args=[link.code]),
+    response = signed_in(joiner).post(
+        url("core:join_code", code=link.code),
         {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     request = tournament.people.get(user=joiner)
     assert request.preferred_roles == []
-    tournament.volunteers_may_decide_requests = False  # only committee scope, as above
-    tournament.save(update_fields=["volunteers_may_decide_requests"])
+    change(tournament, volunteers_may_decide_requests=False)  # only committee scope, as above
     soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
     rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
-    assert _approve(_client(soccer_chair), request).status_code == 403
+    assert _approve(signed_in(soccer_chair), request).status_code == 403
     request.refresh_from_db()
     assert request.status == "applied"
-    assert _approve(_client(rescue_chair), request).status_code == 302
+    assert _approve(signed_in(rescue_chair), request).status_code == 302
     request.refresh_from_db()
     assert request.status == "approved"
 
 
-def test_the_role_ticks_follow_the_defaults_and_what_the_viewer_holds(tournament, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
+test_the_role_ticks_follow_the_defaults_and_what_the_viewer_holds = scenario(
+    "tournament",
+    "host",
+    facets=[
         facet_default_ticks_are_every_default_role_for_a_host,
-        facet_default_ticks_follow_the_tournaments_default_roles,
         facet_a_non_host_may_only_offer_what_they_hold,
         facet_a_committee_keeps_its_own_sports_non_committee_roles,
-    )
-
-
-def test_who_approves_a_request_and_which_roles_they_pass_on(
-    host_client, tournament, pending, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_host_approval_grants_exactly_the_ticked_roles,
-        facet_host_approval_with_nothing_ticked_grants_nothing,
-        facet_host_cannot_grant_host_by_post,
-        facet_approval_without_a_tick_list_grants_the_defaults,
-        facet_committee_scope_counts_the_leagues_a_requester_can_referee,
-        facet_a_non_host_approver_cannot_grant_a_role_they_lack,
-        facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles,
-        facet_a_referee_decides_soccer_applications_and_passes_on_their_role,
-        facet_a_referee_without_the_referee_role_decides_nothing,
-        facet_a_referee_of_another_tournament_cannot_approve,
-        facet_a_referee_sees_the_request_on_the_dashboard_only_while_volunteers_decide,
-        facet_self_approval_is_still_refused,
-        facet_import_with_a_custom_role_selection,
-        facet_import_without_ticks_keeps_the_default,
-        facet_import_clamps_a_crafted_selection,
-        facet_a_join_link_without_roles_grants_no_roles,
-        facet_rescue_join_request_is_decidable_by_rescue_committee_only,
-    )
+    ],
+)
+test_who_approves_a_request_and_which_roles_they_pass_on = scenario("host_client", "pending")

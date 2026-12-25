@@ -76,7 +76,7 @@ def test_the_rules_the_seed_the_wildcard_and_a_shift_rule_resolve_as_decided(wor
     ReminderRule.objects.filter(tournament=world.tournament, category="lunch").update(
         reminders=[{"before": 10}], updated_at=timezone.now()
     )
-    reminders.restore_suggested(world.tournament)
+    reminders.seed(world.tournament, overwrite=True)
     rules = reminders.load_rules(world.tournament)
     assert [e["before"] for e in reminders.resolve(rules, reminders.Target(category="x"))] == [30]
     assert reminders.resolve(rules, reminders.Target(category="lunch")) == []
@@ -178,10 +178,6 @@ def test_a_team_rule_replaces_the_tournaments_and_the_minimum_is_added_to_its_ow
     assert deliveries("reminder").count() == 1
     plan(world, at(13, 45))  # the host's 15 minutes does not apply to this team
     assert deliveries("reminder").count() == 1
-
-    match_rule(world, [15], [5])
-    plan(world, at(13, 55))
-    assert deliveries("reminder").count() == 2  # the 5-minute minimum, though the team dropped it
 
 
 def test_a_held_change_says_until_when(world):

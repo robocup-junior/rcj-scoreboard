@@ -1,4 +1,4 @@
-/* Shift-click range selection on the calendar (P-C21). Pure: no DOM, so it is unit-tested with node.
+/* Shift-click range selection on the calendar. Pure: no DOM, so it is unit-tested with node.
  *
  * An item is laid out as {key, pos, start, end}: pos is its column in display order (days side by
  * side in the whole-event view, in each day the Events lane first, then the tables), start and end

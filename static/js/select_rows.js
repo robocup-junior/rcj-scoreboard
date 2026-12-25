@@ -9,8 +9,8 @@
 // Without the script the bar stays as the page renders it (pages hide it in markup and show it
 // again in a <noscript> style).
 //
-// Listeners sit on `document`, so they survive a page swapped in place (tab_swap.js); a table that
-// arrives with ticked rows (back/forward) gets its header state at `content:swapped` and on load.
+// Listeners sit on `document`, so they survive a page swapped in place; a table that arrives with
+// ticked rows (back/forward) gets its header state on load and after a swap.
 (function () {
   "use strict";
 
@@ -77,7 +77,5 @@
     if (header) header.focus();
   });
 
-  document.addEventListener("content:swapped", refreshAll);
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refreshAll);
-  else refreshAll();
+  rcj.onContent(refreshAll);
 })();

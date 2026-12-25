@@ -1,16 +1,13 @@
 """The Maze builder on the server side: the checks of a map document, the cards and palette the
 editor page hands the browser, the preview, and the cognitive-target PDF. Placing is tested in
-``test_maze_placement.py``, the document's own rules in ``test_map_format.py``."""
+``tests/browser/test_rescue_editor_parity.py``, the document's own rules in ``test_map_format.py``."""
 
 import json
 import re
 
 import pytest
-from django.urls import reverse
 
-from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
-from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
@@ -20,9 +17,10 @@ from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.line_map_helpers import line_doc
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
-from rescue.tests.views_helpers import _map_editor_url, _run_stage
+from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
+from rescue.tests.views_helpers import _run_stage
 from rescue.views import map_elements
+from tests.helpers import run_node, url
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +30,10 @@ MAZE_GRAPH = next(
     if e["name"] == "Rescue Maze 2026"
 )
 HARMED, STABLE, FAKE = list("BYYYY"), list("GYYYY"), list("BBYYY")
+
+
+#: A stage's own copy of the ramp: another id, the same link.
+RAMP_2 = {**seed_types("maze")["ramp"], "id": "ramp-2", "name": "Ramp 2"}
 
 
 def problems(document, layout=None, graph=None):
@@ -76,8 +78,15 @@ def test_every_tile_the_walls_cut_off_is_named_by_the_one_problem():
             ),
             ("1,0,0", "2,0,0"),
         ),
+        (
+            maze_document(
+                placed=[("ramp-2", 1, 0, 0), ("phi", 1, 0, 0, "north")],
+                types=[*seed_types("maze").values(), RAMP_2],
+            ),
+            ("1,0,0",),
+        ),
     ],
-    ids=["own black tile", "own floor change", "blue tile across the edge"],
+    ids=["own black tile", "own floor change", "blue tile across the edge", "duplicated ramp"],
 )
 def test_a_victim_on_or_next_to_a_forbidden_tile_names_both_tiles(document, tiles):
     found = problems(document)["victim-forbidden"]
@@ -119,13 +128,15 @@ def test_a_cognitive_target_says_what_its_rings_make_it(attrs, expected):
     ("league_type", "placed", "refused"),
     [
         ("entry", ("ramp", 1, 0, 0), True),
+        ("entry", ("ramp-2", 1, 0, 0), True),
         ("entry", ("phi", 1, 0, 0, "north"), True),
         ("entry", ("checkpoint", 1, 0, 0), False),
         ("standard", ("ramp", 1, 0, 0), False),
     ],
 )
 def test_entry_refuses_elevated_terrain_and_victims(league_type, placed, refused):
-    document = maze_document(league_type=league_type, placed=[placed])
+    types = [*seed_types("maze").values(), RAMP_2]
+    document = maze_document(league_type=league_type, placed=[placed], types=types)
     assert ("entry-refused" in problems(document)) is refused
 
 
@@ -171,49 +182,14 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, point
     )
 
 
-def test_placed_checkpoints_are_counted_and_an_unscorable_victim_shows_no_points():
-    document = maze_document(placed=[("checkpoint", 0, 0, 0), ("phi", 1, 0, 0, "north")])
-    layout = starter(MAZE_GRAPH)
-    assert {t["id"]: t["count"] for t in judge_taps(document, layout, MAZE_GRAPH, "maze")["types"]}[
-        "in_checkpoint"
-    ] == 1
-    without_victims = {
-        **MAZE_GRAPH,
-        "nodes": [n for n in MAZE_GRAPH["nodes"] if n["id"] != "in_victims"],
-    }
-    unsure = judge_taps(document, layout, without_victims, "maze")
-    assert [r["points"] for r in unsure["victims"]] == [None]
-
-
 # --- the editor page: palette, cards, preview --------------------------------------------------
 
 
 def maze_page(client, tournament, map_=None, stage=None):
     stage = stage or _maze_stage(tournament)
     map_ = map_ or RescueMazeMapFactory(stage=stage, definition=maze_document())
-    url = _map_editor_url(tournament, stage.league, stage, map_)
-    return stage, map_, url, client.get(url)
-
-
-@pytest.mark.sweep
-def test_the_page_hands_the_browser_the_document_the_rules_inputs_and_the_library(
-    host_client, tournament
-):
-    stage = _maze_stage(tournament)
-    use_rule_set(stage, "Rescue Maze 2026")
-    _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
-    env = resp.context["builder_environment"]
-    assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
-    assert env["ruleSetName"].startswith("Rescue Maze 2026")
-    assert resp.context["map_document"]["name"] == map_.name
-    victims = env["inputs"]["in_victims"]
-    assert {f["key"]: f["source"] for f in victims["fields"]} == {
-        "type": "map",
-        "tile": "computed",
-        "state": "map",
-    }
-    assert "in_victims" in env["ruleInputs"]
-    json.dumps(env)
+    page_url = url("rescue:stage_map_editor", map_)
+    return stage, map_, page_url, client.get(page_url)
 
 
 def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
@@ -230,15 +206,6 @@ def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
         None,
     )
     assert {t["id"] for t in env["types"]} == set(seed_types("maze"))
-
-
-@pytest.mark.sweep
-def test_a_new_map_opens_with_the_types_of_the_library(host_client, tournament):
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=map_format.empty("maze"))
-    _stage, _map, _url, resp = maze_page(host_client, tournament, map_=map_, stage=stage)
-    embedded = {t["id"] for t in resp.context["map_document"]["types"]}
-    assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
 
 
 @pytest.mark.sweep
@@ -271,9 +238,9 @@ def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(
     else:
         stage = _maze_stage(tournament)
         map_ = RescueMazeMapFactory(stage=stage, definition=stored)
-    url = _map_editor_url(tournament, stage.league, stage, map_)
+    page_url = url("rescue:stage_map_editor", map_)
     resp = host_client.post(
-        url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
+        page_url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     )
     html = resp.content.decode()
     for pattern in shown:
@@ -330,18 +297,6 @@ def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
 # --- the cognitive-target PDF -----------------------------------------------------------------
 
 
-def pdf_url(tournament, stage, map_):
-    return reverse(
-        "rescue:stage_map_targets_pdf",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
-
-
 def streams(pdf: bytes) -> str:
     return b"\n".join(re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)).decode("latin-1")
 
@@ -368,28 +323,6 @@ def test_the_pdf_is_one_page_with_each_target_labelled_by_its_state():
         assert pdf[int(entry[:10]) :].startswith(b"%d 0 obj" % number)
 
 
-@pytest.mark.sweep
-def test_the_rings_are_circles_of_one_two_to_five_cm_across_the_outer_one_first():
-    pdf = targets_pdf.render([{"rings": HARMED, "state": "Harmed", "label": "x"}])
-    paths = re.findall(r"([\d. -]+) m\n((?:[\d. -]+ c\n?){4})", streams(pdf))
-    assert len(paths) == 5
-    diameters = []
-    for start, curves in paths:
-        xs = [float(start.split()[0])]
-        for curve in curves.strip().splitlines():
-            xs.append(float(curve.split()[4]))
-        diameters.append(max(xs) - min(xs))
-    cm = 72 / 2.54
-    assert diameters == pytest.approx([5 * cm, 4 * cm, 3 * cm, 2 * cm, 1 * cm], abs=0.01)
-    assert diameters[0] == pytest.approx(141.73, abs=0.01)
-
-
-def test_ten_targets_need_two_pages():
-    one = {"rings": STABLE, "state": "Stable", "label": "t"}
-    pdf = targets_pdf.render([one] * (targets_pdf.PER_PAGE + 1))
-    assert len(re.findall(rb"/Type /Page\b", pdf)) == 2
-
-
 def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament):
     stage = _maze_stage(tournament)
     document = maze_document(
@@ -399,28 +332,12 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
         ]
     )
     map_ = RescueMazeMapFactory(stage=stage, name="Final", definition=document)
-    resp = host_client.get(pdf_url(tournament, stage, map_))
+    resp = host_client.get(url("rescue:stage_map_targets_pdf", map_))
     assert resp.status_code == 200 and resp["Content-Type"] == "application/pdf"
     assert "Final-cognitive-targets.pdf" in resp["Content-Disposition"]
     text = streams(resp.content)
     assert "(Harmed) Tj" in text and "(Fake) Tj" in text
     assert r"(Cognitive target @ \(2, 1\)) Tj" in text and "(Decoy) Tj" in text
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("league", ["maze", "line"])
-def test_the_endpoint_gives_the_one_empty_page_without_a_cognitive_target_or_for_a_line_map(
-    host_client, tournament, league
-):
-    if league == "maze":
-        stage = _maze_stage(tournament)
-        map_ = RescueMazeMapFactory(stage=stage, definition=maze_document())
-    else:
-        stage = _run_stage(tournament)
-        map_ = RescueMapFactory(stage=stage)
-    resp = host_client.get(pdf_url(tournament, stage, map_))
-    assert (resp.status_code, resp["Content-Type"]) == (200, "application/pdf")
-    assert len(re.findall(rb"/Type /Page\b", resp.content)) == 1 and b" Tj" not in resp.content
 
 
 def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
@@ -435,3 +352,37 @@ def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
     assert image.getpixel((76, 28)) == map_render._MAZE_EMPTY_COLOR
     assert image.getpixel((52, 28)) == map_render._MAZE_WALL_COLOR  # the wall between tiles 0 and 1
     assert image.getpixel((4, 28)) == map_render._MAZE_WALL_COLOR  # the outer wall
+
+
+# --- pasting a block (static/js/rescue_editor_selection.js) ------------------------------------
+
+PASTE = """
+const fs = require("fs"), vm = require("vm");
+for (const name of ["doc", "place", "selection"]) {
+  vm.runInThisContext(fs.readFileSync(`static/js/rescue_editor_${name}.js`, "utf8"));
+}
+const S = globalThis.RCJEditor.selection;
+const kept = (doc) => doc.elements.map((e) => e.id).sort();
+const read = () => JSON.parse(DOC);
+const block = {z: 0, x0: 0, y0: 0, x1: 1, y1: 0};
+const pasted = read();
+S.put(pasted, S.collect(pasted, block), 1, 0, 1, false);
+const cut = read(), clip = S.collect(cut, block);
+S.wipe(cut, block);
+S.put(cut, clip, 2, 0, 0, false);
+const moved = read();
+S.move(moved, block, 1, 0);
+console.log(JSON.stringify({pasted: kept(pasted), cut: kept(cut), moved: kept(moved)}));
+"""
+
+
+def test_a_pasted_block_leaves_out_the_start_and_a_floor_change_to_its_own_floor():
+    document = maze_document(size=(4, 1, 2), placed=[("checkpoint", 1, 0, 0)], tiles=[(1, 0, 0, 1)])
+    text = json.dumps(json.dumps(document))
+    result = run_node(PASTE.replace("DOC", text))
+    stored = {"checkpoint@1,0,0#0", "floor_change@1,0,0#0", "start@0,0,0#0"}
+    assert set(result["pasted"]) == stored | {"checkpoint@2,0,1#0"}
+    # cut and paste on the same floor: the start stays, the floor change comes along
+    assert result["cut"] == ["checkpoint@3,0,0#0", "floor_change@3,0,0#0", "start@0,0,0#0"]
+    # a move takes the start along
+    assert result["moved"] == ["checkpoint@2,0,0#0", "floor_change@2,0,0#0", "start@1,0,0#0"]

@@ -50,39 +50,27 @@
     <p class="muted">The planned interviews are drawn dashed on the calendar, next to everything else on those days. Drag one to another time or room; the calendar's checks follow. Nothing is saved until you press Schedule.</p>
     <div class="plan-cal">{% include "calendar/_mini.html" %}</div>
     <p class="small muted mb-2" data-plan-status role="status"></p>
-    <div class="table-wrap">
-      <table class="table table-sm stack" aria-label="Planned interviews">
-        <thead><tr><th scope="col">Time</th><th scope="col">Location</th><th scope="col">Teams</th><th scope="col">Interviewers</th><th scope="col">Checks</th></tr></thead>
-        <tbody>
-        {% for slot, item in rows %}
-          <tr data-slot="{{ forloop.counter0 }}">
-            <td data-label="Time" data-slot-when>{{ item.when }}</td>
-            <td data-label="Location" data-slot-where>{{ item.where }}</td>
-            <th scope="row" data-label="Teams">{% for t in slot.teams %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %} <span class="muted">({% for i in slot.interviews %}{{ i.name }} · {{ i.league.abbrev }}{% if not forloop.last %}; {% endif %}{% endfor %})</span></th>
-            <td data-label="Interviewers">{% for u in slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}{% role_mark u %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
-            <td data-label="Checks" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% table "Time" "Location" "Teams" "Interviewers" "Checks" label="Planned interviews" css="stack" %}
+      {% for slot, item in rows %}
+        <tr data-slot="{{ forloop.counter0 }}">
+          <td data-label="Time" data-slot-when>{{ item.when }}</td>
+          <td data-label="Location" data-slot-where>{{ item.where }}</td>
+          <th scope="row" data-label="Teams">{% for t in slot.teams %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %} <span class="muted">({% for i in slot.interviews %}{{ i.name }} · {{ i.league.abbrev }}{% if not forloop.last %}; {% endif %}{% endfor %})</span></th>
+          <td data-label="Interviewers">{% for u in slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}{% role_mark u %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
+          <td data-label="Checks" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
   {% else %}{% card_empty "Nothing to place." %}{% endif %}
 {% endcard %}
 
 {% if rows or plan.unplaced %}
 {% card title="Could not be placed" count=plan.unplaced|length flush=True %}
-  {% if plan.unplaced %}
-  <div class="table-wrap">
-    <table class="table table-sm stack" aria-label="Teams that could not be placed">
-      <thead><tr><th scope="col">Team</th><th scope="col">Reason</th></tr></thead>
-      <tbody>
-      {% for label, reason in plan.unplaced %}
-        <tr><th scope="row" data-label="Team">{{ label }}</th><td data-label="Reason">{{ reason }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}{% card_empty "Every team was placed." %}{% endif %}
+  {% table "Team" "Reason" label="Teams that could not be placed" css="stack" empty="Every team was placed." %}
+    {% for label, reason in plan.unplaced %}
+      <tr><th scope="row" data-label="Team">{{ label }}</th><td data-label="Reason">{{ reason }}</td></tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% endif %}
 

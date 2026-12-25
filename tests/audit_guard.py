@@ -2,12 +2,12 @@
 
 ``QuerySet.update()``, ``bulk_create()``, ``bulk_update()`` and the delete collector's
 ``SET_NULL`` updates skip auditlog's signals; the code doing them must log by hand
-(``core.activity.audit.log_bulk`` / ``log_change``). While a test runs (fixtures included), every
+(``core.activity.audit.log_created`` / ``log_updated`` / ``log_change``). While a test runs (fixtures included), every
 such write to an auditlog-registered model is recorded with the rows it touched and the
 audited fields it changed. When the test body returns, each row must have a newer entry:
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
 ones. Writes rolled back with their transaction or savepoint are forgotten, so a helper that
-rolls back on purpose (``facet``, ``undone``) calls ``check_before_rollback()`` first.
+rolls back on purpose (``facet``) calls ``check_before_rollback()`` first.
 
 Token bump (FRONTEND-ARCHITECTURE section 5, the known gap): the conflict token of a model is its
 ``version`` if it has one, else ``updated_at``, and ``auto_now`` is not applied by
@@ -371,7 +371,7 @@ def _failure(guard: _Guard) -> str | None:
     if guard.writes and (problems := unlogged(guard)):
         return (
             "Bulk writes to audited models without change-log entries (log them with "
-            "core.activity.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
+            "core.activity.audit.log_created / log_updated, or opt out with a reason, see tests/audit_guard.py):\n  "
             + "\n  ".join(problems)
         )
     return None
@@ -394,8 +394,15 @@ def check_before_rollback():
         ],
         unbumped=guard.unbumped,
     )
+    guard.unbumped = []  # reported once
     if message := _failure(scope):
         raise AssertionError(message)  # not pytest.fail: a facet puts its name on it
+
+
+def forget_unbumped():
+    """Drop the unbumped writes of a facet that failed before its check."""
+    if (guard := _GUARD.get()) is not None:
+        guard.unbumped = []
 
 
 def pytest_configure(config):

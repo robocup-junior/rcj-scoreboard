@@ -4,9 +4,8 @@ import datetime as dt
 from types import SimpleNamespace
 
 import pytest
-from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import (
@@ -19,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import give_permission, make_caller, permission_assignments
+from tests.helpers import give_permission, make_caller, permission_assignments, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -59,7 +58,7 @@ def new_team(world, league=None):
 def event_for(world, values):
     event = save_team_event(
         world.tournament,
-        {**world.data, "audience": aud.from_values(values, world.tournament)},
+        {**world.data, "audience": Audience.from_values(values, Directory(world.tournament))},
         confirm=True,
     )
     publish_events(world.tournament, [event])
@@ -67,11 +66,7 @@ def event_for(world, values):
 
 
 def delete_team(world, team):
-    url = reverse(
-        "tournament:team_delete",
-        kwargs={"slug": world.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    assert world.client.post(url).status_code == 302
+    assert world.client.post(url("team_delete", team)).status_code == 302
 
 
 def test_team_delete_preserves_published_event_for_surviving_mixed_audience(world):
@@ -90,8 +85,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
             RefereeLeagueEligibilityFactory(referee=survivor, league=world.surviving)
             wanted.append(f"l:referees:{world.surviving.pk}")
         else:
-            survivor = UserFactory()
-            give_permission(survivor, world.tournament, "soccer.committee")
+            survivor = make_caller("soccer.committee", world.tournament)
             wanted.append(f"u:{survivor.pk}")
         event = event_for(world, wanted)
         before = TeamEvent.objects.filter(pk=event.pk).values().get()
@@ -102,7 +96,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
         assert TeamEvent.objects.filter(pk=event.pk).values().get() == before, remaining
         saved = TeamEvent.objects.get(pk=event.pk)
         assert not saved.teams.exists() and not saved.leagues.exists(), remaining
-        reached = aud.resolve(world.tournament, saved.audience)
+        reached = Audience.from_json(saved.audience).reached(Directory(world.tournament))
         assert not reached.teams, remaining
         if remaining == "volunteers":
             assert reached.volunteers == {survivor.pk}
@@ -111,7 +105,10 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
         elif remaining == "person":
             assert reached.users == {survivor.pk}
         else:
-            assert f"l:volunteers:{world.surviving.pk}" in aud.to_values(saved.audience)
+            assert (
+                f"l:volunteers:{world.surviving.pk}"
+                in Audience.from_json(saved.audience).to_values()
+            )
 
 
 @pytest.mark.sweep
@@ -149,7 +146,7 @@ def test_what_survives_a_team_delete_and_what_does_not(world):
     before = TeamEvent.objects.filter(pk=event.pk).values().get()
     # Unticked on Everyone: the row posts no roles against the one it showed.
     row = grant.person
-    assign = reverse("tournament:people_inline_assign", kwargs={"slug": world.tournament.slug})
+    assign = url("people_inline_assign", world.tournament)
     response = world.client.post(
         assign,
         {
@@ -163,7 +160,9 @@ def test_what_survives_a_team_delete_and_what_does_not(world):
     assert event.staff_users.filter(pk=person.pk).exists()
     delete_team(world, team)
     assert TeamEvent.objects.filter(pk=event.pk).values().get() == before
-    assert aud.resolve(world.tournament, event.audience).users == {person.pk}
+    assert Audience.from_json(event.audience).reached(Directory(world.tournament)).users == {
+        person.pk
+    }
 
     # A league cascade removes the event when its team and volunteer group are both gone.
     gone = LeagueFactory(tournament=world.tournament)

@@ -5,10 +5,10 @@ import re
 
 from playwright.sync_api import expect
 
-from documents.library import import_bundled
+from documents.library import LIBRARY, import_bundled
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_document, seed_standard, tournament_type
-from documents.types import copy_to_tournament, type_differences
+from documents.types import type_differences
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
@@ -39,7 +39,7 @@ def test_block_builder_row_never_overlaps_and_a_plain_save_keeps_a_document_equa
 
     import_bundled()
     site = DocumentType.objects.get(tournament__isnull=True, name="Bill of materials (PDF upload)")
-    (bom,) = copy_to_tournament([site], smoke.tournament)
+    bom = LIBRARY.copy(site, smoke.tournament)
     page, slug = host_page, smoke.tournament.slug
 
     def plain_save(document, what):

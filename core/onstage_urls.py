@@ -4,15 +4,14 @@ Mounted under ``/t/<slug:slug>/`` beside ``rescue.urls`` and ``soccer.urls``; On
 app of its own, its leagues use the shared pages.
 """
 
-from django.urls import path
-
 from core.models import League
 from core.views.people import OnStagePeopleListView
 from core.views.sport import SportOverviewView
+from core.web.routes import route
 
 app_name = "onstage"
 
 urlpatterns = [
-    path("onstage/", SportOverviewView.as_view(sport=League.Type.ONSTAGE), name="landing"),
-    path("onstage/people/", OnStagePeopleListView.as_view(), name="people"),
+    route("onstage/", SportOverviewView, "landing", sport=League.Type.ONSTAGE),
+    route("onstage/people/", OnStagePeopleListView, "people"),
 ]

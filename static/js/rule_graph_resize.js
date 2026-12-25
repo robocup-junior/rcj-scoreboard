@@ -18,15 +18,11 @@
 
   function remember() {
     last = canvas.style.height;
-    try {
-      var h = parseInt(canvas.style.height, 10) || null;
-      if (!h) localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, JSON.stringify({ h: h }));
-    } catch (e) { /* the size just is not remembered */ }
+    var h = parseInt(canvas.style.height, 10);
+    rcj.local.write(KEY, h ? { h: h } : null);
   }
 
-  var saved = null;
-  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* no stored size: the default one */ }
+  var saved = rcj.local.read(KEY);
   if (saved && saved.h) canvas.style.height = saved.h + "px";
   else if (canvas.hasAttribute("data-rg-start-full")) canvas.style.height = tall();
   last = canvas.style.height;
@@ -44,8 +40,8 @@
   if (reset) reset.addEventListener("click", function () {
     canvas.style.height = canvas.hasAttribute("data-rg-start-full") ? tall() : "";
     canvas.style.width = "";
-    localStorage.removeItem(KEY);
+    rcj.local.write(KEY, null);
     last = canvas.style.height;
-    if (window.rcjToast) window.rcjToast("Editor size reset to the default", { level: "success" });
+    rcj.toast("Editor size reset to the default", { level: "success" });
   });
 })();

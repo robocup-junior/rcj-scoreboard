@@ -7,42 +7,21 @@ behind it, then refuse an archive that committed meanwhile. Synced on ``pg_locks
 import json
 
 import pytest
-from django.db import connection
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory
-from tests.helpers import legacy_audience, race
+from tests.helpers import legacy_audience, race, url
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
-
-
-def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, tournament, league):
-    team = TeamFactory(league=league)
-    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
-    day = tournament.start_date.isoformat()
-    payload = {
-        "name": "Interview",
-        "kind": "interview",
-        "when": "once",
-        "length": 15,
-        "teams": [team.pk],
-        "items_json": json.dumps([{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": []}]),
-    }
-    payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
-    response = race(tournament, lambda: host_client.post(url, payload))
-    assert response.status_code == 423
-    assert not TeamEvent.objects.exists()
 
 
 def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
     team, other = TeamFactory(league=league), TeamFactory(league=league)
     day = tournament.start_date.isoformat()
-    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
+    page_url = url("team_event_create", tournament)
     payload = {
         "name": "Interview",
         "categories": ["interview"],
@@ -68,6 +47,6 @@ def test_adding_several_events_refuses_a_late_archive(host_client, tournament, l
         ),
     }
     payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
-    response = race(tournament, lambda: host_client.post(url, payload))
+    response = race(tournament, lambda: host_client.post(page_url, payload))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()

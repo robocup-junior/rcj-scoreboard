@@ -18,21 +18,6 @@
   const CLIP = "rcj-map-clipboard";
   const ARROW = { ArrowUp: [0, -1, "north"], ArrowDown: [0, 1, "south"], ArrowLeft: [-1, 0, "west"], ArrowRight: [1, 0, "east"] };
 
-  function readClip() {
-    try {
-      return JSON.parse(root.sessionStorage.getItem(CLIP));
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function writeClip(clip) {
-    try {
-      root.sessionStorage.setItem(CLIP, JSON.stringify(clip));
-    } catch (e) { /* the browser keeps no clipboard: the block is still in this page's memory */ }
-    return clip;
-  }
-
   function typing(target) {
     return !!target && (/^(input|textarea)$/i.test(target.tagName) || target.isContentEditable || !!target.closest("[data-picklist]"));
   }
@@ -69,7 +54,8 @@
         ed.say("Select a block of tiles first (the Select tool).", true);
         return;
       }
-      memory = writeClip(Sel.collect(ed.doc, r));
+      memory = Sel.collect(ed.doc, r);
+      rcj.session.write(CLIP, memory);
       if (cut) ed.edit("cut", (d) => Sel.wipe(d, r));
       else ed.say("Copied " + (r.x1 - r.x0 + 1) + " × " + (r.y1 - r.y0 + 1) + " tiles.");
     }
@@ -83,7 +69,7 @@
     }
 
     function paste() {
-      const clip = memory || readClip();
+      const clip = memory || rcj.session.read(CLIP);
       if (!clip) {
         ed.say("Nothing copied yet.", true);
         return;
@@ -208,7 +194,7 @@
       const tile = [c[0], c[1], ed.floor];
       ed.edit("wall", (d) => {
         if (D.isHole(d, tile[0], tile[1])) return;
-        E.tools.setWall(d, tile, side, !P.hasWall(d, tile[0], tile[1], tile[2], side));
+        P.setWall(d, tile, side, !P.hasWall(d, tile[0], tile[1], tile[2], side));
       });
     }
 
@@ -280,8 +266,8 @@
       if (chips[n]) chips[n].click();
     }
 
-    ed.keys = { copy, paste, duplicate, remove, nudge, turn, mirror, readClip };
+    ed.keys = { copy, paste, duplicate, remove, nudge, turn, mirror };
   }
 
-  E.keys = { attach, readClip };
+  E.keys = { attach };
 })(this);

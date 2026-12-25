@@ -9,7 +9,6 @@ of the page it opens (``core.web.saved_filters``).
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from urllib.parse import urlencode
 
 from django.db.models import Prefetch
@@ -18,10 +17,9 @@ from django.urls import reverse
 from core.models import Field, League, Stage
 from core.roles import Cap
 from core.web.saved_filters import ONCE_PARAM, sport_key
-from inspection.sports import view_prefixes
+from inspection.sports import hooks_for
 from inspection.status import inspected_leagues
 from interviews.nav import ORGANIZER_PREFIXES
-from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
@@ -29,6 +27,8 @@ CABINET_LIST = "cabinet"
 DOCUMENTS_LIST = "documents_hub"
 # The Ranking pages: one filter per sport.
 RANKING_LIST = "ranking"
+# The module registry (one filter, soccer's).
+MODULES_LIST = "inspection_modules"
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ def _inspection(sport: str) -> Tool:
         ("inspection:",),
         Cap.LEAGUE_CONFIGURE,
         query=f"?sport={sport}",
-        more_prefixes=partial(view_prefixes, sport),
+        more_prefixes=lambda: hooks_for(sport).view_prefixes,
         league_query=_in_sport(sport),
         # The hub's own test: a setup with no active point is not offered there.
         available=lambda league: bool(inspected_leagues([league])),

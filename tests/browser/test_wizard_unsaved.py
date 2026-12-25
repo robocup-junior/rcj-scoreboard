@@ -4,11 +4,11 @@
 import json
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import ReminderRule
 from core.setup import wizard
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -16,9 +16,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def reminders_page(host_page, smoke):
     wizard.enable(smoke.tournament)
     wizard.go(smoke.tournament, wizard.Position("remind"))
-    host_page.goto(
-        reverse("tournament:notification_settings", kwargs={"slug": smoke.tournament.slug})
-    )
+    host_page.goto(url("notification_settings", smoke.tournament))
     expect(host_page.locator("[data-rem-now]")).to_contain_text("Now in effect")
     return host_page
 
@@ -37,9 +35,7 @@ def edit_reminders(page):
 
 
 def finish_modules(page, smoke):
-    page.wait_for_url(
-        "**" + reverse("tournament:setup_modules", kwargs={"slug": smoke.tournament.slug})
-    )
+    page.wait_for_url("**" + url("setup_modules", smoke.tournament))
     page.get_by_role("button", name="Finish setup", exact=True).click()
     page.wait_for_url("**/#todo")
     smoke.tournament.refresh_from_db()

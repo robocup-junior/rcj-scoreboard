@@ -1,0 +1,4 @@
+{% comment %}A row's errors or warnings on one line. messages: (label, text) pairs; mark: before each.{% endcomment %}
+{% for label, text in messages %}
+  {% if mark %}&#9888; {% endif %}<strong>{{ label }}:</strong> {{ text }}{% if not forloop.last %} &middot; {% endif %}
+{% endfor %}

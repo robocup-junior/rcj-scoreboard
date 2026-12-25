@@ -1,11 +1,11 @@
 """Helpers shared between tests, moved out of ``test_standings_views``."""
 
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import StageEntryFactory, TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import url
 
 
 def completed(stage, home, away, home_goals, away_goals, **kwargs):
@@ -30,6 +30,4 @@ def entered_teams(stage, *names, group=None):
 
 
 def leaf_url(league):
-    return reverse(
-        "soccer:league_standings", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
+    return url("soccer:league_standings", league)

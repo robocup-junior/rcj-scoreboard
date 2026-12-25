@@ -3,6 +3,7 @@
 import logging
 import smtplib
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.mail import send_mail
@@ -17,7 +18,8 @@ from django.views.generic.edit import FormView
 from core.forms.tournament import OrganizerRequestForm, TournamentCreateForm
 from core.models import OrganizerRequest, PendingToast, User
 from core.scopes import can_create_tournaments, reviewable_requests
-from core.views.tournament import SLUG_RACE_MESSAGE, create_tournament
+from core.setup.create import create_tournament
+from core.web.toasts import toast
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +35,13 @@ def reviewers_for(organizer_request) -> list[User]:
 
 
 def _notify(recipients, *, level, text, subject, body):
-    """In-app toast for every recipient plus a best-effort email."""
-    PendingToast.objects.bulk_create(
-        PendingToast(recipient=user, level=level, text=text) for user in recipients
-    )
+    """In-app toast for every recipient plus a best-effort email (none in test mode)."""
+    toast(recipients, text, level=level)
     emails = [user.email for user in recipients if user.email]
     if not emails:
+        return
+    if settings.MAIL_TEST_MODE:
+        logger.info("Test mode: no organizer request mail to %s recipient(s)", len(emails))
         return
     try:
         send_mail(subject=subject, message=body, from_email=None, recipient_list=emails)
@@ -182,14 +185,12 @@ class OrganizerRequestReviewView(LoginRequiredMixin, FormView):
         return redirect("core:organizer_request_list")
 
     def form_valid(self, form):
-        try:
-            with transaction.atomic():
-                req = self._lock_pending()
-                tournament = create_tournament(form, req.requester)
-                self._mark_decided(req, OrganizerRequest.Status.APPROVED, tournament)
-        except IntegrityError:
-            form.add_error("slug", SLUG_RACE_MESSAGE)
-            return self.form_invalid(form)
+        with transaction.atomic():
+            req = self._lock_pending()
+            tournament, _copied = create_tournament(form, req.requester)
+            if tournament is None:
+                return self.form_invalid(form)
+            self._mark_decided(req, OrganizerRequest.Status.APPROVED, tournament)
         dashboard_url = self.request.build_absolute_uri(
             reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         )

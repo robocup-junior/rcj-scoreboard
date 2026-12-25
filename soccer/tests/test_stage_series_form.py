@@ -5,13 +5,13 @@ stage is offered, and who may open it."""
 import re
 
 import pytest
-from django.urls import reverse
 
-from core.forms.stage import STAGE_NAME_HELP, StageForm
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
 from soccer.stages import series
-from tests.facets import run_facets
+from soccer.stages.forms import STAGE_NAME_HELP
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +23,7 @@ def league(tournament):
 
 
 def _url(tournament):
-    return reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
+    return url("stage_series", tournament)
 
 
 def _teams(league, n):
@@ -78,10 +78,6 @@ def facet_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
     assert "data-stage-name-default" not in _input(html, "s.SR.0.name")
 
 
-def facet_the_stage_form_explains_the_name(league):
-    assert StageForm(league=league).fields["name"].help_text == STAGE_NAME_HELP
-
-
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
 
 
@@ -98,16 +94,15 @@ def facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(lea
             series.Row(name="Swiss", kind=series.SWISS),
             series.Row(name="Top 4", kind=series.SWISS, intake=series.BEST_N, n=4),
         ],
-        with_teams=False,
     )
     first, later = league.stages.order_by("order")
-    assert first.soccer_config.swiss_rounds == series.suggested_rounds(16)
+    assert first.soccer_config.swiss_rounds == 5
     assert later.soccer_config.swiss_rounds == 3  # 4 teams: at most 3 rounds
 
 
 def facet_wizard_uses_active_entries_in_a_saved_source(host_client, league):
+    series.apply_series(league, [series.Row(name="First", rounds=3)])
     teams = _teams(league, 16)
-    series.apply_series(league, [series.Row(name="First", rounds=3)], with_teams=False)
     first = league.stages.get()
     for team in teams[:4]:
         StageEntryFactory(stage=first, team=team)
@@ -315,27 +310,4 @@ def facet_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, l
     assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]
 
 
-@pytest.mark.sweep
-def test_the_stages_step(client, host, host_client, league, client_for):
-    """The Stages step: one league per facet, each rolled back (run_facets), so the fixtures are paid for once."""
-    run_facets(
-        locals(),
-        facet_a_new_stage_with_an_empty_name_is_refused_not_dropped,
-        facet_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is,
-        facet_a_saved_stage_keeps_its_name_and_is_not_swapped,
-        facet_the_stage_form_explains_the_name,
-        facet_the_wizard_suggests_5_rounds_without_teams,
-        facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes,
-        facet_wizard_uses_active_entries_in_a_saved_source,
-        facet_a_new_swiss_stage_with_too_many_rounds_is_refused,
-        facet_a_later_swiss_stage_is_checked_before_the_league_has_teams,
-        facet_the_wizard_refuses_too_many_swiss_rounds_on_save,
-        facet_remove_drops_only_that_new_row_and_saves_nothing,
-        facet_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage,
-        facet_add_then_remove_keeps_the_last_round_tick_of_the_row_before,
-        facet_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would,
-        facet_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4,
-        facet_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with,
-        facet_add_stage_on_the_page_uses_the_league_teams,
-        facet_the_soccer_committee_makes_its_stages_on_the_stages_step,
-    )
+test_the_stages_step = pytest.mark.sweep(scenario("host_client", "league"))

@@ -1,11 +1,12 @@
-"""Saved texts (glossary, CONCEPT-6 c): a tournament's mail text for one purpose.
+"""Message templates and saved texts (glossary): a tournament's mail text for one purpose.
 
-A purpose today is the hand-in reminder; later ones (welcome, newsletters)
-join the same table. ``ensure_mail_texts`` creates the tournament's rows on first use, so every
-tournament has an editable text per purpose and every send of that purpose opens the compose
-editor prefilled with it. The text is a plain ``MailTemplate`` with ``purpose`` set, so the
-template list and the compose picker show it like any other."""
+``ensure_texts`` creates a tournament's saved texts on first use, so every one has an editable text
+per purpose. A saved text is a ``MailTemplate`` with ``purpose`` set, so the template list and the
+compose picker show it like any other."""
 
+from django.db.models import Q
+
+from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate
 
 #: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline (a
@@ -126,17 +127,61 @@ REVIEWER_REMINDER = (
 )
 
 
-def ensure_mail_texts(tournament) -> dict[str, MailTemplate]:
-    """``{purpose: saved text}``, creating the rows the tournament does not have yet."""
-    existing = {
-        t.purpose: t for t in MailTemplate.objects.filter(tournament=tournament).exclude(purpose="")
+def ensure_texts(tournament, defaults) -> dict[str, MailTemplate]:
+    """``{purpose: saved text}`` for the purposes of ``defaults`` (``DEFAULTS`` or
+    ``VOLUNTEER_DEFAULTS``), creating the rows the tournament does not have yet. An archived
+    tournament is read-only: there a missing text is the default, unsaved."""
+    texts = {
+        t.purpose: t
+        for t in MailTemplate.objects.filter(tournament=tournament, purpose__in=defaults)
     }
-    for purpose, (name, subject, html) in DEFAULTS.items():
-        if purpose not in existing:
-            existing[purpose] = MailTemplate.objects.create(
-                tournament=tournament, name=name, subject=subject, html_body=html, purpose=purpose
+    for purpose, (name, subject, html) in defaults.items():
+        if purpose in texts:
+            continue
+        values = {"name": name, "subject": subject, "html_body": html}
+        if tournament.is_archived:
+            texts[purpose] = MailTemplate(tournament=tournament, purpose=purpose, **values)
+        else:
+            texts[purpose], _ = MailTemplate.objects.get_or_create(
+                tournament=tournament, purpose=purpose, defaults=values
             )
-    return {purpose: existing[purpose] for purpose in DEFAULTS}
+    return texts
+
+
+def template_pool(tournament):
+    """Every template usable by ``tournament``: its own and the built-in ones."""
+    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
+def template_groups(tournament, *, purposes=None) -> list[dict]:
+    """The two groups of the compose picker and the template list: the message
+    templates the app uses (one per purpose), and the other message templates (the
+    tournament's own, then the built-in ones). Each group is
+    ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
+    heading with nothing under it. ``purposes`` keeps only the saved texts of those purposes."""
+    pool = template_pool(tournament)
+    order = {purpose: i for i, purpose in enumerate(MailTemplate.Purpose.values)}
+    saved = pool.filter(tournament=tournament).exclude(purpose="")
+    if purposes is not None:
+        saved = saved.filter(purpose__in=purposes)
+    saved = sorted(saved, key=lambda t: order.get(t.purpose, len(order)))
+    groups = [
+        {"key": "app", "label": "Message templates the app uses", "templates": saved},
+        {
+            "key": "other",
+            "label": "Other message templates",
+            "templates": [
+                *pool.filter(tournament=tournament, purpose="").select_related("created_by"),
+                *pool.filter(tournament__isnull=True),
+            ],
+        },
+    ]
+    return [g for g in groups if g["templates"]]
+
+
+def saved_text_token(text) -> str:
+    """The token of a saved text's subject and body, for "Save to" on the compose screen."""
+    return snapshot_token(text, [text.subject, text.html_body])
 
 
 def sample_team(tournament):
@@ -156,12 +201,14 @@ def render_preview(tournament, subject, html_body, plain_body="", team=None) -> 
     """The subject, HTML and plain text as one team would receive them (``team``: the
     tournament's sample team; fixed example values when it has no teams yet). The portal link
     and the reviewer's open reviews are shown as placeholders."""
-    from core.mail.views import _build_variables, html_to_text, render_template
+    from core.mail.html_text import html_to_text
+    from core.mail.sending import render_template, team_variables
     from core.richtext import sanitize_host_html
 
     team = team or sample_team(tournament)
     if team is not None:
-        variables = _build_variables(team, tournament, texts=(subject, html_body, plain_body))
+        texts = (subject, html_body, plain_body)
+        variables = team_variables([team], tournament, texts)[team.pk]
     else:
         variables = {
             "team_name": "Example team",

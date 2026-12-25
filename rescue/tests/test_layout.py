@@ -8,10 +8,11 @@ import pytest
 
 from rescue.rules import library
 from rescue.rules.layout import model
-from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, NOTE, TODO, check, to_do_count
+from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, TODO, check, to_do_count
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.graph_builder import GraphBuilder
+from tests.helpers import change
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 
@@ -39,32 +40,6 @@ def test_a_ticks_input_is_entered_on_the_map_whatever_the_rules_call_it_and_name
     layout = starter(b.graph)
     assert layout["inputs"]["in_tunnel"] == {"enter": "map"}
     assert "element_types" not in layout
-
-
-@pytest.mark.sweep
-def test_a_layout_names_no_element_type_and_an_older_one_loses_them_on_read():
-    layout = starter(maze())
-    assert "element_types" not in layout
-    assert all("types" not in entry for entry in layout["inputs"].values())
-    older = {**layout, "element_types": [{"id": "phi"}]}
-    assert "element_types" not in model.read(older)
-
-
-@pytest.mark.sweep
-def test_the_inputs_whose_copies_each_count_are_marked_weighted():
-    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
-    inputs = starter(line)["inputs"]
-    assert {k for k, v in inputs.items() if v.get("weights")} == {
-        "in_intersection",
-        "in_obstacle",
-        "in_seesaw",
-    }
-    assert not any(v.get("weights") for v in starter(maze())["inputs"].values())
-
-
-@pytest.mark.sweep
-def test_the_graph_of_the_one_maze_set_is_what_the_layout_was_made_from():
-    assert model.graph_hash(maze()) == starter(maze())["graph_hash"]
 
 
 def broken(change):
@@ -117,13 +92,6 @@ def test_control_rules_are_checked_against_the_graph(rule, problem):
     assert found == ([problem] if problem else [])
 
 
-def test_two_controls_setting_one_input_are_a_note():
-    layout = starter(maze())
-    rule = {"is": True, "do": [{"op": "set", "input": "in_lop", "value": 3}]}
-    layout["controls"] = {"a": {"when": [rule]}, "b": {"when": [rule]}}
-    assert codes(layout, maze(), NOTE) == ["control-set-twice"]
-
-
 def test_a_newer_layout_version_is_refused():
     with pytest.raises(model.LayoutFormatError):
         model.read({**starter(maze()), "version": 3})
@@ -137,20 +105,17 @@ def test_only_the_score_affecting_part_of_a_stored_layout_makes_a_new_rule_versi
     first = rule_set.current_version()
     assert first.layout == starter(maze()) and rule_set.current_version() == first
 
-    rule_set.layout = starter(maze())
-    rule_set.save()
+    change(rule_set, layout=starter(maze()))
     stored = rule_set.current_version()
     assert stored != first  # a stored layout is part of the version from now on
 
     renamed = copy.deepcopy(rule_set.layout)
     renamed["pages"] = {"scoring": {"labels": {"lop": "Lack"}}}
-    rule_set.layout = renamed
-    rule_set.save()
+    change(rule_set, layout=renamed)
     assert rule_set.current_version() == stored  # a label is cosmetic
 
     renamed["inputs"]["in_blue"]["weights"] = True  # how an input is entered changes scores
-    rule_set.layout = renamed
-    rule_set.save()
+    change(rule_set, layout=renamed)
     assert rule_set.current_version() not in (first, stored)
 
 

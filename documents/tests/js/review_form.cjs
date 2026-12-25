@@ -1,15 +1,17 @@
 // Runs the shipped static/js/review_form.js (buildSend, statusText) with PortalForm.createAutosave
 // against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
 const path = require('node:path');
+globalThis.document = {querySelector: () => ({getAttribute: () => 'tok'})};
+require(path.resolve(__dirname, '../../../static/js/rcj.js'));
 const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
-const {buildSend, statusText, rangeFor, keyToScore, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
+const {buildSend, statusText, rangeFor, keyToScore, createHold, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
 
 function make(replies) {
   const calls = [];
   const timers = [];
   const states = [];
   const refused = [];
-  const fetch = (url, init) => {
+  globalThis.fetch = (url, init) => {
     calls.push({url, body: JSON.parse(init.body), csrf: init.headers['X-CSRFToken']});
     const r = replies.shift();
     if (r && r.redirected) return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))});
@@ -18,7 +20,7 @@ function make(replies) {
     return Promise.resolve({status: r.status, headers: {get: () => type}, json: () => r.html ? Promise.reject(new Error('html')) : Promise.resolve(r.data || {})});
   };
   const saver = createAutosave({
-    send: buildSend({fetch, url: '/save/', csrf: () => 'tok'}),
+    send: buildSend({url: '/save/'}),
     getDelay: () => 1,
     setTimer: (fn, ms) => { timers.push({fn, ms}); return timers.length - 1; },
     clearTimer: id => { if (timers[id]) timers[id].fn = null; },
@@ -109,10 +111,8 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   // (f) the version the page shows goes along with each save, so the server can refuse a stale first save.
   const seen = [];
-  const versioned = buildSend({
-    fetch: (url, init) => { seen.push(JSON.parse(init.body)); return Promise.resolve({status: 200, json: () => Promise.resolve({})}); },
-    url: '/save/', csrf: () => 'tok', version: () => '12',
-  });
+  globalThis.fetch = (url, init) => { seen.push(JSON.parse(init.body)); return Promise.resolve({status: 200, json: () => Promise.resolve({})}); };
+  const versioned = buildSend({url: '/save/', version: () => '12'});
   await versioned('q:5', 3);
   out.versioned = seen[0];
 
@@ -135,6 +135,17 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     oneAlone: keyToScore('1', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     tenOffScale: keyToScore('0', six, '1'),
   };
+  // A held first digit is saved after the wait, unless another score was picked meanwhile.
+  const heldAfterWait = replaced => {
+    const saved = []; const timers = [];
+    const hold = createHold({setTimer: fn => timers.push(fn), clearTimer: () => {}, save: radio => saved.push(radio.value)});
+    const one = {value: '1', checked: true};
+    hold.hold(one);
+    one.checked = !replaced;
+    timers[0]();
+    return saved;
+  };
+  out.held = {kept: heldAfterWait(false), replaced: heldAfterWait(true)};
   const two = submitDialog({missing: [{title: 'Q1', block_title: 'Robot'}, {title: 'Q2', block_title: 'Team'}], progress: {scored: 3, total: 5}});
   const none = submitDialog({missing: [], progress: {scored: 5, total: 5}});
   out.dialog = {two, none};

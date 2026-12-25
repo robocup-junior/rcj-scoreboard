@@ -1,4 +1,4 @@
-{% load picklist_tags role_marks %}
+{% load picklist_tags role_marks ui %}
 <section class="card mb-3">
   <div class="card-header">Referees</div>
   <div class="card-body">
@@ -9,7 +9,7 @@
       </p>
     {% endif %}
     {% if referee_section.needs_referee %}
-      <p class="alert alert-warning py-2 mb-3" data-needs-referee>
+      <p class="alert alert-warning py-2 mb-3">
         <strong>Needs a referee.</strong>
         {{ referee_section.assignees|length }} of {{ referee_section.required }} assigned.
       </p>
@@ -32,10 +32,7 @@
                 <button type="submit" class="btn btn-sm btn-outline-secondary" title="Keep this assignment when the referee planner re-plans.">Pin</button>
               {% endif %}
             </form>
-            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_remove' slug=tournament.slug number=match.number mr_pk=item.mr.pk %}">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
-            </form>
+            {% post_button "Remove" "soccer:match_referee_remove" tournament.slug match.number item.mr.pk danger=True %}
           </li>
         {% endfor %}
       </ul>

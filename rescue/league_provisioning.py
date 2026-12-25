@@ -1,19 +1,10 @@
-"""Deterministic provisioning for a newly created Rescue league.
+"""Provisioning of a newly created Rescue league.
 
-A Rescue league is not an arbitrary bag of stages the host assembles by
-hand: the source CMS's own catalogue (`leagues.json`) is exactly five
-leagues (Line, Line Entry, Maze, Maze Entry, Simulation/Erebus), each
-tied to precisely one run discipline. Creating a Rescue league records
-that choice in `RescueLeagueConfig` and provisions its Main competition
-stage. Technical Challenges (any number) are added from the league page.
-
-The subleague is fixed at creation: changing it later would leave the
-provisioned stages, maps and runs on the old discipline, so the league
-forms refuse it after creation.
-
-Scope: provisioning only. Stage CRUD itself (`RescueStageCreateView` and
-friends) is unchanged -- a host adds further stages by hand (the league
-page offers `ADDABLE_STAGES`, the form any Rescue stage type).
+A Rescue league plays exactly one discipline (its subleague: Line, Line Entry, Maze, Maze Entry or
+Simulation), fixed at creation: changing it later would leave the provisioned stages, maps and runs
+on the old discipline, so the league forms refuse it. Creating a league records the choice in
+`RescueLeagueConfig` and provisions its Main competition stage. A host adds further stages by hand
+(the league page offers `ADDABLE_STAGES`, the form any Rescue stage type).
 """
 
 from core.models import League, Stage
@@ -40,22 +31,12 @@ SUBLEAGUE_STAGE_TYPES = {
     Subleague.SIMULATION: RESCUE_STAGE_TYPE_SIMULATION,
 }
 
-#: Same canonical name on the manual-creation and CMS-import paths.
 MAIN_STAGE_NAME = "Main competition"
 TECHNICAL_CHALLENGE_STAGE_NAME = "Technical Challenge"
 #: The stages the league page's add-stage menu creates in one click: (stage type, base name).
-#: A league may have several of each; ``free_stage_name`` numbers the next one.
+#: A league may have several of each; the menu numbers the next one.
 #: shortcut: no SuperTeam Challenge stage type exists yet; add it here once it does.
 ADDABLE_STAGES = ((RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, TECHNICAL_CHALLENGE_STAGE_NAME),)
-
-
-def free_stage_name(name: str, taken) -> str:
-    """``name``, else ``name 2``, ``name 3``, ...: the first that is not in ``taken``."""
-    candidate, n = name, 1
-    while candidate in taken:
-        n += 1
-        candidate = f"{name} {n}"
-    return candidate
 
 
 def provision_rescue_league(league, subleague):

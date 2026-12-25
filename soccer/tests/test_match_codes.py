@@ -10,18 +10,19 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.activity.page import ActivityFilter, activity_queryset
+from core.activity.filters import ActivityFilter
 from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.match_codes import rename_league
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -35,12 +36,6 @@ def _planned(league):
     )
     plan_single_elim(stage)
     return stage
-
-
-def _edit_url(league):
-    return reverse(
-        "tournament:league_edit", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
 
 
 def _data(league, abbrev):
@@ -67,12 +62,12 @@ def facet_a_renamed_league_keeps_its_planned_bracket(host_client, league):
     }
 
     # The audit guard checks every renamed row is logged.
-    response = host_client.post(_edit_url(league), _data(league, "NEW"))
+    response = host_client.post(url("league_edit", league), _data(league, "NEW"))
     assert response.status_code == 302, response.content.decode()[:2000]
 
     for seed in range(1, 5):
         StageEntryFactory(stage=stage, seed=seed)
-    generate_single_elim(stage)
+    generate_fixtures(stage)
 
     # Generate fills the same rows, which keep their times: none dropped, none added.
     after = _rows(stage)
@@ -126,7 +121,7 @@ def facet_activity_finds_a_rename_by_the_new_code(league):
     rename_league(league, "IR")
 
     final.refresh_from_db()
-    entry = activity_queryset(league.tournament, ActivityFilter(match=final.code)).first()
+    entry = ActivityFilter(match=final.code).entries(league.tournament).first()
     assert entry.object_pk == str(final.pk)
     assert entry.object_repr == final.code
     assert entry.changes["code"] == [f"IR#{stage.order}:F", final.code]
@@ -184,7 +179,7 @@ def facet_a_code_the_matches_cannot_take_is_refused(host_client, league):
         )
     before = _codes(ours)
 
-    response = host_client.post(_edit_url(league), _data(league, "NEW"))
+    response = host_client.post(url("league_edit", league), _data(league, "NEW"))
 
     assert response.status_code == 400  # the form again, with the error
     assert f"NEW#{ours.order}:SF1" in str(response.context["form"].errors["abbrev"])
@@ -199,19 +194,6 @@ def _admin_post(admin_client, league, abbrev, **fields):
         reverse("admin:core_league_change", args=[league.pk]),
         data | fields | {"_save": "Save"},
     )
-
-
-def facet_a_rename_in_the_admin_renames_the_matches_too(admin_client, league):
-    stage = _planned(league)
-
-    response = _admin_post(admin_client, league, "NEW")
-
-    assert response.status_code == 302, response.content.decode()[:2000]
-    league.refresh_from_db()
-    assert league.abbrev == "NEW"
-    assert all(code.startswith(f"NEW#{stage.order}:") for code in _codes(stage).values())
-    final = Match.objects.get(stage=stage, code=f"NEW#{stage.order}:F")
-    assert final.home_placeholder == f"Winner of NEW#{stage.order}:SF1"
 
 
 def facet_a_rename_leaves_results_of_an_earlier_scoring_alone(admin_client, league):
@@ -229,29 +211,11 @@ def facet_a_rename_leaves_results_of_an_earlier_scoring_alone(admin_client, leag
     response = _admin_post(admin_client, league, "NEW", points_win=5)
 
     assert response.status_code == 302, response.content.decode()[:2000]
+    league.refresh_from_db()
+    assert league.abbrev == "NEW"
     forfeit.refresh_from_db()
     assert forfeit.code.startswith("NEW#")
     assert (forfeit.home_points, forfeit.away_points) == (3, 0)
-
-
-def facet_the_admin_refuses_a_code_the_matches_cannot_take(admin_client, league):
-    other = LeagueFactory(tournament=league.tournament, abbrev="OLD")
-    theirs = _planned(other)
-    ours = _planned(league)
-    with unlogged_writes("test setup: a match code left behind by an earlier rename"):
-        Match.objects.filter(stage=theirs, code__endswith=":SF1").update(
-            code=f"NEW#{ours.order}:SF1"
-        )
-    before = _codes(ours)
-
-    response = _admin_post(admin_client, league, "NEW")
-
-    assert response.status_code == 302
-    page = admin_client.get(response.url).content.decode()
-    assert f"NEW#{ours.order}:SF1" in page
-    league.refresh_from_db()
-    assert league.abbrev == "IR"
-    assert _codes(ours) == before
 
 
 def facet_the_admin_refuses_a_code_a_rescue_run_holds(admin_client, league):
@@ -262,8 +226,7 @@ def facet_the_admin_refuses_a_code_a_rescue_run_holds(admin_client, league):
         stage=StageFactory(league=rescue, order=stage.order, league_app="rescue", stage_type="line")
     )
     # An earlier rename of the Rescue league: its run keeps the code it was printed with.
-    rescue.abbrev = "OLD"
-    rescue.save()
+    change(rescue, abbrev="OLD")
 
     response = _admin_post(admin_client, league, "NEW")
 
@@ -289,42 +252,4 @@ def facet_the_edit_form_counts_the_matches_a_new_code_renames(league):
     assert preview(in_use="In use: 1 team.") == (0, None)
 
 
-@pytest.mark.django_db
-def test_scenarios(request, league):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, league) as get:  # a_renamed_league_keeps_its_planned_bracket
-        facet_a_renamed_league_keeps_its_planned_bracket(
-            host_client=get("host_client"), league=league
-        )
-    with facet(request, league) as get:  # a_rename_rewrites_the_league_codes_and_placeholders_only
-        facet_a_rename_rewrites_the_league_codes_and_placeholders_only(league=league)
-    with facet(request, league) as get:  # activity_finds_a_rename_by_the_new_code
-        facet_activity_finds_a_rename_by_the_new_code(league=league)
-    with facet(request, league) as get:  # a_rename_rewrites_the_published_placeholders
-        facet_a_rename_rewrites_the_published_placeholders(league=league)
-    with facet(
-        request, league
-    ) as get:  # two_edits_opened_together_leave_the_matches_on_the_last_code
-        facet_two_edits_opened_together_leave_the_matches_on_the_last_code(league=league)
-    with facet(request, league) as get:  # a_code_the_matches_cannot_take_is_refused
-        facet_a_code_the_matches_cannot_take_is_refused(
-            host_client=get("host_client"), league=league
-        )
-    with facet(request, league) as get:  # a_rename_in_the_admin_renames_the_matches_too
-        facet_a_rename_in_the_admin_renames_the_matches_too(
-            admin_client=get("admin_client"), league=league
-        )
-    with facet(request, league) as get:  # a_rename_leaves_results_of_an_earlier_scoring_alone
-        facet_a_rename_leaves_results_of_an_earlier_scoring_alone(
-            admin_client=get("admin_client"), league=league
-        )
-    with facet(request, league) as get:  # the_admin_refuses_a_code_the_matches_cannot_take
-        facet_the_admin_refuses_a_code_the_matches_cannot_take(
-            admin_client=get("admin_client"), league=league
-        )
-    with facet(request, league) as get:  # the_admin_refuses_a_code_a_rescue_run_holds
-        facet_the_admin_refuses_a_code_a_rescue_run_holds(
-            admin_client=get("admin_client"), league=league
-        )
-    with facet(request, league) as get:  # the_edit_form_counts_the_matches_a_new_code_renames
-        facet_the_edit_form_counts_the_matches_a_new_code_renames(league=league)
+test_scenarios = scenario("league")

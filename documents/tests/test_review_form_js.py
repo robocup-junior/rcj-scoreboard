@@ -56,6 +56,10 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly(state)
     assert state["versioned"] == {"kind": "score", "key": "5", "value": 3, "version": "12"}
 
 
+def test_a_held_digit_is_not_saved_over_a_score_picked_meanwhile(state):
+    assert state["held"] == {"kept": ["1"], "replaced": []}
+
+
 def test_scoring_aids_range_keys_dialog_and_switch_default(state):
     assert state["range"] == {
         "inside": {"first": 3, "last": 4, "description": "ok"},

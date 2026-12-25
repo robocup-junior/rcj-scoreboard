@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Lower
 
-from core.affiliation import home_region, validate_organizations, validate_regions
+from core.affiliation import validate_organizations, validate_regions
 from core.models.league import League
 from core.models.tournament import Tournament
 
@@ -56,11 +56,6 @@ class Team(models.Model):
 
     def __str__(self):
         return self.name
-
-    @property
-    def home_region(self) -> str:
-        """The first listed region, used for grouping and counting ("" when none)."""
-        return home_region(self.regions)
 
 
 _DISCORD_RE = re.compile(r"^(?:[a-z0-9_.]{2,32}|[a-z0-9_.]{2,32}#\d{4})$")

@@ -1,6 +1,6 @@
 """Which sidebar section a tournament-scoped page belongs to.
 
-One table, read by ``core.web.context_processors.nav``, so the topbar crumb and the highlighted
+One table, read by ``core.web.shell``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
 slug alone; sections without such a page for everyone who reaches them (volunteer request)
 carry ``None`` and render as plain text. People lands on Everyone, which every caller of a

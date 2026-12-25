@@ -1,16 +1,12 @@
 """An interviewer scores the teams assigned to them: My interviews, the score form and its
 save, submit, declare-conflict and ask-to-reopen endpoints."""
 
-import json
-
 import pytest
-from django.urls import reverse
 
 from core.models import PendingToast
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from interviews.models import InterviewAssignment, InterviewQuestion, InterviewScore
-from interviews.tests.factories import interviewer_user
-from tests.helpers import give_permission, permission_assignments
+from tests.helpers import make_caller, permission_assignments, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -23,12 +19,7 @@ def team(interview, interviewer):
 
 
 def _url(interview, team, page="score"):
-    kwargs = {"slug": interview.league.tournament.slug, "pk": interview.pk, "team_pk": team.pk}
-    return reverse(f"interviews:{page}", kwargs=kwargs)
-
-
-def _my(tournament):
-    return reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
+    return url(f"interviews:{page}", interview, team)
 
 
 def _q(title):
@@ -37,13 +28,11 @@ def _q(title):
 
 def _save(client, interview, team, key, value, kind="score"):
     body = {"kind": kind, "key": key, "value": value}
-    url = _url(interview, team, "score_save")
-    return client.post(url, json.dumps(body), content_type="application/json")
+    return post_json(client, _url(interview, team, "score_save"), body)
 
 
 def _submit(client, interview, team):
-    url = _url(interview, team, "score_submit")
-    return client.post(url, "{}", content_type="application/json")
+    return post_json(client, _url(interview, team, "score_submit"), {})
 
 
 def test_a_score_is_refused_out_of_range_saved_submitted_and_then_final(
@@ -52,9 +41,8 @@ def test_a_score_is_refused_out_of_range_saved_submitted_and_then_final(
     """One interviewer, one team, in order: an out-of-range score and a submit with missing
     answers are refused; scores and comments are saved and submitted; a submitted score takes no
     more saves, and asking to reopen toasts the committee."""
-    organizer = UserFactory()
-    give_permission(organizer, tournament, "soccer.committee")
-    my = _my(interview.league.tournament)
+    organizer = make_caller("soccer.committee", tournament)
+    my = url("interviews:my_interviews", interview.league.tournament)
     too_high = _save(interviewer_client, interview, team, _q("Design"), 7)
     assert too_high.status_code == 400
     assert too_high.json()["error"] == "Score must be between 1 and 6."
@@ -101,16 +89,16 @@ def test_autosaves_are_independent_and_a_declared_conflict_takes_the_team_off_th
     assert before == {}
     first = _save(interviewer_client, interview, team, "overall", "First", kind="comment")
     assert first.status_code == 200
-    url = _url(interview, team, "score_save")
+    save = _url(interview, team, "score_save")
     item = {"kind": "comment", "key": "overall", "value": "Older draft", "revision": ""}
-    assert interviewer_client.post(url, item, content_type="application/json").status_code == 409
+    assert post_json(interviewer_client, save, item).status_code == 409
     item = {"kind": "score", "key": _q("Design"), "value": 4, "revision": ""}
-    assert interviewer_client.post(url, item, content_type="application/json").status_code == 200
+    assert post_json(interviewer_client, save, item).status_code == 200
     score = InterviewScore.objects.get(team=team)
     assert score.comments == {"overall": "First"} and score.scores == {_q("Design"): 4}
 
     conflict, form = _url(interview, team, "score_conflict"), _url(interview, team)
-    my = _my(interview.league.tournament)
+    my = url("interviews:my_interviews", interview.league.tournament)
     refused = interviewer_client.post(conflict, {"reason": "x" * 301}, follow=True)
     assert "Say why in at most 300 characters." in refused.content.decode()
     assert form in interviewer_client.get(my).content.decode()
@@ -132,7 +120,7 @@ def test_only_the_assigned_interviewer_scores_a_team_and_a_removed_role_closes_t
         interview=interview, interviewer=interviewer
     ).exists()
 
-    client.force_login(interviewer_user(tournament))
+    client.force_login(make_caller("soccer.interviewer", tournament))
     other_league_team = TeamFactory(league=LeagueFactory(tournament=tournament))
     assert client.get(_url(interview, team)).status_code == 403
     assert _save(client, interview, team, _q("Design"), 3).status_code == 403
@@ -140,4 +128,4 @@ def test_only_the_assigned_interviewer_scores_a_team_and_a_removed_role_closes_t
     assert not InterviewScore.objects.exists()
 
     client.force_login(UserFactory())
-    assert client.get(_my(tournament)).status_code == 404
+    assert client.get(url("interviews:my_interviews", tournament)).status_code == 404

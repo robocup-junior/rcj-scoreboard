@@ -7,18 +7,18 @@ planned rows, which keep their time, table and referees.
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageRound
-from soccer.fixtures import commit_proposal, generate_fixtures, plan_fixtures, review_fixtures
 from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -50,7 +50,7 @@ def _by_seed(entries):
     return {e.seed: e.team for e in entries}
 
 
-def _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
+def facet_a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
     stage, entries = _bracket()
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
@@ -63,7 +63,9 @@ def _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
     filled = {m.code for m in proposal.matches if m.fills is not None}
     assert filled and not result.errors
     # The swap does not change which rows are filled or dropped.
-    assert filled == {m.code for m in plan_fixtures(stage).matches if m.fills is not None}
+    assert filled == {
+        m.code for m in review_fixtures(stage).proposal.matches if m.fills is not None
+    }
 
     generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint())
 
@@ -90,11 +92,11 @@ def _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
     assert {e.team_id: e.seed for e in stage.entries.all()}[teams[4].pk] == 3
 
 
-def _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
+def facet_benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
     stage, entries = _bracket(entries=6)
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
-    unedited = plan_fixtures(stage)
+    unedited = review_fixtures(stage).proposal
     edits = FixtureEdits(bench=frozenset({teams[6].pk}))
 
     result = review_fixtures(stage, edits)
@@ -107,14 +109,14 @@ def _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
     assert after <= set(before)
 
 
-def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
+def facet_a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     _setup(stage)
-    commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
+    generate_fixtures(stage, fingerprint=review_fixtures(stage).proposal.fingerprint())
     scheduling.autoplace_stage(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     planned = {m.pk: _kept(m) for m in Match.objects.filter(stage=stage, stage_round__index=2)}
-    base = plan_fixtures(stage)
+    base = review_fixtures(stage).proposal
     home_of_first, away_of_second = base.matches[0].away_seat, base.matches[1].home_seat
     edits = FixtureEdits(
         assignment={
@@ -127,7 +129,7 @@ def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     proposal = result.proposal
     assert not result.errors and proposal.fills_count == 2
 
-    round_ = generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint())
+    round_ = generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint()).round
 
     assert round_.index == 2 and round_.paired_at is not None
     after = list(Match.objects.filter(stage=stage, stage_round__index=2))
@@ -143,29 +145,28 @@ def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     }
 
 
-def _the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, league):
+def facet_the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, league):
     stage, entries = make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM, entries=4, league=league, se_bracket_size=4, third_place_match=True
     )
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    url = reverse("tournament:stage_generate_fixtures_confirm", kwargs=kwargs)
+    address = url("stage_generate_fixtures_confirm", stage)
     swap = {"seat-s1": teams[2].pk, "seat-s2": teams[1].pk}
 
     # A swap posted without the preview's fingerprint is refused and writes nothing.
-    refused = host_client.post(url, swap)
+    refused = host_client.post(address, swap)
     assert "preview is outdated, please review again" in refused.context["error_message"]
     assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
         c: _kept(m) for c, m in before.items()
     }
     assert not Match.objects.filter(stage=stage, home_team__isnull=False).exists()
 
-    shown = host_client.get(url, swap)
+    shown = host_client.get(address, swap)
 
     assert "Planned slot" in shown.content.decode()
     preview = shown.context["plan"].preview
-    response = host_client.post(url, {"fingerprint": preview.fingerprint, **swap})
+    response = host_client.post(address, {"fingerprint": preview.fingerprint, **swap})
     assert response.status_code == 302
     after = {m.code: m for m in Match.objects.filter(stage=stage)}
     assert {c: _kept(m) for c, m in after.items()} == {c: _kept(m) for c, m in before.items()}
@@ -173,17 +174,4 @@ def _the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, leagu
     assert semi.home_team == teams[2]
 
 
-def test_hand_edits_planned(host_client, league, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams,
-            _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows,
-            _a_swap_in_the_next_swiss_round_fills_the_planned_rows,
-            _the_confirm_page_with_a_swap_posts_into_the_planned_rows,
-        ],
-        host_client=host_client,
-        host=host,
-        league=league,
-    )
+test_hand_edits_planned = scenario("host_client", "league")

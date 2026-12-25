@@ -3,25 +3,20 @@
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.fields.locations import room
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, TeamFactory
-from soccer.tests.scheduling_helpers import at, open_field
+from soccer.tests.scheduling_helpers import open_field
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Jury 2: private note"
 
 
-def url(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
-
-
 def data(client, tournament):
-    return client.get(reverse("tournament:calendar_data", kwargs={"slug": tournament.slug}))
+    return client.get(url("calendar_data", tournament))
 
 
 def items(client, tournament):
@@ -97,24 +92,23 @@ def test_calendar_items_sit_in_their_locations_with_their_state_and_edit_rights(
     # A cancelled item stays in the data, faded and not draggable; double-click still edits it.
     assert shown["Gone"]["edit"] is False and shown["Gone"]["url"]
     # The editor link follows edit rights; a committee does not see other sports' items.
-    edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": row.pk})
+    edit = url("team_event_edit", row)
     assert shown["Jury talk"]["url"] == edit
     committee = items(client_for("soccer.committee"), tournament)
     assert committee["Jury talk"]["url"] == edit
     assert "Rescue interview" in shown and "Rescue interview" not in committee
-    # A mixed league and sport item counts all its teams, and any committee involved edits it.
-    joint_edit = reverse(
-        "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": joint.pk}
-    )
-    assert (shown["Joint recap"]["teamCount"], shown["Joint recap"]["url"]) == (3, joint_edit)
+    # Any committee involved edits a mixed league and sport item.
+    joint_edit = url("team_event_edit", joint)
+    assert shown["Joint recap"]["url"] == joint_edit
     assert committee["Joint recap"]["url"] == joint_edit
 
     # A league link hides the items of other leagues; a mixed item shows in each of its leagues.
-    html = host_client.get(url(tournament, view="list", league=league.pk)).content.decode()
+    calendar = url("calendar", tournament)
+    html = host_client.get(calendar, {"view": "list", "league": league.pk}).content.decode()
     assert (row_state(html, mine), row_state(html, theirs)) == ("show", "hide")
     assert row_state(html, joint) == "show"
     for league_shown in (rescue, third):
-        html = host_client.get(url(tournament, view="list", league=league_shown.pk))
+        html = host_client.get(calendar, {"view": "list", "league": league_shown.pk})
         assert row_state(html.content.decode(), joint) == "show", league_shown.abbrev
 
     # The staff note stays out of the data and the page.

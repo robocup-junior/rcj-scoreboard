@@ -1,4 +1,4 @@
-"""Write-time context of soccer's module audit entries (#399).
+"""Write-time context of soccer's module audit entries.
 
 ``core.activity.tags`` names this function in ``Tags.write_context``. It returns markers for
 the entry: ``context_match`` (the match the action happened during, so the line shows when
@@ -16,11 +16,11 @@ from soccer.models import Match
 from soccer.schedule.timing import effective_match_duration
 
 
-def match_in_progress(team_id: int | None, now=None) -> Match | None:
-    """The scheduled match ``team_id`` is playing at ``now``, if any (one query)."""
+def match_in_progress(team_id: int | None) -> Match | None:
+    """The scheduled match ``team_id`` is playing now, if any (one query)."""
     if team_id is None:
         return None
-    now = now or timezone.now()
+    now = timezone.now()
     candidates = Match.objects.filter(
         Q(home_team_id=team_id) | Q(away_team_id=team_id),
         status=Match.Status.SCHEDULED,

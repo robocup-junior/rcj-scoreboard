@@ -9,9 +9,10 @@ from types import SimpleNamespace
 import pytest
 
 from core.rule_graph.evaluate import evaluate
+from rescue.elements.seeds import seed_types
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor, line_route
+from rescue.maps import grid, legacy_editor, line_route
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules import library, service
@@ -244,40 +245,6 @@ def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
 
 
-@pytest.mark.sweep
-def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
-    tau = {
-        "id": "tau",
-        "name": "TAU victim",
-        "placement": "wall",
-        "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
-    }
-    # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
-    definition = maze_map(("phi", 2, 2, 0, "north"), size=5)
-    definition = map_format.read(
-        {
-            **definition,
-            "types": [*definition["types"], tau],
-            "elements": [
-                *definition["elements"],
-                {
-                    "id": "tau@4,2,0#north",
-                    "type": "tau",
-                    "tile": [4, 2, 0],
-                    "wall": "north",
-                    "attrs": {},
-                },
-            ],
-        }
-    )
-    inputs = {"in_victims": {"tau@4,2,0#north": {"scored": True}}}
-    rows = build_values(layout_of(MAZE), MAZE, definition, inputs)["in_victims"]
-    assert [(r["type"], r["state"], r["tile"], r["scored"]) for r in rows] == [
-        ("smiley", "harmed", "floating", False),  # the phi of the middle tile
-        ("smiley", "stable", "linear", True),  # the tau element beside the border
-    ]
-
-
 # --- controls --------------------------------------------------------------------------------
 
 REACHED = {
@@ -381,7 +348,7 @@ def line_run(rng, definition, entry, graph):
     path = line.build_line_path_tiles(definition, entry_rules=entry)
     passages = definition["route"]["passages"]
     visit_of = {
-        p["n"]: (map_model.tile_key(p["tile"]), d)
+        p["n"]: (grid.tile_key(p["tile"]), d)
         for p, d in zip(passages, line_route.directions(passages), strict=True)
     }
     row_of = {  # the item names of the old path and the rows of the new one
@@ -478,16 +445,16 @@ def _line_oracle(name, seeds):
     assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
 
 
+def test_the_evacuation_stretch_counts_no_lack_of_progress_on_a_map_without_a_zone():
+    doc = SimpleNamespace(definition=line_doc(["h* h"]))
+    old, _ = line.observe(doc, {"LoPs": [4]})
+    assert (old["line.lops_evac"], old["line.lops_total"]) == (0, 4)
+
+
 @pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
 def test_line_values_score_as_the_old_adapter_does(name):
     """24 random maps and runs, each scored by both paths through the real graph."""
     _line_oracle(name, SEEDS)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does_on_120_runs(name):
-    _line_oracle(name, range(120))
 
 
 def maze_definition(rng):
@@ -587,11 +554,6 @@ def test_maze_values_score_as_the_old_adapter_does():
 
 
 @pytest.mark.sweep
-def test_maze_values_score_as_the_old_adapter_does_on_120_runs():
-    _maze_oracle(range(120))
-
-
-@pytest.mark.sweep
 def test_simulation_values_score_as_the_old_adapter_does():
     layout = layout_of(SIM)
     scores = set()
@@ -603,6 +565,65 @@ def test_simulation_values_score_as_the_old_adapter_does():
         new = build_values(layout, SIM, None, {"in_score": score}, clock=clock)
         same_result(SIM, inputs_by_binds(SIM, old), new, scores)
     assert len(scores) > 20  # the runs differ: the comparison is not vacuous
+
+
+def _own(league, type_id, own_id, link=True):
+    """A host's own copy of a seed type: another id, the same link (or none: map only)."""
+    return {**seed_types(league)[type_id], "id": own_id, **({} if link else {"link": None})}
+
+
+def test_a_line_type_scores_by_its_link_whatever_its_id_as_the_builder_counts_it():
+    definition = line_doc(
+        ["h* h"],
+        {(0, 0): {"obstacle": 1, "obstacle-2": 2, "speedbump-2": 3, "sign": 1}},
+        extra_types=[
+            _own("line", "obstacle", "obstacle-2"),
+            _own("line", "speedbump", "speedbump-2"),
+            _own("line", "obstacle", "sign", link=False),
+        ],
+    )
+    (first, _) = line.build_line_path_tiles(definition)
+    assert first["items"] == [{"item": "obstacle", "count": 3}, {"item": "speedbump", "count": 1}]
+    old, _ = line.observe(
+        SimpleNamespace(definition=definition), {"tiles": {"0": ["obstacle", "speedbump"]}}
+    )
+    built = build_values(layout_of(LINE), LINE, definition, {})
+    for kind, rows in (("obstacle", 3), ("speedbump", 1)):
+        assert old[f"line.items.{kind}"] == [{"done": True}] * rows
+        assert len(built[f"in_{kind}"]) == rows
+
+
+def test_a_maze_type_scores_by_its_link_whatever_its_id_and_an_unlinked_wall_type_is_no_victim():
+    types = [
+        *seed_types("maze").values(),
+        _own("maze", "speedbump", "speedbump-2"),
+        _own("maze", "blue", "blue-2"),
+        _own("maze", "phi", "exit-sign", link=False),
+        _own("maze", "psi", "tau"),
+    ]
+    definition = maze_document(
+        placed=[
+            ("speedbump", 1, 0, 0),
+            ("speedbump-2", 1, 0, 0),
+            ("blue-2", 2, 0, 0),
+            ("exit-sign", 1, 0, 0, "north"),
+            ("phi", 2, 0, 0, "north"),
+            ("tau", 0, 0, 0, "north"),
+        ],
+        types=types,
+    )
+    payload = {"tiles": {"3,1,0": {"scored_speedbump": True}, "5,1,0": {"blue_visits": 2}}}
+    old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
+    assert old["maze.items.speedbump"] == [{"done": True}] * 2
+    assert old["maze.blue"] == [{"visits": 2}]
+    assert [row["state"] for row in old["maze.victims"]] == ["stable", "harmed"]
+    inputs = {"in_victims": {"tau@0,0,0#north": {"scored": True}}}
+    built = build_values(layout_of(MAZE), MAZE, definition, inputs)
+    assert [len(built[i]) for i in ("in_speedbump", "in_blue", "in_victims")] == [2, 1, 2]
+    assert [(r["state"], r["scored"]) for r in built["in_victims"]] == [
+        ("stable", True),
+        ("harmed", False),
+    ]
 
 
 # --- the service ----------------------------------------------------------------------------

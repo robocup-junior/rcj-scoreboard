@@ -1,7 +1,7 @@
 // The Runs page's bulk bar: "Set status" asks once, in red, before it wipes judged results. Each
 // ticked row says which statuses would wipe its result (data-wipes, from rescue.run_writes.
 // plan_status); when the picked status is one of them for n ticked runs, the button carries the
-// question for confirm_forms.js (data-confirm-button), else none.
+// question for page_behaviours.js (data-confirm-button), else none.
 (function () {
   "use strict";
   var form = document.getElementById("runs-bulk");

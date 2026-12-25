@@ -2,9 +2,8 @@
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.checklists import seed_checklist
 from inspection.library import import_bundled
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
@@ -16,14 +15,13 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 
 def u(name, tournament, **kw):
-    return reverse(
-        f"inspection:{name.removeprefix('inspection_')}", kwargs={"slug": tournament.slug, **kw}
-    )
+    return url(f"inspection:{name.removeprefix('inspection_')}", tournament, **kw)
 
 
 def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
@@ -31,9 +29,9 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
 ):
     """Slow on purpose: one tournament and login serve the list, the editor flow and the assign
     popover, so each step builds on the checklists of the one before."""
-    url = u("inspection_checklists", tournament)
+    page_url = u("inspection_checklists", tournament)
     before = ChecklistTemplate.objects.count()
-    response = host_client.post(url, {})
+    response = host_client.post(page_url, {})
     assert response.status_code == 302
     assert ChecklistTemplate.objects.count() == before, "a post without a name writes nothing"
 
@@ -41,39 +39,44 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
     import_bundled()
     src = seed_checklist(tournament, "infrared", "Src")
     library_row = ChecklistTemplate.objects.get(tournament=None, name="Soccer Vision")
-    assert host_client.post(url, {"name": "New one", "league_type": "rescue"}).status_code == 302
+    assert (
+        host_client.post(page_url, {"name": "New one", "league_type": "rescue"}).status_code == 302
+    )
     assert ChecklistTemplate.objects.get(name="New one").items.exists() is False
-    response = host_client.post(url, {"action": "copy_checklist", "checklist": src.pk})
+    response = host_client.post(page_url, {"action": "copy_checklist", "checklist": src.pk})
     assert response.status_code == 302
     assert ChecklistTemplate.objects.get(name="Src (copy)").items.exists()
-    response = host_client.post(url, {"action": "copy", "checklist": library_row.pk})
+    response = host_client.post(page_url, {"action": "copy", "checklist": library_row.pk})
     assert response.status_code == 302
     assert ChecklistTemplate.objects.get(tournament=tournament, source=library_row).items.exists()
 
     # A duplicate name is refused.
-    r = host_client.post(url, {"name": "src", "league_type": "soccer"}, follow=True)
+    r = host_client.post(page_url, {"name": "src", "league_type": "soccer"}, follow=True)
     assert "already has a checklist" in r.content.decode()
     assert ChecklistTemplate.objects.filter(name__iexact="src").count() == 1
+    with pytest.raises(ValueError, match="already has a checklist"):
+        seed_checklist(tournament, "infrared", "Src")
+    assert seed_checklist(TournamentFactory(), "infrared", "Src").name == "Src"
 
     # An unused checklist is deleted from the list; one in use waits (the red box has its own
     # test in test_checklist_delete_in_use).
     unused = seed_checklist(tournament, "vision", "Unused")
     used = seed_checklist(tournament, "infrared", "Used")
     InspectionPointFactory(league=league, checklist=used, name="Uses the Used checklist")
-    assert 'data-confirm="Delete Unused? ' in host_client.get(url).content.decode()
-    host_client.post(url, {"action": "delete", "checklist": used.pk})
-    host_client.post(url, {"action": "delete", "checklist": unused.pk})
+    assert 'data-confirm="Delete Unused? ' in host_client.get(page_url).content.decode()
+    host_client.post(page_url, {"action": "delete", "checklist": used.pk})
+    host_client.post(page_url, {"action": "delete", "checklist": unused.pk})
     used.refresh_from_db()
     unused.refresh_from_db()
     assert unused.archived and not used.archived
     guarded = seed_checklist(tournament, "infrared", "Guarded")
-    response = client_for("referee").post(url, {"action": "delete", "checklist": guarded.pk})
+    response = client_for("referee").post(page_url, {"action": "delete", "checklist": guarded.pk})
     guarded.refresh_from_db()
     assert response.status_code in (403, 404) and not guarded.archived
 
     # Copy and edit items.
     c = seed_checklist(tournament, "infrared", "SIR checklist")
-    host_client.post(url, {"action": "copy_checklist", "checklist": c.pk})
+    host_client.post(page_url, {"action": "copy_checklist", "checklist": c.pk})
     copy = ChecklistTemplate.objects.get(name="SIR (copy)")
     assert copy.items.count() == c.items.count()
     edit = u("inspection_checklist_edit", tournament, pk=copy.pk)
@@ -96,7 +99,7 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
     a = seed_checklist(tournament, "infrared", "A")
     b = seed_checklist(tournament, "vision", "B")
     point = InspectionPointFactory(league=league, checklist=a)
-    setup = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    setup = url("inspection:setup", tournament)
     response = host_client.get(setup, {"assign": b.pk})
     assert response.context["assign"]["checklist"] == b
     html = response.content.decode()

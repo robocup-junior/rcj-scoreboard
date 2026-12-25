@@ -1,11 +1,21 @@
 """Generic bases for the create / edit / delete pages rendered by ``templates/crud/``."""
 
+from functools import cached_property
+
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
-from django.shortcuts import get_object_or_404
-from django.views.generic.edit import DeleteView
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
+from django.urls import reverse
+from django.views.generic import TemplateView
+from django.views.generic.edit import DeleteView, UpdateView
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, posted_token_matches
+from core.seeded import ListError, SeededList
 
 
 class FailedSaveStatusMixin:
@@ -57,8 +67,11 @@ class UniqueRaceMixin:
             with transaction.atomic():
                 return super().form_valid(form)
         except IntegrityError:
-            form.add_error(self.integrity_error_field, self.integrity_error_message)
-            return self.form_invalid(form)
+            return self.value_taken(form)
+
+    def value_taken(self, form):
+        form.add_error(self.integrity_error_field, self.integrity_error_message)
+        return self.form_invalid(form)
 
 
 class ConfirmDeleteView(DeleteView):
@@ -151,3 +164,189 @@ class ConfirmDeleteView(DeleteView):
         except ProtectedError, RestrictedError:
             return self.on_protected()
         return self.refuse(blocked)
+
+
+class RowMixin:
+    """One row of the tournament, or of the whole site when the view sets ``tournament = None``.
+
+    Subclasses set ``model``, ``noun`` (the row in the page's titles) and ``back``, the URL name of
+    the page listing the rows. List the access gate first. Narrow ``get_queryset`` when the page
+    is only for some rows; any other row is a 404.
+    """
+
+    model = None
+    noun = ""
+    back = ""
+
+    def get_queryset(self):
+        rows = super().get_queryset()
+        return rows.filter(tournament=self.tournament) if self.tournament else rows
+
+    def get_success_url(self) -> str:
+        return self.url(self.back) if self.tournament else reverse(self.back)
+
+
+class RowEditView(RowMixin, UniqueRaceMixin, FormPageMixin, UpdateView):
+    """Add a row (no ``pk`` in the URL: ``self.object`` is ``None``) or edit one.
+
+    The whole POST runs in one transaction, under the tournament lock. ``save_row`` is the hook
+    for what is written with the row; a unique constraint it hits becomes a form error with
+    nothing saved.
+    """
+
+    @property
+    def submit_label(self) -> str:
+        return "Save" if self.object else "Create"
+
+    def get_form_title(self) -> str:
+        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
+
+    def saved_message(self, created: bool) -> str:
+        return f"Saved {self.object}."
+
+    def save_row(self, form) -> None:
+        self.object = form.save()
+
+    def get_object(self, queryset=None):
+        return super().get_object(queryset) if "pk" in self.kwargs else None
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        if self.tournament:
+            kwargs["tournament"] = self.tournament
+        return kwargs
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        if self.tournament:
+            self.tournament = lock_tournament(self.tournament.pk)
+        return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        created = self.object is None
+        try:
+            with transaction.atomic():
+                self.save_row(form)
+        except IntegrityError:
+            return self.value_taken(form)
+        messages.success(self.request, self.saved_message(created))
+        return redirect(self.get_success_url())
+
+
+class RowDeleteView(RowMixin, ConfirmDeleteView):
+    """Delete a row, after the confirm page."""
+
+    def get_confirm_heading(self) -> str:
+        return f"Delete {self.noun} {self.object}?"
+
+    def deleted_message(self) -> str:
+        """The success message; empty for none."""
+        return ""
+
+    def form_valid(self, form):
+        message = self.deleted_message()
+        response = super().form_valid(form)
+        if message:
+            messages.success(self.request, message)
+        return response
+
+
+class EditableListView(TournamentLockedPostMixin, TemplateView):
+    """The page of a ``SeededList``: a table with an input per row, and one to add a row.
+
+    A POST saves the whole table or nothing. Someone else's save since the page was opened (409)
+    or a ``ListError`` (400) shows the page again; ``rows`` puts in what ``request.POST`` typed.
+
+    Subclasses set ``listing`` and implement ``rows()`` and ``save_rows(post)``, which returns
+    the success message.
+    """
+
+    listing: SeededList
+
+    def rows(self) -> list[dict]:
+        raise NotImplementedError
+
+    def save_rows(self, post) -> str:
+        raise NotImplementedError
+
+    def get_context_data(self, **kwargs):
+        page = {
+            "rows": self.rows(),
+            "can_edit": not self.tournament.is_archived,
+            "token": self.request.POST.get("token") or self.listing.token(self.tournament),
+            "error": "",
+            "stale": False,
+        }
+        return super().get_context_data(**{**page, **kwargs})
+
+    def locked_post(self, request, *args, **kwargs):
+        if not posted_token_matches(self.listing.token(self.tournament), request.POST):
+            return self.render_to_response(
+                self.get_context_data(error=FORM_STALE, stale=True), status=409
+            )
+        self.listing.ensure(self.tournament)  # a write: only this POST stores a missing seed
+        try:
+            with transaction.atomic():
+                message = self.save_rows(request.POST)
+        except ListError as exc:
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
+        messages.success(request, message)
+        return redirect(request.path)
+
+
+class MoveAndDeleteView(TournamentLockedPostMixin, TemplateView):
+    """The red page that deletes a row of a ``SeededList``: an unused row goes at once, for one
+    in use it asks which row its users move to. A row stored as ``built_in`` is a 404.
+
+    Subclasses set ``listing``, ``back`` (the list page's URL name) and ``counted`` (the word for
+    a user of the row, if the success message names it), and implement ``count()`` and
+    ``delete_row(move_to)``, which gets the posted value and returns how many it moved.
+    """
+
+    listing: SeededList
+    back = ""
+    prefix = ""  # before the row's name in the success message
+    counted = ""
+
+    @cached_property
+    def row(self):
+        row = get_object_or_404(
+            self.listing.model, pk=self.kwargs["pk"], tournament=self.tournament
+        )
+        if getattr(row, "built_in", False):
+            raise Http404
+        return row
+
+    def count(self) -> int:
+        raise NotImplementedError
+
+    def others(self) -> list[tuple]:
+        """The ``(value, name)`` choices of "Move them to"."""
+        rows = self.listing.rows(self.tournament)
+        return [(row.pk, str(row)) for row in rows if row.pk != self.row.pk]
+
+    def delete_row(self, move_to: str) -> int:
+        raise NotImplementedError
+
+    def get_context_data(self, **kwargs):
+        page = {
+            "row": self.row,
+            "count": self.count(),
+            "others": self.others(),
+            "cancel_url": self.url(self.back),
+        }
+        return super().get_context_data(**{**page, **kwargs})
+
+    def locked_post(self, request, *args, **kwargs):
+        move_to = request.POST.get("move_to", "")
+        names = {str(value): name for value, name in self.others()}
+        try:
+            moved = self.delete_row(move_to)
+        except ListError as exc:
+            return self.render_to_response(self.get_context_data(delete_error=str(exc)), status=400)
+        message = f"Deleted {self.prefix}{self.row}"
+        if moved:
+            users = f"{moved} {self.counted}{pluralize(moved)}" if self.counted else moved
+            message += f"; moved {users} to {names.get(move_to, move_to)}"
+        messages.success(request, f"{message}.")
+        return redirect(self.url(self.back))

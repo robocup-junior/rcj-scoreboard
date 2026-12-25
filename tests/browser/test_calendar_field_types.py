@@ -2,21 +2,14 @@
 without a reload, a drawn select area takes only what the filter shows, and the list follows it.
 (The options and the URL parameter: core/tests/test_calendar_field_types.py.)"""
 
-import datetime as dt
 import re
-import zoneinfo
 
 from playwright.sync_api import expect
 
 from core.models import Field
 from core.tests.factories import FieldFactory
 from tests.browser.conftest import assert_no_console_errors
-
-
-def _at(tournament, hour):
-    return dt.datetime.combine(
-        tournament.start_date, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+from tests.helpers import at, change
 
 
 def _tick(page, code):
@@ -34,8 +27,7 @@ def test_field_types_filter_the_calendar_and_a_select_area_takes_only_what_it_sh
     FieldFactory(tournament=t, name="Line arena", group=Field.Group.RESCUE, table_type="line")
     first, second, third = smoke.matches
     for match, field, hour in ((first, single, 10), (second, double, 10), (third, double, 11)):
-        match.field, match.scheduled_start = field, _at(t, hour)
-        match.save()
+        change(match, field=field, scheduled_start=at(t, hour))
 
     page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}&detail=blocks")
     page.evaluate("window.__noReload = 1")

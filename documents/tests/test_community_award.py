@@ -5,12 +5,12 @@ portal's, tested with it.)"""
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.blocks import choice_labels
 from documents.models import Document
-from documents.tests.factories import SITE_KINDS, item_kwargs, seed_item
+from documents.tests.factories import SITE_KINDS, seed_item
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -54,8 +54,7 @@ def _with_options(config, teams, *, own_rule=True, max_choices=1, by_hand=()):
     blocks = config.blocks
     question = blocks[0]["questions"][0]
     question.update(options=options, exclude_own_team=own_rule, max_choices=max_choices)
-    config.blocks = blocks
-    config.save()
+    change(config, blocks=blocks)
     return config
 
 
@@ -72,7 +71,7 @@ def test_the_community_award_vote_template_league_import_and_builder(
     )
     from documents.types import update_from_template
 
-    data = client.get(reverse("documents:import_teams", kwargs={"slug": tournament.slug})).json()
+    data = client.get(url("documents:import_teams", tournament)).json()
     assert {(lg["abbrev"], lg["soccer"]) for lg in data["leagues"]} == {
         ("SE", True),
         ("SL", True),
@@ -124,7 +123,7 @@ def test_the_community_award_vote_template_league_import_and_builder(
         },
     )
     response = client.post(
-        reverse("documents:settings", kwargs=item_kwargs(world["se"], config)),
+        url("documents:settings", config),
         {
             "name": config.name,
             "unscored": "on",
@@ -147,7 +146,7 @@ def test_the_community_award_vote_template_league_import_and_builder(
 
     ensure_site_library()
     template = tournament_type(tournament, "community_award")
-    hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
+    hub = url("documents:hub", tournament)
     assert f'value="{template.pk}"' in client.get(hub).content.decode()
     before = set(Document.objects.values_list("pk", flat=True))
     response = add_and_save(client, world["se"], type=template.pk)
@@ -155,7 +154,7 @@ def test_the_community_award_vote_template_league_import_and_builder(
     added = Document.objects.exclude(pk__in=before).get()
     assert added.type.name == SITE_KINDS["community_award"].name
     assert added.league_id == world["se"].pk and added.is_unscored
-    answers = reverse("documents:answers", kwargs={"slug": tournament.slug})
+    answers = url("documents:answers", tournament)
     page = client.get(answers)
     assert page.status_code == 200 and "Community award vote" in page.content.decode()
 

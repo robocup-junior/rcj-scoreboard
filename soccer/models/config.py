@@ -5,6 +5,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Stage, StageEntry
+from soccer.fixtures.rounds import round_of_teams
 
 SOCCER_LEAGUE_APP = "soccer"
 
@@ -35,6 +36,13 @@ SINGLE_ROUND_SIZES = (4, 8, 16)
 PAGE_PLAYOFF_SIZES = (3, 4)
 # Final and third place, no semi-finals: 1v2 for the title, 3v4 for third place.
 FINAL_THIRD_SIZE = 4
+#: The ``se_bracket_size`` values each knockout format may store.
+KNOCKOUT_SIZES = {
+    KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+    KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+    KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+    KNOCKOUT_SINGLE_ROUND: SINGLE_ROUND_SIZES,
+}
 # Stored only: a Final stage with the third-place tick is saved as this format (the 2 winners
 # and the 2 losers of the stage before). It is no longer an entry of ``knockout_choices``.
 KNOCKOUT_FORMAT_CHOICES = [
@@ -43,7 +51,6 @@ KNOCKOUT_FORMAT_CHOICES = [
     (KNOCKOUT_FINAL_THIRD, "Final and third place"),
     (KNOCKOUT_SINGLE_ROUND, "Single round"),
 ]
-_ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
 
 
 def bracket_size_label(n):
@@ -56,9 +63,8 @@ def bracket_size_label(n):
 
 def single_round_label(n):
     """Name a single-round stage: ``4`` is "Semi-finals (4 teams, the semis only)"."""
-    name = _ROUND_NAMES.get(n, f"Round of {n}")
     only = {4: "the semis only", 8: "the quarters only"}.get(n, "that round only")
-    return f"{name} ({n} teams, {only})"
+    return f"{round_of_teams(n).title} ({n} teams, {only})"
 
 
 def knockout_label(knockout_format, size):
@@ -92,21 +98,26 @@ def knockout_choices():
     ]
 
 
-def parse_knockout_choice(value, *, third_place_match):
-    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``.
+def parse_knockout_choice(value, *, third_place_match) -> dict:
+    """The ``SoccerStageConfig`` values of a form value from ``knockout_choices``.
 
     The Final ("2") with the third-place tick is a final and a small final: it takes four teams,
     the 2 winners and the 2 losers of the semi-finals before it (places 1-4 of that stage),
     seeds 1 v 2 for the title and 3 v 4 for third place."""
+    third = bool(third_place_match)
     if value == KNOCKOUT_PAGE_PLAYOFF:
-        return KNOCKOUT_PAGE_PLAYOFF, 3 + bool(third_place_match)
-    if str(value).startswith(_ROUND_PREFIX):
-        return KNOCKOUT_SINGLE_ROUND, int(value[len(_ROUND_PREFIX) :])
-    if value in (KNOCKOUT_FINAL_THIRD, "2") and (
-        third_place_match or value == KNOCKOUT_FINAL_THIRD
-    ):
-        return KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
-    return KNOCKOUT_BRACKET, int(value)
+        knockout_format, size = value, 3 + third
+    elif str(value).startswith(_ROUND_PREFIX):
+        knockout_format, size, third = (
+            KNOCKOUT_SINGLE_ROUND,
+            int(value[len(_ROUND_PREFIX) :]),
+            False,
+        )
+    elif value == "2" and third:
+        knockout_format, size = KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
+    else:
+        knockout_format, size = KNOCKOUT_BRACKET, int(value)
+    return {"knockout_format": knockout_format, "se_bracket_size": size, "third_place_match": third}
 
 
 def knockout_choice_for(config):
@@ -335,23 +346,6 @@ class SoccerStageConfig(models.Model):
 
     def __str__(self):
         return f"Soccer config: {self.stage}"
-
-    def save(self, *args, **kwargs):
-        """``stage`` is immutable once saved (``.update()`` remains the operator escape hatch)."""
-        if self.pk is not None:
-            previous = (
-                type(self)
-                ._base_manager.filter(pk=self.pk)
-                .values_list("stage_id", flat=True)
-                .first()
-            )
-            if previous is not None and previous != self.stage_id:
-                raise ValueError(
-                    f"SoccerStageConfig.stage is immutable; existing pk={self.pk} "
-                    f"is bound to stage_id={previous}, refusing to reassign "
-                    f"to stage_id={self.stage_id}."
-                )
-        super().save(*args, **kwargs)
 
     def _clean_knockout(self, errors):
         n = self.se_bracket_size

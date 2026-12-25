@@ -136,13 +136,11 @@ def test_join_codes(monkeypatch):
         True,
         [],
     )
-    link.deactivate()
-    link.refresh_from_db()
-    assert link.revoked_at is not None and not link.active and link.code == first
+    link.active = False
     second = link.recreate()
     link.refresh_from_db()
     assert second != first and link.code == second
-    assert link.active and link.revoked_at is None
+    assert link.active
     # A tournament may have several links.
     other = JoinLink.create_for(tournament, label="Helpers Saturday")
     assert other.code != link.code

@@ -7,12 +7,10 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core.activity.audit import import_context
 from core.regions import REGIONS
-from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
-from soccer.catigoal.committer import ImportConflict, commit_plan
-from soccer.catigoal.dto import parse_feed
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.planner import build_plan
-from soccer.catigoal.snapshot import load_snapshot
+from soccer.catigoal import service
+from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError
+from soccer.catigoal.committer import ImportConflict
+from soccer.catigoal.plan import ImportParams
 from soccer.fixtures.common import actor_context
 
 
@@ -27,7 +25,11 @@ class Command(BaseCommand):
         parser.add_argument("--timezone", default=None)
         parser.add_argument("--actor-email", default=None)
         parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
-        parser.add_argument("--replace-imported", action="store_true")
+        parser.add_argument(
+            "--replace-imported",
+            action="store_true",
+            help="The merge option: import into a tournament that has local non-CatiGoal matches.",
+        )
         parser.add_argument(
             "--import-scores",
             action="store_true",
@@ -49,50 +51,34 @@ class Command(BaseCommand):
                 ) from exc
 
         try:
-            feed = parse_feed(fetch_feed(slug, base_url=opts["base_url"]))
+            feed = service.read_feed(slug, base_url=opts["base_url"])
         except CatigoalError as exc:
             raise CommandError(f"Could not fetch the CatiGoal feed for {slug!r}: {exc}") from exc
         params = ImportParams(
             region_slug=opts["region"],
-            slug=slug.upper(),
             timezone=opts["timezone"],
-            default_country=opts["default_country"],
+            default_country=opts["default_country"] or None,
             replace_imported=opts["replace_imported"],
             import_scores=opts["import_scores"],
         )
-        snap = load_snapshot(slug)
-        plan = build_plan(feed, params, snap)
-        kinds = {w.kind for w in plan.warnings}
-
-        flagged = [w for w in plan.warnings if w.kind == "country_unresolved"]
-        if flagged and not params.default_country:
-            self.stderr.write("\n".join(w.message for w in flagged))
-            raise CommandError(
-                f"{len(flagged)} team(s) have no resolvable country; pass --default-country XX."
+        plan = service.preview(feed, params)
+        for parameter, message in plan.blockers:
+            self.stderr.write(
+                "\n".join(w.message for w in plan.warnings if w.kind == "country_unresolved")
             )
-
-        if "timezone_missing" in kinds and not params.timezone:
-            raise CommandError(
-                f"CatiGoal published no timezone for {slug!r}; pass --timezone "
-                f"(e.g. --timezone Europe/Rome)."
-            )
+            raise CommandError(f"{message} (--{parameter.replace('_', '-')})")
 
         self._print_summary(plan)
         if opts["dry_run"]:
             self.stdout.write(self.style.WARNING("DRY RUN — nothing written."))
             return
 
-        if snap.has_non_catigoal_matches and not params.replace_imported:
-            raise CommandError(
-                "Tournament has local non-CatiGoal matches; pass --replace-imported to merge."
-            )
-
         actor = self._resolve_actor(opts["actor_email"])
         try:
             # Signal-written entries (new referees, removed assignments) need the actor too.
             with actor_context(actor), import_context("catigoal", source="cli"):
-                result = commit_plan(plan, params, actor=actor)
-        except ImportConflict as exc:
+                result = service.run(feed, params, actor=actor)
+        except (service.ImportBlocked, ImportConflict) as exc:
             raise CommandError(str(exc)) from exc
         self.stdout.write(
             self.style.SUCCESS(

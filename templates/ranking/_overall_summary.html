@@ -1,4 +1,4 @@
-{# How a league's overall score is made, on the Overall tab only. Context: ``summary`` (``RankingPageMixin.overall_summary``). #}
+{# How a league's overall score is made, on the Overall tab only. Context: ``summary`` (``RankingPage.overall_summary``). #}
 {% if summary.score_error %}<div class="alert alert-danger mb-3" role="alert">{{ summary.score_error }} No score is worked out until it is fixed. <a href="{{ summary.graph_url }}">Open the Scoring graph</a></div>{% endif %}
 <details class="mb-3" aria-label="How the overall score of {{ summary.league.abbrev }} is made">
   <summary>How the overall score is made: <span class="muted">{{ summary.summary }}</span></summary>
@@ -8,7 +8,7 @@
       {% for row in summary.rows %}
       <li>{{ row.label }}
         <span class="pill {% if row.status == 'counts' %}ok{% else %}warn{% endif %}">{{ row.status }}</span>
-        {% if row.weight %}<span class="muted">&middot; {{ row.weight }}{% if row.normalize %}, {{ row.normalize }}{% endif %}</span>{% endif %}
+        {% if row.weight %}<span class="muted">&middot; {{ row.weight_text }}{% if row.normalize %}, {{ row.normalize }}{% endif %}</span>{% endif %}
       </li>
       {% endfor %}
     </ul>

@@ -1,4 +1,4 @@
-// Join form (W-25): "Want to referee" implies "Can referee". Ticking a league under "Want"
+// Join form: "Want to referee" implies "Can referee". Ticking a league under "Want"
 // ticks it under "Can" at once, so the page shows what the server will store.
 (function () {
   "use strict";

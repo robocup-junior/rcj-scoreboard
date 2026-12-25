@@ -36,7 +36,8 @@ import re
 from django import forms
 from django.db import IntegrityError
 
-from core.web.widgets import PickList
+from core.concurrency import TokenFormMixin
+from core.web.widgets import PickOne
 from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
@@ -127,7 +128,7 @@ def _hand_fields(raw: str) -> list[dict]:
     return fields
 
 
-class ElementTypeForm(forms.Form):
+class ElementTypeForm(TokenFormMixin, forms.Form):
     """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a stage,
     ``stage`` set, or a stored one). ``save()`` writes it."""
 
@@ -137,7 +138,7 @@ class ElementTypeForm(forms.Form):
     group = forms.CharField(
         max_length=NAME_MAX,
         required=False,
-        widget=PickList(single=True, rows=6, label="Group", submit=False),
+        widget=PickOne("Group", rows=6, submit=False),
         help_text="Types of one group are copied and listed together, such as Maze victims 2027.",
     )
     group_new = forms.CharField(
@@ -173,16 +174,26 @@ class ElementTypeForm(forms.Form):
     colour_custom = forms.CharField(max_length=7, required=False)
     link_input = forms.ChoiceField(
         required=False,
-        widget=PickList(single=True, rows=6, label="Link", submit=False),
+        widget=PickOne("Link", rows=6, submit=False),
         help_text="The rule set input a placement of this type feeds. Without one the type is "
         "only drawn on the map.",
     )
     cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
     fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False
+    use_version = False
+
+    def token_values(self, obj):
+        """The parts of the type the form can change, so a conflict names them."""
+        return {key: value for key, value in obj.document.items() if key != "id"}
+
+    def last_edit(self, obj, changed):
+        return super().last_edit(obj, ["document"])  # the one column that holds them
+
     def __init__(self, row: RescueElementType, *args, **kwargs):
+        self.instance = self.row = row
         super().__init__(*args, **kwargs)
-        self.row = row
         doc = row.document or {}
         self.doc = doc
         self.is_new = row.pk is None
@@ -199,7 +210,7 @@ class ElementTypeForm(forms.Form):
             self.fields["role"].choices = self._role_choices(doc.get("role", ""))
         else:
             del self.fields["role"]
-        if not for_league(FIELD_SCOPE, ["rings"], row.league, any_league=True):
+        if not for_league(FIELD_SCOPE, ["rings"], row.league):
             del self.fields["cognitive_rings"]
         self.effect_rows = effects_for(row.league)
         self.effect_names = [e["name"] for e in self.effect_rows]

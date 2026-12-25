@@ -8,7 +8,7 @@ lacks, which flags it incomplete; the graph does not know "incomplete".
 
 import copy
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 
@@ -27,7 +27,7 @@ from documents.graphs.adopt import (
     merge_questions,
     stage_carriers_of,
 )
-from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
+from documents.graphs.bundled import names_role
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -38,6 +38,7 @@ from documents.graphs.parts import (
     Part,
     judged_input,
     parts_of,
+    picked,
     question_rows,
 )
 from soccer.models import AwardScore
@@ -61,9 +62,12 @@ class PartValues:
     judged: dict = field(default_factory=dict)
     #: The keys of the run stages (not the Technical Challenge): what "All run stages" averages.
     runs: list = field(default_factory=list)
+    #: ``{part key: the run stage's ranking}`` (``rescue.ranking.compute_ranking``): the
+    #: Overall ranking's tie-breakers read it too.
+    rankings: dict = field(default_factory=dict)
     #: ``{team id: {typed-in key: Fraction}}`` (``AwardScore``).
     hand: dict = field(default_factory=dict)
-    #: ``{team id: [part key, ...]}``: what the team has no value in, as the old rankings flagged it.
+    #: ``{team id: [part key, ...]}``: what the team has no value in.
     missing: dict = field(default_factory=dict)
 
 
@@ -82,14 +86,17 @@ def values(league, parts, team_ids=None) -> PartValues:
     """Every part's input values per team and what each team lacks."""
     team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
     out = PartValues()
+    from rescue.ranking import compute_ranking
     from rescue.ranking_stages import stage_values
-    from soccer.results.gameplay import gameplay_places
+    from soccer.results.stage_ranking import gameplay_places
 
     for part in parts:
         if part.kind == RUN:
             out.runs.append(part.key)
+            out.rankings[part.key] = compute_ranking(part.stage)
         if part.kind in (RUN, CHALLENGE):
-            out.scores[part.key] = {t: stage_value(v) for t, v in stage_values(part.stage).items()}
+            found = stage_values(part.stage, out.rankings.get(part.key))
+            out.scores[part.key] = {t: stage_value(v) for t, v in found.items()}
         elif part.kind == GAMEPLAY:
             out.scores[part.key] = {t: Fraction(p) for t, p in gameplay_places(league).items()}
         else:
@@ -160,7 +167,8 @@ def _reaches(graph, starts, nonzero, index) -> bool:
         if current in seen:
             continue
         seen.add(current)
-        for target_id, port in index.out.get(current, []):
+        for link in index.out.get(current, ()):
+            target_id, port = link["to"]["node"], link["to"]["port"]
             target = index.by_id.get(target_id)
             if nonzero and target and target["type"] == "weighted" and port.startswith("in."):
                 entry = _weight_of_entry(target, port)
@@ -268,7 +276,7 @@ def _pins(league, graph, team_ids) -> dict:
     places = [n["id"] for n in graph["nodes"] if n["type"] == "places"]
     if not places:
         return {}
-    from soccer.results.award_ranking import gameplay_overrides_for
+    from soccer.results.stage_ranking import gameplay_overrides_for
 
     over = gameplay_overrides_for(league.tournament)
     return {
@@ -367,18 +375,14 @@ def sync_parts(graph, parts) -> dict:
     return graph
 
 
-def _is_role(key) -> bool:
-    return bool(ROLE.match(key) or TEMPLATE_ROLE.match(key))
-
-
 def _removed(graph, parts) -> dict[str, list[dict]]:
     """``{part key: nodes}`` of the parts the graph has nodes for and the league no longer has."""
     keys = {p.key for p in parts}
     out: dict = {}
     for node in graph["nodes"]:
-        key = node["settings"].get("part") if node["type"] in ITEMS else None
+        key = picked(node) if node["type"] in ITEMS else ""
         # A node that names a role or template is unlinked, not removed: ``templates.unlinked_problems``.
-        if isinstance(key, str) and key and key not in keys and not _is_role(key):
+        if key and key not in keys and not names_role(key):
             out.setdefault(key, []).append(node)
     return out
 
@@ -455,78 +459,71 @@ def _question_problems(graph, part) -> list[Problem]:
     return out
 
 
-def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
-    """``[(label, status, node id)]`` for the League parts card: each league part, then removed
-    ones. Status: ``counts``, ``in the graph, weight 0`` (wired to the result only through a weight
-    of 0), ``missing from the graph`` (no node, or not wired to the result) or ``removed from the
-    league``. The node id is the part's ``assessed`` or ``competition`` node (``""`` without)."""
-    parts = parts_of(league) if parts is None else parts
-    reaches = counted_keys(graph, parts)
-    counts = counted_keys(graph, parts, nonzero=True)
-
-    def node_id(part):
-        nodes = item_nodes(graph, part.key) or stage_carriers_of(graph, part)
-        return nodes[0]["id"] if nodes else ""
-
-    rows = [
-        (
-            p.label,
-            "counts"
-            if p.key in counts
-            else "in the graph, weight 0"
-            if p.key in reaches
-            else "missing from the graph",
-            node_id(p),
-        )
-        for p in parts
-    ]
-    rows += [
-        (_removed_label(nodes), "removed from the league", nodes[0]["id"])
-        for nodes in _removed(graph, parts).values()
-    ]
-    return rows
-
-
 @dataclass(frozen=True)
-class PartWeight:
+class PartRow:
+    """What the graph makes of one league part, or of a part the league no longer has."""
+
+    label: str
+    #: ``counts``, ``in the graph, weight 0`` (wired to the result only through a weight of 0),
+    #: ``missing from the graph`` (no node, or not wired to the result) or ``removed from the league``.
+    status: str
+    #: The part's ``assessed`` or ``competition`` node, or the one that stands for it; ``""``: none.
+    node: str
+    #: ``Part.kind``; ``""`` for a removed part.
+    kind: str = ""
     #: What the part counts with in the weights node: ``"80%"`` or ``"x 1"``; ``""`` when it feeds none.
     weight: str = ""
     #: How its value is normalized on the way: ``"to the maximum"``, ``"to the best team"`` or ``""``.
     normalize: str = ""
+    #: How many parts feed the entry of that weight.
+    shared: int = 1
+
+    @property
+    def weight_text(self) -> str:
+        return self.weight + (f" shared by {self.shared} parts" if self.shared > 1 else "")
 
 
 NORMALIZE_TEXT = {"max": "to the maximum", "best": "to the best team"}
 
 
-def part_weights(graph, parts) -> dict[str, PartWeight]:
-    """``{part key: PartWeight}``: what each part counts with, read from the graph by following the
-    part's wires (through Normalize, Mean and arithmetic) to the entry of the weights node it feeds;
-    parts that share an entry say so."""
-    found = {}
+def part_rows(graph, parts) -> list[PartRow]:
+    """A row for each of ``parts``, in order, then one for each removed part."""
     index = Index(graph)
-    for part in parts:
-        nodes = stage_carriers_of(graph, part, index)
-        node = next(
-            (
-                n
-                for t in ("part_score", "competition", "allstages", "assessed")
-                for n in nodes
-                if n["type"] == t
-            ),
-            None,
+    reaches = counted_keys(graph, parts)
+    counts = counted_keys(graph, parts, nonzero=True)
+    carriers = [stage_carriers_of(graph, part, index) for part in parts]
+    weights = [_weight_of(nodes, index) for nodes in carriers]
+    feeders = Counter(entry for entry, _weight, _normalize in weights)
+    rows = [
+        PartRow(
+            part.label,
+            "counts"
+            if part.key in counts
+            else "in the graph, weight 0"
+            if part.key in reaches
+            else "missing from the graph",
+            nodes[0]["id"] if nodes else "",
+            part.kind,
+            weight,
+            normalize,
+            feeders[entry] if entry else 1,
         )
-        found[part.key] = _weight_of(node["id"], index) if node else (PartWeight(), "")
-    feeders = Counter(entry for _weight, entry in found.values() if entry)
-    out = {}
-    for key, (weight, entry) in found.items():
-        if entry and feeders[entry] > 1 and weight.weight:
-            weight = replace(weight, weight=f"{weight.weight} shared by {feeders[entry]} parts")
-        out[key] = weight
-    return out
+        for part, nodes, (entry, weight, normalize) in zip(parts, carriers, weights, strict=True)
+    ]
+    rows += [
+        PartRow(_removed_label(nodes), "removed from the league", nodes[0]["id"])
+        for nodes in _removed(graph, parts).values()
+    ]
+    return rows
 
 
-def _weight_of(start, index) -> tuple[PartWeight, str]:
-    seen, stack, modes = set(), [start], []
+def _weight_of(nodes, index) -> tuple[str, str, str]:
+    """``(entry key, weight, normalize)`` of the entry of a weights node that a part feeds, found by
+    following the wires of the node that stands for it best (``nodes``: its carriers) through
+    Normalize, Mean and arithmetic; all empty when there is none."""
+    best = ("part_score", "competition", "allstages", "assessed")
+    stack = [n["id"] for n in sorted(nodes, key=lambda n: best.index(n["type"]))[:1]]
+    seen, modes = set(), []
     while stack:
         current = stack.pop(0)
         if current in seen:
@@ -535,14 +532,15 @@ def _weight_of(start, index) -> tuple[PartWeight, str]:
         node = index.by_id[current]
         if node["type"] == "normalize" and node["settings"].get("mode") in NORMALIZE_TEXT:
             modes.append(NORMALIZE_TEXT[node["settings"]["mode"]])
-        for target_id, port in index.out.get(current, []):
+        for link in index.out.get(current, ()):
+            target_id, port = link["to"]["node"], link["to"]["port"]
             target = index.by_id.get(target_id)
             if target and target["type"] == "weighted" and port.startswith("in."):
                 entry = _weight_of_entry(target, port)
                 if entry is not None:
                     percent = target["settings"].get("mode") == "percent"
                     text = f"{entry['weight']}%" if percent else f"x {entry['weight']}"
-                    return PartWeight(text, " and ".join(dict.fromkeys(modes))), entry["key"]
+                    return entry["key"], text, " and ".join(dict.fromkeys(modes))
             else:
                 stack.append(target_id)
-    return PartWeight(), ""
+    return "", "", ""

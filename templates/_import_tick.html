@@ -1,0 +1,11 @@
+{% comment %}Keeps the import button (#import-go) disabled until the checkbox with id box is ticked. After the button.{% endcomment %}
+<script>
+  (function () {
+    var box = document.getElementById("{{ box }}");
+    var go = document.getElementById("import-go");
+    if (box && go) {
+      go.disabled = !box.checked;  // a browser may restore the box ticked
+      box.addEventListener("change", function () { go.disabled = !box.checked; });
+    }
+  })();
+</script>

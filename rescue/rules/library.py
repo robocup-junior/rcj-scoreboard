@@ -8,66 +8,23 @@ the frozen version they were scored with.
 import json
 from pathlib import Path
 
-from django.db import transaction
-
-from core.rule_graph import check as graph_check
-from core.rule_graph import dryrun
-from core.web.library_copy import library_copy_name
+from core.rule_graph.library import GraphLibrary
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
-COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
 
 
-def bundled_names() -> list[str]:
-    """The names the bundled file gives its rule sets: ``load_bundled`` and ``default_for`` find
-    library rows by them, so a row a site admin makes must not take one."""
-    return [e["name"] for e in json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]]
+class RuleSetLibrary(GraphLibrary):
+    model = RescueRuleSet
+    fields = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
+    noun = bundled_noun = "rule set"
+
+    def bundled(self):
+        entries = json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+        return [{"layout": {}, **entry} for entry in entries]
 
 
-def library_rows():
-    return RescueRuleSet.objects.filter(tournament__isnull=True, archived=False)
-
-
-@transaction.atomic
-def load_bundled(only: str = "") -> int:
-    """Add or update the bundled rule sets in the site library (matched by name). Returns how many
-    rows were written (``only``: just the one named so). Tournament copies are never touched."""
-    data = json.loads(BUNDLED.read_text(encoding="utf-8"))
-    written = 0
-    for entry in data["rule_sets"]:
-        if only and entry["name"] != only:
-            continue
-        found = graph_check.errors(
-            [*graph_check.check(entry["definition"]), *dryrun.problems(entry["definition"])]
-        )
-        if found:
-            raise ValueError(f"{entry['name']}: {found[0].message}")
-        fields = {f: entry.get(f, {} if f == "layout" else None) for f in COPY_FIELDS}
-        row = RescueRuleSet.objects.filter(
-            tournament__isnull=True, name=entry["name"], archived=False
-        ).first()
-        if row is None:
-            RescueRuleSet.objects.create(name=entry["name"], **fields)
-            written += 1
-        elif any(getattr(row, f) != v for f, v in fields.items()):
-            for f, v in fields.items():
-                setattr(row, f, v)
-            row.save()
-            written += 1
-    return written
-
-
-@transaction.atomic
-def delete_row(row: RescueRuleSet) -> int:
-    """Delete a library rule set. Its tournament copies keep their rules and lose only their link
-    (no more "Update from library"). Returns how many copies were unlinked."""
-    copies = list(row.copies.all())
-    for copy in copies:
-        copy.source = None
-        copy.save(update_fields=["source", "updated_at"])
-    row.delete()
-    return len(copies)
+LIBRARY = RuleSetLibrary()
 
 
 #: The library rule set a new stage starts with, by league type and variant: named, never "the first
@@ -86,59 +43,11 @@ def default_for(league_type: str, variant: str = "") -> RescueRuleSet | None:
     name = DEFAULTS.get((league_type, variant))
     if name is None:
         return None
-    row = library_rows().filter(name=name).first()
+    row = LIBRARY.rows().filter(name=name).first()
     if row is None:
-        load_bundled(only=name)
-        row = library_rows().filter(name=name).first()
+        LIBRARY.load_bundled(only=name)
+        row = LIBRARY.rows().filter(name=name).first()
     return row
-
-
-def free_name(tournament, name: str) -> str:
-    taken = set(
-        RescueRuleSet.objects.filter(tournament=tournament, archived=False).values_list(
-            "name", flat=True
-        )
-    )
-    candidate, n = name, 1
-    while candidate in taken:
-        n += 1
-        suffix = " (copy)" if n == 2 else f" (copy {n - 1})"
-        candidate = name[: RescueRuleSet._meta.get_field("name").max_length - len(suffix)] + suffix
-    return candidate
-
-
-def copy_in_library(site: RescueRuleSet) -> RescueRuleSet:
-    """A new site library row "Copy of <name>" with ``site``'s rules, linked to nothing: its name is
-    never a bundled one, so loading the bundled rule sets and ``default_for`` never touch it."""
-    name = library_copy_name(
-        library_rows().values_list("name", flat=True),
-        site.name,
-        RescueRuleSet._meta.get_field("name").max_length,
-    )
-    return copy_one(site, None, name=name, link=False)
-
-
-def copy_one(source: RescueRuleSet, tournament, *, name: str = "", link=True) -> RescueRuleSet:
-    """An editable copy of ``source`` in ``tournament``; ``link`` keeps ``source`` as its origin."""
-    fields = {f: getattr(source, f) for f in COPY_FIELDS}
-    return RescueRuleSet.objects.create(
-        tournament=tournament,
-        source=source if link else None,
-        name=name or free_name(tournament, source.name),
-        **fields,
-    )
-
-
-@transaction.atomic
-def copy_to_tournament(site_rows, tournament) -> list[RescueRuleSet]:
-    return [copy_one(site, tournament) for site in site_rows]
-
-
-def update_from_library(copy: RescueRuleSet) -> None:
-    """Reset ``copy`` to its library row's current rules (every setting; nothing is merged)."""
-    for f in COPY_FIELDS:
-        setattr(copy, f, getattr(copy.source, f))
-    copy.save()
 
 
 def used_by(rule_set: RescueRuleSet) -> list[str]:

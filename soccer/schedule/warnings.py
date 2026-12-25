@@ -1,18 +1,17 @@
 """The one list of schedule warnings: a key, a short name, the sentences and a level.
 
-Every schedule editor (match edit, stage board, ripple, rest clashes, auto-place, referee
-plan, Advance placement) and ``schedule_problems.Problem.detail`` read their words from
-here, so a sentence is changed in one place. This module imports nothing from ``soccer`` so
-that any module can use it.
+Everything that names a schedule problem (the calendar, a shift, rest clashes, auto-place, the
+referee planner, Advance, ``soccer.schedule.problems``) reads its words from here. This module
+imports nothing from ``soccer`` so that any module can use it.
 
-Levels (decision M-C4b):
+Levels:
 
 * ``AMBER``: a soft warning. The host confirms with a "... anyway" button.
-* ``RED``: a stronger confirmation. The same team in two places at once. Saved only with an
+* ``RED``: a stronger confirmation, e.g. the same team in two places at once. Saved only with an
   explicit red confirmation (``confirm_red``), which an amber confirmation never covers.
 
 ``refused`` marks what the server still stops, because it cannot physically happen (two
-matches on one field at one time) or is not decided yet (see the report's open questions).
+matches on one field at one time).
 A refused kind is listed red: it is the strongest thing the screens can say.
 """
 
@@ -42,13 +41,13 @@ TEST_TABLE = "test_table"
 FIELD_EVENT_OVERLAP = "field_event_overlap"
 # The referee plan is not a placement: applying it can move referees that are not pinned.
 REFEREE_MOVES = "referee_moves"
-# A played match moved or given referees (W-3): never blocked, always the red confirmation.
+# A played match moved or given referees: never blocked, always the red confirmation.
 PLAYED_MATCH = "played_match"
-# Decision Q3 (2026-11-05): what the server used to refuse is now a red, strong confirmation.
+# Red: asked about with the strong confirmation, never refused.
 WRONG_LEAGUE_TABLE = "wrong_league_table"
 OUTSIDE_TOURNAMENT_DATES = "outside_tournament_dates"
 REFEREE_CONFLICT = "referee_conflict"
-# Filling a planned row whose start time is already in the past (Q53 b). Confirmed with the
+# Filling a planned row whose start time is already in the past. Confirmed with the
 # short-notice confirmation, so it is not a placement kind of its own.
 PAST_START = "past_start"
 
@@ -335,7 +334,7 @@ def _clash_words(key: str, count: int) -> tuple[str, str]:
 
 
 def clash_notice(key: str, count: int, where: str) -> str:
-    """The shared clash notice (Q5-5, Q6-5): "3 matches are dangerously close to a team's other
+    """The shared clash notice: "3 matches are dangerously close to a team's other
     schedule items: SIR Swiss." ``where`` is the league and stage."""
     noun, words = _clash_words(key, count)
     return f"{count} {noun} {words}: {where}."

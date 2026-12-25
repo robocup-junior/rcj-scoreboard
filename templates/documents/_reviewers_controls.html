@@ -1,7 +1,4 @@
 {# The assignment filters of Documents -> Reviewers, inside templates/_saved_filter_bar.html. #}
 {% load picklist_tags %}
-<div>{% include "_league_filter.html" with filter_id="rev-league" %}</div>
-<div>
-  <label>Document</label>
-  {% picklist "document" document_choices selected=document.pk single=True popover="Document" label="Document" id="rev-document" %}
-</div>
+{% include "_league_filter.html" with filter_id="rev-league" %}
+{% filter_pick "Document" "document" document_choices selected=document.pk single=True id="rev-document" %}

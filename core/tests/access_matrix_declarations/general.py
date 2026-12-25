@@ -29,6 +29,21 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_apply_suggestion",
         "tournament:stage_edit",
         "tournament:stage_delete",
+        "tournament:stage_generate_fixtures_confirm",
+        "tournament:stage_plan_fixtures_confirm",
+        "tournament:stage_next_round",
+        "tournament:stage_next_round_confirm",
+        "tournament:stage_autoplace_confirm",
+        "tournament:stage_autoplace_report",
+        "tournament:stage_unfreeze",
+        "tournament:stage_continue_checks",
+        "tournament:entry_list",
+        "tournament:entry_create",
+        "tournament:entry_populate_from_source",
+        "tournament:entry_bulk_update",
+        "tournament:entry_delete",
+        "tournament:entry_withdraw",
+        "tournament:entry_activate",
         "documents:reset",  # only a document made from a template has something to reset
     }
 )
@@ -284,7 +299,6 @@ CAPABILITIES = {
     "soccer:match_teams": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_rest_clashes": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "soccer:modules": CapabilityRule(Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE),
@@ -440,19 +454,15 @@ EMPTY_POST_404 = frozenset(
         "documents:teams",  # team_pk
         "documents:review_reopen",  # reviewer
         "documents:review_clear_conflict",  # reviewer
-        "documents:reviewers",  # action
-        "documents:hub",  # action
-        "soccer:ranking_overall",  # action
-        "soccer:ranking_matches",  # action
-        "soccer:ranking_documents",  # action
-        "rescue:ranking_overall",  # action
-        "rescue:ranking_runs",  # action
-        "rescue:ranking_documents",  # action
-        "soccer:ranking_interviews",  # action
-        "rescue:ranking_interviews",  # action
-        "rescue:stage_runs",  # action
-        "interviews:assignments",  # action
-        "interviews:templates",  # action
+        "soccer:ranking_overall",  # league
+        "soccer:ranking_matches",  # league
+        "soccer:ranking_documents",  # league
+        "soccer:ranking_interviews",  # league
+        "rescue:ranking_overall",  # league
+        "rescue:ranking_runs",  # league
+        "rescue:ranking_documents",  # league
+        "rescue:ranking_interviews",  # league
+        "interviews:assignments",  # interview
         "interviews:interview_add",  # league
         "interviews:score_reopen",  # interviewer
         "interviews:conflict_clear",  # interviewer

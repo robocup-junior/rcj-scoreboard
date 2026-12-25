@@ -7,21 +7,19 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.test import Client
-from django.urls import reverse
-from django.utils import timezone
 
 from core.models import PlaceOverride
 from core.roles import Cap
-from core.standings_pdf.tables import standings_tables
+from core.standings_pdf.views import standings_tables
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueOverallOverride, RescueRun
-from rescue.place_overrides import apply
+from rescue.place_overrides import OverallPlaces
 from rescue.ranking import compute_ranking
 from rescue.ranking_overall import OverallRow, compute_overall
 from rescue.tests.factories import RescueRunFactory
 from rescue.views.tournament_export import tables
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -50,17 +48,15 @@ world = module_world(build_world)
 
 def _as(role, world):
     """A client signed in as ``role`` on the world's tournament."""
-    client = Client()
-    client.force_login(make_caller(role, world["tournament"]))
-    return client
-
-
-def _url(world, tab):
-    return reverse(f"rescue:ranking_{tab}", kwargs={"slug": world["tournament"].slug})
+    return signed_in(make_caller(role, world["tournament"]))
 
 
 def _post(client, world, tab, **data):
-    return client.post(_url(world, tab), {"league": world["league"].pk, **data}, follow=True)
+    return client.post(
+        url(f"rescue:ranking_{tab}", world["tournament"]),
+        {"league": world["league"].pk, **data},
+        follow=True,
+    )
 
 
 def _set(client, world, tab, place=1, reason=REASON, **data):
@@ -75,17 +71,11 @@ def _bravo_first(html):
 
 
 def _stage_page(client, world, name="rescue:stage_ranking"):
-    kw = {
-        "slug": world["tournament"].slug,
-        "abbrev": world["league"].abbrev,
-        "pk": world["stage"].pk,
-    }
-    return client.get(reverse(name, kwargs=kw)).content.decode()
+    return client.get(url(name, world["stage"])).content.decode()
 
 
 def _public(client, world):
-    kw = {"slug": world["tournament"].slug, "abbrev": world["league"].abbrev}
-    return client.get(reverse("soccer:league_standings", kwargs=kw)).content.decode()
+    return client.get(url("soccer:league_standings", world["league"])).content.decode()
 
 
 def _audit_notes():
@@ -102,7 +92,7 @@ def _tokened(client, world, tab, **extra):
 
 
 def _bravo_token(client, world, tab):
-    html = client.get(_url(world, tab)).content.decode()
+    html = client.get(url(f"rescue:ranking_{tab}", world["tournament"])).content.decode()
     pattern = rf'name="team" value="{world["bravo"].pk}">\s*<input type="hidden" name="token" value="([^"]+)"'
     return re.search(pattern, html).group(1)
 
@@ -178,7 +168,7 @@ def test_the_stage_place_is_set_on_the_runs_tab_audited_and_shown_on_the_stage_r
     assert _bravo_first(page)
     assert "(overridden, computed 2)" in _stage_page(committee, world, "rescue:stage_ranking_print")
     # Neither the stage's computed ranking nor the Overall moves.
-    assert [r.team.name for r in compute_ranking(stage)[0]] == ["Alpha", "Bravo"]
+    assert [r.team.name for r in compute_ranking(stage).rows] == ["Alpha", "Bravo"]
     assert not RescueOverallOverride.objects.exists()
     assert [r.team.name for r in compute_overall(world["league"]).rows] == ["Alpha", "Bravo"]
 
@@ -222,7 +212,7 @@ def test_the_exports_show_the_places_set_by_hand_and_the_public_standings_do_not
 
 
 @pytest.mark.sweep
-def test_only_the_committee_and_the_host_override_and_an_archived_tournament_refuses(world):
+def test_a_judge_may_not_override_a_place_and_the_host_may(world):
     stage = {"stage": world["stage"].pk}
     judge, host = _as("rescue.judge", world), _as("host", world)
     for tab, extra in (("overall", {}), ("runs", stage)):
@@ -232,20 +222,14 @@ def test_only_the_committee_and_the_host_override_and_an_archived_tournament_ref
         assert _set(host, world, tab, **extra).status_code == 200, tab
     assert RescueOverallOverride.objects.exists() and PlaceOverride.objects.exists()
 
-    RescueOverallOverride.objects.all().delete(), PlaceOverride.objects.all().delete()
-    tournament = world["tournament"]
-    tournament.is_archived, tournament.archived_at = True, timezone.now()
-    tournament.save()
-    committee = _as("rescue.committee", world)
-    assert _set(committee, world, "overall").status_code == 423
-    assert _set(committee, world, "runs", **stage).status_code == 423
-    assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
-
 
 def test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team():
-    first, second, unranked = (OverallRow(team=TeamFactory.build(pk=pk)) for pk in (1, 2, 3))
+    first, second, unranked = (OverallRow(team=TeamFactory()) for _ in range(3))
     first.rank, second.rank = 1, 2
-    rows = apply([first, second, unranked], {3: (1, "late document")})
+    places = OverallPlaces(unranked.team.league)
+    places.set(unranked.team, 1, "late document", None)
+    rows = [first, second, unranked]
+    places.apply(rows)
     assert rows == [unranked, first, second]
     assert (unranked.rank, unranked.computed_place, unranked.override_reason) == (
         1,

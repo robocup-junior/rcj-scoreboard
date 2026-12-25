@@ -6,7 +6,6 @@ guessing a start; a table marked closed on one day is shaded closed on that day 
 
 import datetime as dt
 import re
-import zoneinfo
 
 from playwright.sync_api import expect
 
@@ -15,12 +14,7 @@ from core.tests.factories import FieldFactory
 from soccer.models import FieldHoursDay
 from soccer.tests.factories import FieldAvailabilityFactory
 from tests.browser.picklist import pick
-
-
-def at(tournament, hour, minute=0):
-    return dt.datetime.combine(
-        tournament.start_date, dt.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+from tests.helpers import at, change
 
 
 def _line_step(page, date):
@@ -39,9 +33,10 @@ def test_the_day_grid_layout_and_what_each_day_draws(host_page, smoke):
     interview_room = FieldFactory(
         tournament=t, name="Interview room 1", short_name="IR1", group=Field.Group.ROOM
     )
-    category = EventCategory.objects.get(tournament=t, key="interview")
-    category.needs = [{"role": "interviewer", "label": "Interviewer", "count": 1}]
-    category.save(update_fields=["needs"])
+    change(
+        EventCategory.objects.get(tournament=t, key="interview"),
+        needs=[{"role": "interviewer", "label": "Interviewer", "count": 1}],
+    )
     interview = TeamEvent.objects.create(
         tournament=t, name="Interview", kind="interview", starts_at=at(t, 10), ends_at=at(t, 10, 30)
     )

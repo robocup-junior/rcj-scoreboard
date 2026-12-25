@@ -3,7 +3,6 @@ side; selecting a card selects its match, which the selection bar then unplaces;
 pick list still filters the list."""
 
 import datetime as dt
-import zoneinfo
 
 import pytest
 from playwright.sync_api import expect
@@ -12,12 +11,7 @@ from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee
-
-
-def at(tournament, hour):
-    return dt.datetime.combine(
-        tournament.start_date, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+from tests.helpers import at
 
 
 @pytest.mark.console_errors_ok(

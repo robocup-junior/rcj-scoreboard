@@ -14,7 +14,6 @@ from core.calendar.public import public_items
 from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, STANDINGS, Setting
 from core.models import League, TeamEvent, tournament_tz
 from core.team_events.display import public_events
-from core.teams.schedule import published_runs
 
 LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
 
@@ -170,7 +169,7 @@ def _run_results(leagues, tz) -> dict:
     counting run of a team's round, normalized when the league shows it so). A run of an
     unpublished round never shows."""
     from rescue.models import RescuePublishedRound, RescuePublishing, RescueRun
-    from rescue.publishing import publishing_of
+    from rescue.publishing import published_runs, publishing_of
     from rescue.ranking import counting_runs, effective_score, normalized_scores
 
     out = {}
@@ -251,7 +250,7 @@ def _standings(leagues, top) -> dict:
     results (a knockout's places once its final ranking is published, else its table), or of a
     Rescue league's Overall ranking while published. OnStage: none."""
     from rescue.publishing import public_overall
-    from soccer.views.standings import _standings_context, shown_stages
+    from soccer.views.standings import LeaguePage, shown_stages
 
     out = {}
     soccer = [lg for lg in leagues if lg.league_type == League.Type.SOCCER]
@@ -260,7 +259,7 @@ def _standings(leagues, top) -> dict:
         title = f"Standings · {league.name}"
         if league.league_type == League.Type.SOCCER and stages.get(league.pk):
             stage = stages[league.pk][-1]
-            context = _standings_context(league, stage)
+            context = LeaguePage(league, frozenset()).card(stage)
             if context["ranking"] is not None:
                 out[league.pk] = {
                     "kind": RANKING,

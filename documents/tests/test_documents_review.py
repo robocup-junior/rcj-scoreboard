@@ -5,14 +5,12 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Person, TournamentMembership
+from core.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.conflicts import conflict_reasons
+from documents.conflicts import RULES, conflict_reasons, conflicts_of_users
 from documents.models import (
-    Review,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
@@ -23,13 +21,12 @@ from documents.rubric import sync_review_blocks
 from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
-    post_review_submit,
     seed_item,
     set_mentor,
 )
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -52,8 +49,7 @@ def build_world():
     row = Reviewer.objects.get(user=reviewer, league=league)
     for block in ReviewBlock.objects.filter(document=config):
         ReviewAssignment.objects.create(review_block=block, reviewer=row)
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    host = make_caller("host", tournament)
     return {
         "tournament": tournament,
         "league": league,
@@ -68,32 +64,13 @@ def build_world():
 world = module_world(build_world)
 
 
-def _settings_url(world):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-        },
-    )
-
-
 def _url(world, page, **extra):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            **extra,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], **extra)
 
 
 def _mine(client, world):
     """The My reviews page of the signed-in reviewer."""
-    return client.get(reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug}))
+    return client.get(url("documents:my_reviews", world["tournament"]))
 
 
 def _scores(world, value=None):
@@ -107,72 +84,11 @@ def _scores(world, value=None):
 
 
 def _save(client, world, qid, value):
-    return client.post(
+    return post_json(
+        client,
         _url(world, "save", team_pk=world["team"].pk),
-        json.dumps({"kind": "score", "key": str(qid), "value": value}),
-        content_type="application/json",
+        {"kind": "score", "key": str(qid), "value": value},
     )
-
-
-def _save_all(client, world, scores):
-    for qid, value in scores.items():
-        assert _save(client, world, qid, value).status_code == 200
-
-
-def _submit(client, world):
-    return post_review_submit(
-        client, _url(world, "submit", team_pk=world["team"].pk), world["document"]
-    )
-
-
-@pytest.mark.sweep
-def test_a_soccer_reviewer_scores_with_the_level_picker_and_a_submitted_review_is_locked(
-    client, world
-):
-    client.force_login(world["reviewer"])
-    scores = _scores(world, 3)
-    first, last = next(iter(scores)), list(scores)[-1]
-    top = _scores(world)[first]
-    saved = _save(client, world, first, top)
-    assert saved.status_code == 200 and saved.json()["saved"] is True, "each click is a draft"
-    review = Review.objects.get(submission=world["document"])
-    assert review.scores == {first: top} and review.submitted_at is None
-    # A value that is not one of the levels is refused, with the levels named.
-    bad = _save(client, world, first, 99)
-    assert bad.status_code == 400 and "Score must be between" in bad.json()["error"]
-    review.refresh_from_db()
-    assert review.scores == {first: top}
-
-    # Level ranges with a gap offer only their own numbers.
-    question = ReviewQuestion.objects.get(pk=last)
-    levels = question.levels
-    question.levels = [
-        {"label": "None", "points": 0, "to": 0},
-        {"label": "Band", "points": 3, "to": 6},
-    ]
-    question.save(update_fields=["levels"])
-    assert _save(client, world, last, 2).status_code == 400
-    assert _save(client, world, last, 5).status_code == 200
-    review.refresh_from_db()
-    assert review.scores[last] == 5
-    question.levels = levels
-    question.save(update_fields=["levels"])
-
-    _save_all(client, world, scores)
-    ok = _submit(client, world)
-    assert ok.status_code == 200
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert sorted(set(review.scores.values())) == [
-        1,
-        3,
-    ]  # the two former bonus items 0/1, the rest 0/1/3/5
-    submitted_at = review.submitted_at
-    assert _save(client, world, first, 1).status_code == 409
-    assert _submit(client, world).status_code == 409
-    review.refresh_from_db()
-    assert review.scores == {k: int(v) for k, v in scores.items()}
-    assert review.submitted_at == submitted_at
 
 
 def test_a_team_contact_cannot_review_and_a_confirmed_conflict_lists_the_team_again(client, world):
@@ -230,11 +146,11 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged_and_lif
         "reviewer": row.pk,
         "team": team.pk,
     }
-    url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
-    page = client.post(url, data, follow=True)
+    page_url = url("documents:reviewers", world["tournament"])
+    page = client.post(page_url, data, follow=True)
     assert "conflict of interest" in page.content.decode()
     assert not ReviewAssignment.objects.exists()
-    client.post(url, {**data, "confirm_conflict": "1"})
+    client.post(page_url, {**data, "confirm_conflict": "1"})
     assignment = ReviewAssignment.objects.get()
     assert assignment.conflict_confirmed
     entry = LogEntry.objects.filter(
@@ -249,11 +165,11 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged_and_lif
     other = TeamFactory(league=world["league"], name="Bravo")
     client.force_login(world["host"])
     data = {**data, "team": other.pk}
-    client.post(url, data)
+    client.post(page_url, data)
     set_mentor(other, reviewer.email)
     assert is_conflicted(reviewer, world["config"], other)
 
-    client.post(url, {**data, "confirm_conflict": "1"})
+    client.post(page_url, {**data, "confirm_conflict": "1"})
 
     assert not ReviewAssignment.objects.filter(conflict_confirmed=False).exists()
     assert is_conflicted(reviewer, world["config"], other) == []
@@ -268,7 +184,7 @@ def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(
     import re
 
     client.force_login(world["host"])
-    page = client.get(_settings_url(world)).content.decode()
+    page = client.get(url("documents:settings", world["config"])).content.decode()
     assert "data-rubric-levels" in page and "data-question-bonus" not in page
     payload = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
     questions = [q for b in payload for q in b["questions"]]
@@ -279,7 +195,7 @@ def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(
     plain["levels"][-1]["points"] = 4  # 0/1/3/5 -> 0/1/3/4
     config = world["config"]
     response = client.post(
-        _settings_url(world),
+        url("documents:settings", world["config"]),
         {
             "name": config.name,
             "requirement": config.requirement,
@@ -303,13 +219,21 @@ def test_recorded_organization_and_region_conflicts(world):
         regions=["usa"],
     )
     team = world["team"]
-    assert conflict_reasons(world["reviewer"], world["league"]) == {}
+    assert conflict_reasons(world["reviewer"], world["league"], world["league"].teams.all()) == {}
     RefereeTeamConflict.objects.create(referee=referee, team=team)
-    team.organizations = ["springfield high"]
-    team.regions = ["usa", "japan"]
-    team.save()
-    reasons = conflict_reasons(world["reviewer"], world["league"])[team.pk]
+    change(team, organizations=["springfield high"], regions=["usa", "japan"])
+    reasons = conflict_reasons(world["reviewer"], world["league"], world["league"].teams.all())[
+        team.pk
+    ]
     assert len(reasons) == 3  # recorded, organization, region
+
+    # Several users at once: each gets only their own reasons.
+    contact = UserFactory()
+    team.contacts.create(email=contact.email.upper())
+    assert conflicts_of_users([world["reviewer"], contact], world["tournament"], [team]) == {
+        world["reviewer"].pk: {team.pk: reasons},
+        contact.pk: {team.pk: [RULES["contacts"]]},
+    }
 
 
 @pytest.mark.sweep

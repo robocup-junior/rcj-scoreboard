@@ -28,13 +28,6 @@ def media_root(settings, tmp_path):
 
 @pytest.fixture
 def inspector_client(client, tournament):
-    from inspection.tests.factories import staff_client
+    from tests.helpers import make_caller, signed_in
 
-    return staff_client(client, tournament, "soccer.inspector")
-
-
-@pytest.fixture
-def committee_client(client, tournament):
-    from inspection.tests.factories import staff_client
-
-    return staff_client(client, tournament, "soccer.committee")
+    return signed_in(make_caller("soccer.inspector", tournament), client)

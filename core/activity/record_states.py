@@ -54,7 +54,7 @@ UNKNOWN = "unknown"
 
 
 def record_states(
-    entries: Iterable[LogEntry], fk_names: dict | None = None, *, tz: datetime.tzinfo
+    entries: Iterable[LogEntry], fk_names: dict, *, tz: datetime.tzinfo
 ) -> dict[int, tuple[RecordState | None, RecordState | None]]:
     """``entry.pk -> (before, after)``: the whole audited record around each entry.
 
@@ -86,8 +86,7 @@ def record_states(
         if side.incomplete():
             replay = replays.get((side.model, side.entry.object_pk))
             side.fill(*(replay[side.entry.pk] if replay else ({}, {}, {}, {})))
-    if fk_names is not None:
-        _prefetch_fk_names(sides.values(), fk_names)
+    _prefetch_fk_names(sides.values(), fk_names)
     return {pk: side.render(fk_names, tz=tz) for pk, side in sides.items()}
 
 
@@ -310,7 +309,17 @@ def _replay_all(incomplete: dict) -> dict:
             except ValidationError:
                 continue
         links = _link_names(model)
-        rows = model._base_manager.filter(pk__in=ids).prefetch_related(*links)
+        # select_related(): the linked rows are shown by name, and most names name a parent.
+        linked = [
+            Prefetch(
+                name,
+                queryset=model._meta.get_field(
+                    name
+                ).related_model._default_manager.select_related(),
+            )
+            for name in links
+        ]
+        rows = model._base_manager.filter(pk__in=ids).prefetch_related(*linked)
         for obj in rows:
             state = {
                 name: _bounded(_canonical(model, name, value))

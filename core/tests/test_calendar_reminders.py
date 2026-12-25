@@ -1,11 +1,8 @@
 """P-C13: the calendar's Reminders panel: levels, what is in effect, the diff in words, the writes."""
 
 import datetime
-import json
-import zoneinfo
 
 import pytest
-from django.urls import reverse
 
 from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
@@ -14,12 +11,9 @@ from core.notifications import reminders_describe as rd
 from core.notifications.models import NotificationSettings
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.factories import MatchFactory, StageFactory
+from tests.helpers import at, post_json, url
 
 pytestmark = pytest.mark.django_db
-
-
-def url(tournament):
-    return reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug})
 
 
 @pytest.fixture
@@ -32,7 +26,7 @@ def world(tournament):
     stage = StageFactory(league=league)
     a, b = TeamFactory(league=league), TeamFactory(league=league)
     matches = [MatchFactory(stage=stage, home_team=a, away_team=b) for _ in range(2)]
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(12), tzinfo=datetime.UTC)
+    start = at(tournament, 12)
     lunch = TeamEvent.objects.create(
         tournament=tournament,
         name="Lunch",
@@ -49,13 +43,13 @@ def keys(w):
 
 
 def get(client, tournament, items):
-    return client.get(url(tournament), {"items": ",".join(items)}).json()
+    return client.get(url("calendar_reminders", tournament), {"items": ",".join(items)}).json()
 
 
 def post(client, tournament, **body):
     if "reminder_token" not in body and not body.get("preview"):
         body["reminder_token"] = get(client, tournament, body["items"])["reminder_token"]
-    return client.post(url(tournament), json.dumps(body), content_type="application/json")
+    return post_json(client, url("calendar_reminders", tournament), body)
 
 
 def test_the_reminders_panel_reads_previews_and_writes_each_level(
@@ -173,31 +167,31 @@ def test_the_reminders_panel_reads_previews_and_writes_each_level(
     # An "at" row saves on every level, and the bullets name it.
     sel = keys(world)[:2]
     day = tournament.start_date.isoformat()
-    at = datetime.datetime.combine(
-        tournament.start_date, datetime.time(7, 30), zoneinfo.ZoneInfo(tournament.timezone)
-    )
+    half_past = at(tournament, 7, 30)
     rows = [15, {"at": f"{day}T07:30"}]
     for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
         args = {"items": sel, "level": level, "verb": "replace", "rows": rows}
         preview = post(host_client, tournament, **args, preview=True).json()
-        assert any(f"a reminder at {at:%a %H:%M %Z}" in b for b in preview["bullets"])
+        assert any(f"a reminder at {half_past:%a %H:%M %Z}" in b for b in preview["bullets"])
         saved = post(host_client, tournament, **args)
         assert saved.status_code == 200 and saved.json()["ok"]
     rule = ReminderRule.objects.get(
         tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
     )
-    assert reminders._before(rule.reminders) == [15]
-    assert len(reminders._at(rule.reminders)) == 1
+    assert reminders.befores(rule.reminders) == [15]
+    assert len(reminders.fixed_times(rule.reminders)) == 1
     league_rule = ReminderRule.objects.get(
         tournament=tournament, league=world["league"], category="match", item_key=""
     )
-    assert len(reminders._at(league_rule.reminders)) == 1
+    assert len(reminders.fixed_times(league_rule.reminders)) == 1
     # The panel reads them back as the rows' own datetime-local values.
     assert get(host_client, tournament, sel)["levels"][0]["at"] == [f"{day}T07:30"]
     # Add keeps the fixed times, and remove clears them.
     post(host_client, tournament, items=first, level={"type": "items"}, verb="add", rows=[10])
     rule.refresh_from_db()
-    assert 10 in reminders._before(rule.reminders) and len(reminders._at(rule.reminders)) == 1
+    assert (
+        10 in reminders.befores(rule.reminders) and len(reminders.fixed_times(rule.reminders)) == 1
+    )
     post(host_client, tournament, items=first, level={"type": "items"}, verb="remove", rows=[])
     rule.refresh_from_db()
     assert rule.reminders == []

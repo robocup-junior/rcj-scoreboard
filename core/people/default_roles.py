@@ -1,4 +1,4 @@
-"""Default roles for people added to a tournament (#413).
+"""Default roles for people added to a tournament.
 
 The tournament keeps a list of the roles it gives by default (``Tournament.default_roles``; a new
 tournament starts with the built-in permission roles ticked on its form). It also stores whether
@@ -14,18 +14,24 @@ carrying them. Forms pre-tick :func:`default_roles_for`; paths with no form call
 from contextlib import nullcontext
 from dataclasses import dataclass
 
-from core.activity.audit import audit_context
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+
+from core.activity.audit import audit_context, log_created
 from core.mail.volunteer_texts import address, notify_grant
-from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.people.role_tokens import role_names
-from core.people.service import assignable_roles, give_role, grantable_keys, permission_role
+from core.people.service import (
+    REFEREE_ROLE,
+    assignable_roles,
+    give_role,
+    grantable_keys,
+    permission_role,
+    referee_role,
+)
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
-
-HOST_ADDED = "host"
-SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
 
 _ORDER = {key: index for index, key in enumerate(ROLES)}
 #: Where the referee role sorts: right after the last Soccer permission role, with them.
@@ -44,7 +50,7 @@ def in_role_order(roles) -> list[Role]:
     return sorted(roles, key=lambda role: (place(role), role.name))
 
 
-def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
+def default_roles_for(tournament, *, self_added=False) -> list[Role]:
     """The tournament's default roles; none for a person who added themselves or was added by
     another volunteer when the tournament switched that off. Never a committee role nor the
     referee role, even one an older default list still holds: those are only ever given by hand
@@ -52,6 +58,50 @@ def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
     if self_added and not tournament.default_roles_for_self_added:
         return []
     return in_role_order(r for r in tournament.default_roles.all() if may_be_default(r))
+
+
+def ensure_builtin_roles(tournament) -> dict[str, Role]:
+    """The tournament's built-in roles, created where missing: the role carrying each permission
+    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
+    :data:`REFEREE_ROLE`, :func:`referee_role`).
+
+    The missing ones are written in one ``bulk_create`` with one change-log entry each, like a
+    ``save()`` would leave; a name clash (or a concurrent writer) falls back to the one-by-one
+    path, which reports it."""
+    have = {
+        (role.permission or REFEREE_ROLE): role
+        for role in Role.objects.filter(tournament=tournament).filter(
+            Q(permission__in=ROLES) | Q(is_referee=True, league=None)
+        )
+    }
+    missing = [
+        Role(
+            tournament=tournament,
+            name=preset.display_label,
+            sport=preset.sport,
+            permission=key,
+        )
+        for key, preset in ROLES.items()
+        if key not in have
+    ]
+    if REFEREE_ROLE not in have:
+        missing.append(
+            Role(tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True)
+        )
+    if missing:
+        try:
+            # "seed" only tells tests/audit_guard.py a test may clear these entries. The source
+            # and actor stay what the one-by-one saves gave (``web``, the creator), unlike
+            # ``seed_context``.
+            with transaction.atomic(), audit_context(additional_data={"seed": "builtin_roles"}):
+                created = Role.objects.bulk_create(missing)
+                log_created(created)
+            have.update((role.permission or REFEREE_ROLE, role) for role in created)
+        except IntegrityError:
+            roles = {key: permission_role(tournament, key) for key in ROLES}
+            roles[REFEREE_ROLE] = referee_role(tournament)
+            return roles
+    return {key: have[key] for key in (*ROLES, REFEREE_ROLE)}
 
 
 def start_role_list(tournament) -> None:
@@ -69,31 +119,28 @@ def may_give(role: Role, allowed: frozenset[str]) -> bool:
     return role.permission in allowed if role.permission else allowed >= frozenset(ROLES)
 
 
-def default_roles_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> list[Role]:
+def default_roles_given_by(tournament, actor=None) -> list[Role]:
     """The default roles a person added by ``actor`` gets.
 
     Only roles ``actor`` may grant: a committee member never hands out the other sport's roles.
     The list never holds a committee role (:func:`default_roles_for`).
-    ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
     """
-    roles = default_roles_for(tournament, self_added=added_by == SELF_ADDED)
+    roles = default_roles_for(tournament)
     if actor is None:
         return roles
     allowed = grantable_keys(actor, tournament)
     return [role for role in roles if may_give(role, allowed)]
 
 
-def default_keys_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> list[str]:
+def default_keys_given_by(tournament, actor=None) -> list[str]:
     """:func:`default_roles_given_by` as the permission keys a tick list posts."""
     return [
-        role.permission
-        for role in default_roles_given_by(tournament, actor, added_by=added_by)
-        if role.permission
+        role.permission for role in default_roles_given_by(tournament, actor) if role.permission
     ]
 
 
 def assignable_keys(actor, tournament) -> frozenset[str]:
-    """The role keys ``actor`` may tick when adding a person (U007, Q11a).
+    """The role keys ``actor`` may tick when adding a person.
 
     A host (or admin) may give any staff role; "host" is a membership, not a role, so it is
     never on offer. Anyone else may give at most the roles they hold themselves in this
@@ -144,27 +191,18 @@ class RoleTick:
 NOT_HELD_REASON = "You can only give roles you hold yourself."
 
 
-def role_ticks(
-    tournament, actor, *, ticked=None, added_by=HOST_ADDED, allowed=None, names=None
-) -> list[RoleTick]:
+def role_ticks(tournament, actor, *, ticked=None) -> list[RoleTick]:
     """The checkbox list for "these roles are granted": every permission role, the unavailable
     disabled.
 
     Pre-ticked: the tournament's default roles that ``actor`` may give, or ``ticked`` (the
     permission keys of a link's roles or of a re-rendered form's own choice). Each role by the
-    name it has here: ``names`` is ``core.people.role_tokens.role_names(tournament)``, passed in by callers
-    that build many lists.
+    name it has here.
     """
-    if allowed is None:
-        allowed = assignable_keys(actor, tournament)
+    allowed = assignable_keys(actor, tournament)
     if ticked is None:
-        ticked = [
-            role.permission
-            for role in default_roles_for(tournament, self_added=added_by == SELF_ADDED)
-        ]
-    ticked = set(ticked)
-    if names is None:
-        names = role_names(tournament)
+        ticked = [role.permission for role in default_roles_for(tournament)]
+    names = role_names(tournament)
     return [
         RoleTick(
             key=role.key,
@@ -190,25 +228,16 @@ def chosen_roles(posted, tournament, actor) -> list[Role]:
     return [permission_role(tournament, key) for key in ROLES if key in posted and key in allowed]
 
 
-def roles_for_keys(tournament, keys) -> list[Role]:
-    """The tournament's roles carrying the permission ``keys`` (stored before roles existed),
-    in role order; unknown keys are dropped."""
-    keys = set(keys)
-    return [permission_role(tournament, key) for key in ROLES if key in keys]
-
-
 def grant_default_roles(
     request,
     person,
     *,
     actor=None,
-    added_by=HOST_ADDED,
     granted_by=None,
     reason="",
     roles=None,
     skip_committee=False,
     given=(),
-    mail_given_alone=True,
     outbox=None,
 ) -> list[Role]:
     """Give ``person`` (a ``Person``) the default roles and mail them once; returns the roles
@@ -223,16 +252,15 @@ def grant_default_roles(
     in the Activity log. ``roles`` is an explicit list instead of the default list: ``actor``
     limits what may be given. ``skip_committee`` leaves committee roles out when no explicit role
     choice was posted. ``given`` are roles the caller newly gave in the same save (the referee
-    role): the one mail names them too; ``mail_given_alone=False`` sends no mail for them
-    alone (the caller's own mail already says so). ``actor`` only limits which roles may be
-    granted. ``outbox``: a list that collects the mails :func:`send_outbox` sends instead of
+    role): the one mail names them too. ``actor`` only limits which roles may be granted.
+    ``outbox``: a list that collects the mails :func:`send_outbox` sends instead of
     sending them now, for a caller that mails only after its transaction commits.
     """
     tournament = person.tournament
     if (person.user_id is not None and not person.user.is_active) or tournament.is_archived:
         return []
     if roles is None:
-        roles = default_roles_given_by(tournament, actor, added_by=added_by)
+        roles = default_roles_given_by(tournament, actor)
     elif actor is not None:
         allowed = assignable_keys(actor, tournament)
         roles = [role for role in roles if may_give(role, allowed)]
@@ -242,14 +270,10 @@ def grant_default_roles(
     if roles:
         with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
             newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
-    mailed = [*given, *newly] if newly or mail_given_alone else []
+    mailed = [*given, *newly]
     # To their account, else their own address (``address``); the mail names the volunteer.
     if mailed and request is not None and address(person):
-        mail = (
-            person,
-            tournament,
-            mailed,
-        )
+        mail = (person, tournament, mailed)
         if outbox is None:
             send_outbox([mail])
         else:

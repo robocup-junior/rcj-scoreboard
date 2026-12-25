@@ -2,7 +2,8 @@
 
 Each audited model declares the FK path to its tournament with ``audit_scope``. The
 installed ``get_additional_data`` hook stamps signal-written entries; ``log_change``
-stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything else.
+(``log_created`` / ``log_updated`` for a bulk write) stamps hand-written ones. A ``pre_save``
+guard on ``LogEntry`` refuses anything else.
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
@@ -28,7 +29,7 @@ import copy
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import wraps
+from functools import partial, wraps
 
 from auditlog.context import auditlog_value, set_extra_data
 from auditlog.diff import model_instance_diff
@@ -38,16 +39,17 @@ from auditlog.registry import auditlog
 from auditlog.signals import post_log, pre_log
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, ValidationError
-from django.db.models import SET_NULL, Model
+from django.db.models import SET_NULL, Model, QuerySet
 from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_save
 from django.dispatch import receiver
 
 from core.activity.tags import (
     RESULT_EVENTS,
     TAG_VERSION,
-    check_context_markers,
+    Tags,
     check_markers,
     classify,
+    declare_tags,
     involves_of,
     link_involves,
     merge_involves,
@@ -74,9 +76,8 @@ SITE_MODELS = frozenset(
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
-#: Tournament-scoped models that may still hold a few rows without a tournament (the built-in
-#: mail templates, until W3-M2-fu copies them into every tournament). Those rows write no
-#: entry; every row with a tournament is audited as usual.
+#: Tournament-scoped models that also hold rows without a tournament (a site library, built-in
+#: texts). Those rows write no entry; every row with a tournament is audited as usual.
 _UNSCOPED_ROWS: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"
@@ -289,38 +290,65 @@ def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
         raise AuditScopeError(f"{sender.__name__} {instance.pk} cannot move tournaments")
 
 
-def audit_scope(model: type[Model], *, tournament: str) -> None:
-    """Record ``model``'s path to its tournament (``"self"`` or e.g. ``"league__tournament"``)."""
-    if model in _SCOPES or model in _SITE or hasattr(model, "get_additional_data"):
-        raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
+def audit_scope(
+    model: type[Model], *, tournament: str = "tournament", tags: Tags | None = None
+) -> None:
+    """Record ``model``'s path to its tournament (``"self"`` or e.g. ``"league__tournament"``)
+    and how its entries are tagged. Without ``audit_register`` it is only logged by hand."""
+    _hook(model, _get_additional_data)
     _SCOPES[model] = tournament
-    model.get_additional_data = _get_additional_data
+    declare_tags(model, tournament, tags or Tags())
     # Per-sender, not global: a global receiver would disable fast deletes everywhere.
     pre_delete.connect(_cache_tournament_id, sender=model, dispatch_uid=f"audit_scope_{model}")
     pre_save.connect(_refuse_tournament_move, sender=model, dispatch_uid=f"audit_move_{model}")
 
 
+def _hook(model: type[Model], get_additional_data: Callable) -> None:
+    if hasattr(model, "get_additional_data"):
+        raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
+    model.get_additional_data = get_additional_data
+
+
+def _watch(model: type[Model], *, exclude=(), mask=(), m2m=()) -> None:
+    auditlog.register(
+        model,
+        exclude_fields=list(exclude),
+        mask_fields=list(mask),
+        mask_callable="core.activity.audit.redact_for_audit",
+        m2m_fields=set(m2m),
+    )
+    _log_exact_links(model)
+
+
 def audit_register(
-    model: type[Model],
-    *,
-    tournament: str,
+    *models: type[Model],
+    tournament: str = "tournament",
+    tags: Tags | None = None,
+    exclude: Iterable[str] = (),
+    mask: Iterable[str] = (),
+    m2m: Iterable[str] = (),
     unscoped_rows: bool = False,
     mask_label_on_delete: bool = False,
-    **auditlog_kwargs,
 ) -> None:
-    """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
+    """Audit ``models``, which all reach their tournament over the path ``tournament``.
+
+    ``exclude`` fields never reach the log, ``mask`` fields only as ``REDACTED``; changes of
+    the many-to-many fields ``m2m`` are logged too. ``unscoped_rows``: rows without a
+    tournament exist and write no entry.
+
+    ``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
     ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
     shown to those who may read it. Whatever the site switch ``archive_deletes_data`` says: with
     it off, archiving deletes no such row, and an explicit delete must not leave the label
     behind."""
-    audit_scope(model, tournament=tournament)
-    if unscoped_rows:
-        _UNSCOPED_ROWS.add(model)
-    auditlog.register(model, **auditlog_kwargs)
-    _log_exact_links(model)
-    if mask_label_on_delete:
-        # Connected after auditlog's own receiver, so the delete's entry exists already.
-        post_delete.connect(_mask_label, sender=model, dispatch_uid=f"audit_mask_label_{model}")
+    for model in models:
+        audit_scope(model, tournament=tournament, tags=tags)
+        if unscoped_rows:
+            _UNSCOPED_ROWS.add(model)
+        _watch(model, exclude=exclude, mask=mask, m2m=m2m)
+        if mask_label_on_delete:
+            # Connected after auditlog's own receiver, so the delete's entry exists already.
+            post_delete.connect(_mask_label, sender=model, dispatch_uid=f"audit_mask_label_{model}")
 
 
 def _mask_label(sender, instance, **kwargs) -> None:
@@ -329,18 +357,15 @@ def _mask_label(sender, instance, **kwargs) -> None:
     ).update(object_repr=REDACTED)
 
 
-def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
+def audit_register_site(model: type[Model], *, exclude: Iterable[str] = ()) -> None:
     """Audit ``model`` with no tournament. Only for ``SITE_MODELS``."""
     if model._meta.label not in SITE_MODELS:
         raise ImproperlyConfigured(
             f"{model._meta.label} is not a site model; scope it to its tournament instead"
         )
-    if model in _SCOPES or model in _SITE or hasattr(model, "get_additional_data"):
-        raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
+    _hook(model, _get_site_additional_data)
     _SITE.add(model)
-    model.get_additional_data = _get_site_additional_data
-    auditlog.register(model, **auditlog_kwargs)
-    _log_exact_links(model)
+    _watch(model, exclude=exclude)
 
 
 def _log_exact_links(model: type[Model]) -> None:
@@ -491,7 +516,6 @@ def audit_context(*, additional_data: dict | None = None, **context):
     if reserved := set(_RESERVED) & set(additional_data or {}):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     check_markers(additional_data or {})
-    check_context_markers(additional_data or {})
     if "additional_data" in context:
         raise TypeError("pass additional_data as a keyword, not inside the auditlog context")
     outer = auditlog_value.get(None)
@@ -533,13 +557,14 @@ def seed_context(kind: str):
     return audit_context(additional_data={"source": "system", "seed": kind})
 
 
-def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | None = None):
+def log_change(
+    obj, *, changes: dict, action: int = LogEntry.Action.UPDATE, actor=None, extra=None
+) -> LogEntry:
     """Hand-written ``LogEntry`` for writes that skip the auditlog signals."""
     extra = extra or {}
     if reserved := set(_RESERVED) & set(extra):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     check_markers(extra)
-    check_context_markers(extra)
     scope = scope_data(obj)
     return LogEntry.objects.log_create(
         obj,
@@ -562,11 +587,6 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
     )
 
 
-def created_changes(obj) -> dict:
-    """What auditlog would record for a fresh row: every field moving from ``"None"``."""
-    return model_instance_diff(None, obj)
-
-
 def updated_changes(obj, **new_values) -> dict:
     """auditlog's diff for ``obj`` as if ``new_values`` had been saved (``update()`` skips signals)."""
     new = copy.copy(obj)
@@ -575,20 +595,29 @@ def updated_changes(obj, **new_values) -> dict:
     return model_instance_diff(obj, new, fields_to_check=list(new_values)) or {}
 
 
-def log_bulk(
-    objs: Iterable[Model],
-    *,
-    action: int,
-    actor=None,
-    changes_for: Callable[[Model], dict],
-    extra: dict | None = None,
-) -> list[LogEntry]:
-    """One ``log_change`` entry per row for ``update()``/``bulk_create()`` writes.
+def log_created(rows: Iterable[Model], *, actor=None, extra=None) -> list[LogEntry]:
+    """One CREATE entry per row of a ``bulk_create()``, as auditlog writes for a ``save()``.
 
-    Per-row entries keep per-object filters working. ``objs`` need primary keys; after a
-    ``bulk_create(ignore_conflicts=True)`` the pks are unset, so re-fetch the rows first.
+    ``bulk_create(ignore_conflicts=True)`` leaves the primary keys unset. Pass the QuerySet
+    that reads those rows again: rows that already have their CREATE entry (a concurrent
+    request inserted them) are skipped.
     """
-    objs = list(objs)
+    if isinstance(rows, QuerySet):
+        rows = not_yet_logged(rows)
+    changes_for = partial(model_instance_diff, None)  # every field moving from "None"
+    return _log_rows(rows, LogEntry.Action.CREATE, changes_for, actor, extra)
+
+
+def log_updated(
+    rows: Iterable[Model], *, changes_for: Callable[[Model], dict], actor=None, extra=None
+) -> list[LogEntry]:
+    """One UPDATE entry per row for an ``update()`` / ``bulk_update()``."""
+    return _log_rows(rows, LogEntry.Action.UPDATE, changes_for, actor, extra)
+
+
+def _log_rows(rows, action, changes_for, actor, extra) -> list[LogEntry]:
+    """One ``log_change`` entry per row, which keeps per-object filters working."""
+    objs = list(rows)
     if missing := next((obj for obj in objs if obj.pk is None), None):
         raise ValueError(f"{type(missing).__name__} has no primary key to log against")
     # The entries are built one by one (every ``pre_save`` receiver runs on each) and written by
@@ -609,12 +638,12 @@ def log_bulk(
     return entries
 
 
-#: The entries ``log_bulk`` is collecting; ``None`` outside it.
+#: The entries ``_log_rows`` is collecting; ``None`` outside it.
 _BATCH: ContextVar[list[LogEntry] | None] = ContextVar("audit_batch", default=None)
 
 
 def _collecting(create):
-    """``LogEntry.objects.create`` for the entries of a ``log_bulk`` batch: build the entry and send
+    """``LogEntry.objects.create`` for the entries of a ``_log_rows`` batch: build the entry and send
     the ``pre_save`` that ``save()`` would, but leave the INSERT to the batch."""
 
     @wraps(create)
@@ -635,12 +664,8 @@ def _collecting(create):
 LogEntry.objects.__class__.create = _collecting(LogEntry.objects.__class__.create)
 
 
-def not_yet_logged(queryset) -> list[Model]:
-    """Rows of ``queryset`` with no CREATE entry yet.
-
-    After ``bulk_create(ignore_conflicts=True)`` a re-read also returns rows a concurrent
-    request inserted through ``save()``; those already have their CREATE entry.
-    """
+def not_yet_logged(queryset: QuerySet) -> list[Model]:
+    """Rows of ``queryset`` with no CREATE entry yet (``log_created`` asks by itself)."""
     rows = list(queryset)
     logged = set(
         LogEntry.objects.filter(
@@ -787,7 +812,6 @@ def _tag_entry(sender, instance, **kwargs):
     if instance.pk or not isinstance(data, dict):
         return
     check_markers(data)
-    check_context_markers(data)
     if "involves" not in data or "tournament_id" not in data:
         return
     context = auditlog_value.get(None)

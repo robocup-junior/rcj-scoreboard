@@ -13,29 +13,16 @@ from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.http import Http404
-from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.concurrency import token_matches
 from core.models import League
-from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.graphs import overall
-from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
-from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
-from interviews.ranking_page import InterviewsTabMixin
+from documents.ranking_page import RankingPage
 from soccer.models import AwardScore
 from soccer.results.award_ranking import award_ranking, maxima_of, override_token
-
-TABS = (
-    ("overall", "Overall", "soccer:ranking_overall"),
-    ("matches", "Matches", "soccer:ranking_matches"),
-    ("documents", "Documents", "soccer:ranking_documents"),
-    ("interviews", "Interviews", "soccer:ranking_interviews"),
-    ("graph", "Scoring graph", "soccer:ranking_graph"),
-)
 
 
 def parse_points(raw: str, maximum: Decimal | None) -> Decimal | None:
@@ -60,26 +47,13 @@ def parse_points(raw: str, maximum: Decimal | None) -> Decimal | None:
     return value.quantize(Decimal("0.01"))
 
 
-class _SoccerRanking(RankingPageMixin, TemplateView):
-    sport = League.Type.SOCCER
-    capability_sport = Sport.SOCCER
-    tabs = TABS
-
-
 def _plain(value) -> str:
     """A saved score as typed: ``2.5``, ``3``, empty for none."""
     return "" if value is None else format(Decimal(value).normalize(), "f")
 
 
-class GraphView(ScoringGraphListMixin, _SoccerRanking):
-    """The Scoring graph tab: the leagues and where their graphs come from."""
-
-
-class GraphEditView(ScoringGraphEditMixin, _SoccerRanking):
-    """The editor of one league's scoring graph."""
-
-
-class OverallView(_SoccerRanking):
+class OverallView(RankingPage):
+    sport = League.Type.SOCCER
     template_name = "soccer/ranking_page/overall.html"
     active_tab = "overall"
 
@@ -123,20 +97,13 @@ class OverallView(_SoccerRanking):
                     "ranking": ranking,
                     "rows": rows,
                     "maxima": maxima,
-                    "summary": self.overall_summary(league, ranking.error),
+                    "summary": self.overall_summary(league, ranking.evaluated),
                 }
             )
         ctx["cards"] = cards
         return ctx
 
-    def act(self, request, action, league):
-        if league is None:
-            raise Http404
-        if action == "save_scores":
-            return self.save_scores(request, league)
-        return super().act(request, action, league)
-
-    def save_scores(self, request, league):
+    def do_save_scores(self, request, league):
         """The hand-entered scores: the form posts every cell, only the changed ones are written,
         and a cell somebody else changed meanwhile is reported and kept. A reviewer cannot score a
         team they have a conflict of interest with; a host is not bound by it, but the audit entry
@@ -164,38 +131,34 @@ class OverallView(_SoccerRanking):
                 if value != orig:
                     changes.append((team, criterion, orig, value))
         if errors:
-            return "Nothing was saved: " + " ".join(errors.values()), ""
+            return self.refused("Nothing was saved: " + " ".join(errors.values()))
 
-        saved = 0
-        self.stale_scores = {}
-        self.saved_tokens = {}
+        saved, stale, tokens = 0, {}, {}
         with transaction.atomic():
             # Tournament row first (and the archive re-checked on it), then the score rows.
             lock_tournament(self.tournament.pk)
             existing = {
                 (row.team_id, row.criterion): row
-                for row in AwardScore.objects.select_for_update()
-                .filter(team__league=league)
-                .order_by("pk")
+                for row in AwardScore.objects.filter(team__league=league).order_by("pk")
             }
             for team, criterion, orig, value in changes:
                 row = existing.get((team.pk, criterion))
                 now = None if row is None else row.points
                 if not token_matches(_plain(now), _plain(orig)):
                     label = f"{team.name} ({AwardScore.Criterion(criterion).label})"
-                    self.stale_scores[label] = _plain(value) if value is not None else "Clear score"
+                    stale[label] = _plain(value) if value is not None else "Clear score"
                     continue
                 reasons = conflicts.get(team.pk)
                 note = {"conflict": "; ".join(reasons)} if reasons else None
                 with audit_context(additional_data=note) if note else nullcontext():
                     saved += self._write(row, team, criterion, value)
-                self.saved_tokens[f"orig_{team.pk}_{criterion}"] = _plain(value)
-        if self.stale_scores:
-            error = "Someone else changed these scores: " + ", ".join(self.stale_scores) + "."
+                tokens[f"orig_{team.pk}_{criterion}"] = _plain(value)
+        if stale:
+            error = "Someone else changed these scores: " + ", ".join(stale) + "."
             if saved:
                 error += " Your other changes were saved."
-            return error, ""
-        return None, f"Saved {saved} score{'s' if saved != 1 else ''}."
+            return self.stale(error, stale)
+        return self.saved(f"Saved {saved} score{'s' if saved != 1 else ''}.", tokens)
 
     @staticmethod
     def _write(row, team, criterion, value) -> int:
@@ -212,7 +175,8 @@ class OverallView(_SoccerRanking):
         return 1
 
 
-class MatchesView(_SoccerRanking):
+class MatchesView(RankingPage):
+    sport = League.Type.SOCCER
     template_name = "soccer/ranking_page/matches.html"
     active_tab = "matches"
 
@@ -227,11 +191,3 @@ class MatchesView(_SoccerRanking):
                 )
             ctx["cards"].append({"league": league, "ranking": ranking})
         return ctx
-
-
-class DocumentsView(DocumentsTabMixin, _SoccerRanking):
-    pass
-
-
-class InterviewsView(InterviewsTabMixin, _SoccerRanking):
-    pass

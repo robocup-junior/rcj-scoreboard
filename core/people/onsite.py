@@ -1,10 +1,10 @@
-"""On site (Shape 6): the check-in points, checking volunteers in, food vouchers and the
+"""On site: the check-in points, checking volunteers in, food vouchers and the
 caterer's counts.
 
-Check-in points follow the site library pattern of the scoring graphs (#665): a point without a
+Check-in points follow the site library pattern of the scoring graphs: a point without a
 tournament is one of the site's defaults, bundled in code (:data:`BUNDLED`) and loaded into an
 empty list; a tournament gets a copy of each (``source`` names it) the first time its organizers
-turn check-in on (``core.forms.application_rules``), then renames, adds and deletes its own.
+turn check-in on (``core.forms.applications``), then renames, adds and deletes its own.
 Changing the site's list later changes no tournament's copy.
 
 The desk (:func:`desk_rows`, Everyone's On site layout) lists the tournament's accepted
@@ -32,6 +32,7 @@ from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.people.retract import ONSITE_WORK, deletable_application_ids, helped
+from core.text import counted
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
@@ -91,8 +92,8 @@ def copy_site_points(tournament) -> int:
     return len(rows)
 
 
-def local_today(tournament, now=None) -> datetime.date:
-    return timezone.localdate(now, timezone=tournament_tz(tournament))
+def local_today(tournament) -> datetime.date:
+    return timezone.localdate(timezone=tournament_tz(tournament))
 
 
 def pick_day(tournament, value: str | None) -> datetime.date:
@@ -108,10 +109,10 @@ def pick_day(tournament, value: str | None) -> datetime.date:
     return min(max(local_today(tournament), days[0]), days[-1])
 
 
-def no_show_offered(tournament, now=None) -> bool:
+def no_show_offered(tournament) -> bool:
     """Whether the desk offers "Did not show up" for those who never arrived: from the day after
     the first tournament day, while check-in is on."""
-    return tournament.checkin_enabled and local_today(tournament, now) > tournament.start_date
+    return tournament.checkin_enabled and local_today(tournament) > tournament.start_date
 
 
 def stated_hours(picks, day) -> tuple[bool | None, str]:
@@ -125,8 +126,8 @@ def stated_hours(picks, day) -> tuple[bool | None, str]:
     return True, "" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}"
 
 
-def outside_stated(person, day, now=None) -> str:
-    """Why checking ``person`` in on ``day`` (at ``now``, for today) falls outside the days and
+def outside_stated(person, day) -> str:
+    """Why checking ``person`` in on ``day`` (now, for today) falls outside the days and
     hours they stated: :data:`DAY_NOT_STATED` or :data:`HOURS_OUTSIDE`; ``""`` when it does not.
     Someone who stated no days is never outside."""
     picks = day_picks(person)
@@ -137,9 +138,9 @@ def outside_stated(person, day, now=None) -> str:
         return DAY_NOT_STATED
     times = picks[day]
     tournament = person.tournament
-    if times is None or day != local_today(tournament, now):
+    if times is None or day != local_today(tournament):
         return ""
-    clock = timezone.localtime(now, tournament_tz(tournament)).time()
+    clock = timezone.localtime(timezone=tournament_tz(tournament)).time()
     return "" if times[0] <= clock <= times[1] else HOURS_OUTSIDE
 
 
@@ -178,10 +179,10 @@ class DeskRow:
     hours: str  # their hours that day when they help part of it
 
 
-def no_show_ids(tournament, rows, now=None) -> set[int]:
+def no_show_ids(tournament, rows) -> set[int]:
     """The volunteers of ``rows`` the desk offers "Did not show up" for (:func:`no_show_offered`):
     who never arrived and whose application may be deleted. Only they are checked."""
-    if not no_show_offered(tournament, now):
+    if not no_show_offered(tournament):
         return set()
     return deletable_application_ids(row.person for row in rows if not row.arrived)
 
@@ -287,9 +288,7 @@ def take_voucher_back(person, day) -> bool:
 def delete_point(point) -> None:
     """Delete ``point``, unless volunteers were checked in at it: those records stay."""
     if used := point.checkins.count():
-        raise OnsiteRefused(
-            f"{point.name} has {used} check-in{'s' if used != 1 else ''}, so it stays."
-        )
+        raise OnsiteRefused(f"{point.name} has {counted(used, 'check-in')}, so it stays.")
     point.delete()
 
 

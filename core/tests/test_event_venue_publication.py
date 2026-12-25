@@ -4,10 +4,10 @@ import datetime
 
 import pytest
 
-from core.ical.blocks import export_items
 from core.ical.export import ExportRequest
+from core.ical.items import collect_items
 from core.team_events.writes import publish_events
-from core.tests.event_published_readers_helpers import change
+from core.tests.event_published_readers_helpers import replan
 from core.tests.factories import TeamFactory
 from core.tests.team_events_publish_helpers import make
 
@@ -20,7 +20,7 @@ def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
     team = TeamFactory(league=league)
 
     def feed(scope):
-        return export_items(ExportRequest(tournament, scope, team=team))
+        return collect_items(ExportRequest(tournament, scope, team=team))
 
     def personal(name):
         return [row for row in feed("team") if row.summary == name]
@@ -31,7 +31,7 @@ def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
     publish_events(tournament, [lunch])
     published_start, published_end = lunch.starts_at, lunch.ends_at
     # A new name and time wait for publication in the personal feed; staff read them at once.
-    change(
+    replan(
         lunch,
         name="Working lunch",
         starts_at=lunch.starts_at + datetime.timedelta(hours=1),
@@ -48,7 +48,7 @@ def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
         ("Working lunch", lunch.starts_at)
     ]
     # A cancellation waits too.
-    change(lunch, status=lunch.Status.CANCELLED)
+    replan(lunch, status=lunch.Status.CANCELLED)
     assert personal("Working lunch")
     assert not [r for r in feed("event") if r.summary == "Working lunch"]
     publish_events(tournament, [lunch])
@@ -59,11 +59,11 @@ def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
     info.teams.clear()
     info.leagues.set([league])
     publish_events(tournament, [info])
-    change(info, public=True)
+    replan(info, public=True)
     assert not personal("Venue info")
     publish_events(tournament, [info])
     assert personal("Venue info")
-    change(info, public=False)
+    replan(info, public=False)
     assert personal("Venue info")
     publish_events(tournament, [info])
     assert not personal("Venue info")

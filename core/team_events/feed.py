@@ -1,7 +1,7 @@
-"""Calendar items on the calendar (#553): the ``"event"`` provider of ``core.calendar.feed``.
+"""Calendar items on the calendar: the ``events`` of ``core.calendar.page``.
 
 An item shows when it is for the whole competition or for a league the caller may see. Viewers
-who may not see drafts get the published view (``core.team_events.service.published_view``): no name,
+who may not see drafts get the published view (``core.team_events.display.published_view``): no name,
 place, time or count of a draft. Staff text never goes in; who runs an item only for a caller
 who sees the schedule (``FeedContext.people``).
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import datetime
 
-from core.calendar.feed import FeedContext, minutes, register
+from core.calendar.feed import FeedContext, minutes
 from core.models import Field
 from core.people import seats as people
 from core.roles import Cap
@@ -19,7 +19,6 @@ from core.team_events.display import calendar_events, published_view
 from core.team_events.models import TeamEvent
 from core.team_events.overlaps import conflict_count
 from core.team_events.service import (
-    audiences,
     calendar_league_ids,
     can_edit_event,
     can_see_drafts,
@@ -87,8 +86,6 @@ def _seated(tournament, events) -> dict[int, list]:
 
 
 class TeamEventsFeed:
-    key = "event"
-
     def items(self, ctx: FeedContext) -> list[dict]:
         tournament, staff = ctx.tournament, ctx.staff
         mine = editable_leagues(staff, tournament)
@@ -109,7 +106,6 @@ class TeamEventsFeed:
         for event in rows:
             for team in event.teams.all():
                 team_league[team.pk] = team.league_id
-        members = audiences([e for e in rows if not e.is_venue])
         # A cancelled item stays on the calendar but blocks nothing and clashes with nothing.
         conflicts = conflict_count(
             tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
@@ -130,7 +126,7 @@ class TeamEventsFeed:
             if drawn is not None and not drawn & ctx.visible_ids:
                 continue
             league_ids = drawn or set()
-            # The band (P-C4): the locations of the leagues in the scope, in those leagues'
+            # The band: the locations of the leagues in the scope, in those leagues'
             # groups; one listing no league serves every league of its group. A
             # whole-competition event spans every location.
             groups = {group_of[i] for i in league_ids if i in group_of}
@@ -145,7 +141,6 @@ class TeamEventsFeed:
             editable = (
                 may_edit and not cancelled
             )  # drag, select and bulk actions: not for a cancelled item
-            start, end = ctx.local(event.starts_at), ctx.local(event.ends_at)
             out.append(
                 {
                     "id": event.pk,
@@ -167,17 +162,12 @@ class TeamEventsFeed:
                     "drawnFor": None if drawn is None else sorted(drawn),
                     "start": event.starts_at.isoformat(),
                     "end": event.ends_at.isoformat(),
-                    "startLocal": start.strftime("%Y-%m-%d %H:%M"),
-                    "endLocal": end.strftime("%H:%M")
-                    if start.date() == end.date()
-                    else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": segments(ctx, event.starts_at, event.ends_at),
                     "held": [] if cancelled else sorted(event.field_ids),
                     "locations": sorted(event.field_ids),
                     "cancelled": cancelled,
                     "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
-                    "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
                     "people": ctx.people(people.needs_of(first), seated.get(event.pk, [])),
                     "edit": editable,
@@ -199,6 +189,3 @@ class TeamEventsFeed:
                 }
             )
         return out
-
-
-register(TeamEventsFeed())

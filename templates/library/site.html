@@ -1,0 +1,30 @@
+{% extends "documents/_site_frame.html" %}
+{% load ui %}
+{# The page of a site library (core.library), site admins only: tools, a saved filter bar and one table of rows [{row, url}] with Edit, Copy and Delete. A page fills the blocks; "row" is in scope in cells and delete. Needs: rows and copy_route; list_title when the list is not called "Site library". #}
+{% block tournament_content %}
+{% block tools %}{% endblock %}
+{% block filters %}{% endblock %}
+{% card title=list_title|default:"Site library" count=rows|length flush=True %}
+  <p class="card-intro">{% block intro %}{% endblock %}</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="{% block table_label %}{% endblock %}">
+      <thead><tr><th>Name</th>{% block heads %}{% endblock %}<th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr data-template="{{ row.row.pk }}">
+          <td>{{ row.row.name }}</td>
+          {% block cells %}{% endblock %}
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% post_button "Copy" copy_route row.row.pk %}
+            {% block delete %}{% endblock %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% block empty %}{% endblock %}{% endif %}
+{% endcard %}
+{% endblock %}

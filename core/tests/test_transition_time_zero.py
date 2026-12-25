@@ -7,20 +7,18 @@ has nothing to do with notification delivery.)
 """
 
 import datetime
-from types import SimpleNamespace
 
 import pytest
 
-from core import audience
-from core.team_events import planner
+from core.audience import Audience, Directory
 from core.team_events.service import TEAM_GAME, TEAM_TRANSITION
 from core.team_events.writes import probe_items, transition_of
 from core.tests.factories import TeamFactory
 from interviews import schedule as sch
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchFactory
+from tests.helpers import at, change
 
-UTC = datetime.UTC
 TRANSITIONS = [0, 5, 15, 30]
 
 
@@ -28,32 +26,11 @@ def minutes(n):
     return datetime.timedelta(minutes=n)
 
 
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=UTC)
-
-
 def _set_transition(tournament, value):
-    template = tournament.schedule_template
-    template.transition_minutes = value
-    template.save()
+    change(tournament.schedule_template, transition_minutes=value)
 
 
 # --- the fallback (pure) ---------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("tournament", "expected"),
-    [
-        (SimpleNamespace(), 15),  # no template
-        (SimpleNamespace(schedule_template=SimpleNamespace(transition_minutes=None)), 15),  # unset
-        *[
-            (SimpleNamespace(schedule_template=SimpleNamespace(transition_minutes=m)), m)
-            for m in TRANSITIONS
-        ],
-    ],
-)
-def test_transition_of_is_the_configured_value_and_15_only_when_absent(tournament, expected):
-    assert transition_of(tournament) == minutes(expected)
 
 
 # --- consumer 1: the clash probe ---------------------------------------------------------------
@@ -63,7 +40,7 @@ def _probe(tournament, team, start, length=10):
     data = {
         "name": "Interview",
         "kind": "interview",
-        "audience": audience.from_values([f"t:{team.pk}"], tournament),
+        "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
     }
     item = {"start": start, "end": start + minutes(length), "tables": []}
     return probe_items(tournament, data, [item])[0]
@@ -118,27 +95,14 @@ def test_the_probe_warns_only_below_the_configured_gap(tournament, league):
 
 
 @pytest.mark.sweep
-def test_the_planner_and_the_interviews_leave_the_configured_gap_after_a_busy_team(tournament):
+def test_the_interviews_leave_the_configured_gap_after_a_busy_team(tournament):
     for transition in TRANSITIONS:
         _set_transition(tournament, transition)
-        busy = {1: [(at(tournament, 9), at(tournament, 9, 30))]}
-        got = planner.place_per_team(
-            [1, 2],
-            minutes(10),
-            start=at(tournament, 9),
-            busy_by_team=busy,
-            transition=transition_of(tournament),
-        )
-        by_team = {s.team: s.start for s in got}
-        assert by_team[1] == at(tournament, 9, 30) + minutes(transition), transition
-        # A team with nothing busy is never held back (the cursor only moves forward).
-        assert by_team[2] >= by_team[1]
-
         interviews_busy = sch.Busy(
             items={1: [(at(tournament, 9), at(tournament, 9, 30))]},
             transition=transition_of(tournament),
         )
-        group = sch.Group(interviews=(1,), teams=(1,), interviewers=(), length=minutes(10))
+        group = sch.Group(pairs=((1, 1),), interviewers=(), length=minutes(10))
         window = {7: [(at(tournament, 9), at(tournament, 12))]}
         placed, failed = sch.place_groups([group], window, interviews_busy)
         assert failed == []

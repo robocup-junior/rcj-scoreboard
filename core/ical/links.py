@@ -52,18 +52,16 @@ def get_or_create_link(tournament, scope, *, league=None, team=None, referee=Non
     return link, True
 
 
-def rotate_link(link: CalendarExportLink) -> CalendarExportLink:
+def rotate_link(link: CalendarExportLink) -> None:
     """A new token on the same row: the old URL stops working at once."""
     link.token = new_token()
     link.rotated_at = now()
     link.save(update_fields=["token", "rotated_at"])
-    return link
 
 
-def revoke_link(link: CalendarExportLink) -> CalendarExportLink:
+def revoke_link(link: CalendarExportLink) -> None:
     link.revoked_at = now()
     link.save(update_fields=["revoked_at"])
-    return link
 
 
 def feed_url(link: CalendarExportLink, request=None) -> str:

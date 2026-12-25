@@ -1,45 +1,20 @@
 /**
- * Rich-text editor for `textarea[data-rich-text]`, built on vendored Quill
- * (`static/js/quill.min.js` + `static/css/quill.snow.min.css`) -- not a
- * hand-rolled `contenteditable` widget. The source CMS's Document/Mail/
- * Reservation answer fields all used Quill (via `ngQuill`, see
- * `rcj-rescue-cms-1/public/javascripts/document/form.js`'s `NG_QUILL_CONFIG`
- * for the canonical toolbar this mirrors 1:1: bold/italic/underline/strike,
- * blockquote/code-block, headers 1-6, ordered/bullet lists, sub/
- * superscript, indent, direction, size, color/background, font, align,
- * clean, link). Every edit syncs `quill.root.innerHTML` back into the
- * original (visually hidden) textarea, so form submission/validation is
- * unchanged: no other code needs to know Quill is involved.
+ * Rich-text editor for `textarea[data-rich-text]`, built on vendored Quill (`quill.min.js`,
+ * `quill.snow.min.css`). Every edit goes back into the hidden textarea, so a form posts and is
+ * checked as if Quill were not there. `data-toolbar="light"` shows a short toolbar.
  *
- * Image upload is opt-in per textarea via `data-image-upload-url` +
- * `data-question-id` -- only Document Submission's "input" answers set
- * these (mirrors the source's own actual scope: `document/form.js` /
- * `document/review.js` are the only two source Quill instances with a
- * real `imageUpload` handler posting to a server endpoint; Mail/
- * Reservation's Quill instances share the same toolbar constant with an
- * "image" button present but no upload handler wired, so clicking it
- * fell through to Quill's stock behaviour of inlining a base64 data URI.
- * This port does not replicate that: unbounded base64 blobs baked into a
- * JSONField answer or an outbound email is a real footgun, not a feature
- * worth parity with -- textareas without both data attributes get a
- * toolbar with no image button at all).
+ * Images can be uploaded only with `data-image-upload-url` and `data-question-id`; without both
+ * there is no image button, because Quill would put the image into the text as base64.
  *
- * SECURITY: this file provides *editing affordance* only, not a security
- * boundary. A submitted value is only ever trusted after
- * core.richtext.sanitize_host_html / sanitize_answer_html runs
- * server-side -- see that module's docstring. Likewise every uploaded
- * image is re-validated server-side by
- * rescue.forms.RescueDocumentAnswerImageUploadForm regardless of what
- * this file accepts client-side.
+ * SECURITY: this is no security boundary. A value counts only after core.richtext
+ * (sanitize_host_html, sanitize_answer_html) cleaned it on the server, and the server checks every
+ * uploaded image again.
  */
 (function () {
   "use strict";
 
-  // Register a custom Image blot that persists width/height/style
-  // attributes on save/reload -- mirrors the source's own registration
-  // in rcj-rescue-cms-1/views/document/form.pug ("Register custom Image
-  // blot to support style and width persistence"). Stock Quill's Image
-  // format only round-trips `src`/`alt`.
+  // Quill's own Image format keeps only `src` and `alt` when a text is loaded again; this one also
+  // keeps the size and style.
   if (window.Quill) {
     var ImageFormat = Quill.import("formats/image");
     var PERSISTED_IMAGE_ATTRS = ["style", "width", "height"];
@@ -68,8 +43,6 @@
     Quill.register(CustomImage, true);
   }
 
-  // Matches NG_QUILL_CONFIG.modules.toolbar.container in the source
-  // exactly (rcj-rescue-cms-1/public/javascripts/document/form.js).
   var TEXT_TOOLBAR = [
     ["bold", "italic", "underline", "strike"],
     ["blockquote", "code-block"],
@@ -97,10 +70,8 @@
   var MAX_EDGE = 1600;
   var JPEG_QUALITY = 0.8;
 
-  // Resize-if-oversized + re-encode as JPEG, mirroring
-  // static/js/inspection_form.js's reduceToFit. GIFs are uploaded
-  // as-is (a canvas round-trip would flatten animation) subject to the
-  // same 5MB server-side cap as everything else.
+  // A large image is made smaller and sent as JPEG; a GIF goes as it is, or it would lose its
+  // animation.
   function compressImageIfNeeded(file) {
     if (file.type === "image/gif" || !window.createImageBitmap) {
       return Promise.resolve(file);
@@ -142,29 +113,17 @@
       var body = new FormData();
       body.append("file", optimized, optimized.name);
       body.append("question_id", questionId);
-      return fetch(uploadUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "X-CSRFToken": window.rcj.csrf(), Accept: "application/json" },
-        body: body,
-      });
-    }).then(function (res) {
-      if (!res.ok) return res.json().then(function (data) {
-        if (data.reason === "archived") throw new Error("Tournament is archived; uploads are locked.");
-        throw new Error(data.error || "Upload failed");
-      });
-      return res.json();
-    }).then(function (data) {
-      quill.insertEmbed(range.index, "image", data.url, "user");
+      return rcj.api.post(uploadUrl, body);
+    }).then(function (answer) {
+      if (answer.kind === "archived") throw new Error("Tournament is archived; uploads are locked.");
+      if (!answer.ok) throw new Error(answer.message);
+      quill.insertEmbed(range.index, "image", answer.body.url, "user");
       quill.setSelection(range.index + 1, 0, "user");
     }).catch(function (err) {
       // A red box on the page, not a browser pop-up.
       var box = host.querySelector("[data-upload-error]");
       if (!box) {
-        box = document.createElement("div");
-        box.setAttribute("data-upload-error", "");
-        box.setAttribute("role", "alert");
-        box.className = "alert alert-danger py-1 px-2 mt-1 mb-1 small";
+        box = rcj.el("div", { class: "alert alert-danger py-1 px-2 mt-1 mb-1 small", role: "alert", "data-upload-error": true });
         host.insertBefore(box, quill.container.nextSibling);
       }
       box.textContent = err.message || "Image upload failed.";
@@ -176,9 +135,7 @@
   }
 
   function pickAndUploadImage(quill, uploadUrl, questionId) {
-    var input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/png,image/jpeg,image/gif,image/webp,image/bmp";
+    var input = rcj.el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/bmp" });
     input.addEventListener("change", function () {
       if (input.files && input.files[0]) uploadImage(quill, input.files[0], uploadUrl, questionId);
     });
@@ -218,20 +175,14 @@
   }
 
   function initOne(textarea) {
-    var wrapper = document.createElement("div");
-    wrapper.className = "rich-text-wrapper";
-    textarea.insertAdjacentElement("afterend", wrapper);
+    var editorEl = rcj.el("div");
+    textarea.insertAdjacentElement("afterend", rcj.el("div", { class: "rich-text-wrapper" }, editorEl));
     textarea.style.display = "none";
-
-    var editorEl = document.createElement("div");
-    wrapper.appendChild(editorEl);
 
     var uploadUrl = textarea.dataset.imageUploadUrl;
     var questionId = textarea.dataset.questionId;
     var toolbarOptions = (textarea.dataset.toolbar === "light" ? LIGHT_TOOLBAR : TEXT_TOOLBAR).slice();
     if (uploadUrl && questionId) {
-      // Append the image button onto the same group as "link" -- matches
-      // the source's `['link', 'image']` grouping exactly.
       toolbarOptions = toolbarOptions.slice(0, -1).concat([["link", "image"]]);
     }
 
@@ -252,15 +203,8 @@
     // "Attach file" (item descriptions): the page sets `data-cabinet-picker-url` on the form.
     var pickerUrl = textarea.form && textarea.form.dataset.cabinetPickerUrl;
     if (textarea.dataset.cabinetPicker && pickerUrl && window.RCJCabinetPicker) {
-      var group = document.createElement("span");
-      group.className = "ql-formats";
-      var attach = document.createElement("button");
-      attach.type = "button";
-      attach.textContent = "Attach file";
-      attach.className = "ql-attach-file";
-      attach.style.width = "auto";
-      group.appendChild(attach);
-      quill.getModule("toolbar").container.appendChild(group);
+      var attach = rcj.el("button", { type: "button", class: "ql-attach-file", style: "width: auto" }, "Attach file");
+      quill.getModule("toolbar").container.appendChild(rcj.el("span", { class: "ql-formats" }, attach));
       attach.addEventListener("click", function () {
         var range = quill.getSelection(true);
         window.RCJCabinetPicker.open(pickerUrl, function (file) {
@@ -277,13 +221,5 @@
     });
   }
 
-  function init() {
-    document.querySelectorAll("textarea[data-rich-text]").forEach(initOne);
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  rcj.ready(function () { document.querySelectorAll("textarea[data-rich-text]").forEach(initOne); });
 })();

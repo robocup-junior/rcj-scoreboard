@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz role_marks %}
+{% load tz role_marks ui %}
 {% block title %}Referee Plan Preview · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_content %}
 <p><a href="{% url 'soccer:referee_plan' slug=tournament.slug %}">&larr; Referee plan</a></p>
@@ -21,26 +21,21 @@
   <form method="post" action="{% url 'soccer:referee_plan_apply' slug=tournament.slug draft_pk=draft.pk %}">
     {% csrf_token %}
     {% if changes %}
-      <div class="table-responsive">
-      <table class="table table-sm align-middle" aria-label="Proposed changes">
-        <thead><tr><th scope="col">Apply</th><th scope="col">Match</th><th scope="col">Importance</th><th scope="col">Now</th><th scope="col">Proposed</th></tr></thead>
-        <tbody>
-          {% for pk, row in changes %}
-            <tr>
-              <td><input class="form-check-input" type="checkbox" name="match" value="{{ pk }}" id="m{{ pk }}" checked aria-label="Apply {{ row.code }}"></td>
-              <td class="font-monospace">{{ row.code }}<div class="small text-muted">{% timezone tournament.timezone %}{{ row.starts|date:"D j M H:i T" }}{% endtimezone %}</div></td>
-              <td>{{ row.importance }} <span class="small text-muted">{{ row.why }}</span></td>
-              <td>{% for r in row.current %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span>{% if r.pinned %} <span class="badge text-bg-secondary">Pinned</span>{% endif %}</div>{% empty %}<span class="text-muted">None</span>{% endfor %}</td>
-              <td>
-                {% for r in row.proposed %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span></div>{% endfor %}
-                {% if row.remove %}<div class="small text-danger">{{ row.remove|length }} assigned referee{{ row.remove|length|pluralize }} that {{ row.remove|length|pluralize:"is,are" }} not pinned will be moved away</div>{% endif %}
-                {% if row.short %}<div class="small text-warning">Understaffed: {{ row.short.0 }} of {{ row.short.1 }}</div>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      </div>
+      {% table "Apply" "Match" "Importance" "Now" "Proposed" label="Proposed changes" css="align-middle" wrap="table-responsive" %}
+        {% for pk, row in changes %}
+          <tr>
+            <td><input class="form-check-input" type="checkbox" name="match" value="{{ pk }}" id="m{{ pk }}" checked aria-label="Apply {{ row.code }}"></td>
+            <td class="font-monospace">{{ row.code }}<div class="small text-muted">{% timezone tournament.timezone %}{{ row.starts|date:"D j M H:i T" }}{% endtimezone %}</div></td>
+            <td>{{ row.importance }} <span class="small text-muted">{{ row.why }}</span></td>
+            <td>{% for r in row.current %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span>{% if r.pinned %} <span class="badge text-bg-secondary">Pinned</span>{% endif %}</div>{% empty %}<span class="text-muted">None</span>{% endfor %}</td>
+            <td>
+              {% for r in row.proposed %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span></div>{% endfor %}
+              {% if row.remove %}<div class="small text-danger">{{ row.remove|length }} assigned referee{{ row.remove|length|pluralize }} that {{ row.remove|length|pluralize:"is,are" }} not pinned will be moved away</div>{% endif %}
+              {% if row.short %}<div class="small text-warning">Understaffed: {{ row.short.0 }} of {{ row.short.1 }}</div>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      {% endtable %}
       {% if moves %}
         {% include "soccer/_warning_confirm.html" with part="banner" errors=moves_lines needs_confirm=True level="amber" verb_phrase="apply it" change_phrase="Untick the matches you do not want to change" %}
       {% endif %}
@@ -57,10 +52,9 @@
   </form>
 
   <h3 class="h5 mt-4">Per referee</h3>
-  <table class="table table-sm" aria-label="Matches per referee">
-    <thead><tr><th scope="col">Referee</th><th scope="col">Experience</th><th scope="col">Matches in this plan</th></tr></thead>
-    <tbody>{% for r in referees %}<tr><td>{{ r.name }}{% role_mark_of_referee r.referee %}</td><td>{{ r.grade|default:"-" }}</td><td>{{ r.matches }}</td></tr>{% endfor %}</tbody>
-  </table>
+  {% table "Referee" "Experience" "Matches in this plan" label="Matches per referee" wrap="" %}
+    {% for r in referees %}<tr><td>{{ r.name }}{% role_mark_of_referee r.referee %}</td><td>{{ r.grade|default:"-" }}</td><td>{{ r.matches }}</td></tr>{% endfor %}
+  {% endtable %}
 
   {% if unchanged %}
     <details class="mt-3"><summary>{{ unchanged|length }} match{{ unchanged|length|pluralize:"es" }} unchanged</summary>

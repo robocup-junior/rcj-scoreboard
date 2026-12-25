@@ -7,9 +7,9 @@
   const C = window.RCJCalendarParts;
   if (!C) return; // no calendar on this page
   const {
-    root, $, $$, STAGE, PXM_BASE, CSRF, S, hhmm, clamp, h, realMatches, mkey, plusDays, matchState, itemState,
-    selLeague, gridFor, snap, moveGrid, toast, showLatest, ask, post, write, reload, shownDays, Y, sliceTables, host,
-    renderGrid, selection, refreshSel,
+    root, $, $$, STAGE, PXM_BASE, S, hhmm, clamp, h, realMatches, mkey, plusDays, matchState, itemState,
+    selLeague, gridFor, snap, moveGrid, toast, ask, post, refused, confirmed, write, reload, shownDays, Y, sliceTables,
+    host, renderGrid, selection, refreshSel,
   } = C;
 
   /* ---- drag and drop ---- */
@@ -25,7 +25,7 @@
     if (d.kind !== 'block' && !d.multi && d.obj.kind !== 'run') loadMarks(d);
     if (d.multi) { d.levels = {}; previewShift(d, 0); }
   }
-  /* Dragging one of several selected matches moves the whole selection (CAL-11 b): the matches of
+  /* Dragging one of several selected matches moves the whole selection: the matches of
      one stage that are placed and may be moved; the others in the selection stay where they are. */
   function dragSelection(d) {
     if (!S.sel.has(d.key)) return null;
@@ -40,26 +40,20 @@
     clearTimeout(previewTimer);
     if (!delta) { d.levels = {}; return; }
     previewTimer = setTimeout(async () => {
-      const rows = d.multi.map((m) => ({ id: m.id, version: m.version }));
-      const r = await post(C.D.urls.shift, Object.assign(d.obj.kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows }, { minutes: delta, preview: true }));
-      if (S.drag === d && r.status === 200 && r.json.levels) { d.levels = r.json.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
+      const { ok, body } = await post(C.D.urls.shift, Object.assign(shiftOf(d.multi), { minutes: delta, preview: true }));
+      if (S.drag === d && ok && body.levels) { d.levels = body.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
     }, 120);
   }
   function endDrag() { S.drag = null; C.renderTray(); clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
   let ghost = null;
   const clearGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
   async function loadMarks(d) {
-    const p = new URLSearchParams({ kind: d.kind === 'event' ? 'event' : 'match', id: d.obj.id, days: shownDays().map((x) => x.date).join(','), from: C.D.from, to: C.D.to });
-    try {
-      const r = await fetch(C.D.urls.marks + '?' + p, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (!r.ok) return;
-      const j = await r.json();
-      if (S.drag !== d) return;
-      d.marks = j; d.idx = new Map();
-      for (const m of j.marks) d.idx.set(d.kind === 'event' ? m.day + '|' + m.start : m.table + '|' + m.day + '|' + m.start, m);
-      paintMarks(d);
-      if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t) showGhost(t, d.last.body); }
-    } catch (e) { /* the server still checks at the drop */ }
+    const { ok, body } = await rcj.api.get(C.D.urls.marks, { kind: d.kind === 'event' ? 'event' : 'match', id: d.obj.id, days: shownDays().map((x) => x.date).join(','), from: C.D.from, to: C.D.to });
+    if (!ok || S.drag !== d) return; // without marks the server still checks at the drop
+    d.marks = body; d.idx = new Map();
+    for (const m of body.marks) d.idx.set(d.kind === 'event' ? m.day + '|' + m.start : m.table + '|' + m.day + '|' + m.start, m);
+    paintMarks(d);
+    if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t) showGhost(t, d.last.body); }
   }
   function paintMarks(d) {
     if (!d.marks) return;
@@ -232,7 +226,7 @@
     const r = body.getBoundingClientRect();
     if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
     const px = e.clientX - r.left;
-    // CAL-A b: a drag on a location's column draws an item held there (people and teams are no locations)
+    // A drag on a location's column draws an item held there (people and teams are no locations)
     const col = px >= C.LW && C.G && C.D.by === 'location' ? C.G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null;
     if (px >= C.LW && !col) return;
     e.preventDefault();
@@ -259,7 +253,7 @@
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
-  /* ---- Hours mode (W-11, P-C5): drag over one or more table columns to open or close them.
+  /* ---- Hours mode: drag over one or more table columns to open or close them.
      Nothing is asked: the hours are written at once and the toast offers Undo. ---- */
   function startPaint(e, body, day, cols) {
     if (e.button !== 0 || S.view !== 'calendar') return;
@@ -292,40 +286,31 @@
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
   async function sendHours(fd) {
-    let r, j = {};
-    try {
-      r = await fetch(C.D.urls.paint, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: fd });
-      j = await r.json();
-    } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
-    if (r.status === 409 && j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
-      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', cancel: 'Keep the shift (⚠)', strong: false });
+    const answer = await rcj.api.post(C.D.urls.paint, fd), j = answer.body;
+    if (j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
+      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', cancel: 'Keep the shift (⚠)' });
       fd.set(a.ok ? 'unassign' : 'keep', j.assignment_token);
       return sendHours(fd);
     }
-    if (!r.ok || !j.ok) {
-      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
-      if (j.stale) showLatest();
-      if (r.status === 409 || r.status === 423) await reload();
-      return null;
-    }
+    if (!answer.ok) { await refused(answer); return null; }
     await reload();
     return j;
   }
-  /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
+  /* ---- moving matches to another table is the regular gesture: no special mode ---- */
   async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on; every match left on it moves, or none does
     const pre = await post(C.D.urls.moveColumn, Object.assign({}, base, { preview: true }));
-    if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
-    const j = pre.json;
-    const refused = j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; '));
+    if (!pre.ok) { await refused(pre); return; }
+    const j = pre.body;
+    const stuck = j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; '));
     const lines = [].concat(
       j.availability,
       j.moved.map((r) => r.code + ': moves to ' + j.target),
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
-      refused);
-    if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
+      stuck);
+    if (hours && stuck.length) { toast('Nothing moved: ' + stuck.length + ' match' + (stuck.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + stuck.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
     // One confirmation: the hours go along only when the tick (off by default) says so.
-    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them' };
     if (hours) {
       const src = C.TBL[hours.source], at = hours.since.slice(11);
       opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };
@@ -333,10 +318,11 @@
     const a = await ask(lines, opts);
     if (!a.ok) return;
     const moveHours = !!(hours && a.tick);
-    const r = await post(C.D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
-    if (r.status === 200 && r.json.ok && r.json.applied) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
-    else if (r.status === 200 && r.json.ok) toast('Nothing moved: ' + r.json.refused.concat(r.json.confirm).map((x) => x.code + ': ' + x.messages.join('; ')).join(' · '), 'bad');
-    else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
+    const answer = await post(C.D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
+    const done = answer.body;
+    if (!answer.ok) { await refused(answer); return; }
+    if (done.applied) toast('Moved ' + done.moved.length + ' match' + (done.moved.length === 1 ? '' : 'es') + ' to ' + done.target + (done.refused.length ? ' · ' + done.refused.length + ' stayed' : ''), 'ok');
+    else toast('Nothing moved: ' + done.refused.concat(done.confirm).map((x) => x.code + ': ' + x.messages.join('; ')).join(' · '), 'bad');
     await reload();
   }
   async function offerMove(from) { // after closing hours: "Move the 6 matches from 14:00 on -> pick a table" or leave them (they show a warning)
@@ -346,7 +332,7 @@
       if (!others.length) continue;
       const at = info.since.slice(11);
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + at + ' on. They all move, or none does.', 'Leave them and they show a warning.'],
-        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
   }
@@ -451,13 +437,13 @@
   }
 
   /* A block stands for a whole round: dragging it moves every match of the round you may edit,
-     including those a filter hides: those are shown first and the user confirms (D-V3-7). */
+     including those a filter hides: those are shown first and the user confirms. */
   async function moveRound(g, delta) {
     const all = C.D.matches.filter((m) => m.kind === 'match' && m.groupKey === g.key && m.edit);
     const shown = new Set(g.ms.map((m) => m.id));
     const hidden = all.filter((m) => !shown.has(m.id));
     if (hidden.length) {
-      // D-V3-7: never move what the user cannot see. Show everything first, then ask.
+      // Never move what the user cannot see. Show everything first, then ask.
       C.clearFilters(true);
       toast('The filters were cleared so that the whole round is visible.', 'bad');
       const names = hidden.slice(0, 12).map((m) => m.code + (m.day ? ' (' + m.day + ' ' + hhmm(m.start) + ')' : '')).join(', ') + (hidden.length > 12 ? ' and ' + (hidden.length - 12) + ' more' : '');
@@ -465,7 +451,7 @@
         'Warning: ' + hidden.length + ' of the ' + all.length + ' matches of ' + g.name + ' were hidden by your filters: ' + names + '.',
         'The filters are now cleared, so every match of the round is shown behind this window.',
         'Move all ' + all.length + ' matches by ' + (delta > 0 ? '+' : '') + delta + ' minutes? You see a preview of the collisions before anything is saved.',
-      ], { title: 'Move the whole round, with everything shown?', button: 'Move all ' + all.length + ' (preview first)', strong: false });
+      ], { title: 'Move the whole round, with everything shown?', button: 'Move all ' + all.length + ' (preview first)' });
       if (!res.ok) return;
     }
     previewShiftOnGrid(all, delta);
@@ -474,30 +460,19 @@
   /* The shift's write (Apply on the shift preview, a drag of selected runs): the first answer is the
      pop-up on top of the calendar ("Move 12 matches: Sat 14:00 -> 14:20 - 2 warnings"), then the
      confirmed request writes exactly that plan; a plan changed or older than 10 minutes asks again. */
-  async function shiftSelection(ms, minutes) {
+  const shiftSelection = (ms, minutes) => confirmed(C.D.urls.shift, Object.assign(shiftOf(ms), { minutes }), async (j) => {
+    // A re-ask's note (the plan expired or changed) is shown, but only real warnings make it "Apply anyway".
+    const res = await ask([j.head].concat(j.note ? [j.note] : [], j.warnings), {
+      title: j.strong ? 'Needs confirmation' : 'Apply the shift?', strong: j.strong,
+      button: j.warnings.length ? 'Apply anyway' : 'Apply',
+      published: j.published || 0,
+    });
+    return res.ok ? { shift: true, strong: !!j.strong, published: res.published, token: j.token } : null;
+  });
+  // The items of a shift as the server takes them: only runs, or only matches.
+  function shiftOf(ms) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
-    const what = ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
-    let confirm = {};
-    for (let round = 0; round < 4; round++) {
-      const r = await post(C.D.urls.shift, Object.assign({}, what, { minutes, confirm }));
-      const j = r.json;
-      if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
-      if (r.status === 409 && j.needs_confirm) {
-        // A re-ask's note (the plan expired or changed) is shown, but only real warnings make it "Apply anyway".
-        const res = await ask([j.head].concat(j.note ? [j.note] : [], j.warnings), {
-          title: j.strong ? 'Needs confirmation' : 'Apply the shift?', semi: true, strong: j.strong,
-          button: j.warnings.length ? 'Apply anyway' : 'Apply',
-          published: j.published || 0,
-        });
-        if (!res.ok) return false;
-        confirm = { shift: true, strong: !!j.strong, published: !!res.published, token: j.token };
-        continue;
-      }
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) { showLatest(); await reload(); }
-      return false;
-    }
-    return false;
+    return ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
   }
 
   /* ---- the Shift dialog and drags of a selection or a round block: the preview draws the shifted
@@ -525,17 +500,10 @@
     dlg.showModal();
   }
   async function previewShiftOnGrid(ms, minutes, expand = false, base = null) {
-    const rows = ms.map((m) => ({ id: m.id, version: m.version }));
-    const runs = ms[0].kind === 'run';
-    const r = await post(C.D.urls.shift, Object.assign(runs ? { kind: 'run', runs: rows } : { matches: rows }, { minutes, preview: true, expand }));
-    const j = r.json;
-    if (r.status !== 200) {
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) { showLatest(); await reload(); }
-      return;
-    }
+    const answer = await post(C.D.urls.shift, Object.assign(shiftOf(ms), { minutes, preview: true, expand })), j = answer.body;
+    if (!answer.ok) { await refused(answer); return; }
     // The shift as the server previewed it: "expand" adds the pulled matches.
-    const shifted = runs || !j.matches ? ms : j.matches.map((x) => C.MATCH['match:' + x.id] || { id: x.id, version: x.version, code: x.code, kind: 'match' });
+    const shifted = ms[0].kind === 'run' || !j.matches ? ms : j.matches.map((x) => C.MATCH['match:' + x.id] || { id: x.id, version: x.version, code: x.code, kind: 'match' });
     C.SHIFT = {
       ms: shifted, base: base || new Set(ms.map((m) => m.id)), minutes, levels: j.levels || {},
       pullable: j.pullable || [], warnings: j.warnings || [], collisions: j.collisions || null,

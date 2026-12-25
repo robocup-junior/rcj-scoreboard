@@ -9,12 +9,11 @@ from core.tests.factories import (
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.helpers import change
 
 
 def _link(target, source):
-    config = SoccerStageConfig.objects.get(stage=target)
-    config.seed_source_stage = source
-    config.save()
+    change(SoccerStageConfig.objects.get(stage=target), seed_source_stage=source)
 
 
 def _target(source, size=4, *, league=None, order=None, **config):

@@ -16,8 +16,9 @@ from collections import Counter
 
 from core.rule_graph import model, upgrade
 from core.rule_graph.catalogue import form_questions
+from core.rule_graph.wiring import Wiring
 from documents.graphs import bundled
-from documents.graphs.bundled import ROLE, ROW, TEMPLATE_ROLE, slug
+from documents.graphs.bundled import ROLE, ROW, TEMPLATE_ROLE, names_role, slug
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -27,22 +28,24 @@ from documents.graphs.parts import (
     ITEMS,
     RUN,
     parts_of,
+    picked,
     question_rows,
 )
 from documents.graphs.templates import made_from
 
 
-class Index:
-    """The nodes of a graph by id and the wires leaving each node, built once for the readers that
-    walk the graph many times: ``out[node id]`` is ``[(target node id, target port)]``."""
+class Index(Wiring):
+    """The nodes of a graph by id and its wires, built once for the readers that walk the graph many
+    times."""
 
     def __init__(self, graph):
+        super().__init__(graph["links"])
         self.by_id = {n["id"]: n for n in graph["nodes"]}
-        self.out: dict = {}
-        for link in graph["links"]:
-            self.out.setdefault(link["from"]["node"], []).append(
-                (link["to"]["node"], link["to"]["port"])
-            )
+
+    def fed(self, node_id, port, *types) -> list[dict]:
+        """The nodes of ``types`` that ``node_id.port`` feeds, in link order."""
+        ends = [k["to"]["node"] for k in self.out.get(node_id, ()) if k["from"]["port"] == port]
+        return [self.by_id[i] for i in ends if self.by_id.get(i, {}).get("type") in types]
 
 
 def item_nodes(graph, key) -> list[dict]:
@@ -67,7 +70,7 @@ def carriers_of(graph, key, index=None) -> list[dict]:
     index = index or Index(graph)
     seen, scores = set(stack), []
     while stack:
-        for target, _port in index.out.get(stack.pop(), []):
+        for target in index.targets.get(stack.pop(), ()):
             if target not in seen:
                 seen.add(target)
                 stack.append(target)
@@ -77,17 +80,8 @@ def carriers_of(graph, key, index=None) -> list[dict]:
 
 
 def _roles(graph) -> set[str]:
-    return {
-        n["settings"]["part"]
-        for n in graph["nodes"]
-        if n["type"] in ITEMS
-        and isinstance(n["settings"].get("part"), str)
-        and (
-            ROLE.match(n["settings"]["part"])
-            or TEMPLATE_ROLE.match(n["settings"]["part"])
-            or n["settings"]["part"] == GAMEPLAY_KEY
-        )
-    }
+    named = {picked(n) for n in graph["nodes"] if n["type"] in ITEMS}
+    return {part for part in named if names_role(part) or part == GAMEPLAY_KEY}
 
 
 def _bindings(graph, parts, made) -> dict:
@@ -147,30 +141,20 @@ def _free_prefix(graph, key) -> str:
     return prefix
 
 
-def _targets(graph, node_id, port, type) -> list[str]:
-    """The ids of the nodes of ``type`` that ``node_id.port`` feeds."""
-    by_id = {n["id"]: n for n in graph["nodes"]}
-    return [
-        link["to"]["node"]
-        for link in graph["links"]
-        if link["from"] == {"node": node_id, "port": port}
-        and by_id.get(link["to"]["node"], {}).get("type") == type
-    ]
-
-
 def _kind_mean(graph, kind) -> str | None:
     """The Mean that the normalized values of the graph's chains of ``kind`` (document, interview)
     feed, if there is one: a new chain of the kind joins it, so every counting document or
     interview counts in the average. Found from each chain's Score on its pages, through the
     Normalize it feeds."""
+    index = Index(graph)
     for node in graph["nodes"]:
         if node["type"] == "assessed" and str(node["settings"].get("part")).startswith(f"{kind}:"):
-            for score in carriers_of(graph, node["settings"]["part"]):
+            for score in carriers_of(graph, node["settings"]["part"], index):
                 if score["type"] != "part_score":
                     continue
-                for norm in _targets(graph, score["id"], "score", "normalize"):
-                    for mean in _targets(graph, norm, "normalized", "mean"):
-                        return mean
+                for norm in index.fed(score["id"], "score", "normalize"):
+                    for mean in index.fed(norm["id"], "normalized", "mean"):
+                        return mean["id"]
     return None
 
 

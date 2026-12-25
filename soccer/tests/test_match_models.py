@@ -21,7 +21,11 @@ from core.tests.factories import (
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, report_match
-from tests.facets import cases, facet
+from tests.facets import Scenario, scenario
+from tests.helpers import change
+
+pytestmark = pytest.mark.django_db
+
 
 S = Match.Status
 WIN = 3  # default Tournament.points_win
@@ -84,7 +88,8 @@ def facet_status_check_constraint_lists_every_enum_value():
     assert set(constraint.condition.children[0][1]) == set(S.values)
 
 
-class TestCode:
+class TestCode(Scenario):
+    @pytest.mark.parametrize(("code", "via"), [("", "save"), ("LW#1:03", "clean")])
     def facet_bye_code_always_carries_the_suffix(self, code, via):
         """Otherwise uniqueness would be checked against a different string than is stored."""
         m = _bye(StageFactory(league=LeagueFactory(abbrev="LW"), order=1), sequence=3, code=code)
@@ -100,16 +105,18 @@ class TestCode:
             m.full_clean()
         assert "code" in exc.value.message_dict
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        for p0 in cases(("code", "via"), [("", "save"), ("LW#1:03", "clean")]):
-            with facet(request):  # bye_code_always_carries_the_suffix
-                self.facet_bye_code_always_carries_the_suffix(**p0)
-        with facet(request):  # duplicate_across_stages_of_one_tournament_is_rejected
-            self.facet_duplicate_across_stages_of_one_tournament_is_rejected()
 
-
+# (stage, sequence) unique
+# goals paired
+# points paired
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"sequence": 1},  # (stage, sequence) unique
+        {"sequence": 2, "home_goals": 1},  # goals paired
+        {"sequence": 2, "home_points": 3},  # points paired
+    ],
+)
 def facet_db_constraints_backstop_bulk_create(fields):
     stage = StageFactory()
     MatchFactory(stage=stage, sequence=1)
@@ -119,6 +126,15 @@ def facet_db_constraints_backstop_bulk_create(fields):
         Match.objects.bulk_create([row])
 
 
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        (S.SCHEDULED, S.COMPLETED),
+        (S.SCHEDULED, S.CANCELLED),
+        (S.COMPLETED, S.COMPLETED),
+        (S.COMPLETED, S.SCHEDULED),
+    ],
+)
 def facet_transition_matrix(source, target):
     """Scheduled may go anywhere; every other status may only be re-saved as itself."""
     m = _apply(MatchFactory(), **_shape(source))
@@ -133,17 +149,36 @@ def facet_transition_matrix(source, target):
             m.save()
 
 
+# half-set points
+@pytest.mark.parametrize(
+    ("status", "overrides"),
+    [
+        (S.SCHEDULED, {"home_goals": 1}),
+        (S.COMPLETED, {"away_goals": None}),
+        (S.COMPLETED, {"home_points": 3}),  # half-set points
+        (S.FORFEITED, {"home_points": None, "away_points": None}),
+        (S.WITHDRAWN_FORFEIT, {"home_points": 7, "away_points": 2}),
+    ],
+)
 def facet_invalid_status_shapes_are_rejected(status, overrides):
     with pytest.raises(ValidationError):
         _apply(MatchFactory(), **{**_shape(status), **overrides}).save()
 
 
+# host adjudication wins over auto points
+@pytest.mark.parametrize(
+    ("goals", "points", "stored"),
+    [
+        ((2, 2), (None, None), (1, 1)),
+        ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
+    ],
+)
 def facet_completed_points_are_auto_filled_only_when_both_are_null(goals, points, stored):
     m = report_match(MatchFactory(), *goals, home_points=points[0], away_points=points[1])
     assert (m.home_points, m.away_points) == stored
 
 
-class TestBye:
+class TestBye(Scenario):
     def facet_save_fills_the_canonical_shape(self):
         m = _bye()
         m.save()
@@ -151,6 +186,7 @@ class TestBye:
         assert (m.home_goals, m.away_goals, m.home_points, m.away_points) == (10, 0, WIN, 0)
         assert m.code.endswith(":BYE")
 
+    @pytest.mark.parametrize("field", ["home_team", "home_placeholder"])
     def facet_rejects_a_missing_home_or_any_away_side(self, field):
         stage = StageFactory()
         value = {
@@ -164,7 +200,7 @@ class TestBye:
 
     def facet_goal_and_point_errors_accumulate_per_field(self):
         m = _bye(status=S.COMPLETED, home_goals=5, away_goals=3, home_points=0, away_points=0)
-        errors = m._validation_errors()  # skip the auto-fill that would mask the shape
+        errors = m._validation_errors(stored=None)  # skip the auto-fill that would mask the shape
         assert {"home_goals", "away_goals", "home_points"} <= set(errors)
 
     def facet_uses_the_league_bye_goals_override(self):
@@ -173,29 +209,16 @@ class TestBye:
         m.save()
         assert (m.home_goals, m.away_goals, m.home_points) == (5, 0, 3)
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request):  # save_fills_the_canonical_shape
-            self.facet_save_fills_the_canonical_shape()
-        for p0 in cases("field", ["home_team", "home_placeholder"]):
-            with facet(request):  # rejects_a_missing_home_or_any_away_side
-                self.facet_rejects_a_missing_home_or_any_away_side(**p0)
-        with facet(request):  # goal_and_point_errors_accumulate_per_field
-            self.facet_goal_and_point_errors_accumulate_per_field()
-        with facet(request):  # uses_the_league_bye_goals_override
-            self.facet_uses_the_league_bye_goals_override()
 
-
-class TestVersionAndUpdateFields:
+@pytest.mark.sweep
+class TestVersionAndUpdateFields(Scenario):
     def facet_version_bumps_once_per_update_save_only(self):
         m = MatchFactory()
         assert m.version == 0
         m.clean()
         m.clean()  # form re-validation must not bump
         for expected in (1, 2):
-            m.comment = f"edit {expected}"
-            m.save()
+            change(m, comment=f"edit {expected}")
             m.refresh_from_db()
             assert m.version == expected
         report_match(m, 2, 1)
@@ -216,15 +239,6 @@ class TestVersionAndUpdateFields:
         m.refresh_from_db()
         assert (m.home_points, m.away_points) == (WIN, 0)
 
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request):  # version_bumps_once_per_update_save_only
-            self.facet_version_bumps_once_per_update_save_only()
-        with facet(request):  # restricted_update_fields_still_persist_auto_columns
-            self.facet_restricted_update_fields_still_persist_auto_columns()
-
 
 def facet_team_delete_is_protected_while_a_match_references_it():
     with pytest.raises(ProtectedError):
@@ -236,6 +250,9 @@ def facet_clean_on_a_row_without_stage_raises_nothing_but_validation_errors():
         Match(sequence=1, status=S.SCHEDULED).clean()
 
 
+@pytest.mark.parametrize(
+    ("league_type", "league_app"), [("rescue", "soccer"), ("soccer", "rescue")]
+)
 def facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league(league_type, league_app):
     stage = StageFactory(
         league=LeagueFactory(league_type=league_type),
@@ -248,6 +265,7 @@ def facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league(league_type, leag
     assert not Match.objects.exists()
 
 
+@pytest.mark.parametrize("problem", ["same_team", "home_league", "field"])
 def facet_cross_table_invariants(problem):
     stage = StageFactory()
     other_league = LeagueFactory(tournament=stage.league.tournament)
@@ -264,6 +282,15 @@ def facet_cross_table_invariants(problem):
         m.save()
 
 
+# Swiss needs a round
+# only Swiss has rounds
+@pytest.mark.parametrize(
+    ("stage_type", "round_stage", "valid"),
+    [
+        (STAGE_TYPE_SWISS, None, False),  # Swiss needs a round
+        (STAGE_TYPE_ROUND_ROBIN, "other", False),  # only Swiss has rounds
+    ],
+)
 def facet_stage_round_invariants(stage_type, round_stage, valid):
     stage = StageFactory(stage_type=stage_type)
     round_ = {
@@ -305,83 +332,14 @@ def facet_completed_match_uses_the_league_points_override():
     assert (m.home_points, m.away_points) == (10, 0)
 
 
-@pytest.mark.django_db
-def test_scenarios_part_1(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    for p0 in cases(
-        ("status", "overrides"),
-        [
-            (S.SCHEDULED, {"home_goals": 1}),
-            (S.COMPLETED, {"away_goals": None}),
-            (S.COMPLETED, {"home_points": 3}),  # half-set points
-            (S.FORFEITED, {"home_points": None, "away_points": None}),
-            (S.WITHDRAWN_FORFEIT, {"home_points": 7, "away_points": 2}),
-        ],
-    ):
-        with facet(request):  # invalid_status_shapes_are_rejected
-            facet_invalid_status_shapes_are_rejected(**p0)
-    for p0 in cases(
-        ("goals", "points", "stored"),
-        [
-            ((2, 2), (None, None), (1, 1)),
-            ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
-        ],
-    ):
-        with facet(request):  # completed_points_are_auto_filled_only_when_both_are_null
-            facet_completed_points_are_auto_filled_only_when_both_are_null(**p0)
-    for p0 in cases(
-        ("league_type", "league_app"),
-        [("rescue", "soccer"), ("soccer", "rescue")],
-    ):
-        with facet(request):  # a_match_cannot_be_saved_off_a_soccer_stage_or_league
-            facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league(**p0)
-    for p0 in cases("problem", ["same_team", "home_league", "field"]):
-        with facet(request):  # cross_table_invariants
-            facet_cross_table_invariants(**p0)
-    with facet(request):  # league_scoring_rejects_non_soccer_leagues
-        facet_league_scoring_rejects_non_soccer_leagues()
-    with facet(request):  # completed_match_uses_the_league_points_override
-        facet_completed_match_uses_the_league_points_override()
-
-
-@pytest.mark.django_db
-def test_scenarios_part_2(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request):  # status_check_constraint_lists_every_enum_value
-        facet_status_check_constraint_lists_every_enum_value()
-    for p0 in cases(
-        "fields",
-        [
-            {"sequence": 1},  # (stage, sequence) unique
-            {"sequence": 2, "home_goals": 1},  # goals paired
-            {"sequence": 2, "home_points": 3},  # points paired
-        ],
-    ):
-        with facet(request):  # db_constraints_backstop_bulk_create
-            facet_db_constraints_backstop_bulk_create(**p0)
-    for p0 in cases(
-        ("source", "target"),
-        [
-            (S.SCHEDULED, S.COMPLETED),
-            (S.SCHEDULED, S.CANCELLED),
-            (S.COMPLETED, S.COMPLETED),
-            (S.COMPLETED, S.SCHEDULED),
-        ],
-    ):
-        with facet(request):  # transition_matrix
-            facet_transition_matrix(**p0)
-    with facet(request):  # team_delete_is_protected_while_a_match_references_it
-        facet_team_delete_is_protected_while_a_match_references_it()
-    with facet(request):  # clean_on_a_row_without_stage_raises_nothing_but_validation_errors
-        facet_clean_on_a_row_without_stage_raises_nothing_but_validation_errors()
-    for p0 in cases(
-        ("stage_type", "round_stage", "valid"),
-        [
-            (STAGE_TYPE_SWISS, None, False),  # Swiss needs a round
-            (STAGE_TYPE_ROUND_ROBIN, "other", False),  # only Swiss has rounds
-        ],
-    ):
-        with facet(request):  # stage_round_invariants
-            facet_stage_round_invariants(**p0)
-    with facet(request):  # league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults
-        facet_league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults()
+test_scenarios_part_1 = scenario(
+    facets=[
+        facet_invalid_status_shapes_are_rejected,
+        facet_completed_points_are_auto_filled_only_when_both_are_null,
+        facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league,
+        facet_cross_table_invariants,
+        facet_league_scoring_rejects_non_soccer_leagues,
+        facet_completed_match_uses_the_league_points_override,
+    ]
+)
+test_scenarios_part_2 = scenario()

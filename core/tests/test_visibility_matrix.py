@@ -4,18 +4,13 @@ on the real readers. ``docs/visibility-matrix.md`` holds the same table, kept in
 import datetime as dt
 
 import pytest
-from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.fields.locations import room
-from core.ical import blocks as ical_blocks
-from core.ical import team as ical_team
-from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
+from core.ical.items import collect_items
 from core.models import TeamEvent
-from core.notifications.items import soccer_team_items
 from core.team_events.display import public_events
 from core.team_events.notify import team_event_items
 from core.teams.schedule import team_schedule
@@ -27,12 +22,12 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
 from soccer.publish import matches as publishing
+from soccer.publish.notices import team_items
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -85,11 +80,6 @@ MATRIX = {
         "yes",
     ),
 }
-
-
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
 
 
 @pytest.fixture
@@ -165,8 +155,7 @@ def _build(w, row):
         # The working copy moves to a new opponent; the published snapshot stays with "Rival".
         publishing.set_visibility(w["t"], [match.pk], publishing.PUBLISH)
         match.refresh_from_db()
-        match.away_team = TeamFactory(league=w["league"], name="Newcomer")
-        match.save()
+        change(match, away_team=TeamFactory(league=w["league"], name="Newcomer"))
         return "match", match
     if row.startswith("Match, "):
         return "match", _match(w, visibility=row.split(", ")[1])
@@ -215,51 +204,28 @@ def _ical_texts(w, request_kind):
         referee=w["referee"] if request_kind == "referee" else None,
         leagues=[w["league"]],
     )
-    if request_kind == "team":
-        items = [
-            *ical_team.export_items(request),
-            *ical_team_events.export_items(request),
-            *ical_blocks.export_items(request),
-        ]
-    else:
-        items = [*soccer_ical.export_items(request), *ical_team_events.export_items(request)]
-    return [i.summary for i in items]
+    return [i.summary for i in collect_items(request)]
 
 
 def _staff_texts(w, kind, obj):
-    client = Client()
-    client.force_login(make_caller("host", w["t"]))
-    slug, abbrev = w["t"].slug, w["league"].abbrev
+    client = signed_in(make_caller("host", w["t"]))
     if kind == "match":
-        page = client.get(
-            reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": abbrev})
-        )
+        page = client.get(url("league_detail", w["league"]))
         return [f"{m.home_label} v {m.away_label}" for m in page.context["upcoming_matches"]]
     if kind == "event":
-        html = client.get(
-            reverse("tournament:calendar", kwargs={"slug": slug}) + "?view=list"
-        ).content.decode()
+        html = client.get(url("calendar", w["t"]) + "?view=list").content.decode()
         return [obj.name] if obj.name in html else []
     if kind == "block":
-        html = client.get(
-            reverse("tournament:calendar", kwargs={"slug": slug}) + "?view=list"
-        ).content.decode()
+        html = client.get(url("calendar", w["t"]) + "?view=list").content.decode()
         return [obj.name] if obj.name in html else []
-    page = client.get(
-        reverse(
-            "soccer:stage_standings", kwargs={"slug": slug, "abbrev": abbrev, "pk": w["stage"].pk}
-        )
-    )
+    page = client.get(url("soccer:stage_standings", w["stage"]))
     return ["Mine"] if "Mine" in page.content.decode() else []
 
 
 def _public_texts(w, kind, obj):
     client = Client()
-    slug, abbrev = w["t"].slug, w["league"].abbrev
     if kind == "match":
-        page = client.get(
-            reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": abbrev})
-        )
+        page = client.get(url("league_detail", w["league"]))
         shown = [
             f"{m.public_home_label} v {m.public_away_label}"
             for m in page.context["upcoming_matches"]
@@ -272,9 +238,7 @@ def _public_texts(w, kind, obj):
         return [e.name for e in public_events(w["t"])]
     if kind == "standings":
         # The public reads standings on the league's full standings page (no stage page).
-        page = client.get(
-            reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": abbrev})
-        )
+        page = client.get(url("soccer:league_standings", w["league"]))
         return ["Mine"] if page.status_code == 200 and "Mine" in page.content.decode() else []
     return None  # event blocks: no public page lists them
 
@@ -300,7 +264,7 @@ def probe(w, row, built, column):
         else:
             texts = [t for t in texts if t.startswith("Soccer vs")]
     elif column == "notifications":
-        texts = [i.title for i in soccer_team_items(w["t"]) if i.scope == ("team", w["mine"].pk)]
+        texts = [i.title for i in team_items(w["t"]) if i.scope == ("team", w["mine"].pk)]
     elif column == "team iCal":
         texts = _ical_texts(w, "team")
         texts = [

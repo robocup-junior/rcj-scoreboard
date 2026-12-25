@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from inspection.forms import build_inspection_form_class
+from inspection.forms import InspectionForm
 from inspection.models import (
     Inspection,
     InspectionResult,
@@ -21,7 +21,6 @@ from inspection.models import (
 from inspection.rules import day_clearances, worst_status
 from inspection.service import (
     mint_robots,
-    team_inspection_statuses,
     tournament_today,
 )
 from inspection.tests.factories import (
@@ -30,13 +29,14 @@ from inspection.tests.factories import (
     RobotFactory,
     criteria_for,
 )
+from tests.helpers import change
 
 DAY = datetime.date(2026, 6, 10)
 
 
 def team_inspection_status(team, date):
     profile = getattr(team.league, "inspection_setup", None)
-    return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
+    return day_clearances([team], profile, date)[team.pk].status
 
 
 def team_inspection_robots(team, date):
@@ -67,14 +67,12 @@ class TestRobotsAndStatus:
             InspectionFactory(robot=robot, inspection_date=DAY)
         assert team_inspection_status(team, DAY) == "ok"
         # Raising the profile flags the not-yet-minted robot 3 as uninspected ...
-        profile.robots_per_team = 3
-        profile.save()
+        change(profile, robots_per_team=3)
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "missing"
         # ... and lowering it again stops the minted, uninspected surplus robot counting.
         mint_robots([team], profile)
-        profile.robots_per_team = 2
-        profile.save()
+        change(profile, robots_per_team=2)
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "ok"
         assert team.robots.count() == 3
@@ -168,15 +166,17 @@ class TestForms:
 
     @pytest.mark.sweep
     def test_record_form_rejects_blank_result_and_negative_measurement(self):
-        form_class = build_inspection_form_class("vision")
+        def form(data=None):
+            return InspectionForm(data, category="vision")
+
         assert "" not in [
-            value for value, _label in form_class().fields["result"].choices
+            value for value, _label in form().fields["result"].choices
         ]  # none picked at first
-        assert "result" in form_class({"result": ""}).errors
+        assert "result" in form({"result": ""}).errors
         # A post without the key (an unticked radio group) re-renders with nothing ticked.
-        bound = form_class({"notes": "x"})
+        bound = form({"notes": "x"})
         assert "result" in bound.errors and "checked" not in str(bound["result"])
-        assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors
+        assert "crit_voltage_v" in form({"crit_voltage_v": "-21", "result": "pass"}).errors
 
 
 @pytest.mark.django_db
@@ -198,9 +198,11 @@ class TestConditionalStatus:
         InspectionFactory(robot=two, inspection_date=DAY)
         inspection = InspectionFactory(robot=one, inspection_date=DAY, result="conditional")
         assert team_inspection_status(team, DAY) == "conditional"
-        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
-        inspection.cleared_how = "committee"
-        inspection.save()
+        change(
+            inspection,
+            cleared_at=datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC),
+            cleared_how="committee",
+        )
         assert team_inspection_status(team, DAY) == "ok"
 
     @pytest.mark.sweep

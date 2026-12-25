@@ -6,14 +6,13 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.archive import TournamentArchived
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
-from tests.helpers import give_permission
+from soccer.tests.audit_helpers import log_entries
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -29,21 +28,13 @@ def teams(league):
 
 
 def _url(league):
-    return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
+    return url("soccer:ranking_overall", league)
 
 
 def _as(client, league, role):
-    person = UserFactory()
-    give_permission(person, league.tournament, role)
-    client.force_login(person)
+    person = make_caller(role, league.tournament)
+    signed_in(person, client)
     return person
-
-
-def _host(client, league):
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
-    client.force_login(host)
-    return host
 
 
 def _form(league, teams, **cells):
@@ -89,7 +80,7 @@ def test_scores_are_saved_audited_written_only_when_changed_and_guarded(
     rows = {row.team.pk: row for row in ar.award_ranking(league).rows}
     assert rows[first.pk].total == Decimal("5.5")
     assert rows[second.pk].total == 5
-    entries = LogEntry.objects.get_for_model(AwardScore).filter(action=LogEntry.Action.CREATE)
+    entries = log_entries(AwardScore, LogEntry.Action.CREATE)
     assert entries.count() == 3
     assert {e.actor_id for e in entries} == {person.pk}
 
@@ -98,12 +89,8 @@ def test_scores_are_saved_audited_written_only_when_changed_and_guarded(
     assert client.post(_url(league), data).status_code == 302
     assert AwardScore.objects.get(team=first, criterion="interview").points == 3
     assert not AwardScore.objects.filter(team=second).exists()
-    assert LogEntry.objects.get_for_model(AwardScore).filter(action=LogEntry.Action.DELETE).count()
-    assert (
-        not LogEntry.objects.get_for_model(AwardScore)
-        .filter(action=LogEntry.Action.UPDATE)
-        .exists()
-    )
+    assert log_entries(AwardScore, LogEntry.Action.DELETE).count()
+    assert not log_entries(AwardScore, LogEntry.Action.UPDATE).exists()
 
     # A stale cell is not overwritten: it was saved meanwhile.
     stale = _state_form(league, teams, **{"2_interview": "1"})
@@ -143,7 +130,7 @@ def test_scores_are_saved_audited_written_only_when_changed_and_guarded(
     )
     assert AwardScore.objects.get(team=second, criterion="interview").points == 2
     # The highest score is the typed-in node's maximum in the league's graph.
-    _host(client, league)
+    _as(client, league, "host")
     edit_graph(league, hand={"interview": 10})
     assert (
         client.post(_url(league), _state_form(league, teams, **{"1_interview": "11"})).status_code
@@ -168,17 +155,14 @@ def test_a_conflicted_team_is_read_only_for_the_committee_and_warned_about_for_t
     assert not AwardScore.objects.filter(team=teams[0]).exists()
     assert AwardScore.objects.filter(team=teams[1]).exists()
     assert "Conflict of interest" in client.get(_url(league)).content.decode()
-    host = _host(client, league)
+    host = _as(client, league, "host")
     teams[0].contacts.create(email=host.email, kind="mentor")
     page = client.get(_url(league)).content.decode()
     assert "disabled" not in page.split(teams[0].name, 1)[1].split("</tr>", 1)[0]
     data = _state_form(league, teams, **{"0_interview": "3"})
     assert client.post(_url(league), data).status_code == 302
     assert AwardScore.objects.filter(team=teams[0], criterion="interview").exists()
-    entries = {
-        e.object_pk: e
-        for e in LogEntry.objects.get_for_model(AwardScore).filter(action=LogEntry.Action.CREATE)
-    }
+    entries = {e.object_pk: e for e in log_entries(AwardScore, LogEntry.Action.CREATE)}
     conflicted = AwardScore.objects.get(team=teams[0])
     other = AwardScore.objects.get(team=teams[1])
     assert entries[str(conflicted.pk)].additional_data["conflict"]

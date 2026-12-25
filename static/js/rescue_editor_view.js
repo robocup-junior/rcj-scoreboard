@@ -15,7 +15,7 @@
 
   const E = (root.RCJEditor = root.RCJEditor || {});
   const D = E.doc;
-  const S = E.draw.svg;
+  const S = rcj.svg;
   const T = 100;
   const WALL = 8;
   const CORNER_AT = { ne: [78, 22], se: [78, 78], sw: [22, 78], nw: [22, 22] };
@@ -211,7 +211,7 @@
           ic.setAttribute("transform", "translate(" + (e.tile[0] * T + 50) + " " + (e.tile[1] * T + 50) + ")");
           g.appendChild(ic);
         } else if (!covers) {
-          S("text", { x: e.tile[0] * T + 50, y: e.tile[1] * T + 56, "text-anchor": "middle", "font-size": 18, "font-weight": 700, fill: "#fff", stroke: t.colour, "stroke-width": 0.5 }, g, E.draw.initials(t.name));
+          S("text", { x: e.tile[0] * T + 50, y: e.tile[1] * T + 56, "text-anchor": "middle", "font-size": 18, "font-weight": 700, fill: "#fff", stroke: t.colour, "stroke-width": 0.5 }, g, rcj.initials(t.name));
         }
       });
     }
@@ -537,20 +537,12 @@
 
     // --- zoom buttons, wheel and pinch ---------------------------------------------------------
 
-    const bar = document.createElement("div");
-    bar.className = "med-zoom";
-    bar.setAttribute("role", "group");
-    bar.setAttribute("aria-label", "Zoom");
+    const bar = rcj.el("div", { class: "med-zoom", role: "group", "aria-label": "Zoom" });
     [["+", "Zoom in", () => view.zoomBy(1.25)], ["−", "Zoom out", () => view.zoomBy(0.8)], ["Fit", "Fit the map to the window", () => view.fit()]].forEach(([text, label, fn]) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn btn-sm";
-      b.textContent = text;
-      b.title = label;
-      b.setAttribute("aria-label", label);
-      b.dataset.zoom = text === "+" ? "in" : text === "Fit" ? "fit" : "out";
-      b.addEventListener("click", fn);
-      bar.appendChild(b);
+      bar.appendChild(rcj.el("button", {
+        type: "button", class: "btn btn-sm", title: label, "aria-label": label,
+        "data-zoom": text === "+" ? "in" : text === "Fit" ? "fit" : "out", onclick: fn,
+      }, text));
     });
     host.appendChild(bar);
 
@@ -603,5 +595,5 @@
     return view;
   }
 
-  E.view = { mount, T, DIAL_ANGLE, WALL_AT, CORNER_AT };
+  E.view = { mount, T };
 })(this);

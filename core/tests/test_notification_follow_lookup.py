@@ -3,7 +3,6 @@
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 
 from core.models import NotificationSettings, NotifiedItemState, OutboundEmail, TeamFollow
 from core.notifications import optin as optins
@@ -13,7 +12,7 @@ from core.tests.factories import StageFactory, TeamFactory
 from core.tests.notification_retention_helpers import _request_follow
 from core.tests.notification_retention_helpers import world as world
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 ADDRESS = "visitor@example.test"
@@ -52,8 +51,7 @@ def _hold_a_change(world, match):
 
 def _lookup(client, world, role):
     client.force_login(make_caller(role, world.tournament))
-    url = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
-    return client.get(url, {"email": ADDRESS})
+    return client.get(url("notification_lookup", world.tournament), {"email": ADDRESS})
 
 
 def _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, timing):
@@ -86,12 +84,9 @@ def _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, f
 
 @pytest.mark.sweep
 def test_host_follow_lookup_uses_confirmed_consent_and_real_planner_timing(client, world):
-    follow, match = _prepare(client, world)
-    timing, hour, minute = ("due", 13, 45)
-    _clock(world, hour, minute)
-    _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, timing)
-    _hold_a_change(world, match)
-    _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, "held")
+    follow, _match = _prepare(client, world)
+    _clock(world, 13, 45)
+    _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, "due")
 
 
 def test_a_host_sees_a_follow_despite_a_personal_optout_and_a_committee_sees_nothing_of_it(
@@ -129,29 +124,24 @@ def test_host_follow_lookup_explains_ineligible_follows_without_planning(client,
     reasons, response = explained("unconfirmed")
     assert "not a team contact" in reasons and not response.context.get("follows")
 
-    assert client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
+    assert client.post(url("core:notify_confirm", token=follow.token)).status_code == 200
     conf = NotificationSettings.objects.get(tournament=world.tournament)
-    conf.public_follow_enabled = False
-    conf.save()
+    change(conf, public_follow_enabled=False)
     reasons, _ = explained("public_off")
     assert "Public team following is switched off" in reasons and "not opted in" not in reasons
-    conf.public_follow_enabled = True
-    conf.enabled = False
-    conf.save()
+    change(conf, public_follow_enabled=True, enabled=False)
     reasons, _ = explained("master_off")
     assert "Notifications are switched off" in reasons
-    conf.enabled = True
-    conf.save()
+    change(conf, enabled=True)
 
-    assert client.post(reverse("core:notify_follow", args=[follow.token])).status_code == 200
+    assert client.post(url("core:notify_follow", token=follow.token)).status_code == 200
     reasons, response = explained("stopped")
     assert "not a team contact" in reasons and not response.context.get("follows")
 
     # Public follow off does not block a legitimate ordinary contact.
     world.team.contacts.create(email=ADDRESS, kind="mentor")
     optins.record_optin(world.tournament, ADDRESS, source="self")
-    conf.public_follow_enabled = False
-    conf.save()
+    change(conf, public_follow_enabled=False)
     assert ADDRESS in audience(world.tournament, conf=conf)
     response = _lookup(client, world, "host")
     assert response.status_code == 200

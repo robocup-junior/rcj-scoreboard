@@ -3,7 +3,7 @@ import logging
 import pytest
 
 from core.rule_graph import dryrun
-from core.rule_graph.dryrun import problems
+from core.rule_graph.dryrun import graph_problems, problems
 from core.rule_graph.nodes import NODE_FUNCS, RuleError
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.rules_helpers import small_rules
@@ -18,6 +18,10 @@ def _scoring_graph():
     b.many(["n.count", "two.value"], "m.factors")
     b.link("m.out", "final.score")
     return b.graph
+
+
+def _runs(graph):
+    return [runs["run"] for runs in dryrun.sample_runs(graph)]
 
 
 def _divide_graph(divisor):
@@ -76,7 +80,7 @@ def test_sample_runs_cover_every_choice_of_a_list_field():
     b.add("n", "count")
     b.add("t", "time")
     b.add("m", "ticks")
-    runs = dryrun.sample_runs(b.graph)
+    runs = _runs(b.graph)
     assert {} in runs
     full = next(r for r in runs if r.get("n"))
     combos = {(row["kind"], row["zone"]) for row in full["v"]}
@@ -92,7 +96,7 @@ def test_sample_runs_stop_at_twelve_rows_per_list():
     letters = [{"key": str(i), "label": str(i)} for i in range(5)]
     fields = [{"key": k, "label": k, "kind": "choice", "options": letters} for k in ("a", "b")]
     b.add("v", "list", fields=fields)
-    assert all(len(r.get("v", [])) <= 12 for r in dryrun.sample_runs(b.graph))
+    assert all(len(r.get("v", [])) <= 12 for r in _runs(b.graph))
 
 
 @pytest.mark.sweep
@@ -101,7 +105,7 @@ def test_a_count_is_filled_at_its_max_or_three():
     b.add("a", "count", max=7)
     b.add("b", "count")
     b.add("c", "capped", max=2)
-    full = next(r for r in dryrun.sample_runs(b.graph) if r)
+    full = next(r for r in _runs(b.graph) if r)
     assert (full["a"], full["b"], full["c"]) == (7, 3, 2)
 
 
@@ -112,19 +116,16 @@ def test_the_dry_run_passes_the_unfilled_run():
     b.add("c", "count")
     b.link("c.count", "final.score")
     b.link("t.time", "final.time")
-    assert {} in dryrun.sample_runs(b.graph)
+    assert {} in _runs(b.graph)
     assert dryrun.problems(b.graph) == []
 
 
 def test_a_garbled_graph_gives_a_problem_not_an_exception():
-    for junk in (None, "x", [], {"format": "nope"}, {"nodes": 3}):
-        assert all(run == {} for run in dryrun.sample_runs(junk))
-        (problem,) = dryrun.problems(junk)
-        assert problem.code == "dry-run"
-    loop = _scoring_graph()
-    loop["nodes"].append({"id": 5, "type": "list", "settings": {"fields": "x"}})
-    loop["nodes"].append({"type": ["list"]})
-    assert all(p.code == "dry-run" for p in dryrun.problems(loop))
+    garbled = _scoring_graph()
+    garbled["nodes"].append({"type": ["list"]})
+    for junk in (None, "x", [], {"format": "nope"}, {"nodes": 3}, garbled):
+        (problem,) = graph_problems(junk)
+        assert problem.code == "format"
 
 
 def _node_fault(monkeypatch, error):

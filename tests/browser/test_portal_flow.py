@@ -5,13 +5,13 @@ them, submits and shares."""
 import re
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, team_contact
 from tests.browser.conftest import sign_in
+from tests.helpers import url
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -84,23 +84,16 @@ def portal(db):
     return tournament, team, document, team_contact(team)
 
 
-def document_url(tournament, team, document):
-    return reverse(
-        "portal:document",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": document.pk},
-    )
-
-
 def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, tmp_path):
-    tournament, team, document, contact = portal
-    url = document_url(tournament, team, document)
+    _tournament, team, document, contact = portal
+    page_url = url("portal:document", team, document)
     first = signed_in_context(browser, live_server, contact)
     page1 = first.new_page()
     errors = []
     page1.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page1.on("pageerror", lambda e: errors.append(f"uncaught: {e}"))
 
-    page1.goto(url)
+    page1.goto(page_url)
     expect(page1.get_by_role("heading", name="Wolves")).to_be_visible()
 
     # Section 1: the category, saved by itself.

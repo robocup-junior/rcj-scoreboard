@@ -1,4 +1,4 @@
-"""A volunteer's own "Your data" page (``core.people.consent``, issue #692)."""
+"""A volunteer's own "Your data" page (``core.people.consent``)."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -6,7 +6,7 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
-from core.forms.consent import ConsentForm
+from core.forms.person_fields import ConsentForm
 from core.mixins import OwnRecordVisibleMixin
 from core.people.consent import consent_record, record_answers
 from core.people.retract import retraction_refusal

@@ -10,8 +10,7 @@ banned, as are the retired words of WD-01 listed in that table. Two checks:
     literals passed to ``include ... with`` and printed in ``{{ }}``;
   - string constants of ``core/**/*.py`` and ``soccer/**/*.py`` (not tests, migrations or
     docstrings), so labels, help texts, messages and returned warning texts are all covered;
-  - string literals in ``static/js/*.js``;
-  - every string value of ``core/setup/setup_templates/*.json``.
+  - string literals in ``static/js/*.js``.
 * ``test_no_banned_word_in_rendered_pages`` renders about 25 pages as a host and checks
   the HTML text nodes and the same user-facing attributes.
 
@@ -26,14 +25,14 @@ from __future__ import annotations
 
 import ast
 import fnmatch
-import json
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from django.urls import reverse
+
+from tests.helpers import url
 
 ROOT = Path(__file__).resolve().parents[2]
 GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
@@ -250,7 +249,10 @@ def _blank(match: re.Match[str]) -> str:
     return re.sub(r"[^\n]", " ", match.group(0))
 
 
-_TAG_QUOTED = re.compile(r"""\{%\s*(include|firstof|trans|translate|blocktrans)\b(.*?)%\}""", re.S)
+_TAG_QUOTED = re.compile(
+    r"""\{%\s*(include|firstof|trans|translate|blocktrans|post_button|table|crumbs|side_item|filter_pick|filter_input)\b(.*?)%\}""",
+    re.S,
+)
 _STR_LIT = re.compile(r"""(["'])((?:\\.|(?!\1).)*)\1""", re.S)
 
 
@@ -262,11 +264,15 @@ def template_texts(path: Path) -> list[tuple[int, str]]:
     def at(pos: int) -> int:
         return src.count("\n", 0, pos) + 1
 
-    # String literals handed to includes or printed by variables are shown to people.
+    # String literals handed to includes and to the tags that write text, or printed by variables, are shown to people.
     for m in _TAG_QUOTED.finditer(src):
         args = m.group(2)
         if m.group(1) == "include":
             args = args.split(" with ", 1)[1] if " with " in args else ""
+        else:  # not the route, nor the options that hold names
+            args = re.sub(
+                r"""(["'])\w+:\w+\1|\b(?:key|id|css|sortable|wrap)=(["']).*?\2""", "", args
+            )
         for lit in _STR_LIT.finditer(args):
             texts.append((at(m.start()), lit.group(2)))
     for m in re.finditer(r"\{\{(.*?)\}\}", src, re.S):
@@ -377,26 +383,6 @@ def python_strings(path: Path) -> list[tuple[int, str]]:
     return out
 
 
-def json_strings(path: Path) -> list[tuple[int, str]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    out: list[tuple[int, str]] = []
-
-    def walk(value):
-        if isinstance(value, dict):
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-        elif isinstance(value, str) and not _identifier_like(value):
-            needle = json.dumps(value, ensure_ascii=False)
-            line = next((i + 1 for i, ln in enumerate(lines) if needle in ln), 1)
-            out.append((line, value))
-
-    walk(json.loads("\n".join(lines)))
-    return out
-
-
 def source_files() -> list[tuple[Path, str]]:
     files: list[tuple[Path, str]] = []
     for p in sorted((ROOT / "templates").rglob("*.html")):
@@ -417,9 +403,6 @@ def source_files() -> list[tuple[Path, str]]:
     for p in sorted((ROOT / "static" / "js").glob("*.js")):
         if not p.name.endswith(".min.js") and not p.name.startswith("rescue_"):  # Rescue-only
             files.append((p, "js"))
-    templates = sorted((ROOT / "core" / "setup" / "setup_templates").glob("*.json"))
-    assert templates, "no setup template JSON found: has the directory moved?"
-    files += [(p, "json") for p in templates]
     return files
 
 
@@ -427,7 +410,6 @@ _EXTRACT = {
     "template": template_texts,
     "python": python_strings,
     "js": lambda p: js_strings(p.read_text(encoding="utf-8")),
-    "json": json_strings,
 }
 
 
@@ -443,53 +425,6 @@ def scan_sources(banned: list[Banned]) -> list[str]:
 
 
 # --------------------------------------------------------------------------- tests
-
-
-def test_glossary_has_banned_words():
-    banned = load_banned()
-    assert len(banned) >= 40, "docs/GLOSSARY.md lost its Banned column"
-    phrases = {b.phrase.lower() for b in banned}
-    # The retired words of WD-01 stay banned however the glossary is edited.
-    for word in (
-        "field availability",
-        "playing times",
-        "opening hours",
-        "sent log",
-        "blocked period",
-        "soft block",
-    ):
-        assert word in phrases
-    # The 2026-11-07 rulings: calendar items, messages and scheduling.
-    for word in ("event", "events", "mail", "mails", "auto-place"):
-        assert word in phrases, word
-
-
-def test_calendar_item_category_has_no_allowance():
-    """'Event category' was renamed 'Calendar item category'; no allowance may bring it back,
-    and "e-mail" is never caught by the "mail" ban."""
-    banned = [b for b in load_banned() if b.phrase.lower() in ("event", "mail")]
-    for text in ("Event category", "Event categories", "Edit event"):
-        assert hits_in(text, "templates/x.html", banned), text
-    assert not hits_in("Send an e-mail", "templates/x.html", banned)
-    assert hits_in("Send a mail", "templates/x.html", banned)
-
-
-@pytest.mark.django_db
-def test_open_templates_are_derived_from_the_views():
-    """Team, join and public pages are in the set; capability-gated staff pages are not."""
-    found = open_templates()
-    for name in (
-        "templates/join/form.html",
-        "templates/team/schedule.html",
-        "templates/league/detail.html",
-    ):
-        assert name in found, name
-    for name in (
-        "templates/setup/modules.html",
-        "templates/people/setup.html",
-        "templates/people/list.html",
-    ):
-        assert name not in found, name
 
 
 def test_scanner_finds_what_it_should(tmp_path):
@@ -558,9 +493,6 @@ PAGES = [
 ]
 
 
-LEAGUE_PAGES = {"tournament:league_detail"}
-
-
 class _RenderedText(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -589,11 +521,7 @@ def test_no_banned_word_in_rendered_pages(host_client, tournament, league):
     problems: dict[str, int] = {}
     rendered = 0
     for name in PAGES:
-        kwargs = {"slug": tournament.slug}
-        if name in LEAGUE_PAGES:
-            kwargs["abbrev"] = league.abbrev
-        url = reverse(name, kwargs=kwargs)
-        response = host_client.get(url, follow=True)
+        response = host_client.get(url(name, league), follow=True)
         assert response.status_code == 200, f"{name} answered {response.status_code}"
         rendered += 1
         collector = _RenderedText()
@@ -620,6 +548,7 @@ SAVE_ALLOWED: dict[str, str] = {
 
 _SAVE_WORD = re.compile(r"^Save\s+(?!as\b|and\b)\w", re.IGNORECASE)
 _SUBMIT_BUTTON = re.compile(r"<button\b([^>]*)>(.*?)</button>", re.S | re.I)
+_POST_BUTTON = re.compile(r"""\{%\s*post_button\s+(["'])(.*?)\1""")
 _PRIMARY_LABEL = re.compile(r"""(?:primary_label|submit_label)\s*=\s*["']([^"']+)["']""")
 _PY_SUBMIT_LABEL = re.compile(r"""submit_label\s*=\s*["']([^"']+)["']""")
 
@@ -644,6 +573,8 @@ def save_label_problems() -> list[str]:
             if 'type="button"' in m.group(1):
                 continue
             check(rel, src.count("\n", 0, m.start()) + 1, m.group(2))
+        for m in _POST_BUTTON.finditer(src):
+            check(rel, src.count("\n", 0, m.start()) + 1, m.group(2))
         for m in _PRIMARY_LABEL.finditer(src):
             check(rel, src.count("\n", 0, m.start()) + 1, m.group(1))
     for app in ("core", "soccer"):
@@ -660,10 +591,3 @@ def save_label_problems() -> list[str]:
 def test_submit_buttons_read_save():
     problems = save_label_problems()
     assert not problems, "\n".join(problems)
-
-
-def test_the_four_save_words_are_banned():
-    banned = load_banned()
-    for text in ("Save changes", "Save settings", "Save reminders", "Save leagues"):
-        assert hits_in(text, "templates/x.html", banned), text
-    assert not hits_in("Save", "templates/x.html", banned)

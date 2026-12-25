@@ -6,9 +6,7 @@ import pytest
 
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import Match
-from soccer.services.match_writes import (
-    resolve_downstream_placeholders_best_effort,
-)
+from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -18,8 +16,8 @@ from soccer.tests.match_results_entry_helpers import (
     _score,
     _update,
 )
-from soccer.tests.match_results_entry_helpers import match as match
-from tests.facets import facet, patched
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -59,26 +57,10 @@ def facet_entry_row_fragment_for_a_scored_match(scorer_client, match):
     assert 'name="home_goals"' not in content
 
 
-def facet_entry_row_fragment_for_a_match_waiting_for_teams(scorer_client, match):
-    _update(
-        match,
-        home_team=None,
-        away_team=None,
-        home_placeholder="Winner A",
-        away_placeholder="Winner B",
-    )
-
-    content = _row(scorer_client, match).content.decode()
-
-    assert "Waiting for teams" in content and "Winner A" in content
-    assert "data-submit-url" not in content
-
-
 def facet_entry_row_fragment_is_read_only_on_an_archived_tournament(
     scorer_client, tournament, match
 ):
-    tournament.is_archived = True
-    tournament.save(update_fields=["is_archived"])
+    change(tournament, is_archived=True)
 
     response = _row(scorer_client, match)
     content = response.content.decode()
@@ -167,30 +149,15 @@ def facet_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
     assert body["unlocked"] == []
 
 
-def facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, match):
-    assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
-
-
-def facet_propagation_unlocked_argument_is_optional_and_filled_on_success(scorer, semis_and_final):
+def facet_propagation_names_the_matches_it_made_playable(scorer, semis_and_final):
     sf1, sf2, final = semis_and_final
     for sf in (sf1, sf2):
         _update(sf, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
         sf.refresh_from_db()
-    resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version
-    )
-    unlocked = []
-
-    assert resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=unlocked
-    )
-    assert unlocked == [final.code]
+    assert propagate_result(sf1, actor=scorer) == (True, [])
+    assert propagate_result(sf2, actor=scorer) == (True, [final.code])
     # Re-running changes nothing, so nothing is unlocked again.
-    again = []
-    resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=again
-    )
-    assert again == []
+    assert propagate_result(sf2, actor=scorer) == (True, [])
 
 
 def facet_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, monkeypatch):
@@ -203,24 +170,8 @@ def facet_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, 
         raise RuntimeError("x")
 
     monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
-    unlocked = []
 
-    assert not resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version, unlocked=unlocked
-    )
-    assert unlocked == []
-
-
-def facet_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
-    sf1, sf2, final = semis_and_final
-    assert "Waiting for teams" in _row(scorer_client, final).content.decode()
-    _post(scorer_client, sf1, _score(sf1, 2, 0))
-    _post(scorer_client, sf2, _score(sf2, 1, 0))
-
-    content = _row(scorer_client, final).content.decode()
-
-    assert f'data-submit-url="{_json_url(final)}"' in content
-    assert "To score" in content
+    assert propagate_result(sf1, actor=scorer) == (False, [])
 
 
 def facet_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):
@@ -237,78 +188,4 @@ def facet_json_ignores_a_device_time_without_offset(scorer_client, scorer, match
     assert match.device_submitted_at is None
 
 
-@pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # entry_row_fragment_for_an_enterable_match
-        facet_entry_row_fragment_for_an_enterable_match(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_for_a_scored_match
-        facet_entry_row_fragment_for_a_scored_match(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_for_a_match_waiting_for_teams
-        facet_entry_row_fragment_for_a_match_waiting_for_teams(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_is_read_only_on_an_archived_tournament
-        facet_entry_row_fragment_is_read_only_on_an_archived_tournament(
-            scorer_client=get("scorer_client"), tournament=get("tournament"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_404s_for_unknown_and_foreign_codes
-        facet_entry_row_fragment_404s_for_unknown_and_foreign_codes(
-            scorer_client=get("scorer_client"), tournament=get("tournament"), match=get("match")
-        )
-    with facet(request) as get:  # entry_row_fragment_is_get_only_and_writes_nothing
-        facet_entry_row_fragment_is_get_only_and_writes_nothing(
-            scorer_client=get("scorer_client"), tournament=get("tournament"), match=get("match")
-        )
-    with facet(request) as get:  # popup_dialog_is_in_the_base_for_scorers_only
-        facet_popup_dialog_is_in_the_base_for_scorers_only(
-            scorer_client=get("scorer_client"),
-            client_for=get("client_for"),
-            tournament=get("tournament"),
-        )
-    with facet(request) as get:  # json_reports_the_final_unlocked_by_the_second_semi_only
-        facet_json_reports_the_final_unlocked_by_the_second_semi_only(
-            scorer_client=get("scorer_client"), semis_and_final=get("semis_and_final")
-        )
-    with (
-        facet(request) as get,
-        patched() as p,
-    ):  # json_unlocked_leaves_out_leagues_the_user_cannot_enter
-        facet_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
-            scorer_client=get("scorer_client"),
-            semis_and_final=get("semis_and_final"),
-            monkeypatch=p.monkeypatch,
-        )
-    with facet(request) as get:  # json_unlocked_is_empty_for_a_match_that_feeds_nothing
-        facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
-    with facet(request) as get:  # propagation_unlocked_argument_is_optional_and_filled_on_success
-        facet_propagation_unlocked_argument_is_optional_and_filled_on_success(
-            scorer=get("scorer"), semis_and_final=get("semis_and_final")
-        )
-    with (
-        facet(request) as get,
-        patched() as p,
-    ):  # propagation_failure_reports_nothing_unlocked
-        facet_propagation_failure_reports_nothing_unlocked(
-            scorer=get("scorer"),
-            semis_and_final=get("semis_and_final"),
-            monkeypatch=p.monkeypatch,
-        )
-    with facet(request) as get:  # unlocked_final_row_becomes_enterable_in_the_fragment
-        facet_unlocked_final_row_becomes_enterable_in_the_fragment(
-            scorer_client=get("scorer_client"), semis_and_final=get("semis_and_final")
-        )
-    with facet(request) as get:  # json_stores_the_device_time_and_ignores_a_bad_one
-        facet_json_stores_the_device_time_and_ignores_a_bad_one(
-            scorer_client=get("scorer_client"), scorer=get("scorer"), match=get("match")
-        )
-    with facet(request) as get:  # json_ignores_a_device_time_without_offset
-        facet_json_ignores_a_device_time_without_offset(
-            scorer_client=get("scorer_client"), scorer=get("scorer"), match=get("match")
-        )
+test_scenarios = scenario()

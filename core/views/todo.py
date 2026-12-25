@@ -6,14 +6,14 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.models import TodoDismissal
 from core.roles import Cap
-from core.setup.todo import State, can_dismiss, tournament_todo
+from core.setup.todo import State, TodoContext, can_dismiss, tournament_todo
+from core.web.nav import safe_next_url
 
 
 class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
@@ -24,20 +24,19 @@ class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
     http_method_names = ["post", "options"]
 
     def current_items(self):
-        grouped = tournament_todo(self.tournament, staff=self.staff, user=self.request.user)
+        grouped = tournament_todo(
+            TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
+        )
         return {item.key: item for items in grouped.values() for item in items}
 
     def done_url(self):
-        target = self.request.POST.get("next", "")
-        if target and url_has_allowed_host_and_scheme(
-            target, allowed_hosts={self.request.get_host()}, require_https=self.request.is_secure()
-        ):
-            return target
-        return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
+        return safe_next_url(self.request) or reverse(
+            "tournament:dashboard", kwargs={"slug": self.tournament.slug}
+        )
 
 
 class TodoDismissView(_TodoWriteView):
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         key = request.POST.get("key", "")
         item = self.current_items().get(key)
         if item is None:
@@ -59,7 +58,7 @@ class TodoDismissView(_TodoWriteView):
 
 
 class TodoRestoreView(_TodoWriteView):
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         key = request.POST.get("key", "")
         item = self.current_items().get(key)
         # A dismissal whose item is gone can only be cleared by a host.

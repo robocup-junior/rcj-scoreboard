@@ -7,11 +7,9 @@ from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import (
     Document,
     Review,
@@ -32,6 +30,7 @@ from documents.tests.factories import (
     SubmissionFileFactory,
     post_review_submit,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -113,23 +112,14 @@ def _review(world, user=None, **fields):
 def _resubmit(world, **answers):
     """The team changes ``answers`` and submits; the new version."""
     submission = Submission.objects.get(pk=world["submission"].pk)
-    submission.answers = {**submission.answers, **answers}
-    submission.save()
+    change(submission, answers={**submission.answers, **answers})
     result = submit(submission, None)
     assert not result.missing and result.version is not None
     return result.version
 
 
 def _url(world, page):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": world["team"].pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], world["team"])
 
 
 def _post(client, world, page, body=None):
@@ -279,8 +269,7 @@ def test_the_review_page_my_reviews_and_the_status_say_changed_until_the_reviewe
         submission=world["submission"], question_id="q_pdf", file__filename="second.pdf"
     )
     _resubmit(world, q_pick=["b"])
-    slug = world["tournament"].slug
-    my_reviews_url = reverse("documents:my_reviews", kwargs={"slug": slug})
+    my_reviews_url = url("documents:my_reviews", world["tournament"])
 
     html = client.get(_url(world, "team")).content.decode()
 
@@ -295,22 +284,13 @@ def test_the_review_page_my_reviews_and_the_status_say_changed_until_the_reviewe
     my_reviews = client.get(my_reviews_url).content.decode()
     assert '<span class="pill accent">Changed</span>' in my_reviews
 
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    host = make_caller("host", world["tournament"])
     client.force_login(host)
-    status = client.get(reverse("documents:submissions", kwargs={"slug": slug})).content.decode()
+    status = client.get(url("documents:submissions", world["tournament"])).content.decode()
     assert '<span class="pill accent">Changed</span>' in status
     assert "In progress &middot;" not in status and "In progress ·" not in status
     overview = client.get(
-        reverse(
-            "documents:review_overview",
-            kwargs={
-                "slug": slug,
-                "abbrev": world["league"].abbrev,
-                "pk": world["config"].pk,
-                "team_pk": world["team"].pk,
-            },
-        )
+        url("documents:review_overview", world["config"], world["team"])
     ).content.decode()
     assert '<span class="pill accent">Changed</span>' in overview
 
@@ -326,9 +306,11 @@ def test_the_review_page_my_reviews_and_the_status_say_changed_until_the_reviewe
 
     # A late resubmission reopens the review and the page says it was late.
     config = world["config"]
-    config.default_deadline = timezone.now() - timedelta(hours=1)
-    config.late_policy = Document.LatePolicy.ACCEPT_LATE
-    config.save()
+    change(
+        config,
+        default_deadline=timezone.now() - timedelta(hours=1),
+        late_policy=Document.LatePolicy.ACCEPT_LATE,
+    )
     assert _resubmit(world, q_text="<p>Late</p>").late is True
     review.refresh_from_db()
     assert review.submitted_at is None and review.reopened_at is not None

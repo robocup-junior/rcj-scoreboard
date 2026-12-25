@@ -20,51 +20,37 @@
   </div>
   <div>
     <label class="form-label small mb-1">Category</label>
-    {% picklist "category" categories selected=category single=True popover="Category" empty="any" label="Category" id="enquiry-category" %}
+    {% picklist "category" categories selected=category single=True popover="Category" empty="any" id="enquiry-category" %}
   </div>
   <div>
     <label class="form-label small mb-1">Assigned to</label>
-    {% picklist "assigned" assigned_choices selected=assigned single=True popover="Assigned to" empty="anyone" label="Assigned to" id="enquiry-assigned" %}
+    {% picklist "assigned" assigned_choices selected=assigned single=True popover="Assigned to" empty="anyone" id="enquiry-assigned" %}
   </div>
   <button type="submit" class="btn btn-outline-secondary">Filter</button>
   {% if filtered %}<a class="btn btn-link" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ status }}">Clear</a>{% endif %}
 </form>
 
 {% if enquiries %}
-<div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
-      <tr>
-        <th scope="col">Subject</th>
-        <th scope="col">From</th>
-        <th scope="col">Category</th>
-        <th scope="col">Last message</th>
-        <th scope="col">Assigned to</th>
-        <th scope="col" class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for enquiry in enquiries %}
-        <tr data-enquiry="{{ enquiry.pk }}">
-          <td class="stack-title">
-            <a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a>
-            <span class="muted small">{{ enquiry.message_count }} message{{ enquiry.message_count|pluralize }}</span>
-            {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
-          </td>
-          <td data-label="From"><div class="stack-cell">
-            {{ enquiry.from_name|default:enquiry.from_email }}
-            {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
-            {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
-          </div></td>
-          <td data-label="Category"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
-          <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i T" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
-          <td data-label="Assigned to"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% role_mark enquiry.assignee %}{% else %}<span class="muted">Nobody</span>{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }})</span>{% endif %}{% endif %}</div></td>
-          <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+{% table "Subject" "From" "Category" "Last message" "Assigned to" end:"Actions" css="align-middle stack" %}
+  {% for enquiry in enquiries %}
+    <tr data-enquiry="{{ enquiry.pk }}">
+      <td class="stack-title">
+        <a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a>
+        <span class="muted small">{{ enquiry.message_count }} message{{ enquiry.message_count|pluralize }}</span>
+        {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+      </td>
+      <td data-label="From"><div class="stack-cell">
+        {{ enquiry.from_name|default:enquiry.from_email }}
+        {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
+        {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
+      </div></td>
+      <td data-label="Category"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
+      <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i T" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
+      <td data-label="Assigned to"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% role_mark enquiry.assignee %}{% else %}<span class="muted">Nobody</span>{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }})</span>{% endif %}{% endif %}</div></td>
+      <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
+    </tr>
+  {% endfor %}
+{% endtable %}
 {% if total > page %}<p class="form-text">The newest {{ page }} of {{ total }} are shown. Filter to see the others.</p>{% endif %}
 {% elif filtered %}
   <p class="text-muted">No enquiry matches this filter.</p>
@@ -73,7 +59,7 @@
 {% endif %}
 
 {% if mailbox.address %}
-  <p class="form-text" data-mailbox-run>
+  <p class="form-text">
     {% if mailbox.last_error %}Mailbox {{ mailbox.address }} could not be read{% if mailbox.last_checked_at %} {{ mailbox.last_checked_at|timesince }} ago{% endif %}: {{ mailbox.last_error }} The next run tries again.
     {% elif mailbox.last_checked_at %}Mailbox {{ mailbox.address }} was read {{ mailbox.last_checked_at|timesince }} ago.
     {% else %}Mailbox {{ mailbox.address }} has not been read yet.{% endif %}

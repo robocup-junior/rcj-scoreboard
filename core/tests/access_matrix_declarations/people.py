@@ -29,11 +29,9 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_held": CapabilityRule(Cap.STAFF_GRANT, None),
-    # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
-    # organizers is the POST.
-    "tournament:people": CapabilityRule(
-        Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
-    ),
+    # Everyone: a sport's committee sees and adds its own sport's people.
+    "tournament:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:people_organizers": CapabilityRule(Cap.TOURNAMENT_HOSTS_MANAGE, None),
     # The PDF of the picked badges: the same rows as the GET (a committee's own sport).
     "tournament:people_badges_pdf": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
@@ -68,7 +66,7 @@ CAPABILITIES = {
     "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_mail_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     # Enquiries: the list and one enquiry for whoever manages volunteers (which ones they see:
-    # core/enquiries/tests/test_access.py); naming the mailbox is the organizers'.
+    # core/tests/test_enquiry_access.py); naming the mailbox is the organizers'.
     "tournament:mail_enquiries": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:mail_enquiry_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:mail_enquiry_mailbox": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -173,7 +171,7 @@ EXCEPTIONS: dict[str, Rule] = {
             "private tournament after rejection, and so does volunteer_ask "
             "(test_consent_pages.py). Each route's own rules: "
             "core/tests/test_retract.py, core/tests/test_volunteer_checklist.py, "
-            "core/enquiries/tests/test_ask.py.",
+            "core/tests/test_enquiry_ask.py.",
             denied=Outcome.NOT_FOUND,
         )
         for name in (

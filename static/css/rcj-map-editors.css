@@ -1,6 +1,6 @@
 /* RCJ theme, part 4 of 5 (after rcj-pages.css): the Rescue Line and Rescue Maze map builders. */
 
-/* ═══ The builders' page: title fields, floor buttons, status line, Save As dialog ═══ */
+/* ═══ The builders' page: title fields, floor buttons, status line ═══ */
 .map-editor-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -42,74 +42,11 @@
 .med-floor-remove { align-self: flex-start; }
 .med-floor-confirm { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 6px; font-size: 12px; }
 .med-floor-confirm p { flex: 1 0 100%; margin: 0; }
-.map-editor-status,
-.map-editor-hint {
-  color: var(--mute);
+.map-editor-status {
+  margin-top: 8px;
+  color: var(--ink-2);
   font-size: 11px;
   line-height: 1.5;
-}
-.map-editor-status { margin-top: 8px; color: var(--ink-2); }
-.map-editor-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  background: rgba(17,24,39,.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.map-editor-modal {
-  width: min(520px, 100%);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 24px 80px rgba(0,0,0,.25);
-}
-.map-editor-modal-head,
-.map-editor-modal-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-}
-.map-editor-modal-foot { border-top: 1px solid var(--line); border-bottom: 0; justify-content: flex-end; }
-.map-editor-modal-head button {
-  border: 0;
-  background: transparent;
-  font-size: 22px;
-  line-height: 1;
-}
-.map-editor-modal-body {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
-  padding: 14px;
-}
-.map-editor-modal-body label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.map-editor-modal-body input[type="number"] { width: 90px; }
-.map-editor-modal-body fieldset {
-  grid-column: 1 / -1;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-}
-.map-editor-modal-body legend {
-  float: none;
-  width: auto;
-  margin: 0 0 8px;
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--mute);
 }
 
 /* ═══ Rescue Maze map builder ═══ */
@@ -155,16 +92,13 @@
 .maze-tile:hover { outline: 2px solid rgba(242, 98, 35, .55); outline-offset: -2px; z-index: 2; }
 .maze-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 3; }
 .maze-tile.is-blocked { background: var(--swatch, #0f172a); color: #fff; }
-.maze-tile.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 3px var(--accent); }
 .maze-badge {
   position: absolute; font-size: 8px; font-weight: 700; line-height: 1; padding: 1px 2px; border-radius: 2px;
   color: #fff; background: var(--ink-2); pointer-events: none;
 }
 .maze-badge.start { top: 1px; left: 1px; background: var(--ok); }
-.maze-badge.elevator { top: 50%; left: 50%; transform: translate(-50%, -50%); background: #0891b2; font-size: 10px; }
 .maze-badges { position: absolute; left: 0; right: 0; bottom: 1px; display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; }
 .maze-mark { position: absolute; display: inline-flex; align-items: center; justify-content: center; line-height: 1; cursor: pointer; }
-.maze-mark.is-selected { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 4; }
 .maze-mark.is-badge {
   position: static; padding: 1px 3px; border-radius: 2px; background: var(--swatch, #64748b); color: #fff; font-size: 8px; font-weight: 700;
 }
@@ -172,12 +106,8 @@
 /* ═══ Rescue Line map builder: the same grid, with a design on each placed tile ═══ */
 .maze-editor-grid.line-grid { --tile: 64px; --edge: 10px; }
 .maze-editor-grid.line-grid .maze-edge.is-border { background: #e2e8f0; cursor: default; }
-.line-grid .maze-tile.is-selected { background: #fff; box-shadow: none; }
-.line-grid .maze-tile.is-selected::before { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 0 3px var(--accent); }
 .line-design { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .line-grid .maze-badge, .line-grid .maze-badges { z-index: 2; }
-.maze-badge.restart { top: 1px; left: 16px; background: var(--danger); }
-.maze-badge.level { top: 1px; right: 1px; background: #0891b2; }
 .line-route { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
 .line-passage { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 12px; text-align: left; cursor: pointer; }
 .line-passage:hover { background: var(--surface-2); }

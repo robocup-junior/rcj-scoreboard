@@ -4,8 +4,13 @@ safely (a PDF, a video, a picture)."""
 import mimetypes
 import re
 
-from django.http import FileResponse, HttpResponse, StreamingHttpResponse
+from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils.http import content_disposition_header
+from django.views.generic import View
+
+from core.mixins import TournamentScopedMixin
+from documents.models import SubmissionImage
 
 #: The only Content-Types shown in the browser: PDFs, videos and the pictures a browser draws
 #: safely. Anything else (zips, HTML, SVG, ...) is only ever a download.
@@ -37,6 +42,14 @@ def file_kind(name):
     if content_type is None:
         return ""
     return "pdf" if content_type == "application/pdf" else content_type.split("/")[0]
+
+
+def open_or_404(stored):
+    """The stored file (a model's file field) open for reading; a 404 when storage lost it."""
+    try:
+        return stored.open("rb")
+    except FileNotFoundError as exc:
+        raise Http404("The file is missing from storage.") from exc
 
 
 def serve_file(request, file, name, original_name):
@@ -108,3 +121,20 @@ class _Slice:
 
     def close(self):
         self.file.close()
+
+
+class AnswerImageView(TournamentScopedMixin, View):
+    """Serve one inline answer image by its unguessable ``access_key``.
+
+    The same stored answer HTML is shown to the team, hosts and reviewers (reviewers may have no
+    tournament membership), so the URL itself is the capability: no session/visibility gate. A
+    direct MEDIA_URL link would not work in production (no media route outside DEBUG). The key
+    must belong to an image in this URL's tournament; anything else 404s."""
+
+    def get(self, request, *args, **kwargs):
+        image = get_object_or_404(
+            SubmissionImage,
+            access_key=kwargs["key"],
+            submission__team__league__tournament=self.tournament,
+        )
+        return FileResponse(open_or_404(image.file))

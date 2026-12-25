@@ -1,4 +1,4 @@
-"""What a Publish tells people: the three buttons of the publish pop-up (MAIL-C a, P-P1).
+"""What a Publish tells people: the three buttons of the publish pop-up.
 
 * ``batch`` ("Wait for batching", the default): nothing extra. The planner finds the new
   snapshots on its next pass and sends one change notice per person at the end of the

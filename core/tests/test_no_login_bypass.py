@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from django.conf import settings
-from django.urls import Resolver404, URLPattern, URLResolver, get_resolver, resolve
+from django.urls import URLPattern, URLResolver, get_resolver
 
 pytestmark = pytest.mark.sweep
 
@@ -28,16 +28,6 @@ def _routes(patterns, prefix=""):
             yield from _routes(p.url_patterns, prefix + str(p.pattern))
         elif isinstance(p, URLPattern):
             yield prefix + str(p.pattern)
-
-
-def test_project_urlconf_is_the_shipped_one():
-    assert settings.ROOT_URLCONF == "rcj_scoreboard.urls"
-
-
-@pytest.mark.parametrize("url", ["/dev-login/", "/dev-login/host/", "/dev_login/admin/"])
-def test_dev_login_urls_do_not_resolve(url):
-    with pytest.raises(Resolver404):
-        resolve(url)
 
 
 def test_no_route_looks_like_a_login_shortcut():

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz role_marks %}
+{% load tz role_marks ui %}
 {% block title %}Dangerously Close Scheduling · {{ stage.name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Rest clashes</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }}: dangerously close scheduling{% endblock %}
@@ -12,42 +12,36 @@
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}
   {% include "soccer/_warning_confirm.html" with part="banner" errors=clash_errors stale=False needs_confirm=confirmation.needs_confirm level=confirmation.level verb_phrase="schedule it" refused_title="Nothing was placed" refused_help="Choose another option, or schedule the match by hand on its schedule form." %}
 
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">Matches that only fit dangerously close to a team's other schedule items · {{ clashes|length }}</div></div>
+  {% card title="Matches that only fit dangerously close to a team's other schedule items · {{ clashes|length }}" flush=True %}
     {% for clash in clashes %}
       {% with m=clash.match %}
       <div class="panel-subhead">{{ m.code }}: {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}</div>
       {% if clash.options %}
-        <div class="table-wrap">
-          <table class="table table-sm" aria-label="Options for {{ m.code }}">
-            <thead><tr><th scope="col">Slot</th><th scope="col">Field</th><th scope="col">Who is dangerously close, and why</th><th scope="col">Referees</th><th scope="col"></th></tr></thead>
-            <tbody>
-              {% for option in clash.options %}
-                <tr data-rest-option>
-                  <td class="mono progress-nowrap">{% timezone tournament.timezone %}{{ option.start|date:"D j M H:i T" }}{% endtimezone %}{% if option.recommended %} <span class="pill ok">Best</span>{% endif %}</td>
-                  <td class="mono">{{ option.field.name }}</td>
-                  <td>{% for line in option.reasons %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
-                  <td>{% for ref in option.referees %}{{ ref }}{% role_mark ref %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None free</span>{% endfor %}</td>
-                  <td>
-                    <form method="post">
-                      {% csrf_token %}
-                      <input type="hidden" name="confirm" value="1">
-                      <input type="hidden" name="match" value="{{ m.pk }}">
-                      <input type="hidden" name="version" value="{{ m.version }}">
-                      <input type="hidden" name="start" value="{{ option.start.isoformat }}">
-                      <input type="hidden" name="field" value="{{ option.field.pk }}">
-                      {% if confirmation.needs_confirm and confirm_match_id == m.pk %}
-                        {% include "soccer/_warning_confirm.html" with part="buttons" level=confirmation.level kinds=confirmation.confirm_kinds verb="Place it" small=True %}
-                      {% else %}
-                        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm" verb="Place it" small=True aria="Place "|add:m.code|add:" dangerously close anyway" %}
-                      {% endif %}
-                    </form>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
+        {% table "Slot" "Field" "Who is dangerously close, and why" "Referees" "" label="Options for {{ m.code }}" %}
+          {% for option in clash.options %}
+            <tr>
+              <td class="mono progress-nowrap">{% timezone tournament.timezone %}{{ option.start|date:"D j M H:i T" }}{% endtimezone %}{% if option.recommended %} <span class="pill ok">Best</span>{% endif %}</td>
+              <td class="mono">{{ option.field.name }}</td>
+              <td>{% for line in option.reasons %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+              <td>{% for ref in option.referees %}{{ ref }}{% role_mark ref %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None free</span>{% endfor %}</td>
+              <td>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="confirm" value="1">
+                  <input type="hidden" name="match" value="{{ m.pk }}">
+                  <input type="hidden" name="version" value="{{ m.version }}">
+                  <input type="hidden" name="start" value="{{ option.start.isoformat }}">
+                  <input type="hidden" name="field" value="{{ option.field.pk }}">
+                  {% if confirmation.needs_confirm and confirm_match_id == m.pk %}
+                    {% include "soccer/_warning_confirm.html" with part="buttons" level=confirmation.level kinds=confirmation.confirm_kinds verb="Place it" small=True %}
+                  {% else %}
+                    {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm" verb="Place it" small=True aria="Place "|add:m.code|add:" dangerously close anyway" %}
+                  {% endif %}
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        {% endtable %}
       {% else %}
         <div class="panel-empty">{{ clash.message|default:"No slot found." }} <a href="{% url 'soccer:match_schedule' slug=tournament.slug number=m.number %}">Schedule it by hand</a>.</div>
       {% endif %}
@@ -55,29 +49,19 @@
     {% empty %}
       <div class="panel-empty">{% if clash_error %}Automatic scheduling cannot run, so there is nothing to resolve.{% else %}No match is waiting on a rest decision. Run Schedule automatically to find them.{% endif %}</div>
     {% endfor %}
-  </div>
+  {% endcard %}
 
-  <div class="panel" id="schedule-problems">
-    <div class="panel-head"><div class="panel-title">Schedule problems in this stage · {{ problems|length }}</div></div>
-    {% if problems %}
-      <div class="table-wrap">
-        <table class="table table-sm" aria-label="Schedule problems">
-          <thead><tr><th scope="col">Problem</th><th scope="col">Match</th><th scope="col">With</th><th scope="col">Detail</th></tr></thead>
-          <tbody>
-            {% for p in problems %}
-              <tr data-problem="{{ p.kind }}">
-                <td>{{ p.label }}</td>
-                <td class="mono"><a href="{{ p.url }}">{{ p.match.code }}</a></td>
-                <td class="mono">{{ p.other.code|default:"" }}</td>
-                <td class="muted">{{ p.detail }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <div class="panel-empty">The stored schedule has no field, team, referee, rest, Avoid or ordering problems.</div>
-    {% endif %}
-  </div>
+  {% card title="Schedule problems in this stage · {{ problems|length }}" id="schedule-problems" flush=True %}
+    {% table "Problem" "Match" "With" "Detail" label="Schedule problems" empty="The stored schedule has no field, team, referee, rest, Avoid or ordering problems." %}
+      {% for p in problems %}
+        <tr data-problem="{{ p.kind }}">
+          <td>{{ p.label }}</td>
+          <td class="mono"><a href="{{ p.url }}">{{ p.match.code }}</a></td>
+          <td class="mono">{{ p.other.code|default:"" }}</td>
+          <td class="muted">{{ p.detail }}</td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
+  {% endcard %}
 </div>
 {% endblock %}

@@ -16,39 +16,21 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from core.web.picklists import league_filter_groups
-from core.web.saved_filters import (
-    FilterSpec,
-    clean_text,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
-)
+from core.web.library_views import copy_to_tournament, library_card, posted_row
+from core.web.post_actions import PostActions
+from core.web.saved_filters import clean_text
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.hub import InspectionScopeMixin, InspectionTabMixin
+from inspection.library import LIBRARY
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.nav import CHECKLISTS_LIST, HUB_SPORTS
-from inspection.points import PointError
-from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
+from inspection.points import PointError, users_of
 
 
-class _EditLink:
-    """The link to a checklist's editor, carrying ``?sport=``."""
-
-    def edit_url(self, pk):
-        return (
-            reverse("inspection:checklist_edit", kwargs={"slug": self.tournament.slug, "pk": pk})
-            + self.sport_query()
-        )
-
-
-class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, TemplateView):
+class _Base(TournamentLockedPostMixin, InspectionScopeMixin, TemplateView):
     def list_url(self):
-        return reverse("inspection:checklists", kwargs={"slug": self.tournament.slug}) + (
-            self.sport_query()
-        )
+        return self.url("inspection:checklists")
 
     def checklist(self):
         return get_object_or_404(
@@ -65,30 +47,20 @@ class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, Template
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["list_url"] = self.list_url()
-        ctx["settings_url"] = reverse("inspection:setup", kwargs={"slug": self.tournament.slug}) + (
-            self.sport_query()
-        )
         return ctx
 
 
-class ChecklistListView(_Base, InspectionTabMixin):
+class ChecklistListView(_Base, PostActions, InspectionTabMixin):
     """The tab: the tournament's checklists and the library they are copied from."""
 
     template_name = "inspection/checklists.html"
     active_tab = "checklists"
-
-    def filter_spec(self, mine):
-        return FilterSpec(
-            key=sport_key(CHECKLISTS_LIST, self.sport),
-            fields={"q": clean_text, "league": leagues_cleaner(self.tournament, within=mine)},
-            multi=frozenset({"league"}),
-            carry=("sport",),
-        )
+    default_action = "create"
 
     def tournament_checklists(self):
-        return ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
+        return LIBRARY.rows(self.tournament)
 
-    def sports(self):
+    def listed_sports(self):
         """The sports the page lists: ``?sport=`` when the caller configures it (else 403), else
         every hub sport the caller configures."""
         allowed = [sport for sport in HUB_SPORTS if lists.configures(self.staff, sport)]
@@ -99,16 +71,14 @@ class ChecklistListView(_Base, InspectionTabMixin):
         return [self.sport]
 
     def listed_checklists(self):
-        return self.tournament_checklists().filter(sport__in=self.sports())
+        return self.tournament_checklists().filter(sport__in=self.listed_sports())
 
     def library(self):
-        return library_rows().filter(sport__in=self.sports())
+        return LIBRARY.rows().filter(sport__in=self.listed_sports())
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues = self.leagues()
-        spec = self.filter_spec({league.pk for league in leagues})
-        state = resolve_filters(self.request, self.tournament, spec)
+        spec, state = self.saved_filter(CHECKLISTS_LIST, q=clean_text, league=self.clean_leagues)
         everything = self.listed_checklists()
         shown, library = everything, self.library()
         if "q" in state.values:
@@ -121,44 +91,43 @@ class ChecklistListView(_Base, InspectionTabMixin):
             )
             shown = shown.filter(pk__in=used)
             library = library.filter(sport__in={league.league_type for league in chosen})
+        shown = list(
+            shown.select_related("source")
+            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
+            .order_by("sport", "name")
+        )
+        changeable = lists.changeable(shown, self.staff)
+        users = users_of([checklist.pk for checklist in shown])
         rows = [
             {
                 "checklist": checklist,
                 "url": self.edit_url(checklist.pk),
-                "can_change": lists.can_change(checklist, self.staff),
+                "can_change": checklist.pk in changeable,
                 "item_count": checklist.item_count,
                 "latest": checklist.latest,
-                "users": lists.used_by(checklist),
+                "users": users.get(checklist.pk, []),
             }
-            for checklist in shown.select_related("source")
-            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
-            .order_by("sport", "name")
+            for checklist in shown
         ]
-        copies = {c.source_id: c for c in everything if c.source_id}
-        library_rows_ = [
-            {
-                "row": site,
-                "copy": copies.get(site.pk),
-                "copy_url": self.edit_url(copies[site.pk].pk) if site.pk in copies else "",
-                "original_url": reverse("inspection:library_edit", kwargs={"pk": site.pk}),
-            }
-            for site in library
-        ]
-        allowed = self.sports()
+        allowed = self.listed_sports()
         sports = [(s.value, s.label) for s in HUB_SPORTS if s in allowed]
         if ctx.get("delete"):  # the red box goes under its checklist's row, else below the list
             box = ctx["delete"]
             box["in_rows"] = any(row["checklist"].pk == box["checklist"].pk for row in rows)
         ctx.update(
             checklists=rows,
-            library=library_rows_,
+            library=library_card(
+                library,
+                everything,
+                {"Sport": ChecklistTemplate.get_sport_display},
+                copy_url=lambda copy: self.edit_url(copy.pk),
+                original_url=lambda c: reverse("inspection:library_edit", kwargs={"pk": c.pk}),
+            ),
             new_for_choices=sports,
             new_for=self.sport or sports[0][0],
             archived=self.tournament.is_archived,
             is_site_admin=self.request.user.is_superuser,
-            league_groups=league_filter_groups(leagues),
-            selected_leagues=sorted(lg.pk for lg in state.values.get("league", [])),
-            **filter_bar_context(
+            **self.filter_bar(
                 spec,
                 state,
                 shown=len(rows),
@@ -168,32 +137,18 @@ class ChecklistListView(_Base, InspectionTabMixin):
         )
         return ctx
 
-    def locked_post(self, request, *args, **kwargs):
-        action = request.POST.get("action", "create")
-        handler = {
-            "create": self._create,
-            "copy": self._copy_library,
-            "copy_checklist": self._copy_checklist,
-            "update_from_library": self._update,
-            "delete": self._delete,
-        }.get(action)
-        if handler is None:
-            return HttpResponseBadRequest("Unknown action.")
-        return handler(request)
-
     def _own(self, request):
-        pk = parse_pk(request.POST.get("checklist", ""))
-        checklist = self.tournament_checklists().filter(pk=pk or 0).first()
+        checklist = posted_row(request, "checklist", self.tournament_checklists())
         if checklist is None:
             raise Http404
         return checklist
 
-    def _create(self, request):
+    def do_create(self, request):
         name = (request.POST.get("name") or "").strip()
         sport = request.POST.get("league_type", "")
         if sport not in [s.value for s in HUB_SPORTS]:
-            sport = self.sport or self.sports()[0]
-        if sport not in self.sports():
+            sport = self.sport or self.listed_sports()[0]
+        if sport not in self.listed_sports():
             raise PermissionDenied("You do not configure inspections for that sport.")
         try:
             checklist = lists.create_checklist(self.tournament, name=name, sport=sport)
@@ -203,23 +158,16 @@ class ChecklistListView(_Base, InspectionTabMixin):
         messages.success(request, f"Made {checklist.name}. Assign it to a point on the Setup tab.")
         return redirect(self.edit_url(checklist.pk))
 
-    def _copy_library(self, request):
-        site = self.library().filter(pk=parse_pk(request.POST.get("checklist", "")) or 0).first()
-        if site is None:
-            messages.error(request, "That checklist is not in the library.")
-            return redirect(self.list_url())
-        if self.tournament_checklists().filter(source=site).exists():
-            messages.info(request, f"{site.name} is already copied to this tournament.")
-        else:
-            copy_to_tournament([site], self.tournament)
-            messages.success(request, f"Copied {site.name} to this tournament.")
+    def do_copy(self, request):
+        site = posted_row(request, "checklist", self.library())
+        copy_to_tournament(request, LIBRARY, site, self.tournament, "checklist")
         return redirect(self.list_url())
 
-    def _copy_checklist(self, request):
+    def do_copy_checklist(self, request):
         original = self._own(request)
         # Opening another sport's checklist is fine; its copy is made in a sport the caller
         # configures, so they can edit, list and use it.
-        allowed = self.sports()
+        allowed = self.listed_sports()
         if not allowed:
             raise PermissionDenied("You do not configure inspections.")
         copy = lists.create_checklist(
@@ -231,22 +179,22 @@ class ChecklistListView(_Base, InspectionTabMixin):
         messages.success(request, f"Made {copy.name}: same items, used by no league.")
         return redirect(self.list_url())
 
-    def _update(self, request):
+    def do_update_from_library(self, request):
         checklist = self._own(request)
         self.require_change(checklist)
         if checklist.source_id is None:
             raise Http404
-        update_from_library(checklist)
+        LIBRARY.update(checklist)
         messages.success(request, f"{checklist.name} now matches the library version.")
         return redirect(self.list_url())
 
-    def _delete(self, request):
+    def do_delete(self, request):
         """An unused checklist is deleted at once (the page asked in the shared dialog). One in
         use answers with the red box first: the leagues that use it switch to the checklist
         picked there ("replacement"), or to No inspections."""
         checklist = self._own(request)
         self.require_change(checklist)
-        if not lists.used_by(checklist):
+        if not lists.points_using(checklist):
             lists.archive_checklist(checklist)
             messages.success(request, f"Deleted {checklist.name}.")
             return redirect(self.list_url())
@@ -297,7 +245,7 @@ class ChecklistEditView(_Base):
             checklist=checklist,
             can_change=lists.can_change(checklist, self.staff),
             editor=kwargs.get("editor") or ChecklistEditor(checklist),
-            users=lists.used_by(checklist),
+            users=users_of([checklist.pk]).get(checklist.pk, []),
             update_source=checklist.source,
             cancel_url=self.list_url(),
         )
@@ -312,7 +260,7 @@ class ChecklistEditView(_Base):
         if request.POST.get("action") == "update_from_library":
             if checklist.source_id is None:
                 return HttpResponseBadRequest("This checklist is not a copy of a library one.")
-            update_from_library(checklist)
+            LIBRARY.update(checklist)
             messages.success(request, f"Updated from {checklist.source.name} in the library.")
             return redirect(self.edit_url(checklist.pk))
         if not editor.is_valid():

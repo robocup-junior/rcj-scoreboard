@@ -3,9 +3,7 @@
 from django.conf import settings
 from django.db import models
 
-from core.roles import SPORTS_ORDERED
-
-SPORT_CHOICES = [(sport.value, sport.label) for sport in SPORTS_ORDERED]
+from core.roles import Sport
 
 
 class Enquiry(models.Model):
@@ -46,7 +44,7 @@ class Enquiry(models.Model):
     unknown_sender = models.BooleanField(default=False)
     category = models.CharField(max_length=13, choices=Category.choices, default=Category.GENERAL)
     #: The league (a sport) of a league enquiry. Empty: none named.
-    sport = models.CharField(max_length=16, choices=SPORT_CHOICES, blank=True)
+    sport = models.CharField(max_length=16, choices=Sport.ordered_choices(), blank=True)
     #: The checklist step a volunteer asked about (``core.people.checklist``). Empty: none.
     step = models.CharField(max_length=40, blank=True)
     subject = models.CharField(max_length=200)
@@ -55,7 +53,7 @@ class Enquiry(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     #: When the assignee was last set; a reply overdue since before it frees the enquiry
-    #: (``core.enquiries.overdue``).
+    #: (``core.enquiries.service.release_overdue_assignments``).
     assigned_at = models.DateTimeField(null=True, blank=True)
     #: Who held it until the reply went overdue and the timed job unassigned them.
     unassigned_from = models.ForeignKey(

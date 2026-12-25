@@ -27,7 +27,8 @@ from core.tests.volunteer_form_helpers import TICK, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory
-from soccer.tests.scheduling_helpers import at, eligible_referee
+from soccer.tests.scheduling_helpers import eligible_referee
+from tests.helpers import at, change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -81,10 +82,6 @@ def _decide(person):
     )
 
 
-def _archive_url(tournament):
-    return reverse("tournament:archive", kwargs={"slug": tournament.slug})
-
-
 def _draft(tournament):
     """An application nobody sent, "Retain my data" ticked."""
     return ApplicationDraft.objects.create(
@@ -124,9 +121,12 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     host_client, host, tournament, stage
 ):
     plain = _volunteer_with_everything(tournament, stage)
-    plain.email, plain.tshirt_size = "ada@lovelace.test", "xl"
-    plain.preferred_roles = [{"rank": 1, "role_name": "Maze judge 7", "league": None}]
-    plain.save()
+    change(
+        plain,
+        email="ada@lovelace.test",
+        tshirt_size="xl",
+        preferred_roles=[{"rank": 1, "role_name": "Maze judge 7", "league": None}],
+    )
     kept_details = {**DETAILS, "external_id": "ext-8"}
     kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
     kept_warnings = _decide(kept).warnings
@@ -136,11 +136,11 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     other = PersonFactory(dietary=["kosher"])
     _draft(tournament)
     elsewhere = _draft(TournamentFactory())
-    url = _archive_url(tournament)
-    page = host_client.get(url)
+    page_url = url("archive", tournament)
+    page = host_client.get(page_url)
     assert (page.context["blank_count"], page.context["draft_count"]) == (2, 1)
 
-    host_client.post(url, {"archive": "1"})
+    host_client.post(page_url, {"archive": "1"})
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
     _assert_blanked(plain)
     entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
@@ -153,11 +153,11 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert choice.dietary == []  # a diet alone is a detail to clear
     assert other.dietary == ["kosher"]
 
-    host_client.post(url, {"archive": "0"})
+    host_client.post(page_url, {"archive": "0"})
     plain.refresh_from_db()
     assert plain.application_note == ""
     # Nothing is left to blank: archiving again says nothing about volunteers.
-    assert host_client.get(url).context["blank_count"] == 0
+    assert host_client.get(page_url).context["blank_count"] == 0
     _assert_log_has_no_values(plain)
 
 
@@ -195,7 +195,7 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     )
     other = PersonFactory(symposium_attending=True)
 
-    host_client.post(_archive_url(tournament), {"archive": "1"})
+    host_client.post(url("archive", tournament), {"archive": "1"})
 
     plain.refresh_from_db()
     kept.refresh_from_db()
@@ -210,8 +210,7 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
     assert list(retention.people_to_blank(tournament)) == [person]
     monkeypatch.delitem(retention.BLANK, "wishes_changed_at")
-    person.wishes_changed_at = None
-    person.save()
+    change(person, wishes_changed_at=None)
     assert not retention.people_to_blank(tournament).exists()
     # A warning quoting a value is left to blank on its own.
     _decide(person)
@@ -306,10 +305,10 @@ class TestEarlierAnswers:
     ):
         self._answered(volunteer, 2, retain_data=True)
         link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
-        url = reverse("core:join_code", args=[link.code])
-        assert client.get(url).context["form"]["retain_data"].value()
+        page_url = url("core:join_code", code=link.code)
+        assert client.get(page_url).context["form"]["retain_data"].value()
 
         names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
-        client.post(url, names)
+        client.post(page_url, names)
         assert Person.objects.get(tournament=tournament).retain_data_at is None
         assert Person.objects.exclude(tournament=tournament).get().retain_data_at is not None

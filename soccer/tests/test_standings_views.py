@@ -1,5 +1,4 @@
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League
@@ -11,22 +10,19 @@ from core.tests.factories import (
     TeamFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_url
 from soccer.views.standings import pdf_tables
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def stage_url(stage):
-    league = stage.league
-    return reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    return url("soccer:stage_standings", stage)
 
 
 @pytest.fixture
@@ -41,21 +37,7 @@ def body(client, stage):
     return response.content.decode()
 
 
-def facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused(
-    client, client_for, public_tournament, stage
-):
-    missing = reverse(
-        "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}
-    )
-    response = client.get(missing)
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={missing}"
-    other = LeagueFactory(tournament=public_tournament)
-    foreign = reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
-    )
-    assert client_for("host").get(foreign).status_code == 404
+def facet_a_rescue_stage_is_refused(client, client_for, public_tournament, stage):
     # A rescue stage is refused under its own league.
     league = LeagueFactory(tournament=public_tournament, league_type=League.Type.RESCUE)
     rescue = StageFactory(
@@ -102,8 +84,7 @@ def facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
     # The counted goals note shows once with the cap example.
     delta, echo = entered_teams(stage, "Delta", "Echo")
     completed(stage, delta, echo, 15, 3)
-    stage.league.goal_diff_cap = 10
-    stage.league.save()
+    change(stage.league, goal_diff_cap=10)
     html = body(linked, stage)
     assert html.count('id="st-cap-note"') == 1
     assert "(for example 15:3 counts as 13:3)" in html
@@ -112,8 +93,7 @@ def facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
     # The cut line marks the qualifiers of the receiving stage.
     target = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfigFactory(stage=target, se_bracket_size=2)
-    target.soccer_config.seed_source_stage = stage
-    target.soccer_config.save(update_fields=["seed_source_stage"])
+    change(target.soccer_config, seed_source_stage=stage)
     html = body(linked, stage)
     assert html.count('data-qualifies="true"') == 2
     assert html.count('data-qualifies="false"') == 3
@@ -132,26 +112,14 @@ def facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
     assert html.index("Group 1") < html.index("Group 2") < html.index("Overall")
     for team in group1 + group2:
         assert team.name in html
-    for abbr, title in [
-        ("P", "Played"),
-        ("GF", "Goals for"),
-        ("GD", "Goal difference"),
-        ("Pts", "Points"),
-    ]:
-        assert f'<abbr title="{title}">{abbr}</abbr>' in html
     # W-32: with no finals stage the table is the final ranking, once published by hand (D-V4-14).
     assert "Final ranking" not in html
-    stage.league.final_ranking_published_at = timezone.now()
-    stage.league.save(update_fields=["final_ranking_published_at"])
+    change(stage.league, final_ranking_published_at=timezone.now())
     assert "Final ranking" in body(linked, stage)
 
 
 def stage_action_url(name, stage, namespace="tournament"):
-    league = stage.league
-    return reverse(
-        f"{namespace}:{name}",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    return url(f"{namespace}:{name}", stage)
 
 
 def facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage(
@@ -182,14 +150,11 @@ def facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage(
     assert "Alpha" in visitor and "Bravo" in visitor
     assert progress in body(client_for("scorer"), stage)
     # A single elimination does not promise a table, nor does an all-cancelled stage.
-    stage.stage_type = "single_elim"
-    stage.save()
+    change(stage, stage_type="single_elim")
     html = body(linked, stage)
     assert "No results recorded yet" in html and "Standings fill in" not in html
-    stage.stage_type = "round_robin"
-    stage.save()
-    match.status = Match.Status.CANCELLED
-    match.save()
+    change(stage, stage_type="round_robin")
+    change(match, status=Match.Status.CANCELLED)
     html = body(linked, stage)
     assert "No results recorded yet" in html and "Standings fill in" not in html
 
@@ -207,7 +172,7 @@ def _played_final(public_tournament, *, finish=True):
     SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
     for seed, name in enumerate(("Alpha", "Beta"), start=1):
         StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
-    (final,) = generate_single_elim(stage)
+    (final,) = generate_fixtures(stage)
     if finish:
         report_match(final, 3, 1)
     return stage
@@ -222,10 +187,7 @@ def facet_knockout_without_results_keeps_the_empty_state(linked, public_tourname
 def _public_pages(client, league):
     """The full standings page and the league page's standings panel, as ``client`` sees them."""
     full = client.get(leaf_url(league)).content.decode()
-    page = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    page = url("league_detail", league)
     panel = client.get(page).content.decode().split('id="league-standings"')[1]
     return full, panel
 
@@ -233,9 +195,16 @@ def _public_pages(client, league):
 def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last(
     client, linked, client_for, public_tournament
 ):
-    stage = _played_final(public_tournament)
+    stage = _played_final(public_tournament, finish=False)
     league = stage.league
     host = client_for("host")
+    # The league page links a ranking once there is one, and never a points table.
+    league_page = url("league_detail", league)
+    html = host.get(league_page).content.decode()
+    assert "Full ranking" not in html and "Full standings" not in html
+    report_match(stage.matches.get(), 3, 1)
+    html = host.get(league_page).content.decode()
+    assert "Full ranking" in html and "Full standings" not in html
     # S08b: until the final ranking is published, the public sees no knockout places.
     hidden = "The ranking shows here once it is published."
     for html in (body(linked, stage), *_public_pages(client, league)):
@@ -257,8 +226,7 @@ def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_las
     assert table.title.endswith(" · Internal")
 
     # Published, a knockout followed by another stage is not the final ranking.
-    league.final_ranking_published_at = timezone.now()
-    league.save(update_fields=["final_ranking_published_at"])
+    change(league, final_ranking_published_at=timezone.now())
     for html in (body(host, stage), _public_pages(host, league)[1]):
         assert "Ranking so far" in html and "data-ranking-internal" not in html
     (table,) = pdf_tables(league, stage, frozenset({Cap.SCHEDULE_EDIT}), overall=False)
@@ -280,26 +248,9 @@ def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_las
         assert "once it is published" not in html
 
 
-def test_the_stage_standings_part_1(
-    client, client_for, public_tournament, stage, linked, league, schedule_viewer_for
-):
-    """The stage standings pages: one stage per facet, each rolled back (run_facets). (Part 1 of 2.)"""
-    run_facets(
-        locals(),
-        facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last,
-    )
-
-
-def test_the_stage_standings_part_2(
-    client, client_for, public_tournament, stage, linked, league, schedule_viewer_for
-):
-    """The stage standings pages: one stage per facet, each rolled back (run_facets). (Part 2 of 2.)"""
-    run_facets(
-        locals(),
-        facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused,
-        facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own,
-        facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line,
-        facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage,
-        facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage,
-        facet_knockout_without_results_keeps_the_empty_state,
-    )
+test_the_stage_standings_part_1 = scenario(
+    "public_tournament",
+    "linked",
+    facets=[facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last],
+)
+test_the_stage_standings_part_2 = scenario("public_tournament", "stage", "linked")

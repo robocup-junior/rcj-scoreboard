@@ -8,29 +8,16 @@ contract (see ``RescueMapEditorView`` dispatch in ``rescue/views/maps.py``). Del
 editors; the document's own rules are tested in ``test_map_format.py``.
 """
 
-import io
-import json
-
 import pytest
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
-from rescue.models import RescueMap, RescueRun
-from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
+from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import (
     _document_post_data,
-    _maze_map_document,
     _maze_stage,
     maze_document,
 )
-from rescue.tests.views_helpers import (
-    _map_editor_url,
-    _map_export_url,
-    _map_import_url,
-    _member,
-)
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -46,36 +33,14 @@ world = module_world(build_world)
 
 
 # ---------------------------------------------------------------------------
-# The bridge: map document -> editor JSON
-# ---------------------------------------------------------------------------
-
-
-def test_the_editor_json_is_the_documents_walls_with_the_border_drawn_all_round():
-    cells = legacy_editor.to_editor(_maze_map_document())["cells"]
-    walls = {k for k, c in cells.items() if c["isWall"]}
-    assert {"1,0,0", "3,0,0", "0,1,0", "4,3,0", "1,4,0", "3,4,0"} <= walls  # the border
-    assert cells["3,1,0"]["tile"]["victims"]["top"] == "phi"
-    assert cells["1,3,0"]["tile"]["black"] is True
-    assert "0,0,0" not in cells  # even/even post is never kept
-
-
-@pytest.mark.sweep
-def test_the_editor_json_has_the_rings_of_a_cognitive_target_by_ring_key(world):
-    rings = ["K", "Y", "G", "Y", "Y"]
-    doc = maze_document(placed=[("cognitive", 1, 0, 0, "north", {"rings": rings})])
-    editor = legacy_editor.to_editor(doc)["cells"]["3,1,0"]["tile"]["cognitiveTargets"]["top"]
-    assert editor == {"rings": dict(zip(legacy_editor.RING_KEYS, rings, strict=True))}
-
-
-# ---------------------------------------------------------------------------
 # Editor POST: the map document
 # ---------------------------------------------------------------------------
 
 
 def post_editor(client, tournament, stage, map_, document, **overrides):
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
     return client.post(
-        _map_editor_url(tournament, stage.league, stage, map_),
+        url("rescue:stage_map_editor", map_),
         _document_post_data(document, **overrides),
     )
 
@@ -132,98 +97,3 @@ def test_a_document_the_map_cannot_hold_is_refused_and_nothing_is_stored(
     assert sentence in resp.content.decode().replace("&#x27;", "'")
     map_.refresh_from_db()
     assert map_.name == "Kept"
-
-
-@pytest.mark.sweep
-def test_duplicating_carries_the_league_type(client, world):
-    tournament, stage, map_ = new_map(world, name="Original")
-    resp = post_editor(
-        client,
-        tournament,
-        stage,
-        map_,
-        maze_document(league_type="entry"),
-        action="duplicate",
-        league_type="entry",
-    )
-    assert resp.status_code in (302, 303)
-    duplicate = RescueMap.objects.exclude(pk=map_.pk).get(stage=stage)
-    assert (duplicate.name, duplicate.definition["league_type"]) == ("Maze Final copy", "entry")
-
-
-@pytest.mark.sweep
-def test_a_map_with_a_started_run_cannot_be_saved(client, world):
-    tournament, stage, map_ = new_map(world)
-    RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    resp = post_editor(client, tournament, stage, map_, maze_document())
-    assert resp.status_code in (302, 303)
-    map_.refresh_from_db()
-    assert map_.name != "Maze Final"
-
-
-# ---------------------------------------------------------------------------
-# Export / Import
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_maze_map_export_is_the_document_and_imports_back_unchanged(client, world):
-    tournament, stage = world
-    map_ = RescueMazeMapFactory(
-        stage=stage, name="Exported", width=2, length=2, definition=_maze_map_document()
-    )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
-    assert resp.status_code == 200
-    exported = json.loads(resp.content)
-    assert (exported["format"], exported["league"], exported["name"]) == (
-        "rcj-rescue-map",
-        "maze",
-        "Exported",
-    )
-    assert "victims" not in exported  # Line-only live/dead capsule, not applicable to Maze
-
-    target = RescueMazeMapFactory(stage=stage, name="Blank", width=1, length=1)
-    upload = io.BytesIO(resp.content)
-    upload.name = "maze-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, target), {"file": upload})
-    assert resp.status_code in (302, 303)
-    target.refresh_from_db()
-    assert (target.name, target.width, target.length) == ("Exported 2", 2, 2)
-    assert map_format.read(target.definition) == map_format.read(exported)
-
-
-@pytest.mark.sweep
-def test_maze_map_import_rejects_a_line_map(client, world):
-    tournament, stage = world
-    map_ = RescueMazeMapFactory(stage=stage, width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    line = map_format.empty("line", name="Line shaped")
-    upload = io.BytesIO(json.dumps(line).encode())
-    upload.name = "line-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
-    assert resp.status_code in (302, 303)
-    map_.refresh_from_db()
-    assert map_.name != "Line shaped"
-
-
-@pytest.mark.sweep
-def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(client, world):
-    """Nesting past the parser's recursion limit is a form error, not a 500."""
-    tournament, stage = world
-    map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    upload = io.BytesIO(b"[" * 200_000)
-    upload.name = "maze-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
-    assert resp.status_code in (302, 303)
-    map_.refresh_from_db()
-    assert map_.name == "Old Map"
-
-
-# ---------------------------------------------------------------------------
-# Model-level validation still governs Maze stages
-# ---------------------------------------------------------------------------

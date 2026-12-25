@@ -1,15 +1,12 @@
 """URLs, users and stages shared by the Rescue view tests."""
 
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -21,7 +18,7 @@ from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import DESIGNS, design, line_doc
-from tests.helpers import give_permission
+from tests.helpers import make_caller, url
 
 JUDGE_URLS = {
     RESCUE_STAGE_TYPE_LINE: "rescue:stage_run_judge_line",
@@ -32,104 +29,27 @@ JUDGE_URLS = {
 
 def _judge_url(stage, run):
     """The judge screen of ``run`` for its stage's type."""
-    return reverse(
-        JUDGE_URLS[stage.stage_type],
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-
-
-def _landing_url(tournament):
-    return reverse("rescue:landing", kwargs={"slug": tournament.slug})
+    return url(JUDGE_URLS[stage.stage_type], run)
 
 
 def _stage_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
-def _stage_create_url(tournament, league):
-    return reverse("rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
+    return url("rescue:stage", stage)
 
 
 def _maps_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_maps",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    return url("rescue:stage_maps", stage)
 
 
 def _map_editor_url(tournament, league, stage, map_):
-    return reverse(
-        "rescue:stage_map_editor",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
-
-
-def _map_export_url(tournament, league, stage, map_):
-    return reverse(
-        "rescue:stage_map_export",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
-
-
-def _map_import_url(tournament, league, stage, map_):
-    return reverse(
-        "rescue:stage_map_import",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
+    return url("rescue:stage_map_editor", map_)
 
 
 def _runs_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_runs",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
-def _run_edit_url(tournament, league, stage, run):
-    return reverse(
-        "rescue:stage_run_edit",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-
-
-def _member(tournament, role):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
-    return user
+    return url("rescue:stage_runs", stage)
 
 
 def _staff(tournament, role):
-    user = UserFactory()
-    give_permission(user, tournament, role)
-    return user
+    return make_caller(role, tournament)
 
 
 def _rescue_league(tournament, **overrides):
@@ -237,9 +157,9 @@ def _map_with_two_checkpoints():
 
 def _edit_version(client, tournament, stage, run):
     """The version token the edit page hands out, as a browser would submit it."""
-    resp = client.get(_run_edit_url(tournament, stage.league, stage, run))
+    resp = client.get(url("rescue:stage_run_edit", run))
     assert resp.status_code == 200
-    return resp.context["run_version"]
+    return resp.context["form"]["version"].value()
 
 
 def _run_edit_data(run, version, **overrides):

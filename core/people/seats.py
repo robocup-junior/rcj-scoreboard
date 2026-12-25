@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from django.utils.text import slugify
 
+from core.ids import parse_pk
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
@@ -39,9 +40,8 @@ class SeatPerson:
 def split_key(key: str) -> tuple[str, int] | None:
     """``("user", 5)`` for ``"user:5"``; ``None`` for anything else."""
     kind, _, pk = (key or "").partition(":")
-    if kind in ("user", "referee") and pk.isdigit():
-        return kind, int(pk)
-    return None
+    number = parse_pk(pk)
+    return (kind, number) if kind in ("user", "referee") and number is not None else None
 
 
 def role_key(label: str) -> str:
@@ -84,9 +84,10 @@ def clean_needs(rows) -> list[dict]:
         if not label:
             raise ValueError("Name the role of each person needed.")
         count = count or "1"
-        if not count.isdigit() or int(count) > MAX_COUNT:
+        number = parse_pk(count)
+        if number is None or number > MAX_COUNT:
             raise ValueError(f"Give how many {label} are needed (0 to {MAX_COUNT}).")
-        if int(count) == 0:
+        if number == 0:
             continue
         role = role_key(label)
         if not role:

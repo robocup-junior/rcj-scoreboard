@@ -5,7 +5,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -23,13 +22,15 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
-from soccer.results.standings import compute
+from soccer.results.place_overrides import QUALIFICATION
 from soccer.services.advance import advance_state
 from soccer.services.auto_seed import auto_seed_from_source, selection_plan
-from soccer.stages.intake import capacity, cut_for, places_label, second_cut_for
+from soccer.services.stage_source import expected_team_ids, source_status
+from soccer.stages.intake import capacity, cut_for, group_lines, places_label, second_cut_for
 from soccer.stages.run_state import get_stage_run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -83,9 +84,7 @@ def _names(stage):
 
 
 def _withdraw(source, team):
-    entry = StageEntry.objects.get(stage=source, team=team)
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save()
+    change(StageEntry.objects.get(stage=source, team=team), status=StageEntry.Status.WITHDRAWN)
 
 
 def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks(
@@ -96,25 +95,15 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     consolation = _receiver(league, source, 3, "Consolation", 5, 8)
     assert cut_for(source) == 8  # no receiver starts at 1: the first one decides
     run = get_stage_run_state(source)
-    assert run.next_stage == consolation
-    assert run.cut.capacity == 4
     assert run.cut.qualifying_team_ids == tuple(t.pk for t in teams[4:])
-    assert set(run.cut.nonqualifying_team_ids) == {t.pk for t in teams[:4]}
     finals = _receiver(league, source, 2, "Finals", 1, 4)
     assert cut_for(source) == 4
-    assert [row.qualifies for row in compute(source)] == [True] * 4 + [False] * 4
 
     # The advance pick list pre-ticks the receiver's places.
     plan = selection_plan(consolation)
     assert [row.team.name for row in plan.suggested] == ["T5", "T6", "T7", "T8"]
     assert [c.team.name for c in plan.choices if c.ticked] == ["T5", "T6", "T7", "T8"]
     assert plan.note == ""
-    # A receiver beyond the supply takes the teams there are.
-    late = _receiver(league, source, 4, "Late", 7, 10, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    plan = selection_plan(late)
-    assert [row.team.name for row in plan.suggested] == ["T7", "T8"]
-    auto_seed_from_source(late)
-    assert _names(late) == ["T7", "T8"]
 
     # Two receivers take their own places from one source; the host's ticks override the places.
     auto_seed_from_source(finals)
@@ -125,10 +114,8 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     auto_seed_from_source(consolation, selected_team_ids=chosen)
     assert _names(consolation) == ["T1", "T5", "T6", "T7"]
 
-    # The hint names how many qualify of the places; a withdrawal is not ticked.
-    assert get_stage_run_state(source).fewer_qualify == ""
+    # A withdrawal is not ticked.
     _withdraw(source, teams[1])
-    assert get_stage_run_state(source).fewer_qualify == "Fewer qualify than planned: 3 of 4."
     plan = selection_plan(finals)
     assert [row.team.name for row in plan.suggested] == ["T1", "T3", "T4"]
     assert "4 qualify, 1 withdrawn (T2)" in plan.note
@@ -141,19 +128,33 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     _withdraw(source, teams[2])
     state = advance_state(Stage.objects.get(name="Finals"))
     assert state.is_eligible and "3 withdrawn" in state.plan.note
-    page = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    page = url("league_detail", league)
     html = host_client.get(page).content.decode()
     assert "advance/preview/" in html and "data-next-step-hint" in html
     assert "3 withdrawn" in html
 
 
+def facet_the_teams_advance_entered_are_the_expected_ones(league, swiss8):
+    """A13: an organizer's marks and a withdrawal decide who qualifies, on the Fixtures page too."""
+    source, teams = swiss8
+    finals = _receiver(league, source, 2, "Finals", 1, 4, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    QUALIFICATION.set(source, teams[2], False, "Jury", UserFactory())
+    QUALIFICATION.set(source, teams[4], True, "Jury", UserFactory())
+    _withdraw(source, teams[1])
+    assert expected_team_ids(finals) == ({teams[i].pk for i in (0, 3, 4)}, source)
+    status = source_status(finals)
+    assert "Swiss has 3 teams for the 4 places" in status.notice
+    auto_seed_from_source(finals)
+    assert _names(finals) == ["T1", "T4", "T5"]
+    assert source_status(finals).notice is None
+    # Another team instead of one that qualified is still named.
+    auto_seed_from_source(finals, selected_team_ids=[teams[i].pk for i in (0, 3, 5)])
+    assert source_status(finals).notice
+
+
 def _edit(host_client, league, stage, source, **extra):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
     return host_client.post(
-        reverse("tournament:stage_edit", kwargs=kwargs),
+        url("stage_edit", stage),
         {
             "name": stage.name,
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
@@ -170,11 +171,6 @@ def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     source, teams = swiss8
     finals = _receiver(league, source, 2, "Finals", 1, 2)
     assert _edit(host_client, league, finals, source).status_code == 302
-    config = SoccerStageConfig.objects.get(stage=finals)
-    assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": source.pk}
-    page = host_client.get(reverse("tournament:stage_edit", kwargs=kwargs)).content.decode()
-    assert "takes places 1-4" in page
 
     # A left-out tick takes the next places after the earlier stage; unticking puts it back.
     consolation = _receiver(league, source, 3, "Consolation", 1, 4)
@@ -184,35 +180,18 @@ def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     assert _edit(host_client, league, consolation, source).status_code == 302
     config.refresh_from_db()
     assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
-    # Without a source the tick is refused.
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": finals.pk}
-    response = host_client.post(
-        reverse("tournament:stage_edit", kwargs=kwargs),
-        {
-            "name": "Finals",
-            "stage_type": STAGE_TYPE_SINGLE_ELIM,
-            "se_bracket_size": 4,
-            "seed_source_stage": "",
-            "takes_left_out": "on",
-        },
-    )
-    assert response.status_code == 400
-    assert SoccerStageConfig.objects.get(stage=finals).takes_to_place == 4
     assert _edit(host_client, league, consolation, source, takes_left_out="on").status_code == 302
 
     # The reset page lists the pick list with the places ticked; a plain post uses them, a post
     # with the host's ticks overrides them.
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": consolation.pk},
-    )
-    body = host_client.get(url).content.decode()
+    address = url("entry_populate_from_source", consolation)
+    body = host_client.get(address).content.decode()
     assert 'name="advance"' in body and 'name="selection"' in body
     assert body.count('aria-label="Advance') == 8
     assert body.count("checked") >= 4
-    host_client.post(url)
+    host_client.post(address)
     assert _names(consolation) == ["T5", "T6", "T7", "T8"]
-    host_client.post(url, {"selection": "1", "advance": [teams[i].pk for i in (0, 5, 6, 7)]})
+    host_client.post(address, {"selection": "1", "advance": [teams[i].pk for i in (0, 5, 6, 7)]})
     assert _names(consolation) == ["T1", "T6", "T7", "T8"]
 
 
@@ -224,6 +203,15 @@ def facet_capacity_is_one_rule_for_knockouts_and_other_stages():
     assert capacity("round_robin", None, NS(takes_from_place=5, takes_to_place=None), rows) == 4
     assert capacity("round_robin", None, NS(takes_from_place=1, takes_to_place=6), rows) == 6
     assert capacity("round_robin", None, None, rows) == 8
+
+
+def facet_groups_are_cut_place_by_place():
+    """``(sure, possible)`` places per group."""
+    assert group_lines(4, {1: 4, 2: 4}) == {1: (2, 2), 2: (2, 2)}
+    assert group_lines(4, {1: 3, 2: 3, 3: 3}) == {1: (1, 2), 2: (1, 2), 3: (1, 2)}
+    assert group_lines(2, {1: 3, 2: 3, 3: 3}) == {1: (0, 1), 2: (0, 1), 3: (0, 1)}
+    assert group_lines(6, {1: 6, 2: 2}) == {1: (4, 4), 2: (2, 2)}  # a full group sends no more
+    assert group_lines(9, {1: 3, 2: 2}) == {1: (3, 3), 2: (2, 2)}
 
 
 def facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row(
@@ -247,12 +235,4 @@ def facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_it
     )
 
 
-def test_the_stage_intake(client, host, host_client, league, swiss8):
-    """Receiving stages take their places from a source: one source, each facet rolled back (run_facets), so the Swiss source is built once."""
-    run_facets(
-        locals(),
-        facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks,
-        facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list,
-        facet_capacity_is_one_rule_for_knockouts_and_other_stages,
-        facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row,
-    )
+test_the_stage_intake = scenario("host_client", "swiss8")

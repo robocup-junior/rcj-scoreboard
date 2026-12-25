@@ -53,7 +53,7 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     expect(tiles.first.locator("img.line-design")).to_be_visible()
     tiles.first.click()
     expect(tiles.first).to_have_attribute("data-mark", "ticked")
-    page.get_by_role("button", name="Floor 1").click()
+    page.get_by_role("button", name="Floor 2").click()
     expect(tiles.first.locator("img.line-design")).to_have_attribute("style", re.compile("rotate"))
     tiles.first.press("Enter")
     saves_answered(page)

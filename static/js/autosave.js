@@ -1,8 +1,8 @@
 /**
  * Autosave shared by the team portal's document form and the review page: `createAutosave` keeps
  * one record per item (value, revision, timer), saves what changed after the delay, retries with
- * growing waits, and tells the page how it went. `postJson` is the one JSON POST both pages use.
- * No DOM here, so documents/tests/js/*.cjs run it in node.
+ * growing waits, and tells the page how it went. `saveOnLeave` saves what is left when the page goes.
+ * Only `saveOnLeave` touches the page, so documents/tests/js/*.cjs run the rest in node.
  */
 (function (root) {
   "use strict";
@@ -12,7 +12,7 @@
   }
 
   /**
-   * options.send(questionId, value, baseRevision) -> Promise<{status, data}>
+   * options.send(questionId, value, baseRevision) -> Promise<{status, body}>, the answer of rcj.api.post
    * options.getDelay() -> seconds; options.setTimer(fn, ms) / options.clearTimer(id)
    * options.on: {state(summary), saved(qid, data), conflict(qid, data), error(qid, message),
    *   failed(qid), refused(message)}; every callback is optional.
@@ -81,28 +81,27 @@
         if (res.status === 200) {
           q.failure = null;
           q.attempts = 0;
-          q.revision = res.data.revision;
+          q.revision = res.body.revision;
           q.saved = sent;
           q.dirty = !sameValue(q.value, sent);
-          if (on.saved) on.saved(qid, res.data);
-          if (res.data.conflict && on.conflict) on.conflict(qid, res.data);
+          if (on.saved) on.saved(qid, res.body);
+          if (res.body.conflict && on.conflict) on.conflict(qid, res.body);
         } else if (res.status === 409 || res.status === 423) {
           stopped = true;
           q.dirty = false;
-          if (on.refused) on.refused(res.status === 423 ? "The tournament is archived." : (res.data && res.data.error) || "This document is closed.");
+          if (on.refused) on.refused(res.status === 423 ? "The tournament is archived." : (res.body && res.body.error) || "This document is closed.");
         } else if (res.status === 400) {
           // The server read the answer and said no: the person has to change it.
           q.failure = "rejected";
           q.rejected = sent;
-          if (on.error) on.error(qid, (res.data && res.data.error) || "Could not save this answer.");
+          if (on.error) on.error(qid, (res.body && res.body.error) || "Could not save this answer.");
+        } else if (!res.status) {
+          retry(q, qid, "network");
         } else {
           // 5xx, or 401/403 (the session or CSRF token is gone) or a proxy's page: not about
           // the answer, so keep it and try again.
           retry(q, qid, res.status === 401 || res.status === 403 ? "auth" : "server");
         }
-      }, function () {
-        q.saving = false;
-        retry(q, qid, "network");
       }).then(function () {
         if (!stopped && !q.failure && (q.again || (q.dirty && !sameValue(q.value, q.saved)))) {
           return save(qid);
@@ -158,7 +157,6 @@
       pending: function () {
         return summary() !== "saved";
       },
-      isStopped: function () { return stopped; },
       /** What was last saved for the question (or loaded with the page). */
       savedValue: function (qid) { return record(qid).saved; },
       /** No more saves, no timers: the page closed. A save already on its way still finishes. */
@@ -171,30 +169,32 @@
   }
 
   /**
-   * POST `body` as JSON and answer {status, data}; never throws on a status. A redirect (the
-   * session ended and fetch followed it to the sign-in page) is answered as 401, so the autosave
-   * shows "sign in again" instead of treating the login page as a saved answer.
-   * `options`: fetch (default global fetch), csrf() (default rcj.csrf), keepalive.
+   * Save what is unsaved when the page is hidden or left, and ask before leaving while something is
+   * not saved. options.pending() -> more that leaving would lose; options.before() runs first when the
+   * page is left. Both are optional. Returns leaving(): whether a save made now has to outlive the page.
    */
-  function postJson(url, body, options) {
-    options = options || {};
-    const doFetch = options.fetch || function (u, init) { return root.fetch(u, init); };
-    const csrf = options.csrf ? options.csrf() : root.rcj.csrf();
-    return doFetch(url, {
-      method: "POST",
-      credentials: "same-origin",
-      keepalive: !!options.keepalive,
-      headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": csrf },
-      body: JSON.stringify(body),
-    }).then(function (res) {
-      if (res.redirected) return { status: 401, data: {} };
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        return { status: res.status, data: data, response: res };
-      });
+  function saveOnLeave(saver, options) {
+    let leaving = false;
+    document.addEventListener("visibilitychange", function () {
+      // Hidden: any save from now on, also one chained after a running save.
+      leaving = document.visibilityState === "hidden";
+      if (leaving) saver.flushAll();
     });
+    window.addEventListener("pagehide", function () {
+      if (options.before) options.before();
+      leaving = true;
+      saver.flushAll();
+    });
+    window.addEventListener("beforeunload", function (e) {
+      if (saver.pending() || (options.pending && options.pending())) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+    return function () { return leaving; };
   }
 
-  const api = { createAutosave: createAutosave, postJson: postJson, sameValue: sameValue };
+  const api = { createAutosave: createAutosave, sameValue: sameValue, saveOnLeave: saveOnLeave };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

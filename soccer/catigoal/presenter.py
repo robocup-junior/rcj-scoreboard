@@ -3,7 +3,7 @@
 import datetime
 import zoneinfo
 
-from soccer.catigoal.plan import SUMMARY_ROWS
+from soccer.catigoal.plan import SUMMARY_ROWS, Action
 
 # Feed rows that cannot be imported whatever the host decides. Every other
 # kind is "needs resolution", so a new warning kind is surfaced, not hidden.
@@ -54,47 +54,18 @@ def _utc_offset_label(tz_name, ref_date):
 _MAX_NAMED = 6
 
 
-def _named(label, names):
-    """'3 teams (A, B, C and 1 more)'; empty when there are none."""
-    if not names:
-        return ""
-    shown = ", ".join(names[:_MAX_NAMED])
-    more = len(names) - _MAX_NAMED
-    tail = f" and {more} more" if more > 0 else ""
-    noun = label if len(names) != 1 else label.rstrip("s")
-    return f"{len(names)} {noun} ({shown}{tail})"
-
-
 def replace_confirm_text(plan):
-    """What a confirmed import overwrites and with what, for the in-page confirmation.
-
-    Rows classified ``update`` are already in the database and take the CatiGoal values;
-    ``skip`` rows are unchanged, ``create`` rows are new.
-    """
-    updated = {
-        "leagues": [x.name for x in plan.leagues if x.action == "update"],
-        "stages": [f"{x.league_abbrev} {x.name}" for x in plan.stages if x.action == "update"],
-        "teams": [x.name for x in plan.teams if x.action == "update"],
-        "fields": [x.name for x in plan.fields if x.action == "update"],
-        "matches": [
-            f"{x.league_abbrev} {x.sequence}" for x in plan.matches if x.action == "update"
-        ],
-        "referees": [
-            f"{x.first_name} {x.last_name}".strip() for x in plan.referees if x.action == "update"
-        ],
-    }
-    parts = [text for text in (_named(k, v) for k, v in updated.items()) if text]
-    created = sum(
-        1
-        for attr in ("leagues", "stages", "teams", "fields", "matches", "referees")
-        for x in getattr(plan, attr)
-        if x.action == "create"
-    )
-    replaces = (
-        "; ".join(parts) + ". Their current values here are overwritten"
-        if parts
-        else "nothing that already exists here"
-    )
+    """What a confirmed import overwrites and with what, for the in-page confirmation. Only
+    matches (and calendar items, which the page counts by themselves) are ever updated."""
+    names = [f"{m.league_abbrev} {m.sequence}" for m in plan.matches if m.action == Action.UPDATE]
+    replaces = "nothing that already exists here"
+    if names:
+        more = len(names) - _MAX_NAMED
+        shown = ", ".join(names[:_MAX_NAMED]) + (f" and {more} more" if more > 0 else "")
+        noun = "match" if len(names) == 1 else "matches"
+        replaces = f"{len(names)} {noun} ({shown}). Their current values here are overwritten"
+    summary = plan.summary()
+    created = sum(summary[name]["create"] for name in SUMMARY_ROWS if name != "events")
     by = "what CatiGoal publishes now" + (
         f", and {created} new row{'s' if created != 1 else ''} added" if created else ""
     )
@@ -109,14 +80,13 @@ def plan_to_context(plan):
     cannot_import = _grouped(warnings_by_kind, cannot=True)
     summary = plan.summary()
     t = plan.tournament
-    timezone = t.timezone if t else ""
     return {
         "summary": summary,
         "summary_rows": [(name.title(), summary[name]) for name in SUMMARY_ROWS],
-        "tournament_name": t.name if t else "",
-        "tournament_action": t.action.value if t else "",
-        "timezone": timezone,
-        "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
+        "tournament_name": t.name,
+        "tournament_action": t.action.value,
+        "timezone": t.timezone,
+        "timezone_offset": _utc_offset_label(t.timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "event_count": summary["events"]["create"] + summary["events"]["update"],

@@ -13,8 +13,8 @@
 {% if builder_tabs %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 {% card title="Tile" %}
 <form method="post" aria-label="Edit {{ design.name|default:'a new drawing' }}">{% csrf_token %}
-  {% for err in form.non_field_errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
-  {{ form.shapes }}{{ form.role }}{% for err in form.shapes.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
+  {% include "_error_summary.html" %}
+  {{ form.token }}{{ form.shapes }}{{ form.role }}{% for err in form.shapes.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
   <div class="mb-4">{% include "rescue/_tile_editor.html" %}</div>
   <div class="d-flex flex-wrap gap-4 align-items-start">
     <div class="flex-grow-1">
@@ -34,7 +34,7 @@
         {% for err in form.link_inputs.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
         <div class="d-flex flex-wrap gap-3 mt-2">
         {% for input_id, field, linked in form.count_fields %}
-          <div data-count-for="{{ input_id }}"{% if not linked %} hidden{% endif %}><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+          <div data-reveal-when="link_inputs" data-reveal-value="{{ input_id }}"{% if not linked %} hidden{% endif %}><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
             <div class="form-text">{{ field.help_text }}</div>
             {% for err in field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
         {% endfor %}
@@ -47,6 +47,5 @@
   </div>
 </form>
 {% endcard %}
-<script src="{% static 'js/rescue_tile_links.js' %}"></script>
-<script src="{% static 'js/rescue_tile_geom.js' %}"></script><script src="{% static 'js/rescue_tile_editor.js' %}"></script>
+<script src="{% static 'js/rescue_map_history.js' %}"></script><script src="{% static 'js/rescue_tile_geom.js' %}"></script><script src="{% static 'js/rescue_tile_editor.js' %}"></script>
 {% endblock %}

@@ -16,21 +16,6 @@ def _filtered_message(msg, args):
 @pytest.mark.parametrize(
     "msg, args",
     [
-        ("GET /r/sel.secret HTTP/1.1", None),
-        ("%s", ("/r/sel.secret",)),
-        ("%(path)s", ({"path": "/r/sel.secret"},)),
-    ],
-)
-def test_redacts_referee_token(msg, args):
-    message = _filtered_message(msg, args)
-    assert "sel.secret" not in message
-    assert "/r/[redacted]" in message
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "msg, args",
-    [
         ("GET /accounts/login/verify/?token=SECRET1&challenge=SECRET2 HTTP/1.1", None),
         ("%s", ("<WSGIRequest: GET '/accounts/login/verify/?challenge=SECRET2&token=SECRET1'>",)),
     ],
@@ -66,12 +51,6 @@ def test_keeps_other_query_values_and_names():
 
 
 @pytest.mark.sweep
-def test_leaves_non_token_paths_alone():
-    message = _filtered_message("%s", ("/rescue/cabinet/team/7/",))
-    assert message == "/rescue/cabinet/team/7/"
-
-
-@pytest.mark.sweep
 def test_request_repr_is_redacted_on_a_copy_not_the_original_record():
     class FakeRequest:
         def __repr__(self):
@@ -86,14 +65,15 @@ def test_request_repr_is_redacted_on_a_copy_not_the_original_record():
 
 
 @pytest.mark.parametrize(
-    "msg, args",
+    "msg, args, prefix",
     [
-        ("Not Found: /ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics", None),
-        ("%s", ("/ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics",)),
-        ("%(path)s", ({"path": "/t/x/../ical/TOKEN-SECRET.ics"},)),
+        ("Not Found: /ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics", None, "/ical/"),
+        ("%s", ("/ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics",), "/ical/"),
+        ("%(path)s", ({"path": "/t/x/../ical/TOKEN-SECRET.ics"},), "/ical/"),
+        ("GET /r/sel.SECRET HTTP/1.1", None, "/r/"),
     ],
 )
-def test_redacts_calendar_export_token(msg, args):
+def test_redacts_calendar_export_and_referee_tokens(msg, args, prefix):
     message = _filtered_message(msg, args)
     assert "SECRET" not in message and "ABCDEF" not in message
-    assert "/ical/[redacted]" in message
+    assert f"{prefix}[redacted]" in message

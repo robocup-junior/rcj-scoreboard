@@ -2,9 +2,7 @@
 
 import datetime
 import re
-import zoneinfo
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
@@ -13,17 +11,15 @@ from core.publish.state import set_published
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
+from tests.helpers import at, change, url
 
 
 def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_opens_a_team(
     page, smoke
 ):
     t = smoke.tournament
-    t.is_public = True
-    t.save()
-    start = datetime.datetime.combine(
-        t.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone)
-    )
+    change(t, is_public=True)
+    start = at(t, 10)
     item = TeamEvent.objects.create(
         tournament=t,
         name="Opening ceremony",
@@ -35,8 +31,8 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
     set_published([item], "publish")
     team = TeamFactory(league=smoke.league, name="Finder Foxes")
 
-    page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
-    url = page.url
+    page.goto(url("dashboard", t))
+    page_url = page.url
     pick(page.locator("[data-day-select]"), value="tour")
     page.click('[data-view-btn="list"]')
     row = page.locator("[data-list-host] [data-item]", has_text="Opening ceremony")
@@ -55,14 +51,14 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
     page.keyboard.press("Enter")
     expect(dialog).to_contain_text("Opening ceremony")
     assert page.locator("#cal-app [draggable=true]").count() == 0
-    assert page.url == url
+    assert page.url == page_url
 
     # Stage: the team finder only fills the field, and the button opens the team.
     finder = page.locator("[data-team-finder]")
     expect(finder.locator("[data-pl-pop-btn]")).to_have_text("Choose a team")
     pick(finder, value=str(team.pk))
     expect(finder.locator("[data-pl-pop-btn]")).to_contain_text("Finder Foxes")
-    assert page.url.endswith(url)  # picking did not navigate
+    assert page.url.endswith(page_url)  # picking did not navigate
     finder.locator(".team-finder-go").click()
     expect(page).to_have_url(re.compile(rf"/teams/{team.pk}/schedule/"))
 
@@ -74,13 +70,11 @@ def test_a_team_sees_its_cancelled_match_marked_on_the_grid(page, context, live_
 
     t = smoke.tournament
     match = smoke.matches[0]
-    start = datetime.datetime.combine(
-        t.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone)
-    )
+    start = at(t, 10)
     report_match(match, status=Match.Status.CANCELLED, scheduled_start=start)
     sign_in(context, live_server, team_contact(match.home_team))
 
-    page.goto(reverse("portal:home", kwargs={"slug": t.slug, "team_pk": match.home_team.pk}))
+    page.goto(url("portal:home", match.home_team))
     pick(page.locator("[data-day-select]"), value="tour")
     card = page.locator("#cal-app .cal2-m.cancelled")
     expect(card).to_contain_text("Cancelled")

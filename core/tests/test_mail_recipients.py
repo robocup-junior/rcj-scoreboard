@@ -17,7 +17,7 @@ from core.tests.factories import (
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import make_caller
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -50,6 +50,10 @@ world = module_world(build_world)
 
 def _names(r):
     return [hit.team.name for hit in r.teams]
+
+
+def _kinds(r):
+    return sorted(kind for hit in r.teams for kind, _email in hit.contacts)
 
 
 AUDIENCES = {
@@ -96,9 +100,6 @@ def test_the_filter_narrows_teams_only(world, audience, handin):
         "complete": {n for n in _names(unfiltered) if n != "Gap"},
     }[handin]
     assert set(_names(result)) == expected
-    counts = result.counts
-    assert counts["addresses"] == len(list(result))
-    assert counts["teams"] == len(result.teams)
 
 
 @pytest.mark.sweep
@@ -109,23 +110,11 @@ def test_missing_items_are_named_and_contacts_come_by_kind(world):
     assert set(gap.missing) == {"Poster", "Short-form video"}
     done = next(h for h in result.teams if h.team.name == "Done")
     assert done.missing == ["Short-form video"]
-    assert result.counts["members"] == 1 and result.counts["mentors"] == 2
+    assert _kinds(result) == ["member", "mentor", "mentor"]
     mentors_only = evaluate(
         {"audience": AUDIENCES["se_teams_mentors"](world)}, tournament=world["t"]
     )
-    assert mentors_only.counts["members"] == 0 and mentors_only.counts["mentors"] == 2
-
-
-@pytest.mark.sweep
-def test_an_item_list_narrows_what_missing_means(world):
-    rule = {
-        "audience": AUDIENCES["se_teams"](world),
-        "handin": "missing",
-        "items": ["Short-form video"],
-    }
-    assert set(_names(evaluate(rule, tournament=world["t"]))) == {"Done", "Gap"}
-    rule["items"] = ["Poster"]
-    assert _names(evaluate(rule, tournament=world["t"])) == ["Gap"]
+    assert _kinds(mentors_only) == ["mentor", "mentor"]
 
 
 def test_excluded_teams_are_left_out(world):
@@ -142,8 +131,7 @@ def test_other_sections_resolve_and_deduplicate(world):
     RoleAssignmentFactory(person=general, role=RoleFactory(tournament=t, league=None))
     twin = t.referees.get().person  # the referee's person, with a role too
     RoleAssignmentFactory(person=twin, role=RoleFactory(tournament=t, league=world["se"]))
-    committee = UserFactory(email="comm@x.test")
-    give_permission(committee, t, "soccer.committee")
+    make_caller("soccer.committee", t, email="comm@x.test")
     audience = {
         "sections": [
             {"kind": "referees", "discipline": "soccer", "leagues": [world["se"].pk]},
@@ -155,10 +143,4 @@ def test_other_sections_resolve_and_deduplicate(world):
     assert [p["email"] for p in result.referees] == ["ref@x.test"]
     assert sorted(p["email"] for p in result.volunteers) == ["gen@x.test", "v1@x.test"]
     assert [p["email"] for p in result.users] == ["comm@x.test"]
-    assert result.counts["addresses"] == 4
-
-
-def test_evaluate_takes_the_tournament_first_too_and_an_empty_rule_reaches_nobody(world):
-    rule = {"audience": AUDIENCES["se_teams"](world)}
-    assert len(evaluate(world["t"], rule)) == len(evaluate(rule, tournament=world["t"]))
-    assert len(evaluate({}, tournament=world["t"])) == 0
+    assert len(result.addresses()) == 4

@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {# The enquiry mailbox of a tournament (core.enquiries.views.EnquiryMailboxView). The page names a mailbox by its address only: the server, the user name and the password are in the deployment's settings and are never shown or stored here. #}
 
 {% block title %}Enquiry mailbox · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -35,13 +36,13 @@
 
   {% if mailbox.address %}
   <h3 class="h5 mb-2">Last run</h3>
-  <p data-mailbox-run>
+  <p>
     {% if not mailbox.last_checked_at %}The mailbox has not been read yet. The server reads it every few minutes.
     {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_error }} The next run tries again.
     {% else %}<span class="pill ok">read</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_fetched }} new e-mail{{ mailbox.last_fetched|pluralize }}.{% endif %}
   </p>
   {% if mailbox.set_aside %}
-  <div class="alert alert-warning py-2" data-mailbox-set-aside>
+  <div class="alert alert-warning py-2">
     <strong>{{ mailbox.set_aside }} e-mail{{ mailbox.set_aside|pluralize }} could not be processed.</strong>
     {% if mailbox.set_aside_reason %}The latest reason: {{ mailbox.set_aside_reason }}{% endif %}
     Each one is still in the mailbox, unread and flagged, and is not tried again. Read it in an e-mail program. To have the server try it again, remove its flag there.
@@ -64,14 +65,9 @@
   </ul>
 
   <h3 class="h5 mb-2">Who sees which enquiries</h3>
-  <div class="table-wrap">
-    <table class="table table-sm align-middle">
-      <thead><tr><th scope="col">Enquiry</th><th scope="col">Who sees it</th></tr></thead>
-      <tbody>
-        {% for what, who in who_sees %}<tr><td>{{ what }}</td><td>{{ who }}</td></tr>{% endfor %}
-        <tr><td>Every enquiry</td><td>The organizers</td></tr>
-      </tbody>
-    </table>
-  </div>
+  {% table "Enquiry" "Who sees it" css="align-middle" %}
+    {% for what, who in who_sees %}<tr><td>{{ what }}</td><td>{{ who }}</td></tr>{% endfor %}
+    <tr><td>Every enquiry</td><td>The organizers</td></tr>
+  {% endtable %}
 </div>
 {% endblock %}

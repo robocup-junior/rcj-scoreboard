@@ -1,5 +1,5 @@
 """Archiving a tournament blanks the personal details of its volunteers who did not tick "Retain
-my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.retention_switch``).
+my data" (#692), when the site switch ``archive_deletes_data`` is on (``SiteSettings.deletes_data``).
 Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,

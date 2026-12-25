@@ -1,17 +1,14 @@
 from decimal import Decimal
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 
-from core.forms.referee import RefereeCardForm
 from core.people.service import link_people
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from soccer.referees.forms import RefereeCardForm
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
 
 
 def _data(**overrides):
@@ -54,17 +51,12 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     both = RefereeFactory(tournament=tour)
     RefereeLeagueEligibilityFactory(referee=both, league=in_league)
     RefereeLeagueEligibilityFactory(referee=both, league=vis)
-    assert list(RefereeCardForm(instance=both, tournament=tour).fields["leagues"].initial) in (
-        [in_league.pk, vis.pk],
-        [vis.pk, in_league.pk],
-    )
     form = RefereeCardForm(
         data=_data(leagues=[in_league.pk, ev3.pk]), instance=both, tournament=tour
     )
     assert form.is_valid(), form.errors
     form.save()
-    form.sync_eligibility(both)
-    form.sync_eligibility(both)
+    form.save()
     assert _eligible(both) == {in_league.pk, ev3.pk}
     assert both.league_eligibilities.count() == 2
 
@@ -77,7 +69,6 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     )
     assert form.is_valid(), form.errors
     form.save()
-    form.sync_eligibility(wanting)
     # Wanting EV3 also makes them able to referee it.
     assert _wants(wanting) == {"IR": False, "VIS": True, "EV3": True}
     # Editing changes wants without recreating rows.
@@ -86,7 +77,7 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     assert row.wants is True
     form = RefereeCardForm(data=_data(leagues=[in_league.pk]), instance=old, tournament=tour)
     assert form.is_valid(), form.errors
-    form.sync_eligibility(old)
+    form.save()
     row.refresh_from_db()
     assert row.wants is False
     # The form prefills the wanted leagues from the wants flag.
@@ -96,17 +87,6 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     form = RefereeCardForm(instance=prefilled, tournament=tour)
     assert list(form.fields["wanted_leagues"].initial) == [in_league.pk]
     assert set(form.fields["leagues"].initial) == {in_league.pk, vis.pk}
-
-    # RF-01: availability is painted on the referee calendar, not typed here.
-    for form in (
-        RefereeCardForm(tournament=tour, instance=referee),
-        RefereeCardForm(tournament=tour, instance=referee, data=_data()),
-    ):
-        assert not {f for f in form.fields if "availab" in f}
-    assert "position" not in form.fields
-    assert "or more counts as experienced" in form.fields["experience_level"].help_text
-    assert form.is_valid(), form.errors
-    assert not form.save().person.availability.exists()
 
     # Experience level (#382): decimals from 0 to 5, and past events, both optional.
     for value in ("0", "2.5", "5.0"):

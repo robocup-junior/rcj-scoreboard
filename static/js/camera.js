@@ -1,4 +1,4 @@
-// The one camera component (IN-11): a live view in an overlay on any device whose browser offers
+// The one camera component: a live view in an overlay on any device whose browser offers
 // HTML5 camera access (navigator.mediaDevices.getUserMedia), over HTTPS.
 //   RCJCamera.supported()      -> true when a camera can be opened here
 //   RCJCamera.reason()         -> why not (one line), "" when supported
@@ -27,18 +27,10 @@
     return reason() === "";
   }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    node.className = className || "";
-    if (text) node.textContent = text;
-    return node;
-  }
+  var el = rcj.el;
 
   function button(label, onClick, className) {
-    var b = el("button", className || "btn btn-outline-secondary", label);
-    b.type = "button";
-    b.addEventListener("click", onClick);
-    return b;
+    return el("button", { type: "button", class: className || "btn btn-outline-secondary", onclick: onClick }, label);
   }
 
   function stopTracks(stream) {
@@ -59,16 +51,16 @@
 
   Session.prototype.open = function () {
     var self = this;
-    var overlay = el("div", "mac-scan-overlay camera-overlay");
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-label", this.opts.mode === "scan" ? "Scan a QR code" : "Take a photo");
-    var body = el("div", "mac-scan-body");
-    this.video = el("video", "mac-scan-video");
-    this.video.setAttribute("playsinline", "");
+    var overlay = el("div", {
+      class: "mac-scan-overlay camera-overlay", role: "dialog",
+      "aria-label": this.opts.mode === "scan" ? "Scan a QR code" : "Take a photo",
+    });
+    var body = el("div", { class: "mac-scan-body" });
+    this.video = el("video", { class: "mac-scan-video", playsinline: true });
     this.video.muted = true;
-    this.hint = el("p", "mac-scan-hint", this.opts.hint || (this.opts.mode === "scan"
+    this.hint = el("p", { class: "mac-scan-hint" }, this.opts.hint || (this.opts.mode === "scan"
       ? "Point the camera at the QR code." : "Frame the robot, then press Take photo."));
-    this.actions = el("div", "d-flex gap-2 justify-content-center flex-wrap");
+    this.actions = el("div", { class: "d-flex gap-2 justify-content-center flex-wrap" });
     if (this.opts.mode === "photo") {
       this.actions.append(button("Take photo", this.capture.bind(this), "btn btn-primary"));
     }
@@ -168,7 +160,7 @@
     if (this.stream) { stopTracks(this.stream); this.stream = null; }
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
-    var msg = el("p", "mac-scan-error", "Camera unavailable. Check the permission for this page" +
+    var msg = el("p", { class: "mac-scan-error" }, "Camera unavailable. Check the permission for this page" +
       (this.opts.fallback ? ", or " + this.opts.fallback : "") + ".");
     this.body.replaceChildren(msg, button("Close", this.close.bind(this)));
     if (this.opts.onFail) this.opts.onFail();

@@ -211,39 +211,6 @@ class ScheduleTemplateFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
 
 
-def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, public=True):
-    """Swiss stage whose round 1 is fully completed; ``(tournament, league, stage, teams)``.
-
-    Teams pair off in input order and the lower-index team wins 2-1; no bye rows.
-    """
-    from django.utils import timezone
-
-    from core.tests.factories import StageEntryFactory, StageRoundFactory, UserFactory
-
-    tournament = TournamentFactory(is_public=public)
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-    teams = [TeamFactory(league=league, name=f"{name_prefix}{i}") for i in range(n_entries)]
-    for team in teams:
-        StageEntryFactory(stage=stage, team=team)
-    rd1 = StageRoundFactory(stage=stage, index=1)
-    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
-    for home, away in pairs:
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=home,
-            away_team=away,
-            status=Match.Status.COMPLETED,
-            home_goals=2,
-            away_goals=1,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
-    return tournament, league, stage, teams
-
-
 class ModuleFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "soccer.Module"

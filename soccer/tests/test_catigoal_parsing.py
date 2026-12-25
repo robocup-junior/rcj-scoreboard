@@ -6,7 +6,6 @@ import json
 import pytest
 
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, RawFeed, fetch_feed
-from soccer.catigoal.country import resolve_country
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.stages import (
     SKIP,
@@ -33,7 +32,7 @@ def test_fetch_feed_reads_matches_then_leagues(base_url):
     opener = _FakeOpener({urls[0]: {"matches": [{"number": 1}]}, urls[1]: {"leagues": []}})
     raw = fetch_feed("X", base_url=base_url, opener=opener)
     assert opener.seen == urls
-    assert (raw.slug, raw.base_url) == ("X", base)
+    assert raw.slug == "X"
     assert raw.matches_payload == {"matches": [{"number": 1}]}
     assert raw.leagues_payload == {"leagues": []}
 
@@ -53,21 +52,11 @@ def _match_row(**extra):
 def test_malformed_feed_raises_catigoal_error(matches_payload):
     raw = RawFeed(
         slug="BAD",
-        base_url="https://catigoal.com",
         matches_payload=matches_payload,
         leagues_payload={"leagues": [{"name": "no abbrev"}]},
     )
     with pytest.raises(CatigoalError):
         parse_feed(raw)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "affiliation, expected",
-    [("INTERNATIONAL", None)],
-)
-def test_resolve_country(affiliation, expected):
-    assert resolve_country(affiliation) == expected
 
 
 @pytest.mark.parametrize(

@@ -13,7 +13,7 @@ An ``elements`` entry is what the passage can score: a placed element of a type 
 the rule set input its type links to, None for a type with no link) or a link of the tile's design
 (``type`` None, ``input`` the input; a gap, an intersection), ``count`` how many.
 
-Where the line goes on is the design's **edge points** (spec D67, D68): the robot comes in by a point
+Where the line goes on is the design's **edge points**: the robot comes in by a point
 on an edge, leaves by the point the design connects it to (an intersection's exit is decided by its
 green markers, a dead end leaves by the point it came in by), both turned with the tile's rotation
 and mirror, and meets the next tile at the same point (:func:`rescue.maps.tile_library.connections.
@@ -22,15 +22,15 @@ design. The walk ends at the end tile (role ``end``, a goal), at the evacuation 
 exit, when the line is left (the exit leads to no tile, or to a tile with no matching point), or
 when it would drive the same passage again for ever.
 
-**The zone** (:mod:`rescue.maps.line_zone`, D80, D101) is no tile: it is the walls the entrance's door
+**The zone** (:mod:`rescue.maps.line_zone`) is no tile: it is the walls the entrance's door
 leads into. A map with no entrance (an element of a type with the ``zone_entrance`` effect) has no zone
 and the route ends at the end tile like any map. The line ends when a passage leaves towards a zone
 tile (the passage is marked ``zone``, ``end`` is ``zone``); with an exit (the ``zone_exit`` effect) on
 the map the route then **restarts on the exit tile**, the tile carrying it, and runs on to the end tile.
 The restart enters the exit tile by the route that comes in by the exit's door side; when the exit tile
-has no such route it takes the first route by side order north, east, south, west (a call: a start-role
+has no such route it takes the first route by side order north, east, south, west (a start-role
 tile begins its line inside it). Zone tiles are never passages: what lies in the zone is not on the
-route. On an **Entry** map (``league_type`` ``entry``, D104) the zone is where the run ends: the line
+route. On an **Entry** map (``league_type`` ``entry``) the zone is where the run ends: the line
 ends at the entrance and no line follows (Rescue Line Entry rules 3.7.1), so the route never restarts
 and an exit on such a map is inert (the path checks name it).
 
@@ -38,7 +38,7 @@ and an exit on such a map is inert (the path checks name it).
 ``none`` (no start tile on the line). The document stores it as ``route``; ``static/js/
 rescue_editor_route.js`` is the twin the live editor runs.
 
-**Both directions** (D93): a tile gives one exit per entry point, so the walk turns round only where a
+**Both directions**: a tile gives one exit per entry point, so the walk turns round only where a
 design's route leaves by the point it came in by (two markers before an intersection, rules 3.6 rule
 4); it then drives the stretch behind it again the other way, and an intersection it passed before gives
 the exit its new approach decides. A route may so pass a tile in several directions; it ends in
@@ -51,26 +51,13 @@ the distinct directions of a tile; :func:`scoring` lists what each passage newly
 from __future__ import annotations
 
 from rescue.elements.schema import FLOOR_CHANGE, effect
-from rescue.maps import floors, line_zone
+from rescue.maps import grid, line_zone
 from rescue.maps.tile_library import connections
 
-SIDES = ("north", "east", "south", "west")
-STEP = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
-#: The item name a reached checkpoint has in :func:`rescue.maps.model.line_path`.
-CHECKPOINT = "checkpoint"
 #: Line Entry counts one ramp per run of ramp tiles: the input its ramp type links to.
 RAMP_INPUT = "in_ramp"
 #: Where the line of a start tile begins: inside the tile, not at an edge.
 _BEGIN = {"side": None, "at": 0}
-
-
-def opposite(side: str) -> str:
-    return SIDES[(SIDES.index(side) + 2) % 4]
-
-
-def turn(side: str, quarters: int) -> str:
-    """``side`` turned clockwise by ``quarters`` quarter turns (negative: anticlockwise)."""
-    return SIDES[(SIDES.index(side) + quarters) % 4]
 
 
 def is_goal(design: dict) -> bool:
@@ -83,7 +70,7 @@ def _same(a: dict, b: dict) -> bool:
 
 def _across(point: dict) -> dict:
     """The point on the next tile where a line leaving by ``point`` arrives."""
-    return {"side": opposite(point["side"]), "at": point["at"]}
+    return {"side": grid.OPPOSITE[point["side"]], "at": point["at"]}
 
 
 def _key(point: dict | None):
@@ -93,10 +80,10 @@ def _key(point: dict | None):
 class Course:
     """The tiles of one map by place, with what the walk asks of them."""
 
-    def __init__(self, doc: dict, designs: dict | None):
-        self.designs = doc["tile_set"]["designs"] if designs is None else designs
+    def __init__(self, doc: dict):
+        self.designs = doc["tile_set"]["designs"]
         self.tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
-        self.floors = floors.floor_links(doc)
+        self.floors = grid.floor_links(doc)
         types = {t["id"]: t for t in doc["types"]}
         self.placed: dict[tuple, dict[str, int]] = {}
         self.ends: dict[tuple, bool] = {}
@@ -145,9 +132,9 @@ class Course:
         return next((r["exit"] for r in self.routes(tile) if _same(r["enter"], enter)), None)
 
     def beyond(self, tile: dict, side: str) -> tuple[int, int, int]:
-        dx, dy = STEP[side]
         place = (tile["x"], tile["y"], tile["z"])
-        return tile["x"] + dx, tile["y"] + dy, self.floors.get(place, tile["z"])
+        x, y, z = grid.step(place, side)
+        return x, y, self.floors.get(place, z)
 
     def accepts(self, place, enter: dict) -> bool:
         """Whether the tile at ``place`` takes the line in at ``enter`` (a zone cell takes it from any
@@ -180,7 +167,7 @@ class Course:
         route in side order north, east, south, west."""
         if self.design(tile).get("role") == "start":
             return _BEGIN if self.leave(tile, _BEGIN) else None
-        routes = sorted(self.routes(tile), key=lambda r: SIDES.index(r["enter"]["side"]))
+        routes = sorted(self.routes(tile), key=lambda r: grid.SIDES.index(r["enter"]["side"]))
         found = next(
             (r for r in routes if r["enter"]["side"] == door), routes[0] if routes else None
         )
@@ -226,10 +213,9 @@ class Course:
         }
 
 
-def route(doc: dict, designs: dict | None = None) -> dict:
-    """The route of a Line map document: ``{"end", "passages"}`` (see the module docstring).
-    ``designs``: the tile designs by id when not the map's own (``doc["tile_set"]["designs"]``)."""
-    course = Course(doc, designs)
+def route(doc: dict) -> dict:
+    """The route of a Line map document: ``{"end", "passages"}`` (see the module docstring)."""
+    course = Course(doc)
     passages: list[dict] = []
     start = doc.get("start")
     tile = course.tiles.get((start["x"], start["y"], start["z"])) if start else None

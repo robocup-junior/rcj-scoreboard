@@ -1,4 +1,4 @@
-"""The on-field check of a map (D95): the tiles to walk and the ticks people leave on them.
+"""The on-field check of a map: the tiles to walk and the ticks people leave on them.
 
 A tick is ``{"by": {"id", "name"}, "at": iso time}`` under the tile's ``"x,y,z"`` key in
 ``RescueMap.course_check``. Pure functions over a map document and that dict; the views save it.
@@ -6,22 +6,14 @@ A tick is ``{"by": {"id", "name"}, "at": iso time}`` under the tile's ``"x,y,z"`
 
 from __future__ import annotations
 
-from rescue.maps import model as map_model
+from rescue.maps import grid
 
 
 def tiles(doc: dict) -> list[str]:
     """Every tile the check covers, floor by floor: a Line map's placed tiles, a Maze map's every
     square that is not a hole."""
-    if doc["league"] == "line":
-        return [map_model.key(t["x"], t["y"], t["z"]) for t in doc["tiles"]]
-    width, length, floors = map_model.size(doc)
-    holes = {tuple(h) for h in doc["holes"]}
     return [
-        map_model.key(x, y, z)
-        for z in range(floors)
-        for y in range(length)
-        for x in range(width)
-        if (x, y) not in holes
+        grid.tile_key(t) for t in (doc["tiles"] if doc["league"] == "line" else grid.tiles(doc))
     ]
 
 

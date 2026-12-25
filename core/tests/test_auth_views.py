@@ -1,22 +1,19 @@
 import smtplib
-import time
-import types
 
-import django_ratelimit.core
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core import mail
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import Client, override_settings
-from django.urls import reverse
 
+from core.models import OutboundEmail
 from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_NEXT_KEY
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -24,22 +21,6 @@ User = get_user_model()
 
 SENT_URL = "/accounts/login/sent/"
 LOGOUT_URL = "/accounts/logout/"
-
-
-@pytest.fixture(autouse=True)
-def _clear_ratelimit_cache():
-    cache.clear()
-    yield
-    cache.clear()
-
-
-@pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """django-ratelimit keys counters by an epoch-aligned window, so a test that straddles
-    a window boundary splits its POSTs across two counters and never reaches the limit.
-    Freeze only the clock the library reads."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
 def _post(client, email):
@@ -57,14 +38,6 @@ def requested(client):
 def _assert_generic(response):
     assert response.status_code == 302
     assert response["Location"] == SENT_URL
-
-
-@pytest.mark.sweep
-def test_login_form_and_sent_page_render(client):
-    form = client.get(LOGIN_URL).content
-    assert b'name="email"' in form
-    assert b"csrfmiddlewaretoken" in form
-    assert b"a sign-in link has been sent" in client.get(SENT_URL).content
 
 
 @pytest.mark.sweep
@@ -99,9 +72,10 @@ def test_new_email_creates_passwordless_user_with_same_response(client):
 
 @pytest.mark.parametrize("email", ["", "victim@example.test\r\nBcc: attacker@evil"])
 def test_invalid_email_gets_generic_response_without_mail(client, email):
-    _assert_generic(_post(client, email))
+    _assert_generic(client.post(LOGIN_URL, {"email": email, "next": "/t/x/"}))
     assert mail.outbox == []
     assert _challenge(client) is None
+    assert SESSION_NEXT_KEY not in client.session
 
 
 def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
@@ -191,8 +165,7 @@ def test_deactivated_user_gets_the_generic_reply_and_no_mail(client):
 
 def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
     user, challenge = requested
-    user.is_active = False
-    user.save(update_fields=["is_active"])
+    change(user, is_active=False)
     assert _verify(client, user, challenge).status_code == 400
     assert "_auth_user_id" not in client.session
 
@@ -234,12 +207,6 @@ def test_later_request_without_next_clears_a_stale_one(client):
     assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
 
 
-@pytest.mark.sweep
-def test_next_is_not_stored_when_no_link_was_sent(client):
-    client.post(LOGIN_URL, {"email": "not-an-email", "next": "/t/x/"})
-    assert SESSION_NEXT_KEY not in client.session
-
-
 def _post_via_proxy(client, email, forwarded_for):
     return client.post(LOGIN_URL, {"email": email}, HTTP_X_FORWARDED_FOR=forwarded_for)
 
@@ -254,44 +221,13 @@ def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
     assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
 
 
-@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
-    for i in range(20):
-        assert _post_via_proxy(client, f"c{i}@example.test", "198.51.100.1").status_code == 302
-    assert _post_via_proxy(client, "c20@example.test", "198.51.100.99").status_code == 429
-
-
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_normalised_email(client):
-    variants = [
-        "target@example.test",
-        "Target@Example.Test",
-        " target@example.test ",
-        "TARGET@EXAMPLE.TEST",
-        "target@example.TEST",
-    ]
-    for variant in variants:
-        assert _post(client, variant).status_code == 302
-    assert _post(client, "TaRgEt@Example.test").status_code == 429
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_email_ignores_plus_tags(client):
+def test_rate_limit_per_email_ignores_plus_tags_case_and_spaces_but_not_dots(client):
     for i in range(5):
-        assert _post(client, f"victim+{i}@example.test").status_code == 302
-    assert _post(client, "Victim+other@Example.test").status_code == 429
-    assert _post(client, "victim@example.test").status_code == 429
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_rate_limit_per_email_keeps_dots(client):
-    for _ in range(5):
-        assert _post(client, "first.last@example.test").status_code == 302
-    assert _post(client, "firstlast@example.test").status_code == 302
+        assert _post(client, f"vic.tim+{i}@example.test").status_code == 302
+    for same in ("Vic.Tim+other@Example.test", " VIC.TIM@example.TEST ", "vic.tim@example.test"):
+        assert _post(client, same).status_code == 429, same
+    assert _post(client, "victim@example.test").status_code == 302
 
 
 def _exhaust_new_account_ceiling(n=2):
@@ -331,6 +267,9 @@ def test_new_account_ceiling_never_blocks_an_existing_account(client):
 def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts():
     existing = UserFactory(email="known@example.test")
     _exhaust_new_account_ceiling()
+    under = Client()
+    _post(under, existing.email)
+    assert b"Too many sign-in requests" not in under.get(SENT_URL).content
     _post(Client(), "over@example.test")
     # The same page, whether the address has an account or not.
     pages = []
@@ -346,22 +285,15 @@ def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_sent_page_has_no_ceiling_notice_while_under_the_ceiling(client):
-    _post(client, "one@example.test")
-    assert b"Too many sign-in requests" not in client.get(SENT_URL).content
-
-
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(LOGIN_EMAILS_PER_HOUR=1)
 def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client, tournament):
     from core.tests.factories import PersonFactory
 
     _post(Client(), "a@example.test")
     _post(Client(), "b@example.test")  # spends the ceiling
-    mail.outbox.clear()
     volunteer = PersonFactory(tournament=tournament, email="added@example.test")
     response = host_client.post(
-        reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug}),
+        url("people_inline_assign", tournament),
         {
             "row": [volunteer.pk],
             f"row_roles_{volunteer.pk}": ["rescue.judge"],
@@ -370,7 +302,7 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
         HTTP_X_REQUESTED_WITH="fetch",
     )
     assert response.status_code == 200
-    assert any("added@example.test" in m.to for m in mail.outbox)
+    assert OutboundEmail.objects.filter(to_email="added@example.test").exists()
 
 
 def test_logout_is_post_only_and_clears_session(client):

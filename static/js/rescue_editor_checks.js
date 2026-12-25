@@ -19,14 +19,8 @@
   const P = E.place;
   const L = E.line;
   const DELAY = 400;
-  const FIXABLE = ["victim-no-wall", "victim-forbidden", "cognitive-rings", "design-unavailable", "input-removed", "entry-refused"];
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = rcj.el;
 
   // What each fixable problem does to a document; returns whether it did something.
   const FIXES = {
@@ -163,25 +157,21 @@
     function ask() {
       const mine = ++serial;
       const body = new FormData();
-      body.append("csrfmiddlewaretoken", form.querySelector("[name=csrfmiddlewaretoken]").value);
       body.append("action", "elements_preview");
       body.append("definition_json", JSON.stringify(ed.doc));
-      fetch(form.getAttribute("action") || root.location.href, { method: "POST", body, credentials: "same-origin" })
-        .then((r) => r.text().then((text) => ({ ok: r.ok, text })))
-        .then((res) => {
-          if (mine !== serial) return;
-          if (!res.ok) {
-            cards.replaceChildren(el("p", { class: "muted", role: "status" }, "The checks can't be worked out: " + res.text));
-            problems = [];
-            ed.setMarks({ elements: new Set(), tiles: new Set(), problems });
-            return;
-          }
-          cards.innerHTML = res.text;
+      rcj.api.html(form.getAttribute("action") || root.location.href, body).then((answer) => {
+        if (mine !== serial) return;
+        if (!answer.status) {
+          cards.setAttribute("data-stale", "");
+        } else if (!answer.ok) {
+          cards.replaceChildren(el("p", { class: "muted", role: "status" }, "The checks can't be worked out: " + (answer.html || answer.message)));
+          problems = [];
+          ed.setMarks({ elements: new Set(), tiles: new Set(), problems });
+        } else {
+          cards.innerHTML = answer.html;
           wire();
-        })
-        .catch(() => {
-          if (mine === serial) cards.setAttribute("data-stale", "");
-        });
+        }
+      });
     }
 
     function later() {
@@ -195,5 +185,5 @@
     return { ask, problems: () => problems, fixAll };
   }
 
-  E.checks = { mount, FIXABLE, FIXES };
+  E.checks = { mount };
 })(this);

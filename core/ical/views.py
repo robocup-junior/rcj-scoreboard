@@ -23,8 +23,8 @@ from django_ratelimit.decorators import ratelimit
 from core.archive_views import TournamentLockedPostMixin
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
+from core.ical.items import collect_items
 from core.ical.models import CalendarExportLink
-from core.ical.providers import collect_items
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -77,7 +77,6 @@ def build_body(link, *, current) -> bytes:
             leagues=leagues,
             team=link.team,
             referee=link.referee,
-            now=current,
         )
         body = build_calendar(
             collect_items(request),
@@ -90,9 +89,9 @@ def build_body(link, *, current) -> bytes:
     return body
 
 
-def _limited(retry_after: int = 3600) -> HttpResponse:
+def _limited() -> HttpResponse:
     response = HttpResponse("Too many requests.", status=429, content_type="text/plain")
-    response["Retry-After"] = str(retry_after)
+    response["Retry-After"] = "3600"
     return response
 
 
@@ -201,7 +200,7 @@ class ICalLinksView(_LinksAccess, TemplateView):
             "league": league,
             "label": label,
             "link": link,
-            # Rotating or revoking a link people subscribed to is for hosts only (D-V3-8).
+            # Rotating or revoking a link people subscribed to is for hosts only.
             "manage": self.is_host,
             "url": url,
             "webcal": links.webcal_url(url) if url else "",
@@ -219,7 +218,7 @@ class _LinkAction(TournamentLockedPostMixin, _LinksAccess, View):
 
 
 class ICalLinkCreateView(_LinkAction):
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         scope = request.POST.get("scope")
         league = None
         if scope == "league":
@@ -243,7 +242,7 @@ class ICalLinkCreateView(_LinkAction):
 
 
 class _ObjectAction(_LinkAction):
-    """Rotate and revoke: tournament hosts only (decision D-V3-8, 2026-11-05). These links are
+    """Rotate and revoke: tournament hosts only. These links are
     public-facing (league, team and whole-event feeds): subscribers lose the old one, so it is
     never done by accident or by a schedule editor. A referee's own link is rotated from
     their My schedule page, not here."""
@@ -265,13 +264,13 @@ class _ObjectAction(_LinkAction):
 
 
 class ICalLinkRotateView(_ObjectAction):
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         links.rotate_link(self.link)
         return self.done("New calendar link made. The old link no longer works.")
 
 
 class ICalLinkRevokeView(_ObjectAction):
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         links.revoke_link(self.link)
         return self.done("Calendar link revoked.")
 
@@ -313,13 +312,13 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
             person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         # Before the archive lock: a non-referee gets the 404, only a referee the 423.
         if self.referee is None:
             raise Http404("You are not a referee in this tournament.")
         return True
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         referee = self.referee
         message = links.apply_action(
             request.POST.get("action"),

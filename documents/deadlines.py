@@ -58,17 +58,6 @@ def tournament_zone_choice(tournament) -> tuple[str, str]:
     return (own, f"Tournament zone ({own})")
 
 
-def zone_choices(tournament) -> list[tuple[str, str]]:
-    """The zone list: Anywhere on Earth first, the tournament's zone second, then every zone
-    (the pick list is searchable by typing)."""
-    own = tournament_tz(tournament).key
-    return [
-        AOE_CHOICE,
-        tournament_zone_choice(tournament),
-        *((name, name) for name in _all_zones() if name != own),
-    ]
-
-
 def zone_regions(skip="") -> list[tuple[str, list[tuple[str, str]]]]:
     """Every IANA zone under its region (Europe, America, ...) as Django grouped choices, so the
     long list renders as ``<optgroup>``s."""
@@ -111,9 +100,9 @@ def local_deadline(date_text, time_text, zone, tournament):
 
 
 def zone_groups(tournament) -> list:
-    """``zone_choices`` grouped by region: the two leading choices stay plain."""
+    """The zone list: Anywhere on Earth, the tournament's zone, then every other by region."""
     own = tournament_tz(tournament).key
-    return [*zone_choices(tournament)[:2], *zone_regions(skip=own)]
+    return [AOE_CHOICE, tournament_zone_choice(tournament), *zone_regions(skip=own)]
 
 
 def deadline_text(deadline, zone, tournament) -> str:
@@ -172,50 +161,20 @@ def team_deadline_texts(teams, tournament) -> dict:
     """``{team pk: text}``, the ``${deadline}`` of a hand-in message for each of ``teams``: the
     earliest deadline (the team's own extension counts) among the documents the team still
     has to hand in (never submitted, or changed since), in the zone it was set in; a fallback
-    when none has one. Four queries however many teams."""
-    from django.db.models import OuterRef, Prefetch, Subquery
+    when none has one."""
+    from documents.submit import hand_ins
 
-    from documents.models import Document, Submission, SubmissionVersion
-
-    teams = list(teams)
-    configs: dict = {}
-    for config in Document.objects.filter(league_id__in={t.league_id for t in teams}).on():
-        configs.setdefault(config.league_id, []).append(config)
-    drafts = {
-        (s.team_id, s.document_id): s
-        for s in Submission.objects.filter(
-            team__in=teams, document__in=[c for cs in configs.values() for c in cs]
-        ).prefetch_related(
-            "files",
-            Prefetch(
-                "versions",
-                queryset=SubmissionVersion.objects.filter(
-                    pk=Subquery(
-                        SubmissionVersion.objects.filter(submission=OuterRef("submission"))
-                        .order_by("-saved_at", "-pk")
-                        .values("pk")[:1]
-                    )
-                ),
-            ),
-        )
-    }
     result = {}
-    for team in teams:
-        open_deadlines = []
-        for config in configs.get(team.league_id, []):
-            submission = drafts.get((team.pk, config.pk)) or Submission(team=team, document=config)
-            if submission.submitted_at is not None and not submission.has_unsubmitted_changes():
-                continue
-            if deadline := submission.effective_deadline(config):
-                open_deadlines.append((deadline, config))
-        if not open_deadlines:
+    for team, submissions in hand_ins(list(teams)).items():
+        open_deadlines = [
+            (deadline, submission.document)
+            for submission in submissions
+            if submission.submitted_at is None or submission.has_unsubmitted_changes()
+            if (deadline := submission.effective_deadline(submission.document))
+        ]
+        if open_deadlines:
+            deadline, document = min(open_deadlines, key=lambda pair: pair[0])
+            result[team.pk] = deadline_text(deadline, document.deadline_zone, tournament)
+        else:
             result[team.pk] = "the date the organizers gave you"
-            continue
-        deadline, config = min(open_deadlines, key=lambda pair: pair[0])
-        result[team.pk] = deadline_text(deadline, config.deadline_zone, tournament)
     return result
-
-
-def team_deadline_text(team, tournament) -> str:
-    """``team_deadline_texts`` for one team."""
-    return team_deadline_texts([team], tournament)[team.pk]

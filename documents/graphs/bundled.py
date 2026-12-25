@@ -1,4 +1,5 @@
-"""The bundled scoring graphs: today's formulas as one rule graph per league.
+"""The bundled scoring graphs, one rule graph per sport (``rcj-scoring-graphs.json``), and the
+pieces a graph is built from.
 
 A league's graph holds a chain per document and per interview (its judges' form, trimmed average,
 penalty and rounding), a node per run stage, Technical Challenge and gameplay place, and the nodes
@@ -8,19 +9,17 @@ league of each catalog kind with *role keys* (``run#1``, ``document#2``, ``inter
 """
 
 import copy
+import json
 import re
-from decimal import Decimal
+from pathlib import Path
 
-from core.league_catalog import BY_KEY, CATALOG
+from core.league_catalog import BY_KEY, CATALOG, catalog_entry_for
 from core.rule_graph import model
 from core.rule_graph.catalogue import NODE_TYPES, port_of
-from documents.graphs.parts import CHALLENGE, DOCUMENT, GAMEPLAY, GAMEPLAY_KEY, INTERVIEW, RUN, Part
+from documents.graphs.parts import DOCUMENT
 
 YEAR = 2026
 COLUMN, ROW = 230, 120
-#: The weights of Rescue's percent graph: the first run stage and the documents together.
-MAIN_WEIGHT, DOCUMENTS_WEIGHT = "80", "20"
-SOCCER_MAXIMA = {"documents": "13", "interview": "5", "sportsmanship": "3", "community": "5"}
 
 ROLE = re.compile(r"^(run|challenge|document|interview)#(\d+)$")
 #: A document or interview named by its template's ``uid`` (``documents.graphs.templates``): the
@@ -29,14 +28,14 @@ UID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 TEMPLATE_ROLE = re.compile(rf"^(document|interview)#({UID})$")
 
 
+def names_role(part: str) -> bool:
+    """Whether a node's ``part`` names a position or a template, not a league's own part."""
+    return bool(ROLE.match(part) or TEMPLATE_ROLE.match(part))
+
+
 def slug(text) -> str:
     """A readable node id fragment: ``stage:12`` -> ``stage_12``, ``run#1`` -> ``run_1``."""
     return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_") or "x"
-
-
-def number_text(value) -> str:
-    """A setting number as text without exponent or trailing zeros (``Decimal(80)`` -> ``80``)."""
-    return format(Decimal(str(value)).normalize(), "f")
 
 
 def new_graph(name: str) -> dict:
@@ -147,250 +146,48 @@ def part_node(part, x, y) -> dict:
     return node_of(slug(part.key), "competition", x, y, part.label, part=part.key)
 
 
-def _add_chains(graph, parts, row, questions) -> tuple[int, list[str]]:
-    """The chains of ``parts`` one under the other from ``row``; returns the next row and each
-    chain's normalized output."""
-    outs = []
-    for part in parts:
-        chain = chain_for(part, questions.get(part.key), x=0, y=row)
-        add_chain(graph, chain)
-        outs.append(chain["out"])
-        row += 2
-    return row, outs
+#: ``{sport: its graph}``, with a typical league's parts as role keys: Rescue one run stage, one
+#: Technical Challenge, three documents and one interview; Soccer the gameplay, three documents
+#: and one interview.
+GRAPHS = json.loads(Path(__file__).with_name("rcj-scoring-graphs.json").read_text("utf-8"))
 
 
-def _mean(graph, id, label, sources, x, y) -> str:
-    graph["nodes"].append(node_of(id, "mean", x, y, label))
-    for src in sources:
-        connect(graph, src, f"{id}.terms")
-    return f"{id}.out"
-
-
-def _weighted(graph, id, label, mode, entries, x, y) -> None:
-    """``entries``: ``(key, label, weight, source)``."""
-    graph["nodes"].append(
-        node_of(
-            id,
-            "weighted",
-            x,
-            y,
-            label,
-            mode=mode,
-            entries=[{"key": k, "label": lab, "weight": str(w)} for k, lab, w, _src in entries],
+def _notes(entry) -> str:
+    if entry.league_type != "rescue":
+        return (
+            "Gameplay points (Table 1), the documents out of 13, the interview out of 5, "
+            "sportsmanship out of 3 and community out of 5."
         )
+    if entry.key == "rescue_simulation":
+        return (
+            "One run stage (the first counts 80%), the documents together 20%; the Technical "
+            "Challenge and the interview count 0 until given a weight."
+        )
+    return (
+        "One run stage (the first counts 80%, or 60% once a Technical Challenge is added, which "
+        "then counts 20%), the documents together 20%; the interview counts 0 until given a "
+        "weight."
     )
-    for key, _label, _weight, src in entries:
-        connect(graph, src, f"{id}.in.{key}")
 
 
-def build(sport: str, parts, *, name=None, questions=None) -> dict:
-    """The bundled graph of ``sport`` (``rescue`` or ``soccer``) for ``parts``: ``Part`` roles for a
-    library row, a league's concrete parts for an in-memory default. ``questions``:
-    ``{part key: question rows}`` for the assessed nodes."""
-    questions = questions or {}
-    by = lambda kind: [p for p in parts if p.kind == kind]  # noqa: E731
-    stages = [p for p in parts if p.kind in (RUN, CHALLENGE)]
-    graph = new_graph(name or ("Rescue ranking" if sport == "rescue" else "Soccer ranking"))
-    entries = []
-    if sport == "rescue":
-        for row, part in enumerate(stages):
-            graph["nodes"].append(part_node(part, 0, row))
-            main = part.kind == RUN and part is next(p for p in stages if p.kind == RUN)
-            entries.append(
-                (
-                    slug(part.key),
-                    part.label,
-                    MAIN_WEIGHT if main else "0",
-                    f"{slug(part.key)}.score",
-                )
-            )
-        row = len(stages)
-    else:
-        gameplay = by(GAMEPLAY)
-        row = 0
-        if gameplay:
-            graph["nodes"].append(part_node(gameplay[0], 0, 0))
-            graph["nodes"].append(node_of("places", "places", 1, 0, "Gameplay points"))
-            connect(graph, f"{slug(gameplay[0].key)}.score", "places.place")
-            entries.append(("gameplay", "Gameplay", "1", "places.points"))
-            row = 1
-    docs = by(DOCUMENT)
-    start = row
-    row, doc_outs = _add_chains(graph, docs, row, questions)
-    interviews = by(INTERVIEW)
-    first_interview = row
-    row, interview_outs = _add_chains(graph, interviews, row, questions)
-    interview_source = ""
-    if sport == "rescue":
-        if docs:
-            source = _mean(graph, "documents_mean", "Documents", doc_outs, 8, start)
-            entries.append(("documents", "Documents", DOCUMENTS_WEIGHT, source))
-        if interviews:
-            mean = _mean(graph, "interviews_mean", "Interviews", interview_outs, 8, first_interview)
-            graph["nodes"].append(
-                node_of(
-                    "interviews_round",
-                    "round",
-                    9,
-                    first_interview,
-                    "Round to 0.01",
-                    decimals=2,
-                    mode="even",
-                )
-            )
-            connect(graph, mean, "interviews_round.in")
-            entries.append(("interviews", "Interviews", "0", "interviews_round.out"))
-        mode, x = "percent", 11
-    else:
-        if docs:
-            source = _mean(graph, "documents_mean", "Documents", doc_outs, 8, start)
-            graph["nodes"].append(
-                node_of(
-                    "documents_points",
-                    "normalize",
-                    9,
-                    start,
-                    "Documents in points",
-                    mode="max",
-                    maximum="100",
-                    to=SOCCER_MAXIMA["documents"],
-                )
-            )
-            connect(graph, source, "documents_points.value")
-            entries.append(("documents", "Documents", "1", "documents_points.normalized"))
-        if interviews:
-            mean = _mean(graph, "interviews_mean", "Interviews", interview_outs, 8, first_interview)
-            graph["nodes"] += [
-                node_of(
-                    "interviews_round",
-                    "round",
-                    9,
-                    first_interview,
-                    "Round to 0.01",
-                    decimals=2,
-                    mode="even",
-                ),
-                node_of(
-                    "interviews_points",
-                    "normalize",
-                    10,
-                    first_interview,
-                    "Interview in points",
-                    mode="max",
-                    maximum="100",
-                    to=SOCCER_MAXIMA["interview"],
-                ),
-                node_of(
-                    "interviews_points_round",
-                    "round",
-                    11,
-                    first_interview,
-                    "Round to 0.01",
-                    decimals=2,
-                    mode="even",
-                ),
-            ]
-            connect(graph, mean, "interviews_round.in")
-            connect(graph, "interviews_round.out", "interviews_points.value")
-            connect(graph, "interviews_points.normalized", "interviews_points_round.in")
-            interview_source = "interviews_points_round.out"
-        for i, key in enumerate(("interview", "sportsmanship", "community")):
-            graph["nodes"].append(
-                node_of(
-                    f"hand_{key}",
-                    "hand",
-                    12,
-                    start + i * 0.6,
-                    key.capitalize(),
-                    key=key,
-                    max=SOCCER_MAXIMA[key],
-                )
-            )
-            source = f"hand_{key}.value"
-            if key == "interview" and interview_source:
-                # A typed-in interview score wins; for a team with none, the computed points count.
-                graph["nodes"].append(
-                    node_of("hand_interview_pick", "if", 13, start, "Typed-in score, else computed")
-                )
-                connect(graph, "hand_interview.typed", "hand_interview_pick.condition")
-                connect(graph, "hand_interview.value", "hand_interview_pick.then")
-                connect(graph, interview_source, "hand_interview_pick.else")
-                source = "hand_interview_pick.out"
-            entries.append((key, key.capitalize(), "1", source))
-        mode, x = "points", 14
-    _weighted(graph, "weighted", "Weights", mode, entries, x, 0)
-    graph["nodes"].append(node_of("result", "result", x + 1, 0))
-    connect(graph, "weighted.total", "result.score")
-    return graph
-
-
-def roles(sport: str) -> list[Part]:
-    """The parts of a typical league of ``sport``, as role keys: Rescue one run stage, one
-    Technical Challenge, three documents, one interview; Soccer the gameplay, three documents and
-    one interview."""
-    parts = []
-    if sport == "rescue":
-        parts += [
-            Part("run#1", "Run stage 1", RUN),
-            Part("challenge#1", "Technical Challenge", CHALLENGE),
-        ]
-    else:
-        parts.append(Part(GAMEPLAY_KEY, "Gameplay", GAMEPLAY))
-    parts += [Part(f"document#{n}", f"Document {n}", DOCUMENT) for n in (1, 2, 3)]
-    parts.append(Part("interview#1", "Interview", INTERVIEW))
-    return parts
-
-
-def rescue_graph(parts=None, **kwargs) -> dict:
-    return build("rescue", parts or roles("rescue"), **kwargs)
-
-
-def soccer_graph(parts=None, **kwargs) -> dict:
-    return build("soccer", parts or roles("soccer"), **kwargs)
-
-
-SPORT_BUILDERS = {"rescue": rescue_graph, "soccer": soccer_graph}
-
-
-def _library() -> list[dict]:
-    rows = []
-    for entry in CATALOG:
-        if not entry.selectable:
-            continue
-        name = f"{entry.name} · scoring graph"
-        sport = entry.league_type
-        rows.append(
-            {
-                "name": name,
-                "league_kind": entry.key,
-                "year": YEAR,
-                "notes": (
-                    "One run stage (the first counts 80%), the documents together 20%; the Technical "
-                    "Challenge and the interview count 0 until given a weight."
-                    if entry.key == "rescue_simulation"
-                    else "One run stage (the first counts 80%, or 60% once a Technical Challenge "
-                    "is added, which then counts 20%), the documents together 20%; the interview "
-                    "counts 0 until given a weight."
-                    if sport == "rescue"
-                    else "Gameplay points (Table 1), the documents out of 13, the interview out of 5, "
-                    "sportsmanship out of 3 and community out of 5."
-                ),
-                "definition": SPORT_BUILDERS[sport](name=name),
-            }
-        )
-    return rows
-
-
-LIBRARY = _library()
+#: The site library's rows: the sport's graph for each league of the catalog.
+LIBRARY = [
+    {
+        "name": (name := f"{entry.name} · scoring graph"),
+        "league_kind": entry.key,
+        "year": YEAR,
+        "notes": _notes(entry),
+        "definition": {**GRAPHS[entry.league_type], "name": name},
+    }
+    for entry in CATALOG
+    if entry.selectable
+]
 
 # A league gets its graph before its stages exist. Only a bundled graph whose weights are
 # untouched may pick up the challenge weight later, when the challenge role binds.
-_RESCUE_DEFAULTS = {
-    row["name"]: row["definition"] for row in LIBRARY if row["league_kind"].startswith("rescue_")
-}
-_RESCUE_DEFAULTS["Rescue ranking"] = {
-    **next(iter(_RESCUE_DEFAULTS.values())),
-    "name": "Rescue ranking",
+_RESCUE_NAMES = {
+    GRAPHS["rescue"]["name"],
+    *(row["name"] for row in LIBRARY if row["league_kind"].startswith("rescue_")),
 }
 
 
@@ -416,9 +213,8 @@ def bind_challenge_weights(graph, main_stage) -> None:
 
     if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
         return
-    stock = _RESCUE_DEFAULTS.get(str(graph.get("name")))
     weights = _weights_of(graph)
-    if stock is None or weights is None or weights != _weights_of(stock):
+    if str(graph.get("name")) not in _RESCUE_NAMES or weights != _weights_of(GRAPHS["rescue"]):
         return
     for entry in weights[0]["entries"]:
         if entry["key"] == "run_1":
@@ -439,21 +235,13 @@ def default_definition(kind) -> dict:
     """A copy of the bundled graph for ``kind``: a league (its catalog league's library graph, else
     its sport's), a catalog league key (``rescue_line``) or a sport (``rescue``, ``soccer``). Role
     keys, not bound; ``adopt.bind`` binds them to a league's parts."""
-    if not isinstance(kind, str):
-        from core.league_catalog import catalog_entry_for
-
-        entry = catalog_entry_for(kind)
-        key = (
-            entry.key
-            if entry and entry.selectable
-            else ("rescue" if kind.league_type == "rescue" else "soccer")
-        )
+    if isinstance(kind, str):
+        entry, sport = BY_KEY.get(kind), kind
     else:
-        key = kind
-    row = next((r for r in LIBRARY if r["league_kind"] == key), None)
+        entry, sport = catalog_entry_for(kind), kind.league_type
+    row = next((r for r in LIBRARY if entry and r["league_kind"] == entry.key), None)
     if row is not None:
         return copy.deepcopy(row["definition"])
-    if key in SPORT_BUILDERS:
-        return SPORT_BUILDERS[key]()
-    entry = BY_KEY.get(key)
-    return SPORT_BUILDERS["rescue" if entry and entry.league_type == "rescue" else "soccer"]()
+    if entry is not None:
+        sport = entry.league_type
+    return copy.deepcopy(GRAPHS["rescue" if sport == "rescue" else "soccer"])

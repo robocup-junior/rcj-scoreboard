@@ -14,9 +14,6 @@
     rows.forEach(function (row) { row.hidden = q !== "" && row.dataset.search.indexOf(q) === -1; });
   });
 
-  function toast(message, level) {
-    if (message && window.rcjToast) window.rcjToast(message, { level: level });
-  }
   function boxes(form) {
     return Array.prototype.filter.call(form.elements, function (el) { return el.type === "checkbox"; });
   }
@@ -30,24 +27,17 @@
     var sent = boxes(form).map(function (b) { return b.checked; });
     var row = form.closest("tr");
     row.classList.add("row-saving");
-    fetch(form.getAttribute("action"), {
-      method: "POST",
-      body: new FormData(form),
-      credentials: "same-origin",
-      headers: { "X-Requested-With": "fetch" },
-    })
-      .then(function (response) {
-        return response.json().catch(function () { return {}; }).then(function (data) {
-          if (!response.ok || !data.ok) throw new Error(data.message || "Save failed. Reload the page and try again.");
-          return data;
-        });
-      })
-      .then(function (data) { saved.set(form, sent); toast(data.message, "success"); })
-      .catch(function (error) {
-        boxes(form).forEach(function (b, i) { b.checked = saved.get(form)[i]; });
-        toast(error instanceof TypeError ? "Save failed. Check the connection and try again." : error.message, "error");
-      })
-      .finally(function () { row.classList.remove("row-saving"); });
+    rcj.api.post(form.getAttribute("action"), new FormData(form)).then(function (answer) {
+      row.classList.remove("row-saving");
+      if (answer.ok) {
+        saved.set(form, sent);
+        rcj.toast(answer.message, { level: "success" });
+        return;
+      }
+      boxes(form).forEach(function (b, i) { b.checked = saved.get(form)[i]; });
+      rcj.toast(!answer.status ? "Save failed. Check the connection and try again."
+        : answer.body.message || "Save failed. Reload the page and try again.", { level: "error" });
+    });
   }
 
   root.addEventListener("change", function (event) {
@@ -56,10 +46,14 @@
     if (!box.checked) {
       // The role stays ticked until the person says yes (an in-page question, never a browser pop-up).
       box.checked = true;
-      window.rcjConfirm("Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?", function () {
+      rcj.dialog.confirm({
+        body: "Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?",
+        action: "Take " + box.dataset.roleLabel + " away", danger: true, anchor: box,
+      }).then(function (yes) {
+        if (!yes) return;
         box.checked = false;
         save(box.form);
-      }, "Take " + box.dataset.roleLabel + " away", { danger: true, anchor: box });
+      });
       return;
     }
     save(box.form);

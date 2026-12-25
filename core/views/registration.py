@@ -1,4 +1,4 @@
-"""Cvent system registration (Shape 7): the accepted volunteers of an international tournament
+"""Cvent system registration: the accepted volunteers of an international tournament
 who need a RoboCup registration, the Cvent file for the slot manager, and the buttons that move
 a case along. The rules are in ``core.people.registration``."""
 
@@ -6,12 +6,12 @@ from functools import cached_property
 from uuid import uuid4
 
 from django.contrib import messages
-from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import RoleRequiredMixin
 from core.people.cvent_export import cvent_file, person_league
 from core.people.models import Person
@@ -30,15 +30,9 @@ from core.people.registration import (
 )
 from core.people.registration_models import RegistrationCase
 from core.web.nav import safe_next_url
+from core.web.responses import attachment
 
 State = RegistrationCase.State
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _report(request, sent: str, failed: str):
@@ -64,12 +58,12 @@ class CventCasesGate(RoleRequiredMixin):
     def _works_cases(self) -> bool:
         return self.request.user.is_active and works_cases(self.request.user, self.tournament)
 
-    def ensure_visible(self, request):
+    def ensure_visible(self):
         # Group membership opens these two views, not the rest of a private tournament.
         if not self._works_cases:
-            super().ensure_visible(request)
+            super().ensure_visible()
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         return self._works_cases
 
     @property
@@ -144,7 +138,7 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")
             return back
         person = Person.objects.filter(
-            tournament=tournament, status=Person.Status.APPROVED, pk=_int(post.get("person"))
+            tournament=tournament, status=Person.Status.APPROVED, pk=parse_pk(post.get("person"))
         ).first()
         if person is None:
             messages.error(request, "Pick an accepted volunteer.")
@@ -195,6 +189,4 @@ class RegistrationExportView(CventCasesGate, View):
         name, content, ids = cvent_file(self.tournament)
         files[download_id] = {"ids": ids, "name": name}
         request.session[self.file_key] = files
-        response = HttpResponse(content, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="{name}"'
-        return response
+        return attachment(content, "text/csv; charset=utf-8", name)

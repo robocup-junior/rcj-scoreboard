@@ -1,5 +1,22 @@
 # What changed
 
+## 2026-12-26
+
+### Changed
+- **Rescue** Teams with equal results share a place in a stage ranking (1, 1, 3).
+- **Rescue** An empty Technical Challenge score means no score. It no longer counts as 0.
+- **Schedule** The Shift page of a soccer stage is gone. Shift matches in the calendar.
+- **Editing** More pages refuse a save when somebody else changed the page since you opened it, and keep what you typed.
+
+### Fixed
+- **Standings** The public standings mark the same teams as qualified as Advance puts into the knockout.
+- **Soccer** Swiss pairing no longer reaches a round that cannot be paired with the suggested number of rounds.
+- **Soccer** After a semi-final is corrected, the right team plays the final.
+- **CatiGoal** A refresh no longer deletes referees who were assigned here or resets the number of Swiss rounds.
+- **Mail** A second click on Send for a saved draft no longer mails everyone twice.
+- **Notifications** A match moved back to its first time sends a message again.
+- **Tournaments** A copied tournament keeps all its schedule settings.
+
 ## 2026-12-24
 
 ### Added

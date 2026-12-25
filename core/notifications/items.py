@@ -1,30 +1,19 @@
 """Schedule items that notifications track, one list per audience member.
 
-A provider reads one tournament and returns ``Item`` rows. ``scope`` is ``("team", id)`` or
-``("referee", id)``; the planner gives a person the items of every team and referee seat
+Each app reads one tournament and returns ``Item`` rows (``LeagueApp.notices``). ``scope`` is
+``("team", id)`` or ``("referee", id)``; the planner gives a person the items of every team and referee seat
 their address holds. ``fp`` is the fingerprint: the facts a person is told about, as plain
 JSON. A change is "the fingerprint differs from what they last knew".
 
 Never put other contacts, phone numbers, Discord handles, referee names (in team messages),
 portal tokens or results in ``fp`` or ``title``: they end up in mail bodies.
-
-Providers register with ``@provider``. Interviews (#179) and other non-game slots plug in
-the same way later.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core.models import Stage
+from core import league_apps
 from core.notifications import reminders
-
-PROVIDERS: list[Callable] = []
-
-
-def provider(fn: Callable) -> Callable:
-    PROVIDERS.append(fn)
-    return fn
 
 
 @dataclass
@@ -57,31 +46,6 @@ class Item:
         )
 
 
-def _iso(dt) -> str | None:
-    return dt.isoformat() if dt else None
-
-
-def opponent_of(match, team_id) -> tuple[str, bool]:
-    """``(name or placeholder text, known)`` for the other side of ``match``.
-
-    The single place that decides whether an opponent is filled in yet. #378's
-    pairing-pending matches will count as unknown here; today a bracket slot with no team
-    carries its placeholder text, and the day it resolves the fingerprint changes to
-    "opponent known", which the planner reports as "Your opponent is X".
-    """
-    home = match.home_team_id == team_id
-    other = match.away_team if home else match.home_team
-    placeholder = match.away_placeholder if home else match.home_placeholder
-    if other is not None:
-        return other.name, True
-    # The fingerprint keeps the raw placeholder text, as before the publishing step: a person's
-    # last known state must not read as changed just because the wording of the page changed.
-    # Readable text is made where it is shown (``display_opponent``).
-    if match.hide_placeholders or not placeholder:
-        return "to be decided", False
-    return placeholder, False
-
-
 def display_opponent(name: str, known: bool) -> str:
     """The opponent as a person reads it: a placeholder ("Winner of IR#2:SF1") humanized."""
     if known:
@@ -91,190 +55,18 @@ def display_opponent(name: str, known: bool) -> str:
     return humanize_placeholder(name)
 
 
-def _soccer_match_end(match):
-    """The published end time, including the league or tournament default."""
-    if match.scheduled_start is None:
-        return None
-    from soccer.schedule.timing import effective_match_duration
-
-    return _iso(match.scheduled_start + effective_match_duration(match))
-
-
-@provider
-def soccer_team_items(tournament) -> list[Item]:
-    from soccer.models import Match
-    from soccer.publish.snapshot import published_view
-
-    # Notifications only ever concern published matches (2026-11-03): unpublishing makes an
-    # item "gone", which the planner already tells a person about once.
-    # The published snapshot, not the working values: a plain save changes nothing here, so no
-    # notice; publishing the changes does (2026-11-04).
-    matches = published_view(
-        Match.objects.published()
-        .filter(stage__league__tournament=tournament, is_bye=False)
-        .select_related(
-            "field",
-            "home_team",
-            "away_team",
-            "stage__league__schedule_overrides",
-            "stage__league__tournament__schedule_template",
-        )
-    )
-    items = []
-    for match in matches:
-        for team in (match.home_team_id, match.away_team_id):
-            if team is None:
-                continue
-            name, known = opponent_of(match, team)
-            items.append(
-                Item(
-                    key=f"soccer.match:{match.pk}:{team}",
-                    scope=("team", team),
-                    title=f"Soccer match against {display_opponent(name, known)}",
-                    start=match.scheduled_start,
-                    fp={
-                        "start": _iso(match.scheduled_start),
-                        "end": _soccer_match_end(match),
-                        "field": match.field.name if match.field else "",
-                        "opponent": name,
-                        "opponent_known": known,
-                        "status": match.status,
-                    },
-                    finished=match.status in match.REPORTED_STATUSES,
-                    cancelled=match.status == match.Status.CANCELLED,
-                    category=reminders.MATCH,
-                    discipline="soccer",
-                    league_id=match.stage.league_id,
-                    team_id=team,
-                    rule_key=f"soccer.match:{match.pk}",
-                )
-            )
-    return items
-
-
-@provider
-def soccer_referee_items(tournament) -> list[Item]:
-    from soccer.models import Match, Referee
-    from soccer.publish.snapshot import published_view
-
-    # The published version, referee assignments included (V8-9, V8-10): assigning or removing
-    # a referee on a published match is an unpublished change, and the referee hears about it
-    # when the host publishes. A snapshot written before assignments were part of it falls
-    # back to the live assignments.
-    matches = list(
-        Match.objects.published()
-        .filter(stage__league__tournament=tournament)
-        .select_related(
-            "field",
-            "home_team",
-            "away_team",
-            "stage__league__schedule_overrides",
-            "stage__league__tournament__schedule_template",
-        )
-        .prefetch_related("match_referees")
-    )
-    assigned = {}
-    for match in matches:
-        snap = match.published_snapshot or {}
-        pairs = snap.get("referees")
-        if pairs is None:
-            pairs = [[mr.referee_id, mr.role] for mr in match.match_referees.all()]
-        assigned[match.pk] = pairs
-    referees = Referee.objects.select_related("person").in_bulk(
-        {rid for pairs in assigned.values() for rid, _role in pairs}
-    )
-    items = []
-    for match in published_view(matches):
-        for referee_id, role in assigned[match.pk]:
-            referee = referees.get(referee_id)
-            if referee is None or not referee.active:
-                continue
-            if referee.person.user_id is None and not referee.person.email:
-                continue
-            home = _referee_side(match, "home")
-            away = _referee_side(match, "away")
-            items.append(
-                Item(
-                    key=f"soccer.assign:{match.pk}:{referee_id}",
-                    scope=("referee", referee_id),
-                    title=f"Refereeing {home} vs {away}",
-                    start=match.scheduled_start,
-                    fp={
-                        "start": _iso(match.scheduled_start),
-                        "end": _soccer_match_end(match),
-                        "field": match.field.name if match.field else "",
-                        "home": home,
-                        "away": away,
-                        "role": role,
-                        "status": match.status,
-                    },
-                    finished=match.status in match.REPORTED_STATUSES,
-                    cancelled=match.status == match.Status.CANCELLED,
-                    category=reminders.SHIFT,
-                    discipline="soccer",
-                    league_id=match.stage.league_id,
-                    rule_key=f"shift:{match.pk}",
-                )
-            )
-    return items
-
-
-def _referee_side(match, side: str) -> str:
-    """A side as the referee notice names it: the team, else the placeholder text, or
-    "Opponent to be decided" when the match hides its placeholders (V8-9)."""
-    team = getattr(match, f"{side}_team")
-    if team is not None:
-        return team.name
-    if match.hide_placeholders:
-        return "Opponent to be decided"
-    return getattr(match, f"{side}_placeholder") or "TBD"
-
-
-def rescue_runs(tournament, *, drafts: bool = False):
-    """The tournament's Rescue runs that have a team: those of stages that are not drafts, or,
-    with ``drafts``, only those of draft stages (staff counts them, teams are told nothing).
-
-    Rescue keeps ``Stage.status`` (V6, 2026-11-03): its runs are still gated by it."""
-    from rescue.models import RescueRun
-
-    runs = RescueRun.objects.filter(stage__league__tournament=tournament, team__isnull=False)
-    if drafts:
-        runs = runs.filter(stage__status=Stage.Status.DRAFT)
-    else:
-        runs = runs.exclude(stage__status=Stage.Status.DRAFT)
-    return runs.select_related("field", "round", "stage")
-
-
-def rescue_run_item(run) -> Item:
-    from rescue.models import RescueRun
-
-    return Item(
-        key=f"rescue.run:{run.pk}",
-        scope=("team", run.team_id),
-        title="Rescue run" + (f", {run.round.name}" if run.round else ""),
-        start=run.start_time,
-        fp={
-            "start": _iso(run.start_time),
-            "field": run.field.name,
-            "round": run.round.name if run.round else "",
-            "status": run.status,
-        },
-        finished=run.status in RescueRun.FINISHED_STATUSES,
-        category=reminders.MATCH,
-        discipline="rescue",
-        league_id=run.stage.league_id,
-        team_id=run.team_id,
-        rule_key=f"rescue.run:{run.pk}",
-    )
-
-
-@provider
-def rescue_run_items(tournament) -> list[Item]:
-    return [rescue_run_item(run) for run in rescue_runs(tournament)]
-
-
 def all_items(tournament) -> list[Item]:
-    items: list[Item] = []
-    for fn in PROVIDERS:
-        items.extend(fn(tournament))
-    return items
+    """What the sports tell people about, then the calendar items."""
+    from core.team_events.notify import team_event_items
+
+    items = [item for app in league_apps.apps() for item in app.notices(tournament)]
+    return items + team_event_items(tournament)
+
+
+def items_by_scope(tournament) -> dict[tuple[str, int], list[Item]]:
+    """Every item under the team or seat it is for. An event of several teams is one item per
+    team, all with the same key."""
+    found: dict[tuple[str, int], list[Item]] = {}
+    for item in all_items(tournament):
+        found.setdefault(item.scope, []).append(item)
+    return found

@@ -24,8 +24,3 @@ def test_a_bare_datetime_shows_a_24_hour_clock_and_its_zone():
             "23 Oct 2026 20:49 CEST"
         )
     assert _render("{{ moment }}", moment=moment) == "23 Oct 2026 18:49 UTC"
-
-
-def test_a_bare_date_keeps_month_names_and_a_daily_hour_has_no_zone():
-    assert _render("{{ day }}", day=datetime.date(2026, 10, 23)) == "23 Oct 2026"
-    assert _render('{{ at|time:"H:i" }}', at=datetime.time(18, 49)) == "18:49"

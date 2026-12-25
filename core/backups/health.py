@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from django.db.models import Max
 
 from core.backups.models import BackupRun
-from core.management.commands.backup_nightly import tournament_requested
+from core.models import Tournament, tournament_tz
 
 Kind = BackupRun.Kind
 
@@ -22,6 +22,17 @@ HOURLY_LIMIT = timedelta(hours=2)
 class Health:
     level: str  # the pill class: "ok", "warn" or "danger"
     problems: tuple[str, ...] = ()
+
+
+def tournament_requested(now: datetime) -> bool:
+    """Whether some tournament wants snapshots now: from the day before it goes live to the day
+    after it ends, in its own zone."""
+    tournaments = Tournament.objects.filter(is_archived=False, goes_live_on__isnull=False)
+    for event in tournaments.only("slug", "timezone", "goes_live_on", "end_date"):
+        today = now.astimezone(tournament_tz(event)).date()
+        if event.goes_live_on - timedelta(days=1) <= today <= event.end_date + timedelta(days=1):
+            return True
+    return False
 
 
 def backup_health(

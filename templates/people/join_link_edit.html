@@ -12,16 +12,12 @@
   {% url 'tournament:join_link_action' slug=tournament.slug pk=link.pk as link_action %}
   {% card title="QR code and link" id="join-link-qr" %}
     {% if not tournament.is_archived %}{% card_actions %}
-      <form method="post" action="{{ link_action }}" data-confirm-label="Make a new code" data-confirm="Make a new code for {{ link.label }}? The old link and any printed QR codes stop working. People who already joined keep their roles.">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" name="action" value="recreate" class="btn btn-sm btn-outline-secondary">New code</button>
-      </form>
+      {% post_button "New code" next=request.get_full_path url=link_action form_css="" confirm="Make a new code for {{ link.label }}? The old link and any printed QR codes stop working. People who already joined keep their roles." confirm_label="Make a new code" send="action=recreate" %}
     {% endcard_actions %}{% endif %}
     {% if link.active %}
       <div class="join-link-large">{% include "join/_join_link.html" %}</div>
     {% else %}
-      <p class="mb-0" data-link-off>This link is off: its link and QR code do not work. {% if link.is_revoked %}Make a new code to use it again.{% else %}Tick Active below to use it again.{% endif %}</p>
+      <p class="mb-0">This link is off: its link and QR code do not work. {% if link.is_revoked %}Make a new code to use it again.{% else %}Tick Active below to use it again.{% endif %}</p>
     {% endif %}
   {% endcard %}
 {% endif %}

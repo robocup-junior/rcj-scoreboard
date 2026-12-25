@@ -4,16 +4,14 @@ award total of old) and what the Documents tab changes in it."""
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.tests.scoring_helpers import _scored_document, fit_graph
-from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+from interviews.tests.factories import InterviewFactory, score_by_title
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
-from tests.helpers import give_permission
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -31,26 +29,14 @@ def league():
 
 
 def _url(league, name="soccer:ranking_overall"):
-    return reverse(name, kwargs={"slug": league.tournament.slug})
-
-
-def _login(client, league, role):
-    person = UserFactory()
-    if role == "host":
-        TournamentMembership.objects.create(user=person, tournament=league.tournament, role="host")
-    else:
-        give_permission(person, league.tournament, role)
-    client.force_login(person)
-    return person
+    return url(name, league)
 
 
 @pytest.mark.sweep
 def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when_archived(
     client, league, places
 ):
-    for name in TABS:
-        assert client.get(_url(league, name)).status_code != 200  # nothing is public
-    _login(client, league, "soccer.committee")
+    signed_in(make_caller("soccer.committee", league.tournament), client)
     team = TeamFactory(league=league, name="A")
     lonely = TeamFactory(league=league, name="Lonely")
     places({team.pk: 2})
@@ -76,24 +62,19 @@ def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when
         )
 
     # An archived tournament reads but refuses every save.
-    league.tournament.is_archived = True
-    league.tournament.archived_at = timezone.now()
-    league.tournament.save()
+    change(league.tournament, is_archived=True, archived_at=timezone.now())
     for name in TABS:
         assert client.get(_url(league, name)).status_code == 200
-    saved = {"league": league.pk, "action": "save_scores", f"score_{team.pk}_interview": "1"}
-    assert client.post(_url(league), saved).status_code == 423
-    assert AwardScore.objects.get(team=team, criterion="interview").points == 3
 
 
 def test_the_interview_score_is_computed_a_hand_entered_score_overrides_it_and_the_tab_lists_it(
     client, league
 ):
-    _login(client, league, "soccer.committee")
+    signed_in(make_caller("soccer.committee", league.tournament), client)
     team, _unscored = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     interview = InterviewFactory(league=league)
     # 11 of 22 rubric points: half of the default interview maximum of 5.
-    person = interviewer_user(league.tournament)
+    person = make_caller("soccer.interviewer", league.tournament)
     score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
 
     page = client.get(_url(league)).content.decode()

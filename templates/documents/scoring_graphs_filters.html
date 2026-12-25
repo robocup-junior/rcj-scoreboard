@@ -1,6 +1,3 @@
 {% load picklist_tags %}{# The filters of the site library of scoring graphs, inside templates/_saved_filter_bar.html. #}
-<div>
-  <span class="fbar-label">League</span>
-  {% picklist "catalog" catalog_choices selected=selected_catalog popover="Leagues" noun="leagues selected" id="scoring-graphs-league" %}
-</div>
-{% include "_library_name_filter.html" with filter_id="f-scoring-graph-q" %}
+{% filter_pick "League" "catalog" league_choices selected=selected_leagues popover="Leagues" noun="leagues selected" id="scoring-graphs-league" %}
+{% include "library/_name_filter.html" with filter_id="f-scoring-graph-q" %}

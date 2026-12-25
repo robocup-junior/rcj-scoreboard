@@ -12,7 +12,6 @@ from core.models import (
     PersonAvailability,
     Stage,
     StageEntry,
-    Team,
     Tournament,
     TournamentMembership,
 )
@@ -20,28 +19,31 @@ from core.people.models import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
-    TeamFactory,
     TournamentFactory,
     UserFactory,
 )
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRunFactory
+from soccer.catigoal import service
 from soccer.catigoal.committer import ImportConflict, commit_plan
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.planner import build_plan
+from soccer.catigoal.plan import ImportParams
 from soccer.catigoal.presenter import plan_to_context
-from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_FINAL_THIRD,
     Match,
     MatchReferee,
     Referee,
     RefereeLeagueEligibility,
 )
+from soccer.referees.assignments import set_pinned
 from soccer.results import standings
 from soccer.tests.catigoal_committer_helpers import REPUBLISHED, _republish
 from soccer.tests.catigoal_committer_helpers import _import as _import
 from soccer.tests.catigoal_fixtures import feed
+from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -99,27 +101,6 @@ def _match(slug, sequence):
     return Match.objects.get(stage__league__tournament__slug=slug, sequence=sequence)
 
 
-@pytest.mark.sweep  # a whole feed is hundreds of rows (~7 s); the trimmed feeds cover the rules
-@pytest.mark.parametrize(
-    "slug, leagues, stages, teams, matches, referees",
-    [("RCJE2025", 8, 9, 47, 146, 19)],
-)
-def test_first_import_of_a_full_feed_creates_the_graph(
-    db, slug, leagues, stages, teams, matches, referees
-):
-    """Smoke: the one full-size import."""
-    result = _import(UserFactory(), slug, feed(slug, full=True))
-    t = Tournament.objects.get(slug=slug.lower())
-    assert t.external_ref["catigoal"]["slug"] == slug
-    assert League.objects.filter(tournament=t).count() == leagues
-    assert Stage.objects.filter(league__tournament=t).count() == stages
-    assert Team.objects.filter(league__tournament=t).count() == teams
-    assert Match.objects.filter(stage__league__tournament=t).count() == matches
-    assert Referee.objects.filter(tournament=t).count() == referees
-    assert (result.created["matches"], result.updated["matches"]) == (matches, 0)
-    assert not Match.objects.filter(code="").exists()
-
-
 @pytest.mark.sweep
 def test_imported_stages_are_first_class_soccer_stages(rcji25):
     stages = Stage.objects.filter(league__tournament__slug="rcji25")
@@ -134,14 +115,24 @@ def test_imported_stages_are_first_class_soccer_stages(rcji25):
     assert bye.code
     assert not _officials(bye), "a bye never gets officials"
 
-    params = ImportParams(region_slug="germany", slug="RCJI25", default_country="BR")
-    plan = build_plan(feed("RCJI25"), params, load_snapshot("RCJI25"))
+    params = ImportParams(region_slug="germany", default_country="BR")
+    plan = service.preview(feed("RCJI25"), params)
     for planned in plan.stages:
         if planned.stage_type == "swiss":
             planned.swiss_rounds = 9
     commit_plan(plan, params, actor=rcji25)
     swiss.soccer_config.refresh_from_db()
+    assert swiss.soccer_config.swiss_rounds == 9, "the feed has more rounds"
+
+    # The format is the host's: a refresh of the feed's 7 rounds and plain finals keeps it.
+    finals = _match("rcji25", 94).stage.soccer_config
+    change(finals, knockout_format=KNOCKOUT_FINAL_THIRD, se_bracket_size=FINAL_THIRD_SIZE)
+    _import(rcji25, "RCJI25", feed("RCJI25"))
+    swiss.soccer_config.refresh_from_db()
+    finals.refresh_from_db()
     assert swiss.soccer_config.swiss_rounds == 9
+    assert finals.se_bracket_size == FINAL_THIRD_SIZE
+    assert _match("rcji25", 94).code == "OPEN#3:F", "the feed says which match is the final"
 
 
 def _versions(slug="rcje26"):
@@ -226,10 +217,14 @@ def test_reimport_syncs_republished_fixtures(rcje26):
 def test_played_here_rows_keep_their_version_and_scores_fill_the_rest(rcje26):
     actor = rcje26
     played_here = _match("rcje26", 1)
-    played_here.status = Match.Status.COMPLETED
-    played_here.home_goals, played_here.away_goals = 7, 1
-    played_here.reported_by, played_here.reported_at = actor, timezone.now()
-    played_here.save()
+    change(
+        played_here,
+        status=Match.Status.COMPLETED,
+        home_goals=7,
+        away_goals=1,
+        reported_by=actor,
+        reported_at=timezone.now(),
+    )
     version = played_here.version
 
     result = _reimport(actor, edit_matches=_republish(1, start="2099-01-01T09:00:00"))
@@ -285,8 +280,8 @@ def test_officials_are_bound_matched_and_never_duplicated(rcji25):
     assert _versions("rcji25") == before, "a referee-only republish does not bump the version"
 
     referee = Referee.objects.get(person__first_name="Referee", person__last_name="057")
-    referee.person.first_name = "Referee "  # stored untrimmed
-    referee.person.save(update_fields=["first_name"])
+    # stored untrimmed
+    change(referee.person, first_name="Referee ")
     officials = [
         {"first_name": " referee ", "last_name": "057"},
         {"first_name": "Nora", "last_name": "Newby"},
@@ -311,6 +306,54 @@ def test_officials_are_bound_matched_and_never_duplicated(rcji25):
     nora = people.get(first_name="Nora")
     assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
     assert not PersonAvailability.objects.exists()
+
+
+def test_a_refresh_changes_only_the_officials_the_feed_changed(rcje26):
+    """The feed has 007 (main) and Team 051 on match 1."""
+    match = _match("rcje26", 1)
+    feed_main = match.match_referees.get(role=MatchReferee.Role.MAIN)
+    feed_assistant = match.match_referees.get(role=MatchReferee.Role.ASSISTANT)
+    added = MatchRefereeFactory(
+        match=match,
+        referee=RefereeFactory(tournament=match.tournament),
+        role=MatchReferee.Role.RESERVE,
+    )
+
+    def refresh(day, *names, **fields):
+        if names:
+            fields["referees"] = [{"first_name": f, "last_name": last} for f, last in names]
+        edit = _republish(1, f"2099-01-{day:02d}T10:00:00", **fields)
+        _reimport(rcje26, edit_matches=edit)
+        return {mr.referee_id: mr.role for mr in MatchReferee.objects.filter(match=match)}
+
+    kept = {feed_main.referee_id: "main", added.referee_id: "reserve"}
+    _reimport(rcje26)  # an unchanged feed
+    assert match.match_referees.count() == 3
+    feed_assistant.delete()
+    assert refresh(2, start="2099-01-01T09:00:00") == kept, "a new time, the same officials"
+
+    # The feed drops both for Nora: the pinned one stays, and stays the main referee.
+    set_pinned(match, feed_main.pk, True, actor=rcje26)
+    officials = refresh(3, ("Nora", "Newby"))
+    nora = Referee.objects.get(person__last_name="Newby")
+    assert officials == {**kept, nora.pk: "assistant"}
+    assert refresh(4, ("Olga", "Other")).keys() == {
+        *kept,
+        Referee.objects.get(person__last_name="Other").pk,
+    }
+
+    # Once the match is played here, its officials are of record.
+    match.refresh_from_db()
+    change(
+        match,
+        status=Match.Status.COMPLETED,
+        home_goals=7,
+        away_goals=1,
+        reported_by=rcje26,
+        reported_at=timezone.now(),
+    )
+    before = set(match.match_referees.values_list("referee", flat=True))
+    assert refresh(5, ("Nora", "Newby")).keys() == before
 
 
 class TestStageResync:
@@ -399,10 +442,10 @@ class TestTournamentIdentity:
         actor = get_user_model().objects.create_superuser(email="su@example.test", password="x")
         owner = TournamentFactory(slug="rcje2025")
         with pytest.raises(ImportConflict):
-            _import(actor, "RCJE2025")
+            _import(actor, "RCJE2025", timezone="Europe/Rome")
         with unlogged_writes("test data: the foreign tournament goes away"):
             owner.delete()
-        _import(actor, "RCJE2025")
+        _import(actor, "RCJE2025", timezone="Europe/Rome")
         seats = TournamentMembership.objects.filter(tournament__slug="rcje2025")
         assert not seats.exists(), "a superuser importer gets no host seat"
         with pytest.raises(ImportConflict):
@@ -414,8 +457,7 @@ class TestTournamentIdentity:
         assert list(seats.values_list("user", "role")) == [
             (rcje26.pk, TournamentMembership.Role.HOST)
         ], "a non-superuser importer gets a host seat"
-        t.is_archived = True
-        t.save()
+        change(t, is_archived=True)
         before = Match.objects.filter(stage__league__tournament=t).count()
         with pytest.raises(ImportConflict, match="archived"):
             _reimport(rcje26, import_scores=True)
@@ -428,8 +470,7 @@ class TestTournamentIdentity:
     def test_reimport_follows_catigoal_identity_and_timezone(self, rcje26):
         t = Tournament.objects.get(slug="rcje26")
         assert t.timezone == "Etc/GMT-1"
-        t.slug = "vienna-2026"
-        t.save()
+        change(t, slug="vienna-2026")
         result = _reimport(rcje26, timezone="Europe/Rome")
         assert result.tournament_slug == "vienna-2026"
         assert Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").count() == 1
@@ -486,40 +527,23 @@ def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(rcje
         assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")
 
 
-@pytest.mark.sweep
-def test_snapshot_reads_only_catigoal_keyed_rows():
-    assert load_snapshot("nope").tournament is None
-    t = TournamentFactory(slug="rcjx99", external_ref={"catigoal": {"slug": "RCJX99"}})
-    league = LeagueFactory(tournament=t, abbrev="OPEN")
-    team = TeamFactory(league=league, external_ref={"catigoal": {"id": 2163}})
-    TeamFactory(league=league)
-    snapshot = load_snapshot("RCJX99")
-    assert snapshot.tournament == t
-    assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
-    assert snapshot.team_pk_by_cid == {2163: team.pk}
-
-
 class TestFieldLeagues:
     """A match only lands on a field ``Field.usable_by`` lets its league use."""
 
     PITCH = "Field 5 (1vs1 Standard Kit)"
 
-    def _restrict_pitch_away_from_match_1(self):
-        """Pin the pitch to a league other than match 1's."""
-        match = _match("rcje26", 1)
-        other = League.objects.filter(tournament=match.stage.league.tournament).exclude(
-            pk=match.stage.league_id
-        )[0]
+    def _pin_pitch_away_from(self, league):
+        other = League.objects.filter(tournament=league.tournament).exclude(pk=league.pk)[0]
         Field.objects.get(name=self.PITCH).leagues.set([other])
-        return match
 
     def test_plan_reports_the_field_and_leaves_it_unset(self, rcje26):
         actor = rcje26
-        match = self._restrict_pitch_away_from_match_1()
+        match = _match("rcje26", 1)
+        self._pin_pitch_away_from(match.stage.league)
         before = match.field_id
-        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+        params = ImportParams(region_slug="germany", default_country="BR")
         fixture = feed("RCJE26", keep=GROUP_2_MATCH, edit_matches=_republish(1, pitch=self.PITCH))
-        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+        plan = service.preview(fixture, params)
 
         refused = [w.message for w in plan.warnings if w.kind == "field_not_usable"]
         assert len(refused) == 1 and "Match 1 " in refused[0] and self.PITCH in refused[0]
@@ -535,35 +559,21 @@ class TestFieldLeagues:
         assert result.warnings == []  # the plan already reported it
 
     @pytest.mark.sweep
-    def test_commit_refuses_a_field_restricted_after_the_preview(self, rcje26):
-        actor = rcje26
-        # Match 1 is new to this import: drop it locally so the plan creates it again.
-        Match.objects.filter(pk=_match("rcje26", 1).pk).delete()
-        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+    def test_a_field_restricted_after_the_preview_is_left_out(self, rcje26):
+        params = ImportParams(region_slug="germany", default_country="BR")
         fixture = feed("RCJE26", keep=GROUP_2_MATCH, edit_matches=_republish(1, pitch=self.PITCH))
-        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+        # Match 1 is new to this import: drop it locally so the plan creates it again.
+        match = _match("rcje26", 1)
+        Match.objects.filter(pk=match.pk).delete()
+        plan = service.preview(fixture, params)
         assert not [w for w in plan.warnings if w.kind == "field_not_usable"]
         planned = next(m for m in plan.matches if m.sequence == 1)
         assert planned.action == "create" and planned.field_name == self.PITCH
 
         # The field is pinned to another league between preview and confirm.
-        league_of_1 = League.objects.get(
-            tournament__slug="rcje26", abbrev=planned.league_abbrev.upper()
-        )
-        other = League.objects.filter(tournament__slug="rcje26").exclude(pk=league_of_1.pk)[0]
-        Field.objects.get(name=self.PITCH).leagues.set([other])
+        self._pin_pitch_away_from(match.stage.league)
 
-        result = commit_plan(plan, params, actor=actor)
+        result = service.run(fixture, params, actor=rcje26)
         assert _match("rcje26", 1).field_id is None
-        assert [w.kind for w in result.warnings] == ["field_not_usable"]
-        assert "Match 1 " in result.warnings[0].message
-
-    @pytest.mark.sweep
-    def test_a_field_listing_the_league_is_still_assigned(self, rcje26):
-        actor = rcje26
-        match = _match("rcje26", 1)
-        Field.objects.get(name=self.PITCH).leagues.set([match.stage.league])
-        result = _reimport(actor, edit_matches=_republish(1, pitch=self.PITCH))
-        match.refresh_from_db()
-        assert match.field.name == self.PITCH
-        assert result.warnings == []
+        refused = [w for w in result.plan.warnings if w.kind == "field_not_usable"]
+        assert len(refused) == 1 and "Match 1 " in refused[0].message

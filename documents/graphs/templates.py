@@ -7,28 +7,18 @@ copy reaches it through its type, so when a league starts from the graph (``docu
 the node is bound to the league's document made from that template. ``document#1`` (the league's
 first document, whichever it is) still works for graphs that do not care.
 
-This module holds the pick list of the site editor and the notes about nodes that name no template
-or a template the league has no single document of.
+This module finds what a league made from a template, and says which nodes name no template or one
+the league has no single document of. The pick list is in ``documents.graphs.choices``.
 """
 
-import re
 from collections import Counter
 
-from core.league_catalog import BY_KEY
 from core.rule_graph.check import Problem
-from core.rule_graph.fields import flat_choices
-from core.web.widgets import PickGroup
 from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
-from documents.graphs.parts import DOCUMENT, INTERVIEW, ITEMS, parts_of
+from documents.graphs.parts import DOCUMENT, INTERVIEW, ITEMS, picked
 from documents.models import Document, DocumentType
 from interviews.models import Interview, InterviewTemplate
 
-NOT_IN_LIST = " (not in the pick list)"
-NONE = "None"
-IN_GRAPH = " (in the graph)"
-#: The positions a site graph can name besides templates: the league's n-th document or interview.
-POSITIONS = ("document#1", "document#2", "document#3", "interview#1")
-PLACEHOLDER = re.compile(r"^(Document|Interview)( \d+)?$")
 KIND_NAMES = {DOCUMENT: "document", INTERVIEW: "interview"}
 
 
@@ -47,76 +37,15 @@ def made_from(league) -> dict[tuple[str, str], list]:
     return out
 
 
-def _site_templates(kind):
+def site_templates(kind):
     return (DocumentType if kind == DOCUMENT else InterviewTemplate).objects.filter(
         tournament__isnull=True
     )
 
 
 def template_name(kind, uid, fallback) -> str:
-    row = _site_templates(kind).filter(uid=uid).first()
+    row = site_templates(kind).filter(uid=uid).first()
     return row.name if row else fallback
-
-
-def _part(node) -> str:
-    part = node["settings"].get("part")
-    return part if isinstance(part, str) else ""
-
-
-def library_choices(item, node, graph) -> list:
-    """The pick list of a site graph's ``assessed`` node: the site library's document templates,
-    then interview templates (those for the graph's sport or for everyone), then positions in the
-    league. A stored pick the list lacks shows first, so nothing is cleared silently."""
-    entry = BY_KEY.get(item.league_kind)
-    used = {_part(n) for n in graph["nodes"] if n["type"] == "assessed" and n["id"] != node["id"]}
-    stored = _part(node)
-    groups = []
-    for title, kind in (("Document templates", DOCUMENT), ("Interview templates", INTERVIEW)):
-        rows = _site_templates(kind).order_by("name", "pk")
-        if entry is not None:
-            rows = rows.filter(audience__in=["", entry.league_type])
-        options = []
-        for row in rows:
-            key = f"{kind}#{row.uid}"
-            year = getattr(row, "year", None)  # interview templates have none
-            label = f"{row.name} ({year})" if year else row.name
-            options.append((key, label + (IN_GRAPH if key in used else "")))
-        if options:
-            groups.append((PickGroup(title), options))
-    positions = [*POSITIONS, *([stored] if ROLE.match(stored) and stored not in POSITIONS else [])]
-    groups.append(
-        (PickGroup("By position in the league"), [(r, _position_label(r, used)) for r in positions])
-    )
-    known = set(flat_choices(groups))
-    return [
-        ("", NONE),
-        *([] if not stored or stored in known else [(stored, stored + NOT_IN_LIST)]),
-        *groups,
-    ]
-
-
-def _position_label(role, used) -> str:
-    kind, number = role.split("#")
-    return f"{kind.capitalize()} {number} (by order in the league)" + (
-        IN_GRAPH if role in used else ""
-    )
-
-
-def apply_library_pick(node, graph, before) -> list[str]:
-    """After a site graph's ``assessed`` node got a template: its name follows the template when it
-    was empty, a placeholder (``Document 1``) or the previous template's name. (The editor takes
-    only the node back from an Apply, so the chain's other names are left; adoption renames them.)"""
-    pick, previous = _part(node), _part(before)
-    match = TEMPLATE_ROLE.match(pick)
-    if pick == previous or not match:
-        return []
-    name = template_name(match[1], match[2], "")
-    old_match = TEMPLATE_ROLE.match(previous)
-    old_name = template_name(old_match[1], old_match[2], "") if old_match else ""
-    old = before.get("label", "")
-    if name and (old in ("", old_name) or PLACEHOLDER.match(old)):
-        node["label"] = name
-    return []
 
 
 def library_problems(graph) -> list[Problem]:
@@ -125,12 +54,12 @@ def library_problems(graph) -> list[Problem]:
     problems = []
     known = {
         str(uid)
-        for model in (DocumentType, InterviewTemplate)
-        for uid in model.objects.filter(tournament__isnull=True).values_list("uid", flat=True)
+        for kind in KIND_NAMES
+        for uid in site_templates(kind).values_list("uid", flat=True)
     }
     named: dict = {}
     for node in graph["nodes"]:
-        part = _part(node)
+        part = picked(node)
         if node["type"] != "assessed" or not part or ROLE.match(part):
             continue
         match = TEMPLATE_ROLE.match(part)
@@ -221,20 +150,20 @@ def _why(node, part, made, counting, named) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def unlinked_problems(graph, league) -> list[Problem]:
+def unlinked_problems(graph, league, parts) -> list[Problem]:
     """Errors for the document, interview and competition nodes of a league's graph that are not
     linked to a part of the league: set to None, naming a position the league has no part for, or
-    naming a template it has no single counting document of. The node stays; it adds 0 points for
+    naming a template it has no single counting document of. ``parts``: ``parts_of(league)``. The node stays; it adds 0 points for
     every team and never stops the ranking or a Save. Making the document links it the next time
     the graph is read."""
     made = made_from(league)
-    counting = {(p.kind, p.item.pk) for p in parts_of(league) if p.judged}
-    named = Counter(_part(n) for n in graph["nodes"] if n["type"] in ITEMS)
+    counting = {(p.kind, p.item.pk) for p in parts if p.judged}
+    named = Counter(picked(n) for n in graph["nodes"] if n["type"] in ITEMS)
     problems = []
     for node in graph["nodes"]:
         if node["type"] not in ITEMS:
             continue
-        code, what, fix = _why(node, _part(node), made, counting, named)
+        code, what, fix = _why(node, picked(node), made, counting, named)
         if not code:
             continue
         message = (

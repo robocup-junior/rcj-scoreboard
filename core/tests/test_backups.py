@@ -8,17 +8,16 @@ from datetime import UTC, datetime, timedelta
 import django_ratelimit.core
 import pytest
 from auditlog.models import LogEntry
-from django.core.cache import cache
-from django.urls import reverse
 from django.utils import timezone
 
-from core.backups import launch
+from core.backups import views
 from core.backups.health import Health, backup_health
-from core.backups.launch import close_stuck_runs, start_manual_backup
 from core.backups.models import BackupRun
+from core.backups.views import close_stuck_runs, start_manual_backup
+from tests.helpers import url
 
 NOW = datetime(2027, 3, 5, 10, 40, tzinfo=UTC)
-START = reverse("core:backup_start")
+START = url("core:backup_start")
 
 
 def ago(**kwargs):
@@ -75,11 +74,8 @@ def test_back_up_now_starts_one_manual_run_at_a_time(admin_client, admin_user):
 
 @pytest.fixture
 def _one_ratelimit_window(monkeypatch):
-    cache.clear()
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
-    yield
-    cache.clear()
 
 
 @pytest.mark.usefixtures("_one_ratelimit_window")
@@ -97,7 +93,7 @@ def test_a_run_that_cannot_start_is_failed_not_left_running(
     def refuse(*args, **kwargs):
         raise OSError("no such file")
 
-    monkeypatch.setattr(launch.subprocess, "Popen", refuse)
+    monkeypatch.setattr(views.subprocess, "Popen", refuse)
     with django_capture_on_commit_callbacks(execute=True):
         run = start_manual_backup(admin_user)
     run.refresh_from_db()
@@ -109,6 +105,6 @@ def test_a_run_that_cannot_start_is_failed_not_left_running(
     [(Health("warn", ("No backup has run yet.",)), False), (Health("danger", ("Late.",)), True)],
 )
 def test_home_tells_a_site_admin_when_backups_fall_behind(admin_client, monkeypatch, health, shown):
-    monkeypatch.setattr("core.views.tournament.current_health", lambda now: health)
+    monkeypatch.setattr("core.views.home.current_health", lambda now: health)
     response = admin_client.get("/", HTTP_REFERER="http://testserver/")
     assert ("data-backup-problems" in response.content.decode()) is shown

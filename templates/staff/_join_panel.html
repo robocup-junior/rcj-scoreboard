@@ -39,11 +39,7 @@
               <div class="d-inline-flex gap-2">
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:join_link_edit' slug=tournament.slug pk=entry.link.pk %}">Edit</a>
                 {% if not tournament.is_archived %}
-                  <form method="post" action="{% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk %}" data-confirm-label="Delete the join link" data-confirm-danger data-confirm="Delete {{ entry.link.label }}? Its link and QR code stop working for good. People who already joined keep their roles.">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" name="action" value="delete" class="btn btn-sm btn-outline-danger">Delete</button>
-                  </form>
+                  {% post_button "Delete" "tournament:join_link_action" tournament.slug entry.link.pk next=request.get_full_path form_css="" confirm="Delete {{ entry.link.label }}? Its link and QR code stop working for good. People who already joined keep their roles." confirm_label="Delete the join link" danger=True send="action=delete" %}
                 {% endif %}
               </div>
             </td>
@@ -82,7 +78,7 @@
       </div>
       <p data-join-note class="text-muted small mb-2"{% if not join_panel.summary.note %} hidden{% endif %}>{{ join_panel.summary.note }}</p>
       <ol class="small mb-0" data-join-lines>{% for line in join_panel.summary.lines %}<li>{{ line }}</li>{% endfor %}</ol>
-      {{ join_panel.join_model|json_script:"join-model" }}
+      {{ join_panel.states|json_script:"join-states" }}
     </div>
     <p class="form-text mt-3 mb-0">What each role may do is on <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>; who holds which role is on <a href="{% url 'tournament:people' slug=tournament.slug %}">Everyone</a>.</p>
 {% endcard %}

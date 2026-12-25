@@ -42,11 +42,8 @@
   var pan = null;
   var touches = null;    // the two-finger gesture, while there is one
 
-  var clip = document.createElement("div");
-  clip.className = "rg-view";
-  var layer = document.createElement("div");
-  layer.className = "rg-inner";
-  clip.appendChild(layer);
+  var layer = rcj.el("div", { class: "rg-inner" });
+  var clip = rcj.el("div", { class: "rg-view" }, layer);
   canvas.appendChild(clip);
 
   var view = {
@@ -73,9 +70,7 @@
   }
 
   function save() {
-    try {
-      sessionStorage.setItem(KEY, JSON.stringify({ x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, k: Math.round(v.k * 1000) / 1000 }));
-    } catch (e) { /* the view just is not remembered */ }
+    rcj.session.write(KEY, { x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, k: Math.round(v.k * 1000) / 1000 });
   }
 
   function apply(user) {
@@ -162,8 +157,7 @@
   };
 
   view.start = function () {
-    var saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* none stored */ }
+    var saved = rcj.session.read(KEY);
     started = true;
     if (saved && isFinite(saved.x) && isFinite(saved.y) && isFinite(saved.k) && saved.k >= MIN && saved.k <= MAX) {
       v.x = saved.x; v.y = saved.y; v.k = saved.k;

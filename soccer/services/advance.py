@@ -2,130 +2,70 @@
 step-by-step wizard writes along the way.
 
 ``advance_state`` is read by the league page's Advance link, by every wizard step and by the
-one-click Advance, so the link never shows for something a step then refuses. The selection,
-the cut line and its tie all come from ``auto_seed.selection_plan``, the same plan the seeding
-itself follows. The wizard keeps no state of its own: the chosen teams and their seeds are the
-target stage's entries.
+one-click Advance, so the link never shows for something a step then refuses. Its refusal and its
+selection are the ones the seeding itself follows (``auto_seed.gate``, ``auto_seed.selection_plan``).
+The wizard keeps no state of its own: the chosen teams and their seeds are the target stage's
+entries.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from django.db import transaction
 
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry
 from soccer.fixtures.common import actor_context
-from soccer.fixtures.single_elim import is_planned_row
+from soccer.fixtures.single_elim import drawn_matches
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import Match
 from soccer.services.auto_seed import (
     AutoSeedError,
-    ConfirmedCutSnapshot,
+    Refusal,
     SelectionPlan,
     auto_seed_from_source,
-    no_results_message,
+    gate,
     selection_plan,
-    source_played_matches,
     source_ranking,
 )
-from soccer.stages.run_state import CutInfo
-from soccer.stages.run_state import IneligibilityReason as Reason
 
 
-@dataclass
+@dataclass(frozen=True)
 class AdvanceState:
-    """Whether ``target`` can be advanced into now, and what the host is asked to confirm."""
+    """Whether a stage can be advanced into now: the refusal, or the plan the host confirms."""
 
     source: Stage | None
-    rows: list = field(default_factory=list)
-    cut: CutInfo | None = None
-    under_supply: bool = False
-    is_eligible: bool = False
-    reason: str | None = None
-    reason_copy: str = ""
-    blocking_count: int = 0
-    # The host's pick list: qualifiers pre-ticked, everyone else tickable (never blocks).
+    refusal: Refusal | None = None
+    #: The host's pick list: qualifiers pre-ticked, everyone else tickable (never blocks).
     plan: SelectionPlan | None = None
 
     @property
-    def cut_snapshot(self) -> ConfirmedCutSnapshot | None:
-        """What a confirmed tie at the cut must match; ``None`` when the cut is clean."""
-        return self.plan.snapshot if self.plan is not None else None
+    def is_eligible(self) -> bool:
+        return self.refusal is None
 
     @property
-    def tie_at_cut(self) -> bool:
-        return self.cut_snapshot is not None
+    def reason(self) -> str | None:
+        return self.refusal and self.refusal.reason
 
-    def block(self, reason: Reason, copy: str) -> AdvanceState:
-        self.reason = reason.value
-        self.reason_copy = copy
-        return self
+    @property
+    def reason_copy(self) -> str:
+        return self.refusal.message if self.refusal else ""
+
+    @property
+    def blocking_count(self) -> int:
+        return self.refusal.outstanding if self.refusal else 0
+
+    @property
+    def under_supply(self) -> bool:
+        """Fewer qualifiers than places: the host picks replacements or continues."""
+        return self.plan is not None and bool(self.plan.note)
 
 
 def advance_state(target: Stage) -> AdvanceState:
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
-    state = AdvanceState(source=source)
-
-    if config is None:
-        return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
-    if source is None:
-        return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
-    if source.league_id != target.league_id:
-        return state.block(
-            Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
-        )
-    # A bracket planned ahead (rows without teams) is filled by Advance.
-    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
-        return state.block(
-            Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
-        )
-    if target.entries.filter(
-        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
-    ).exists():
-        return state.block(
-            Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
-        )
-    if target.entries.filter(frozen_at__isnull=False).exists():
-        return state.block(
-            Reason.TARGET_FROZEN,
-            "Target has locked teams. Delete all matches of the target stage first.",
-        )
-
-    # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
-    state.blocking_count = (
-        Match.objects.filter(stage=source, is_bye=False, status=Match.Status.SCHEDULED)
-        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
-        .count()
-    )
-    if state.blocking_count:
-        return state.block(
-            Reason.SOURCE_INCOMPLETE,
-            f"Source stage has {state.blocking_count} matches outstanding.",
-        )
-    if not source_played_matches(source).exists():
-        return state.block(Reason.SOURCE_NO_RESULTS, no_results_message(source, target))
-
-    try:
-        plan = selection_plan(target, source)
-    except AutoSeedError as exc:
-        return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, str(exc))
-    state.plan = plan
-    state.rows = plan.rows
-    # Fewer qualifiers than places never blocks: the host picks replacements or continues.
-    state.under_supply = bool(plan.note)
-    ticked = tuple(row.team.pk for row in plan.suggested)
-    state.cut = CutInfo(
-        capacity=plan.capacity or len(ticked),
-        qualifying_team_ids=ticked,
-        nonqualifying_team_ids=tuple(row.team.pk for row in plan.rows if row.team.pk not in ticked),
-        tied_team_ids=tuple(t.pk for t in plan.tied_run) if plan.snapshot else (),
-        tie_at_cut=plan.snapshot is not None,
-    )
-    state.is_eligible = True
-    return state
+    if refusal := gate(target):
+        return AdvanceState(source, refusal=refusal)
+    return AdvanceState(source, plan=selection_plan(target))
 
 
 def tie_rows(plan: SelectionPlan) -> list[dict]:
@@ -136,11 +76,6 @@ def tie_rows(plan: SelectionPlan) -> list[dict]:
     snapshot = plan.snapshot
     if snapshot is None:
         return []
-    withdrawn = set(
-        plan.source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list(
-            "team_id", flat=True
-        )
-    )
     return [
         {
             "team": row.team,
@@ -151,7 +86,7 @@ def tie_rows(plan: SelectionPlan) -> list[dict]:
             "rank": row.rank,
             # Exactly the teams the confirm seeds (withdrawn ones are left out).
             "qualifies_for_target": row.team.pk in snapshot.qualifying_ids,
-            "is_withdrawn": row.team.pk in withdrawn,
+            "is_withdrawn": row.team.pk in plan.found.withdrawn,
         }
         for row in plan.rows
         if row.team.pk in snapshot.tied_ids
@@ -196,30 +131,30 @@ def save_team_selection(target: Stage, selected_team_ids, *, actor=None) -> Sele
     if current and [e.team_id for e in current] != ranked_order(target, current):
         keep_order = [e.team_id for e in current if e.team_id in set(ids)]
     # The source's planned Swiss rounds stay until Generate: the host may still leave.
-    result = auto_seed_from_source(
+    entries = auto_seed_from_source(
         target,
         actor=actor,
         selected_team_ids=ids,
         keep_seed_order=keep_order,
         discard_planned_rounds=False,
     )
-    return SelectionSaved(len(result.entries), changed=True, kept_manual_seeds=bool(keep_order))
+    return SelectionSaved(len(entries), changed=True, kept_manual_seeds=bool(keep_order))
 
 
-def discard_source_planned_rounds(target: Stage, *, actor=None) -> int:
+def discard_source_planned_rounds(target: Stage, *, actor=None) -> None:
     """After Generate: the source's Swiss rounds that were planned ahead and never paired go
-    (stage ended early), one audit entry each. Returns the number of matches deleted."""
+    (stage ended early), one audit entry each. The fixtures are written already, so an archive
+    in between leaves the planned rounds where they are."""
     with transaction.atomic(), actor_context(actor):
         try:
             lock_tournament(target.league.tournament_id)
-        except TournamentArchived as exc:
-            raise AutoSeedError(str(exc)) from exc
-        locked = Stage.objects.select_for_update().get(pk=target.pk)
+        except TournamentArchived:
+            return
+        locked = Stage.objects.get(pk=target.pk)
         config = getattr(locked, "soccer_config", None)
-        if config is None or config.seed_source_stage_id is None:
-            return 0
-        source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
-        return discard_unpaired_rounds(source)
+        if config is not None and config.seed_source_stage_id is not None:
+            source = Stage.objects.get(pk=config.seed_source_stage_id)
+            discard_unpaired_rounds(source)
 
 
 def ranked_order(target: Stage, entries: list[StageEntry]) -> list[int]:
@@ -240,22 +175,17 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
     fixtures or frozen entries (use Unfreeze for those). Returns how many seeds changed.
     """
     with transaction.atomic(), actor_context(actor):
-        try:
-            lock_tournament(target.league.tournament_id)
-        except TournamentArchived as exc:
-            raise AutoSeedError(str(exc)) from exc
-        locked = Stage.objects.select_for_update().get(pk=target.pk)
-        if locked.entries.filter(frozen_at__isnull=False).exists() or any(
-            not is_planned_row(m) for m in Match.objects.filter(stage=locked)
+        lock_tournament(target.league.tournament_id)
+        locked = Stage.objects.get(pk=target.pk)
+        if (
+            locked.entries.filter(frozen_at__isnull=False).exists()
+            or drawn_matches(locked).exists()
         ):
             raise AutoSeedError(
                 "This stage already has fixtures, so its seeds can no longer be changed here. "
                 "Delete all matches of this stage first if you want to generate them again."
             )
-        entries = {
-            e.team_id: e
-            for e in locked.entries.select_for_update().filter(status=StageEntry.Status.ACTIVE)
-        }
+        entries = {e.team_id: e for e in locked.entries.filter(status=StageEntry.Status.ACTIVE)}
         order = list(dict.fromkeys(int(i) for i in ordered_team_ids))
         if set(order) != set(entries):
             raise AutoSeedError("The team list changed meanwhile. Open the step again.")

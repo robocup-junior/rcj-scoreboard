@@ -1,14 +1,12 @@
 """The one confirmation and warning dialog (rcj.dialog): order, colours, keys, per-kind muting, the hook."""
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.mail.models import MailTemplate
 from core.team_events import categories as cats
 from soccer.tests.factories import MatchFactory
-
-pytestmark = pytest.mark.ledger("FE-05", "CA-17", "CA-09", "DW7-L22")
+from tests.helpers import url
 
 OPEN = """(opts) => { window.__answer = 'pending'; rcj.dialog.ask(opts).then((r) => { window.__answer = r; }); }"""
 
@@ -232,7 +230,7 @@ def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publi
     MailTemplate.objects.create(
         tournament=smoke.tournament, name="Old text", subject="s", html_body="<p>x</p>"
     )
-    page.goto(reverse("tournament:mail_template_list", kwargs={"slug": smoke.tournament.slug}))
+    page.goto(url("mail_template_list", smoke.tournament))
     page.wait_for_function("window.rcj && rcj.dialog")
     delete = (
         page.get_by_role("row").filter(has_text="Old text").get_by_role("button", name="Delete")
@@ -251,7 +249,7 @@ def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publi
     # CK-25: deleting a category is a red dialog on the same page.
     cats.ensure(smoke.tournament)
     cat = cats.add_category(smoke.tournament, "Photo call")
-    page.goto(reverse("tournament:event_categories", kwargs={"slug": smoke.tournament.slug}))
+    page.goto(url("event_categories", smoke.tournament))
     page.wait_for_function("window.rcj && rcj.dialog")
     row = page.locator(f"#category-{cat.key}")
     row.get_by_role("link", name="Delete").click()
@@ -266,17 +264,17 @@ def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publi
     row.get_by_role("link", name="Delete").click()
     dialog.locator('[data-rcj="action"]').click()
     expect(row).to_have_count(0)
+    assert page.url.endswith("/event-categories/")  # the delete stays on its page
     assert not smoke.tournament.event_categories.filter(pk=cat.pk).exists()
 
     # DW7-L22.5: both publish pages ask with the shared dialog and post the answer. One page
     # meets the plural text and "Yes", the other the singular text and "No".
-    kwargs = {"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev, "pk": smoke.stage.pk}
     for page_name, publish, count in [("stage_progress", True, 2), ("stage_publish", False, 1)]:
         pending = [
             MatchFactory(stage=smoke.stage, visibility="internal", publish_prompt_pending=True)
             for _ in range(count)
         ]
-        page.goto(reverse(f"soccer:{page_name}", kwargs=kwargs))
+        page.goto(url(f"soccer:{page_name}", smoke.stage))
         expect(dialog).to_be_visible()
         assert page.evaluate("rcj.dialog.current.node === document.querySelector('.rcj-dialog')")
         assert dialog.evaluate("node => node.matches(':modal')")

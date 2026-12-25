@@ -8,12 +8,7 @@
 (function () {
   "use strict";
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  var el = rcj.el;
 
   function setStatus(row, nodes) {
     var cell = row.querySelector(".mre-status");
@@ -22,7 +17,7 @@
   }
 
   function setStatusError(row, message) {
-    setStatus(row, [el("div", "mre-error", message)]);
+    setStatus(row, [el("div", { class: "mre-error" }, message)]);
   }
 
   // Same-origin paths or http(s) only: no javascript:, data: or scheme-relative "//evil".
@@ -39,11 +34,7 @@
   function lockRow(row, message, href, label) {
     row.dataset.locked = "1"; // release() must not re-enable a locked row
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
-    var link = el("a", "", label);
-    link.href = safeUrl(href, row.dataset.editUrl);
-    link.target = "_blank";
-    link.rel = "noopener";
-    setStatus(row, [document.createTextNode(message + " "), link]);
+    setStatus(row, [message + " ", el("a", { href: safeUrl(href, row.dataset.editUrl), target: "_blank", rel: "noopener" }, label)]);
   }
 
   // Codes already counted, so a row can never take the counter down twice.
@@ -89,19 +80,12 @@
       var template = document.getElementById("mre-refapp-forms");
       var pageUrl = document.querySelector(".mre-jump");
       if (!old || !pageUrl || !pageUrl.dataset.popupUrl) return;
-      fetch(pageUrl.dataset.popupUrl.replace("__CODE__", encodeURIComponent(code)), {
-        credentials: "same-origin",
-        headers: { "Accept": "text/html" },
-      })
-        .then(function (res) {
-          var type = res.headers.get("Content-Type") || "";
-          if (!res.ok || type.indexOf("text/html") !== 0) return null;
-          return res.text();
-        })
-        .then(function (html) {
-          if (!html || !old.isConnected) return;
+      rcj.api.html(pageUrl.dataset.popupUrl.replace("__CODE__", encodeURIComponent(code)))
+        .then(function (answer) {
+          // Not found: the row stays "waiting"; a reload shows it.
+          if (!answer.ok || !answer.html || !old.isConnected) return;
           // Same-origin fragment, rendered and escaped by Django.
-          var doc = new DOMParser().parseFromString(html, "text/html");
+          var doc = new DOMParser().parseFromString(answer.html, "text/html");
           var fresh = doc.querySelector(".mre-row");
           if (!fresh) return;
           var refapp = doc.querySelector("form[hidden][id^=\"popup-refapp-\"]");
@@ -116,8 +100,7 @@
           }
           old.replaceWith(document.importNode(fresh, true));
           if (fresh.matches("form.mre-row")) setRemaining(1);
-        })
-        .catch(function () { /* the row stays "waiting"; a reload shows it */ });
+        });
     });
   }
 
@@ -140,13 +123,10 @@
     // The row's role="status" cell carries the warning so screen readers
     // announce it; the meta strip below is not a live region.
     setStatus(row, payload.propagation_failed
-      ? [el("div", "mre-warn", "⚠ downstream propagation failed")]
+      ? [el("div", { class: "mre-warn" }, "⚠ downstream propagation failed")]
       : []);
 
-    var note = el("span", "mre-saved-note");
-    var edit = el("a", "", "Edit");
-    edit.href = safeUrl(row.dataset.editUrl, "#");
-    note.appendChild(edit);
+    var note = el("span", { class: "mre-saved-note" }, el("a", { href: safeUrl(row.dataset.editUrl, "#") }, "Edit"));
     var refapp = row.querySelector(".mre-refapp-link");
     if (refapp) refapp.replaceWith(note);
   }
@@ -184,7 +164,7 @@
     var fields = Object.keys(errors);
     setStatus(row, fields.map(function (field) {
       var msgs = errors[field];
-      return el("div", "mre-error", field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs)));
+      return el("div", { class: "mre-error" }, field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs)));
     }));
     var input = fields.length && row.querySelector('[name="' + fields[0] + '"]');
     if (input) input.focus();
@@ -195,7 +175,9 @@
   }
 
   function handleResponse(row, status, body) {
-    if (!isObject(body)) {
+    if (!status) {
+      setStatusError(row, "Network error — try again.");
+    } else if (!Object.keys(body).length) {
       setStatusError(row, "Unexpected response from server.");
     } else if (status === 200 && body.ok === true) {
       markScored(row, body);
@@ -207,26 +189,20 @@
       // The shared sentence: who changed the match and when, and that nothing was saved.
       lockRow(row, body.message, body.edit_url, "Open latest version in a new tab");
     } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
-      // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
-      // Shown in the row itself, never as a browser popup (W-21): the host sees which row
+      // Soft checks: points that do not fit the score, a score already cut to the cap.
+      // Shown in the row itself, never as a browser popup: the host sees which row
       // it concerns and what saving does.
       var codes = body.warnings.map(function (w) { return w.code; });
-      var box = el("div", "mre-warn");
-      body.warnings.forEach(function (w) { box.appendChild(el("div", "", w.message)); });
-      var keep = el("button", "btn btn-sm btn-primary me-2", "Save as entered");
-      keep.type = "button";
-      keep.addEventListener("click", function () { submitRow(row, codes); });
-      var change = el("button", "btn btn-sm btn-link", "Change the score");
-      change.type = "button";
-      change.addEventListener("click", function () {
+      var keep = el("button", { type: "button", class: "btn btn-sm btn-primary me-2", onclick: function () { submitRow(row, codes); } }, "Save as entered");
+      var change = el("button", { type: "button", class: "btn btn-sm btn-link", onclick: function () {
         setStatus(row, []);
         var first = row.querySelector('input[type="number"]');
         if (first) first.focus();
-      });
-      var actions = el("div", "mt-1");
-      actions.appendChild(keep);
-      actions.appendChild(change);
-      setStatus(row, [box, actions]);
+      } }, "Change the score");
+      setStatus(row, [
+        el("div", { class: "mre-warn" }, body.warnings.map(function (w) { return el("div", null, w.message); })),
+        el("div", { class: "mt-1" }, keep, change),
+      ]);
       keep.focus();
     } else if (status === 423 && body.reason === "archived") {
       setStatusError(row, "Tournament is archived; results are locked.");
@@ -255,29 +231,15 @@
       return Number(row.querySelector('[name="' + name + '"]').value);
     }
 
-    fetch(row.dataset.submitUrl, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": window.rcj.csrf(),
-        "Accept": "application/json",
-      },
-      body: JSON.stringify({
-        home_goals: field("home_goals"),
-        away_goals: field("away_goals"),
-        version: field("version"),
-        confirm: confirmed || [],
-        // The browser's clock, ISO-8601 with an offset (UTC); the server ignores it if odd.
-        device_submitted_at: new Date().toISOString(),
-      }),
+    rcj.api.post(row.dataset.submitUrl, {
+      home_goals: field("home_goals"),
+      away_goals: field("away_goals"),
+      version: field("version"),
+      confirm: confirmed || [],
+      // The browser's clock, ISO-8601 with an offset (UTC); the server ignores it if odd.
+      device_submitted_at: new Date().toISOString(),
     })
-      .then(function (res) {
-        return res.json()
-          .catch(function () { return null; })
-          .then(function (json) { handleResponse(row, res.status, json); });
-      })
-      .catch(function () { setStatusError(row, "Network error — try again."); })
+      .then(function (answer) { handleResponse(row, answer.status, answer.body); })
       .finally(function () {
         release();
         if (row.resubmitConfirmed) {

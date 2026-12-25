@@ -2,14 +2,11 @@
 one picker per seat with the people holding that role, the calendar shows who is on an item and
 who is missing, and a run gets its judge."""
 
-import datetime
 import json
 import re
-import zoneinfo
 
 import pytest
 from django.core.cache import cache
-from django.urls import reverse
 from django.utils.html import escape
 
 from core.ical import links
@@ -23,12 +20,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.ical_team_referee_helpers import feed
-from core.tests.item_people_helpers import _add, _url, _volunteer
+from core.tests.item_people_helpers import _add, _volunteer
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission, pick_rows
+from tests.helpers import at, give_permission, pick_rows, url
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +51,7 @@ def _ticked(html, role, key):
 def _need_interviewers(client, tournament, key, count):
     category = EventCategory.objects.get(tournament=tournament, key=key)
     response = client.post(
-        _url("event_categories", tournament),
+        url("event_categories", tournament),
         {
             f"label_{category.pk}": category.label,
             f"need_label_{category.pk}": ["Interviewer", ""],
@@ -66,7 +63,7 @@ def _need_interviewers(client, tournament, key, count):
 
 
 def _item(client, tournament, name="Talk"):
-    data = client.get(_url("calendar_data", tournament)).json()
+    data = client.get(url("calendar_data", tournament)).json()
     return next(e for e in data["events"] if e["name"] == name)
 
 
@@ -91,7 +88,7 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
     category = EventCategory.objects.get(tournament=tournament, key="presentation")
     # A refused categories post keeps the typed needs; a role without a count needs one.
     response = host_client.post(
-        _url("event_categories", tournament),
+        url("event_categories", tournament),
         {
             f"label_{category.pk}": category.label,
             f"need_label_{category.pk}": ["Judge of style", "Judge of style"],
@@ -105,7 +102,7 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
     category.refresh_from_db()
     assert category.needs == []
     host_client.post(
-        _url("event_categories", tournament),
+        url("event_categories", tournament),
         {
             f"label_{category.pk}": category.label,
             f"need_label_{category.pk}": ["Judge of style"],
@@ -118,12 +115,12 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
     category = _need_interviewers(host_client, tournament, "presentation", 2)
     category.refresh_from_db()
     assert category.needs == [{"role": "interviewer", "label": "Interviewer", "count": 2}]
-    page = host_client.get(_url("event_categories", tournament)).content.decode()
+    page = host_client.get(url("event_categories", tournament)).content.decode()
     assert 'value="Interviewer"' in page
 
     # The pick list offers the holders of the role, and each sport's interviewer role fills the
     # generic interviewer seat; someone without the role is refused.
-    html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
+    html = host_client.get(url("team_event_create", tournament) + "?kind=presentation")
     html = html.content.decode()
     assert sorted(_offered(html, "interviewer")) == ["Ida Asker", "Ria Rescuer", "Sam Scorer"]
     assert re.search(
@@ -167,7 +164,7 @@ def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_act
     set_published([event], "publish")
     assert event.publish_state == "published"
     mails = OutboundEmail.objects.count()
-    edit_url = _url("team_event_edit", tournament, pk=event.pk)
+    edit_url = url("team_event_edit", tournament, event)
 
     # Seating people on a published item is for staff: nothing for teams to be told.
     seats = [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{uwe.user_id}")]
@@ -186,7 +183,7 @@ def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_act
     # Seats taken are in the activity log ...
     usher_seat = escape(str(event.teameventuser_set.get(user=uwe.user)))
     assert usher_seat.endswith("(usher)")
-    activity = _url("activity", tournament)
+    activity = url("activity", tournament)
     assert usher_seat in host_client.get(activity + "?event=created").content.decode()
     # ... and an edit frees the seat, which the log shows too.
     seat = [("interviewer", f"user:{ida.user_id}")]
@@ -198,7 +195,7 @@ def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_act
     assert _item(viewer, tournament)["people"] == [
         {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
     ]
-    assert viewer.get(_url("team_event_create", tournament)).status_code == 403
+    assert viewer.get(url("team_event_create", tournament)).status_code == 403
     # A seated volunteer whose role was taken away stays seated.
     RoleAssignment.objects.filter(person=ida).delete()
     html = host_client.get(edit_url).content.decode()
@@ -213,27 +210,17 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     judge = _volunteer(tournament, "Jo", "Judge", staff_roles=["rescue.judge"])
     _volunteer(tournament, "Nils", "Nojudge", "Usher")
     stage = _run_stage(tournament)
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+    start = at(tournament, 9)
     run = RescueRunFactory(stage=stage, start_time=start)
-    url = reverse(
-        "rescue:stage_run",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-    html = host_client.get(url).content.decode()
+    page_url = url("rescue:stage_run", tournament, stage, run)
+    html = host_client.get(page_url).content.decode()
     judge_options = pick_rows(html, "judge")
     assert (f"user:{judge.user_id}", "Jo Judge", False) in judge_options
     assert "Nils Nojudge" not in [label for _value, label, _checked in judge_options]
     version = re.search(r'name="version" value="([^"]*)"', html).group(1)
 
     response = host_client.post(
-        url,
+        page_url,
         {
             "field": run.field_id,
             "map": run.map_id,
@@ -246,7 +233,7 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     assert list(RunPerson.objects.values_list("run_id", "user_id", "role")) == [
         (run.pk, judge.user_id, "rescue.judge")
     ]
-    data = host_client.get(_url("calendar_data", tournament)).json()
+    data = host_client.get(url("calendar_data", tournament)).json()
     shown = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == run.pk)
     assert shown["people"] == [
         {"role": "rescue.judge", "label": "Judge", "names": ["Jo Judge"], "missing": 0}
@@ -256,7 +243,7 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
 def _edit(client, tournament, event, people, name="Talk", audience=("everyone",), hour=10):
     day = tournament.start_date.isoformat()
     return client.post(
-        _url("team_event_edit", tournament, pk=event.pk),
+        url("team_event_edit", tournament, event),
         {
             "name": name,
             "categories": [event.kind],
@@ -325,5 +312,5 @@ def test_someone_seated_after_publish_is_no_change_for_teams_and_a_referee_gets_
         == 302
     )
     assert TeamEvent.objects.get(pk=named_event.pk).publish_state == "published"
-    page = host_client.get(_url("team_event_edit", tournament, pk=named_event.pk)).content.decode()
+    page = host_client.get(url("team_event_edit", tournament, named_event)).content.decode()
     assert "who it is for changed" not in page

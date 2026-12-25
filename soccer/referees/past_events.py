@@ -1,4 +1,4 @@
-"""How many past events a referee has worked (#382, D-REF-1).
+"""How many past events a referee has worked.
 
 Two sources: the events this person worked as a referee in our system (other tournaments,
 found by their account; PLAYED matches only, so upcoming and cancelled ones do not count) and
@@ -32,7 +32,7 @@ class PastEventCounts:
 
 def counts_for(referee) -> PastEventCounts:
     """The two numbers for ``referee`` (None for a source that does not apply): both need the
-    person's sign-in account, as before referees were people."""
+    person's sign-in account."""
     from soccer.models import Match, MatchReferee
 
     person = referee.person
@@ -50,13 +50,11 @@ def counts_for(referee) -> PastEventCounts:
     return PastEventCounts(worked, person.experience.count())
 
 
-def fill_if_blank(referee) -> bool:
-    """Set a blank ``past_events`` to the suggestion (saved, so audited); True if it did."""
+def fill_if_blank(referee) -> None:
+    """Set a blank ``past_events`` to the suggestion (saved, so audited)."""
     if referee.past_events is not None:
-        return False
+        return
     suggested = counts_for(referee).suggested
-    if suggested is None:
-        return False
-    referee.past_events = suggested
-    referee.save(update_fields=["past_events"])
-    return True
+    if suggested is not None:
+        referee.past_events = suggested
+        referee.save(update_fields=["past_events"])

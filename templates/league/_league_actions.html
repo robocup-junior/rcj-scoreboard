@@ -1,14 +1,10 @@
-{# Edit and Delete of one league on the dashboard; both come back here (next). Delete is off with the reason while the league has data; a league with setup is confirmed first (LeagueDeleteView). #}
+{# Edit and Delete of one league on the dashboard; both come back here (next). Delete is off with the reason while the league has data; a league with setup is confirmed first (LeagueDeleteView). #}{% load ui %}
 {% url 'tournament:dashboard' slug=tournament.slug as back %}
 <span class="row-actions">
   <a class="btn btn-sm" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ back|urlencode }}">Edit</a>
   {% if league.in_use %}
     <button type="button" class="btn btn-sm btn-outline-danger" disabled aria-describedby="league-{{ league.pk }}-why">Delete</button>
   {% else %}
-    <form method="post" action="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ back }}">
-      <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ league.abbrev }}">Delete</button>
-    </form>
+    {% post_button "Delete" "tournament:league_delete" tournament.slug league.abbrev next=back form_css="" danger=True aria_label="Delete {{ league.abbrev }}" %}
   {% endif %}
 </span>

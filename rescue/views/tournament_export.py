@@ -1,7 +1,6 @@
 """Internal Rescue standings for the tournament ZIP."""
 
 from core.setup.tournament_export import ACCOUNT, BOOKKEEPING, PRIVATE_NOTE
-from rescue import place_overrides
 from rescue.models import (
     RUN_STAGE_TYPES,
     RescueLeagueConfig,
@@ -9,9 +8,8 @@ from rescue.models import (
     RescueRun,
     RescueTechnicalChallengeScore,
 )
-from rescue.ranking import compute_ranking
-from rescue.ranking_overall import compute_overall
-from rescue.ranking_stages import stages_of
+from rescue.place_overrides import staff_overall, staff_ranking
+from rescue.ranking_stages import stages_of, technical_challenge_scores
 
 FIELDS = {
     "rescue.RescueLeagueConfig": "league subleague",
@@ -97,14 +95,11 @@ def csv_files(tournament, tz):
 
 
 def _set_by_hand(row):
-    return "Organizer override" if getattr(row, "overridden", False) else ""
+    return "Organizer override" if row.overridden else ""
 
 
 def tables(league):
     """The staff's Rescue rankings: places set by hand are in, marked as in the soccer tables."""
-    overall = place_overrides.apply(
-        compute_overall(league).rows, place_overrides.overall_overrides(league)
-    )
     yield (
         None,
         [
@@ -113,22 +108,19 @@ def tables(league):
                 ["Rank", "Team", "Total", "Missing", "Place"],
                 [
                     (r.rank, r.team.name, r.total, ", ".join(r.incomplete), _set_by_hand(r))
-                    for r in overall
+                    for r in staff_overall(league).rows
                 ],
             )
         ],
     )
     for stage in stages_of(league):
         if stage.stage_type in RUN_STAGE_TYPES:
-            rows, mode, best_n = compute_ranking(
-                stage, config=getattr(stage, "rescue_ranking_config", None)
-            )
-            rows = place_overrides.apply(rows, place_overrides.stage_overrides(stage))
+            ranking = staff_ranking(stage)
             yield (
                 stage,
                 [
                     (
-                        f"Best {best_n} runs · {mode}",
+                        f"Best {ranking.config.best_n} runs · {ranking.config.count_mode}",
                         ["Rank", "Team", "Score", "Time (seconds)", "Place"],
                         [
                             (
@@ -138,13 +130,13 @@ def tables(league):
                                 r.total_time_seconds,
                                 _set_by_hand(r),
                             )
-                            for r in rows
+                            for r in ranking.rows
                         ],
                     )
                 ],
             )
         else:
-            scores = dict(stage.rescue_technical_challenge_scores.values_list("team_id", "score"))
+            scores = technical_challenge_scores(stage)
             yield (
                 stage,
                 [

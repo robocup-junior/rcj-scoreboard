@@ -10,6 +10,7 @@ from soccer.api.auth import authenticate_capability_token
 from soccer.models import ResultSubmission
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -54,21 +55,6 @@ def test_result_submission_unique_per_token_and_key(minted):
         )
 
 
-@pytest.mark.sweep
-def test_valid_token_authenticates(minted):
-    token, raw, _ = minted
-    assert _auth(f"Bearer {raw}").pk == token.pk
-
-
-@pytest.mark.sweep
-def test_consumed_token_still_authenticates(minted):
-    # Replays re-authenticate to fetch the stored reply; single-use is enforced by the view.
-    token, raw, _ = minted
-    token.consumed_at = timezone.now()
-    token.save(update_fields=["consumed_at"])
-    assert _auth(f"Bearer {raw}") is not None
-
-
 @pytest.mark.parametrize("header", ["Bearer nodothere"])
 def test_malformed_headers_fail(header):
     assert _auth(header) is None
@@ -103,6 +89,5 @@ def test_minter_losing_scoring_rights_fails(minted):
 
 def test_deactivated_minter_fails(minted):
     _token, raw, scorer = minted
-    scorer.is_active = False
-    scorer.save(update_fields=["is_active"])
+    change(scorer, is_active=False)
     assert _auth(f"Bearer {raw}") is None

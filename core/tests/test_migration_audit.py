@@ -5,8 +5,8 @@ from auditlog.models import LogEntry
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
+from core.activity.filters import tournament_entries
 from core.activity.migration_audit import summary
-from core.activity.page import tournament_entries
 from core.activity.tags import SOURCES, check_markers
 from core.tests.factories import TournamentFactory
 

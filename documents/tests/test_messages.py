@@ -5,10 +5,8 @@ import json
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 
-from core.audience import to_values
-from core.models import TournamentMembership
+from core.audience import Audience
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
     Review,
@@ -19,7 +17,7 @@ from documents.models import (
     Submission,
 )
 from documents.tests.factories import seed_standard
-from tests.helpers import give_permission
+from tests.helpers import give_permission, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -34,8 +32,7 @@ def build():
     a = TeamFactory(league=se, name="Alpha")
     b = TeamFactory(league=se, name="Beta")
     r = TeamFactory(league=rl, name="Rescuers")
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    host = make_caller("host", tournament)
     return {"t": tournament, "se": se, "rl": rl, "a": a, "b": b, "r": r, "host": host}
 
 
@@ -46,18 +43,6 @@ _world = module_world(build)
 def world(client, _world):
     client.force_login(_world["host"])
     return _world
-
-
-def _compose(world):
-    return reverse("tournament:mail_compose", kwargs={"slug": world["t"].slug})
-
-
-def _hub(world):
-    return reverse("documents:hub", kwargs={"slug": world["t"].slug})
-
-
-def _status(world):
-    return reverse("documents:submissions", kwargs={"slug": world["t"].slug})
 
 
 def _hand_in(team, name="Team description paper"):
@@ -73,25 +58,28 @@ def _hand_in(team, name="Team description paper"):
 def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticked(client, world):
     for document in world["se"].documents.all():
         _hand_in(world["b"], document.name)
-    html = client.get(_hub(world)).content.decode()
-    link = f"{_compose(world)}?purpose=handin_reminder&amp;league={world['se'].pk}"
+    html = client.get(url("documents:hub", world["t"])).content.decode()
+    link = f"{url('mail_compose', world['t'])}?purpose=handin_reminder&amp;league={world['se'].pk}"
     assert link in html
-    page = client.get(_compose(world), {"purpose": "handin_reminder", "league": world["se"].pk})
+    page = client.get(
+        url("mail_compose", world["t"]),
+        {"purpose": "handin_reminder", "league": world["se"].pk},
+    )
     rule = json.loads(page.context["rule_json"])
     assert rule["handin"] == "missing"
     assert rule["audience"]["sections"][0]["leagues"] == [world["se"].pk]
     assert page.context["form"].initial["purpose"] == "handin_reminder"
     recipients = client.post(
-        reverse("tournament:mail_recipients", kwargs={"slug": world["t"].slug}),
-        {"audience": to_values(rule["audience"]), "handin": "missing"},
+        url("mail_recipients", world["t"]),
+        {"audience": Audience.from_json(rule["audience"]).to_values(), "handin": "missing"},
     ).content.decode()
     assert "Alpha" in recipients and "Beta" not in recipients
 
-    html = client.get(_status(world)).content.decode()
+    html = client.get(url("documents:submissions", world["t"])).content.decode()
     assert "Message the selected teams" in html
-    assert f'action="{_compose(world)}"' in html
+    assert f'action="{url("mail_compose", world["t"])}"' in html
     page = client.get(
-        _compose(world),
+        url("mail_compose", world["t"]),
         {"purpose": "handin_reminder", "teams": [world["a"].pk, world["r"].pk]},
     )
     rule = json.loads(page.context["rule_json"])
@@ -100,16 +88,15 @@ def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticke
     assert rule["handin"] == "any"
     assert page.context["form"].initial["purpose"] == "handin_reminder"
 
-    stranger = UserFactory()
-    TournamentMembership.objects.create(user=stranger, tournament=world["t"], role="host")
-    page = client.get(_compose(world), {"reviewers": str(stranger.pk)})
+    stranger = make_caller("host", world["t"])
+    page = client.get(url("mail_compose", world["t"]), {"reviewers": str(stranger.pk)})
     assert json.loads(page.context["rule_json"])["audience"]["people"] == [], (
         "remind reviewers ignores people who owe nothing"
     )
 
-    from core.mail.texts import ensure_mail_texts
+    from core.mail.texts import DEFAULTS, ensure_texts
 
-    text = ensure_mail_texts(world["t"])["handin_reminder"]
+    text = ensure_texts(world["t"], DEFAULTS)["handin_reminder"]
     assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
 
 
@@ -139,12 +126,15 @@ def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, wo
     _assign(world, world["se"], se_user, "Alpha")
     _assign(world, world["rl"], rl_user, "Rescuers")
 
-    everyone = client.get(_status(world)).context["remind_reviewers_url"]
+    everyone = client.get(url("documents:submissions", world["t"])).context["remind_reviewers_url"]
     assert f"{se_user.pk}" in everyone and f"{rl_user.pk}" in everyone
 
-    url = client.get(_status(world), {"r_league": world["rl"].pk}).context["remind_reviewers_url"]
-    assert f"league={world['rl'].pk}" in url
-    page = client.get(url)
+    page_url = client.get(
+        url("documents:submissions", world["t"]),
+        {"r_league": world["rl"].pk},
+    ).context["remind_reviewers_url"]
+    assert f"league={world['rl'].pk}" in page_url
+    page = client.get(page_url)
     rule = json.loads(page.context["rule_json"])
     assert rule["audience"]["people"] == [rl_user.pk]
     assert "${open_reviews}" in page.context["form"].initial["html_body"]
@@ -152,15 +142,14 @@ def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, wo
     data = {
         "subject": page.context["form"].initial["subject"],
         "html_body": page.context["form"].initial["html_body"],
-        "audience": to_values(rule["audience"]),
+        "audience": Audience.from_json(rule["audience"]).to_values(),
         "handin": "any",
-        "teams_shown": "1",
         "action": "send_now",
         "review_league": world["rl"].pk,
     }
-    confirm = client.post(_compose(world), data)
+    confirm = client.post(url("mail_compose", world["t"]), data)
     data["confirm_recipients"] = confirm.context["recipient_count"]
-    assert client.post(_compose(world), data).status_code == 302
+    assert client.post(url("mail_compose", world["t"]), data).status_code == 302
     assert [m.to[0] for m in mail.outbox] == [rl_user.email]
     assert "Team description paper (Rescuers)" in mail.outbox[0].body
     assert "Alpha" not in mail.outbox[0].body

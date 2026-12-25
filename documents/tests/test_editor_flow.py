@@ -3,29 +3,17 @@
 from urllib.parse import urlencode
 
 import pytest
-from django.db import connection
-from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_url, editor_data, seed_item, tournament_type
-from tests.helpers import race_writes
+from tests.helpers import change, make_caller, race_writes, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _host(client, tournament):
-    user = UserFactory(is_superuser=True)
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    user = make_caller("host", tournament, is_superuser=True)
     client.force_login(user)
-
-
-def _doc_url(tournament, league, config):
-    return reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
 
 
 def _data(form, **over):
@@ -52,29 +40,27 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
     _host(client, tournament)
     config, _ = seed_item(league, "poster")
     copy = tournament_type(tournament, "poster")
-    url = _doc_url(tournament, league, config)
+    page_url = url("documents:settings", config)
     back = f"{hub_url}?sport=soccer"
-    resp = _doc_post(client, f"{url}?{urlencode({'next': back})}", name="Renamed")
+    resp = _doc_post(client, f"{page_url}?{urlencode({'next': back})}", name="Renamed")
     assert resp.status_code == 302 and resp["Location"] == back
     config.refresh_from_db()
     assert config.name == "Renamed"
     assert [str(m) for m in resp.wsgi_request._messages] == ["Document saved."]
-    assert _doc_post(client, url)["Location"] == hub_url, "without next it goes to the hub"
-    evil = f"{url}?{urlencode({'next': 'https://evil.example/x'})}"
+    assert _doc_post(client, page_url)["Location"] == hub_url, "without next it goes to the hub"
+    evil = f"{page_url}?{urlencode({'next': 'https://evil.example/x'})}"
     assert _doc_post(client, evil)["Location"] == hub_url, "a foreign next is ignored"
-    resp = _doc_post(client, f"{url}?{urlencode({'next': hub_url})}", name="  ")
+    resp = _doc_post(client, f"{page_url}?{urlencode({'next': hub_url})}", name="  ")
     assert resp.status_code == 400
     html = resp.content.decode()
     assert f'name="next" value="{hub_url}"' in html and f'href="{hub_url}">Cancel' in html
 
-    edit = reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
-    tab = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+    edit = url("documents:tournament_type_edit", copy)
+    tab = url("documents:tournament_types", tournament)
 
-    def save(url):
-        form = client.get(url).context["form"]
-        return client.post(url, _data(form, blocks_json="[]"))
+    def save(page_url):
+        form = client.get(page_url).context["form"]
+        return client.post(page_url, _data(form, blocks_json="[]"))
 
     assert save(edit)["Location"] == tab
     template = tournament_type(tournament, "tdp")
@@ -91,10 +77,7 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
         f"Added Team description paper to {league.abbrev}."
     ]
 
-    delete = reverse(
-        "documents:delete",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
+    delete = url("documents:delete", config)
     assert client.get(delete).status_code == 405  # no confirmation page any more
     assert Document.objects.filter(pk=config.pk).exists()
     resp = client.post(delete, {"next": back})
@@ -104,18 +87,16 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it(client, tournament):
     """The site editors have no tournament lock: the form's own check must wait on the row."""
     _host(client, tournament)
     site = DocumentType.objects.create(tournament=None, name="Site one", blocks=[])
-    edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
+    edit = url("documents:type_edit", site)
     draft = _data(client.get(edit).context["form"], blocks_json="[]", name="My draft")
 
     def theirs():
         row = DocumentType.objects.select_for_update().get(pk=site.pk)
-        row.name = "Theirs"
-        row.save()
+        change(row, name="Theirs")
 
     response = race_writes(theirs, lambda: client.post(edit, draft))
 

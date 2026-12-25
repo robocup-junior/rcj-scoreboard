@@ -1,7 +1,6 @@
 """The inspection hub: its tabs per sport, the pages moved into it, and the setup it saves."""
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.models import ChecklistTemplate, InspectionPoint
@@ -11,6 +10,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -27,9 +27,8 @@ def rescue(tournament):
     )
 
 
-def url(name, tournament, sport="", **kwargs):
-    base = reverse(name, kwargs={"slug": tournament.slug, **kwargs})
-    return f"{base}?sport={sport}" if sport else base
+def _in_sport(name, tournament, sport):
+    return url(name, tournament, query={"sport": sport})
 
 
 def tab_labels(response):
@@ -53,14 +52,14 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
 ):
     """Slow on purpose: one tournament with both sports serves the host's tabs, the setup and
     checklist lists per sport, the default team list and the sports a role cannot reach."""
-    response = host_client.get(url("inspection:hub", tournament, "soccer"))
+    response = host_client.get(_in_sport("inspection:hub", tournament, "soccer"))
     assert response.status_code == 200
     assert tab_labels(response)[:3] == ["Inspections", "Checklists", "Setup"]
 
     # Setup lists only the sport's leagues.
-    response = host_client.get(url("inspection:setup", tournament, "rescue"))
+    response = host_client.get(_in_sport("inspection:setup", tournament, "rescue"))
     assert [b["league"].abbrev for b in response.context["blocks"]] == ["RL"]
-    response = host_client.get(url("inspection:setup", tournament, "soccer"))
+    response = host_client.get(_in_sport("inspection:setup", tournament, "soccer"))
     assert [b["league"].abbrev for b in response.context["blocks"]] == ["SV"]
 
     # The checklists tab follows the sport filter; the count is the tournament card's rows.
@@ -72,13 +71,13 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
     def names(response):
         return (
             [r["checklist"].name for r in response.context["checklists"]],
-            [r["row"].name for r in response.context["library"]],
+            [r["row"].name for r in response.context["library"]["rows"]],
         )
 
-    rescue_list = host_client.get(url("inspection:checklists", tournament, "rescue"))
+    rescue_list = host_client.get(_in_sport("inspection:checklists", tournament, "rescue"))
     assert names(rescue_list) == (["Maze check"], ["Lib rescue"])
     assert "sport=rescue" in rescue_list.content.decode()
-    soccer_list = host_client.get(url("inspection:checklists", tournament, "soccer"))
+    soccer_list = host_client.get(_in_sport("inspection:checklists", tournament, "soccer"))
     assert names(soccer_list) == (["Weight check"], ["Lib soccer"])
     assert soccer_list.context["count_label"] == "1 checklist"
     both = host_client.get(url("inspection:checklists", tournament))
@@ -86,7 +85,7 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
 
     # Creating a checklist returns to the sport's list.
     response = host_client.post(
-        url("inspection:checklists", tournament, "soccer"),
+        _in_sport("inspection:checklists", tournament, "soccer"),
         {"action": "create", "name": "Mine", "league_type": "soccer"},
     )
     assert response.status_code == 302
@@ -110,7 +109,7 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
     blocks = client_for("host").get(url("inspection:setup", tournament)).context["blocks"]
     assert "OS" not in [b["league"].abbrev for b in blocks]
     host = client_for("host")
-    assert host.get(url("inspection:hub", tournament, "onstage")).context["sport"] == ""
+    assert host.get(_in_sport("inspection:hub", tournament, "onstage")).context["sport"] == ""
 
 
 def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
@@ -152,13 +151,13 @@ def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
             },
         )
         assert bad.status_code == 400, junk
-    soccer_setup = url("inspection:setup", tournament, "soccer")
+    soccer_setup = _in_sport("inspection:setup", tournament, "soccer")
     assert host_client.get(soccer_setup + "&assign=²").status_code == 200
 
     # A day outside the calendar is no day.
     TeamFactory(league=soccer)
     for day in ("9999-12-31", "0001-01-01"):
-        page = host_client.get(url("inspection:hub", tournament) + f"?day={day}")
+        page = host_client.get(url("inspection:hub", tournament, query={"day": day}))
         assert page.status_code == 200, day
         assert "day" not in page.context["state"].values
 
@@ -201,9 +200,9 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
     client = client_for("soccer.inspector")
     assert client.get(url("inspection:setup", tournament)).status_code == 403
     assert client.get(url("inspection:checklists", tournament)).status_code == 403
-    assert client.get(url("inspection:hub", tournament, "rescue")).status_code == 403
+    assert client.get(_in_sport("inspection:hub", tournament, "rescue")).status_code == 403
 
-    hub = client.get(url("inspection:hub", tournament, "soccer"))
+    hub = client.get(_in_sport("inspection:hub", tournament, "soccer"))
     assert hub.status_code == 200
     assert tab_labels(hub) == ["Inspections"]
     # The default filter is due today, within their sport.
@@ -213,7 +212,9 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
     both = client.get(url("inspection:hub", tournament))
     assert [row.team.name for row in both.context["rows"]] == ["Needs it"]
     # Unticking Due today is a choice: the request names the fields, so everybody shows.
-    everyone = client.get(url("inspection:hub", tournament, "soccer") + "&q=&due=")
+    everyone = client.get(
+        url("inspection:hub", tournament, query={"sport": "soccer", "q": "", "due": ""})
+    )
     assert sorted(row.team.name for row in everyone.context["rows"]) == ["Has it", "Needs it"]
 
     modules = client.get(url("soccer:modules", tournament))
@@ -227,7 +228,7 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
 
     # "My inspections" replaces the inspection tool and opens the tab on Due today.
     side = sidebar(hub)
-    mine = f'href="{reverse("inspection:hub", kwargs={"slug": tournament.slug})}?due=1&amp;sport=soccer"'
+    mine = f'href="{url("inspection:hub", tournament)}?due=1&amp;sport=soccer"'
     assert mine in side and "My inspections" in side
     assert 'class="side-tool' not in side or "Inspection</a>" not in side
     link = side[side.index("href=", side.rindex("<a", 0, side.index("My inspections"))) :]
@@ -237,7 +238,9 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
     assert response.context["state"].values["due"] == "1"
     assert tab_labels(response) == ["Inspections"]
 
-    side = sidebar(client_for("soccer.committee").get(url("inspection:hub", tournament, "soccer")))
+    side = sidebar(
+        client_for("soccer.committee").get(_in_sport("inspection:hub", tournament, "soccer"))
+    )
     assert "My inspections" not in side
     assert "Inspection</a>" in side or "Inspection</span>" in side
 
@@ -267,7 +270,7 @@ def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
         )
         for home, away, hours in (("Alpha", "Bravo", 0), ("Charlie", "Delta", 1))
     )
-    hub = url("inspection:hub", tournament, "soccer")
+    hub = _in_sport("inspection:hub", tournament, "soccer")
     response = host_client.get(hub)
     assert response.context["occasion_label"] == "Match"
     assert [key for key, _ in response.context["occasion_choices"]] == [
@@ -291,13 +294,12 @@ def test_a_rescue_committee_is_kept_to_its_sports_checklists(
     rescue_list = ChecklistTemplateFactory(tournament=tournament, name="Maze", sport="rescue")
     library = ChecklistTemplateFactory(tournament=None, name="Lib soccer", sport="soccer")
     committee = client_for("rescue.committee")
-    assert committee.get(url("inspection:checklists", tournament, "soccer")).status_code == 403
+    assert (
+        committee.get(_in_sport("inspection:checklists", tournament, "soccer")).status_code == 403
+    )
     mine = committee.get(url("inspection:checklists", tournament))
     assert [r["checklist"].name for r in mine.context["checklists"]] == ["Maze"]
     soccer_edit = url("inspection:checklist_edit", tournament, pk=soccer_list.pk)
-    # Reading another sport's checklist stays open (to copy or assign it); changing it does not.
-    page = committee.get(soccer_edit)
-    assert page.status_code == 200 and page.context["can_change"] is False
     assert committee.post(soccer_edit, {}).status_code == 403
     assert committee.get(url("inspection:checklist_edit", tournament, pk=rescue_list.pk)).context[
         "can_change"

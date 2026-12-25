@@ -1,32 +1,26 @@
-"""Soccer's to-do items (#386): the setup checklist, then each stage from teams to winners."""
+"""Soccer's to-do items: the setup checklist, then each stage from teams to winners."""
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from itertools import pairwise
 from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, OuterRef, Q
-from django.urls import reverse
 from django.utils import timezone
 
+from core.calendar.hours import tournament_span
 from core.models import League, PersonAvailability, Stage, StageEntry
 from core.roles import Cap
 from core.setup import wizard
-from core.setup.todo import (
-    PHASE_SETUP,
-    PHASE_STAGE_STEP,
-    PHASE_STAGES,
-    TodoContext,
-    TodoItem,
-    TodoSport,
-)
-from core.stage_summary import FixtureSummary, fixture_summaries
+from core.setup.todo import TodoContext, TodoItem
+from core.setup.todo_items import LeagueItems
 from inspection.models import LeagueInspection, Robot
-from inspection.service import robots_per_team
 from inspection.sports import hooks_for
+from inspection.team_notes import notes_to_review
+from soccer.inspection_gate import KIND
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
@@ -34,17 +28,19 @@ from soccer.models import (
     Referee,
     ScheduleTemplate,
 )
-from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
-from soccer.results.team_notes import pending_reviews
-from soccer.results.todo import note_review_items
+from soccer.results import place_overrides
+from soccer.results.overall import final_ranking_published
+from soccer.results.stage_ranking import final_ranking
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
 from soccer.stages import series
-from soccer.stages.withdrawals import open_matches_of
+from soccer.stages.sections import sections
+from soccer.stages.summary import FixtureSummary, fixture_summaries
+from soccer.stages.withdrawals import with_open_matches
 
 
 @dataclass
@@ -59,17 +55,17 @@ class SoccerData:
     #: ``{league_id: ([ids of robots above robots per team], robots per team)}``, only leagues
     #: with some.
     surplus_robots: dict = field(default_factory=dict)
-    #: The shared clash notices: a team in two places at once (red, M-C4b) or dangerously
-    #: close to its other schedule items (amber, SSC-024).
+    #: The shared clash notices: a team in two places at once (red) or dangerously
+    #: close to its other schedule items (amber).
     clash_notices: list = field(default_factory=list)
-    #: ``(match, notice)``: a match still to play in its table's closed hours (red, SSC-038).
+    #: ``(match, notice)``: a match still to play in its table's closed hours (red).
     closed_hours: list = field(default_factory=list)
-    #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
+    #: ``{league_id: NextRound}``: the next upcoming round with matches still internal.
     next_rounds: dict = field(default_factory=dict)
-    #: ``{league_id: published}`` of the final ranking (D-V4-14).
+    #: ``{league_id: published}`` of the final ranking.
     final_ranking_state: dict = field(default_factory=dict)
     note_reviews: list = field(default_factory=list)
-    #: Referee conflicts of interest standing after a change (D-V1-14).
+    #: Referee conflicts of interest standing after a change.
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
     withdrawn_open: list = field(default_factory=list)
@@ -77,18 +73,16 @@ class SoccerData:
     played_untimed: list = field(default_factory=list)
     #: Matches placed on a day outside the tournament dates (a confirmed warning allows it).
     outside_dates: list = field(default_factory=list)
-    #: Matches without a time that only fit by breaking a team's rest (REQ-SSC-027).
+    #: Matches without a time that only fit by breaking a team's rest.
     rest_predictions: list = field(default_factory=list)
 
 
-def _outside_dates(tournament, stages, tz) -> list:
+def _outside_dates(tournament, stages) -> list:
     """The matches of ``stages`` whose start falls outside the tournament's days."""
-    first = timezone.make_aware(datetime.combine(tournament.start_date, datetime.min.time()), tz)
-    after = timezone.make_aware(datetime.combine(tournament.end_date, datetime.min.time()), tz)
-    after += timedelta(days=1)
+    first, after = tournament_span(tournament)
     return list(
         Match.objects.filter(stage__in=stages, is_bye=False, scheduled_start__isnull=False)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .holding_a_slot()
         .exclude(scheduled_start__gte=first, scheduled_start__lt=after)
         .select_related("stage__league")
         .order_by("scheduled_start", "pk")
@@ -96,13 +90,8 @@ def _outside_dates(tournament, stages, tz) -> list:
 
 
 def _withdrawn_with_open_matches(stages) -> list:
-    out = []
     entries = StageEntry.objects.filter(stage__in=stages, status=StageEntry.Status.WITHDRAWN)
-    for entry in entries.select_related("team", "stage"):
-        matches = open_matches_of(entry.team_id, entry.stage)
-        if matches:
-            out.append((entry, matches))
-    return out
+    return with_open_matches(entries.select_related("team", "stage"))
 
 
 @dataclass
@@ -117,9 +106,7 @@ class NextRound:
 def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     """For each league the first round (stage order, then round order) that still has an
     internal match a host could publish and is not completely played yet. Whether times,
-    tables or opponents are known does not matter: the host decides (D-W-34)."""
-    from soccer.stages.sections import sections
-
+    tables or opponents are known does not matter: the host decides."""
     stages = [s for group in stages_by_league.values() for s in group]
     if not stages:
         return {}
@@ -151,7 +138,7 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
 def _surplus_robots(profiles) -> dict:
     """``{league_id: (robot ids above robots per team, robots per team)}`` for the leagues of
     ``profiles`` (their ``LeagueInspection`` rows) that have such robots; one query."""
-    limits = {profile.league_id: robots_per_team(profile) for profile in profiles}
+    limits = {profile.league_id: profile.robots_per_team for profile in profiles}
     if not limits:
         return {}
     above = Q()
@@ -170,14 +157,14 @@ def _surplus_key(robot_ids) -> str:
     return hashlib.sha256(",".join(map(str, sorted(robot_ids))).encode()).hexdigest()[:12]
 
 
+def _soccer_stages(league, ctx) -> list[Stage]:
+    return [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
+
+
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
-    stages = [
-        stage
-        for league in leagues
-        for stage in ctx.stages_by_league.get(league.pk, [])
-        if stage.league_app == "soccer"
-    ]
+    soccer_stages = {league.pk: _soccer_stages(league, ctx) for league in leagues}
+    stages = [stage for group in soccer_stages.values() for stage in group]
     counts = list(
         StageEntry.objects.filter(stage__in=stages)
         .values_list("stage_id")
@@ -205,19 +192,8 @@ def load(ctx: TodoContext) -> SoccerData:
         .values_list("referees_per_match", flat=True)
         .first()
     )
-    from soccer.results.overall import final_ranking_published
-    from soccer.results.place_overrides import leagues_with_unpublished_change
-
-    soccer_stages = {
-        league.pk: [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
-        for league in leagues
-    }
-    changed_places = leagues_with_unpublished_change(
-        {
-            league: stages[-1].pk
-            for league, stages in ((lg, soccer_stages[lg.pk]) for lg in leagues)
-            if stages
-        }
+    changed_places = place_overrides.leagues_with_unpublished_change(
+        {league: soccer_stages[league.pk][-1].pk for league in leagues if soccer_stages[league.pk]}
     )
     profiles = list(LeagueInspection.objects.filter(league__in=leagues)) if setup else []
     return SoccerData(
@@ -227,20 +203,14 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        note_reviews=(
-            pending_reviews(ctx.tournament)
-            if ctx.setup
-            and not ctx.tournament.is_archived
-            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
-            else []
-        ),
+        note_reviews=notes_to_review(ctx, KIND),
         clash_notices=clash_notices(ctx.tournament),
         closed_hours=outside_hours(ctx.tournament),
         # Optional items only: never a next step, so pages that only pick one skip it.
         rest_predictions=predicted_rest_problems(ctx.tournament, stages) if setup else [],
-        referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
+        referee_conflicts=open_conflicts(ctx.tournament),
         withdrawn_open=_withdrawn_with_open_matches(stages),
-        outside_dates=_outside_dates(ctx.tournament, stages, ctx.tz),
+        outside_dates=_outside_dates(ctx.tournament, stages),
         played_untimed=list(
             Match.objects.filter(
                 stage__in=stages,
@@ -251,7 +221,7 @@ def load(ctx: TodoContext) -> SoccerData:
         )
         if setup
         else [],
-        # Only people with a role read the unpublished-changes count (V8-20).
+        # Only people with a role read the unpublished-changes count.
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
         entry_counts={stage_id: n for stage_id, n, _ in counts},
         entered_groups={stage_id: groups for stage_id, _, groups in counts if groups},
@@ -264,74 +234,65 @@ def load(ctx: TodoContext) -> SoccerData:
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data: SoccerData = ctx.data["soccer"]
-    stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
-    out: list[TodoItem] = _setup_items(league, ctx, data, stages) if ctx.setup else []
-    return _with_stages(out, league, ctx, data, stages)
+    stages = _soccer_stages(league, ctx)
+    out = LeagueItems(league, stages, ctx)
+    if ctx.setup:
+        _setup_items(out, league, ctx, data, stages)
+    following = dict(pairwise(stages))
+    for stage in stages:
+        _stage_items(out, stage, following.get(stage), ctx, data)
+    _schedule_items(out, ctx, data)
+    _publish_next_round_item(out, stages, data)
+    if stages:
+        _final_ranking_item(out, stages[-1], data)
+    for match in data.note_reviews:
+        out.note_review(
+            match.stage_id,
+            "match_note",
+            row=match.pk,
+            title=f"Review the note on match {match.code}",
+            hint=f"{match.home_label} vs {match.away_label}. Decide what the next referees should see.",
+            url=out.url("soccer:match_note_review", number=match.number),
+            due=match.next_start,
+        )
+    _decision_items(out, ctx, data)
+    return out
 
 
-def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
-    league_kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
-    slug = ctx.tournament.slug
-    out: list[TodoItem] = []
-
-    def add(**kwargs):
-        out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
-
-    referees_done = data.referees_per_match == 0 or data.referees_ready
-    add(
+def _setup_items(out: LeagueItems, league, ctx, data, stages) -> None:
+    out.setup(
+        1,
+        "referees",
         key="tournament:referees",
         league=None,
-        stage=None,
-        phase=PHASE_SETUP + 1,
         title="Referees with availability",
         hint=(
             "Referees per match is 0, so none are needed."
             if data.referees_per_match == 0
             else "Add referees and when they can referee, or set Referees per match to 0."
         ),
-        url=reverse("tournament:referee_list", kwargs={"slug": slug}),
+        url=out.url("tournament:referee_list"),
         cap=Cap.REFEREES_MANAGE,
-        required=True,
-        due=ctx.event_start,
-        done=referees_done,
-        step="referees",
+        done=data.referees_per_match == 0 or data.referees_ready,
     )
-    team_count = ctx.team_counts.get(league.pk, 0)
-    add(
-        key=f"league:{league.pk}:teams",
-        stage=None,
-        phase=PHASE_SETUP + 2,
-        title="Add the teams",
-        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
-        url=reverse("tournament:team_list", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
-        required=True,
-        due=ctx.event_start,
-        done=team_count > 0,
-        step="teams",
-    )
-    add(
-        key=f"league:{league.pk}:inspection",
-        stage=None,
-        phase=PHASE_SETUP + 3,
+    out.teams()
+    out.setup(
+        3,
+        "inspection",
         title="Inspection points",
         hint="Only if robots are inspected.",
-        url=reverse("inspection:setup", kwargs={"slug": slug})
-        + f"?sport={league.league_type}#insp-{league.abbrev}",
-        cap=Cap.LEAGUE_CONFIGURE,
+        url=out.url("inspection:setup") + f"?sport={league.league_type}#insp-{league.abbrev}",
         required=False,
-        due=ctx.event_start,
         done=league.pk in data.inspection_leagues,
-        step="inspection",
     )
     surplus = data.surplus_robots.get(league.pk)
     if surplus:
         robot_ids, rpt = surplus
         n = len(robot_ids)
-        add(
+        out.setup(
+            3,
+            "surplus_robots",
             key=f"league:{league.pk}:surplus_robots:{_surplus_key(robot_ids)}",
-            stage=None,
-            phase=PHASE_SETUP + 3,
             title=(
                 f"{n} robots are above the robots per team. Remove them…"
                 if n != 1
@@ -342,194 +303,94 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
                 "Open the list to remove them, or dismiss this if they are meant to be there."
             ),
             url=hooks_for(league.league_type).surplus_robots_url(league),
-            cap=Cap.LEAGUE_CONFIGURE,
             required=False,
-            due=ctx.event_start,
-            done=False,
-            step="surplus_robots",
         )
-    # The plan is the setup Stages step's job (ST-001): done once the last stage has the tick
-    # "This is the last round" (F04).
-    add(
-        key=f"league:{league.pk}:plan",
-        stage=None,
-        phase=PHASE_SETUP + 4,
+    # Done once the last stage has the tick "This is the last round".
+    out.setup(
+        4,
+        "plan",
         title="Plan the stages",
         hint=(
             'Add the remaining stages, then tick "This is the last round" on the last one.'
             if stages
             else "Swiss rounds, groups, knockout: add every stage the league plays."
         ),
-        url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
-        cap=Cap.LEAGUE_CONFIGURE,
-        required=True,
-        due=ctx.event_start,
+        url=out.url("tournament:stage_series") + f"#series-{league.abbrev}",
         done=series.plan_complete(stages, wizard.series_meta(ctx.tournament), data.entered_groups),
-        step="plan",
     )
 
-    return out
+
+def _calendar_url(out: LeagueItems, match) -> str:
+    """The calendar with the match selected."""
+    return out.url("tournament:calendar") + f"?select=match:{match.pk}"
 
 
-def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
-    # --- Each stage ---------------------------------------------------------------------
-    follower = dict(pairwise(stages))
-    for index, stage in enumerate(stages):
-        out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
-    out.extend(_clash_items(league, stages, ctx, data))
-    out.extend(_closed_hours_items(league, stages, ctx, data))
-    out.extend(_rest_prediction_items(league, stages, ctx, data))
-    out.extend(_publish_next_round_items(league, stages, ctx, data))
-    out.extend(_overall_results_items(league, stages, ctx, data))
-    out.extend(note_review_items(league, ctx, data.note_reviews))
-    out.extend(_referee_conflict_items(league, stages, ctx, data))
-    out.extend(_withdrawn_items(league, stages, ctx, data))
-    out.extend(_played_untimed_items(league, stages, ctx, data))
-    out.extend(_outside_dates_items(league, stages, ctx, data))
-    return out
-
-
-def _outside_dates_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "SO-12 is outside the tournament dates": open until the match is placed on a tournament day.
-
-    The calendar shows the day it is on, marked, so it can be dragged back in. Saving it there
-    took a confirmed warning, so it stays on the list instead of being refused.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    out = []
-    for match in data.outside_dates:
-        if match.stage_id not in stage_index:
-            continue
-        day = match.scheduled_start.astimezone(ctx.tz)
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:outside_dates:{match.pk}",
-                league=league,
-                stage=stages[stage_index[match.stage_id]],
-                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 8,
-                step="outside_dates",
-                title=f"{match.code} is outside the tournament dates",
-                hint=(
-                    f"It is placed on {day:%a} {day.day} {day:%b}, which is not a tournament day. "
-                    "Move it onto a tournament day on the calendar."
-                ),
-                url=reverse(
-                    "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
-                ),
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
+def _schedule_items(out: LeagueItems, ctx, data) -> None:
+    """What the stored schedule still has wrong. Each needed a confirmed warning to get there, so
+    it stays on the list until the match is moved."""
+    # A team in two places at once or dangerously close to its other schedule items. Dismissing
+    # the notice covers these matches only.
+    for notice in data.clash_notices:
+        out.stage(
+            notice.stage.pk,
+            8,
+            notice.kind,
+            key=notice.key,
+            covers=notice.pair_keys,
+            title=notice.todo_title,
+            url=notice.url,
+            due=notice.due,
+            notice=notice,
+        )
+    outside_dates = {match.pk for match in data.outside_dates}
+    for match, notice in data.closed_hours:
+        if match.pk not in outside_dates:  # those have their own item
+            out.stage(
+                match.stage_id,
+                8,
+                "outside_hours",
+                row=match.pk,
+                title=f"{match.code} is outside its field's hours",
+                hint=f"{notice} Move it into the field's hours.",
+                url=_calendar_url(out, match),
                 due=match.scheduled_start,
-                done=False,
             )
+    for match, after, before in data.rest_predictions:
+        template = match.stage.league.tournament.schedule_template
+        if template.autoplace_enabled:
+            url = out.league_url("soccer:stage_rest_clashes", pk=match.stage_id)
+            how = "Pick one of the suggested slots, or move the matches around it."
+        else:
+            url = _calendar_url(out, match)
+            how = "Give it a time by hand, or move the matches around it."
+        out.stage(
+            match.stage_id,
+            8,
+            "rest_prediction",
+            row=match.pk,
+            title=f"{match.code} {registry.get(registry.TEAM_REST).only_fits}",
+            hint=(
+                f"Not scheduled yet. Between {after.astimezone(ctx.tz):%a %H:%M} "
+                f"and {before.astimezone(ctx.tz):%a %H:%M %Z} there is room for the "
+                f"match, but not for {template.rest_threshold_minutes} minutes of rest before "
+                f"and after it. {how}"
+            ),
+            url=url,
+            required=False,
         )
-    return out
 
 
-def _played_untimed_items(league, stages, ctx, data) -> list[TodoItem]:
-    """Optional: "SO-12 was played but has no time", one per played match off the calendar.
-
-    Its result stays; the item only reminds that the calendar no longer shows when it was
-    played. It goes away when the match gets a time again, or a host dismisses it.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    out = []
-    for match in data.played_untimed:
-        if match.stage_id not in stage_index:
-            continue
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:played_untimed:{match.pk}",
-                league=league,
-                stage=stages[stage_index[match.stage_id]],
-                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 9,
-                step="played_untimed",
-                title=f"{match.code} was played but has no time",
-                hint=(
-                    "It waits under Played matches without a time or field on the calendar. Drag it "
-                    "onto the calendar, or dismiss this if the time does not matter."
-                ),
-                url=reverse(
-                    "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
-                ),
-                cap=Cap.SCHEDULE_EDIT,
-                required=False,
-                due=None,
-                done=False,
-            )
-        )
-    return out
-
-
-def _referee_conflict_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "Referee X has a conflict in match Y": open while the assignment stands (D-V1-14).
-
-    Only for the people who can change referee assignments (``REFEREES_MANAGE``). It goes
-    when the referee is swapped, the conflict is removed or a host confirms it by assigning.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    out = []
-    for conflict in data.referee_conflicts:
-        match = conflict.match
-        if match.stage.league_id != league.pk or match.stage_id not in stage_index:
-            continue
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:referee_conflict:{match.pk}:{conflict.row.referee_id}",
-                league=league,
-                stage=match.stage,
-                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 9,
-                step="referee_conflict",
-                title=f"{conflict.referee} has a conflict in {match.code}",
-                hint=f"{conflict.label.capitalize()}. Swap the referee for someone without one.",
-                url=reverse(
-                    "soccer:match_edit",
-                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
-                ),
-                cap=Cap.REFEREES_MANAGE,
-                required=True,
-                due=match.scheduled_start,
-                done=False,
-            )
-        )
-    return out
-
-
-def _publish_next_round_items(league, stages, ctx, data) -> list[TodoItem]:
-    """D-W-34: always a to-do to publish the next upcoming round, even when its information is
-    not complete (a match without a time reads "to be scheduled" to teams)."""
-    if not stages:
-        return []
-    nxt = data.next_rounds.get(league.pk)
-    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
-    if nxt is None:
-        if not any(data.summaries.get(s.pk) for s in stages):
-            return []
-        return [
-            ctx.item(
-                key=f"league:{league.pk}:publish_next_round",
-                league=league,
-                stage=None,
-                phase=PHASE_STAGES + len(stages) * PHASE_STAGE_STEP,
-                step="publish_next_round",
-                title="No upcoming round is waiting to be published",
-                hint="Every upcoming round is published. A new round shows up here once it exists.",
-                url=reverse("soccer:stage_publish", kwargs={**kw, "pk": stages[-1].pk}),
-                cap=Cap.SCHEDULE_EDIT,
-                required=False,
-                due=None,
-                done=True,
-            )
-        ]
-    index = stages.index(nxt.stage) if nxt.stage in stages else 0
-    return [
-        ctx.item(
-            key=f"league:{league.pk}:publish_next_round",
-            league=league,
-            stage=nxt.stage,
-            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 3,
-            step="publish_next_round",
+def _publish_next_round_item(out: LeagueItems, stages, data) -> None:
+    """The next upcoming round is always offered for publishing, also when its information is not
+    complete (a match without a time reads "to be scheduled" to teams)."""
+    key = f"league:{out.league.pk}:publish_next_round"
+    nxt = data.next_rounds.get(out.league.pk)
+    if nxt is not None:
+        out.stage(
+            nxt.stage.pk,
+            3,
+            "publish_next_round",
+            key=key,
             title=f"Publish the next round ({nxt.title})",
             hint=(
                 f"{nxt.internal} of {nxt.total} match{'es' if nxt.total != 1 else ''} in "
@@ -537,291 +398,172 @@ def _publish_next_round_items(league, stages, ctx, data) -> list[TodoItem]:
                 "publish before everything is known: a match without a time reads "
                 "\u201cto be scheduled\u201d."
             ),
-            url=reverse("soccer:stage_publish", kwargs={**kw, "pk": nxt.stage.pk}),
-            cap=Cap.SCHEDULE_EDIT,
+            url=out.league_url("soccer:stage_publish", pk=nxt.stage.pk),
             required=False,
             due=nxt.first_start,
-            done=False,
-            ready=True,
         )
-    ]
+    elif any(data.summaries.get(stage.pk) for stage in stages):
+        out.stage(
+            None,
+            0,
+            "publish_next_round",
+            key=key,
+            title="No upcoming round is waiting to be published",
+            hint="Every upcoming round is published. A new round shows up here once it exists.",
+            url=out.league_url("soccer:stage_publish", pk=stages[-1].pk),
+            required=False,
+            done=True,
+        )
 
 
-def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
-    """D-V4-14: the final ranking stays internal until a host publishes it."""
-    if not stages:
-        return []
-    last = stages[-1]
+def _final_ranking_item(out: LeagueItems, last: Stage, data) -> None:
+    """The final ranking stays internal until a host publishes it."""
     summary = data.summaries.get(last.pk)
     complete = summary is not None and summary.is_complete
-    index = len(stages) - 1
-    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
-    published = data.final_ranking_state.get(league.pk, False)
-    return [
-        ctx.item(
-            key=f"league:{league.pk}:publish_final_ranking",
-            league=league,
-            stage=last,
-            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 8,
-            step="publish_final_ranking",
-            title="Publish the final ranking",
-            hint=(
-                "Published: everyone sees it as the final ranking."
-                if published
-                else (
-                    "Review it on the standings page, fix results if needed, then publish. "
-                    "Until then others see only the live points tables; "
-                    "knockout rankings stay hidden."
-                    if complete
-                    else "Ready once the last stage is complete."
-                )
-            ),
-            url=reverse("soccer:stage_standings", kwargs={**kw, "pk": last.pk}),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
-            due=None,
-            done=published,
-            ready=complete,
-            waits_for=f"{last.name} is over",
-        ),
-    ]
+    published = data.final_ranking_state.get(out.league.pk, False)
+    if published:
+        hint = "Published: everyone sees it as the final ranking."
+    elif complete:
+        hint = (
+            "Review it on the standings page, fix results if needed, then publish. "
+            "Until then others see only the live points tables; knockout rankings stay hidden."
+        )
+    else:
+        hint = "Ready once the last stage is complete."
+    out.stage(
+        last.pk,
+        8,
+        "publish_final_ranking",
+        key=f"league:{out.league.pk}:publish_final_ranking",
+        title="Publish the final ranking",
+        hint=hint,
+        url=out.league_url("soccer:stage_standings", pk=last.pk),
+        done=published,
+        ready=complete,
+        waits_for=f"{last.name} is over",
+    )
 
 
-def _withdrawn_items(league, stages, ctx, data) -> list[TodoItem]:
-    """Urgent: "RoboRats withdrew: 2 open matches need a decision" (ISS-7).
-
-    Open until none of the team's matches is scheduled: forfeited, cancelled or replaced.
-    Due now (or at the first open match, if that is earlier), so it sits with the overdue items.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+def _decision_items(out: LeagueItems, ctx, data) -> None:
+    """Rows of a match, a referee or a team that somebody has to decide on."""
+    # Open while the assignment stands: until the referee is swapped, the conflict is removed or
+    # a host confirms it by assigning.
+    for conflict in data.referee_conflicts:
+        match = conflict.match
+        out.stage(
+            match.stage_id,
+            9,
+            "referee_conflict",
+            row=f"{match.pk}:{conflict.row.referee_id}",
+            title=f"{conflict.referee} has a conflict in {match.code}",
+            hint=f"{conflict.label.capitalize()}. Swap the referee for someone without one.",
+            url=out.url("soccer:match_edit", number=match.number),
+            cap=Cap.REFEREES_MANAGE,
+            due=match.scheduled_start,
+        )
+    # Open until none of the team's matches is scheduled: forfeited, cancelled or replaced. Due
+    # now (or at the first open match, if that is earlier), so it sits with the overdue items.
     now = timezone.now()
-    out = []
     for entry, matches in data.withdrawn_open:
-        if entry.stage.league_id != league.pk or entry.stage_id not in stage_index:
-            continue
         count = len(matches)
-        starts = [m.scheduled_start for m in matches if m.scheduled_start]
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:withdrawn:{entry.pk}",
-                league=league,
-                stage=entry.stage,
-                phase=PHASE_STAGES + stage_index[entry.stage_id] * PHASE_STAGE_STEP + 9,
-                step="withdrawn_matches",
-                title=(
-                    f"{entry.team.name} withdrew: {count} open match{'es' if count != 1 else ''} "
-                    "need a decision"
-                ),
-                hint="Forfeit each match if the team might come back; reschedule the rounds if not.",
-                url=reverse(
-                    "tournament:entry_list",
-                    kwargs={
-                        "slug": ctx.tournament.slug,
-                        "abbrev": league.abbrev,
-                        "pk": entry.stage_id,
-                    },
-                ),
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
-                due=min([now, *starts]),
-                done=False,
-            )
+        out.stage(
+            entry.stage_id,
+            9,
+            "withdrawn_matches",
+            key=f"league:{out.league.pk}:withdrawn:{entry.pk}",
+            title=(
+                f"{entry.team.name} withdrew: {count} open match{'es' if count != 1 else ''} "
+                "need a decision"
+            ),
+            hint="Forfeit each match if the team might come back; reschedule the rounds if not.",
+            url=out.league_url("tournament:entry_list", pk=entry.stage_id),
+            due=min([now, *(m.scheduled_start for m in matches if m.scheduled_start)]),
         )
-    return out
-
-
-def _clash_items(league, stages, ctx, data) -> list[TodoItem]:
-    """The shared clash notice as a to-do (SSC-024, Q6-5): "Resolve 3 matches of SIR Swiss that
-    are dangerously close to a team's other schedule items", and the same for a team in two
-    places at once. Confirmed clashes stay in the schedule, so the item stays open until the
-    matches are moved; dismissing it covers these matches only.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    out = []
-    for notice in data.clash_notices:
-        stage = notice.stage
-        if stage.league_id != league.pk or stage.pk not in stage_index:
-            continue
-        out.append(
-            ctx.item(
-                key=notice.key,
-                covers=notice.pair_keys,
-                league=league,
-                stage=stage,
-                phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
-                step=notice.kind,
-                title=notice.todo_title,
-                hint="",
-                url=notice.url,
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
-                due=notice.due,
-                done=False,
-                notice=notice,
-            )
+    for match in data.played_untimed:
+        out.stage(
+            match.stage_id,
+            9,
+            "played_untimed",
+            row=match.pk,
+            title=f"{match.code} was played but has no time",
+            hint=(
+                "It waits under Played matches without a time or field on the calendar. Drag it "
+                "onto the calendar, or dismiss this if the time does not matter."
+            ),
+            url=_calendar_url(out, match),
+            required=False,
         )
-    return out
-
-
-def _closed_hours_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "M12 is outside its field's hours": open until the match is back inside them (SSC-038).
-
-    A match left in hours that closed later (a ceremony cut them) or moved there with the red
-    confirmation stays on the list until someone moves it, like a double booking. A match on a
-    day outside the tournament dates gets that item instead (``_outside_dates_items``).
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    outside_dates = {match.pk for match in data.outside_dates}
-    out = []
-    for match, notice in data.closed_hours:
-        if match.stage.league_id != league.pk or match.stage_id not in stage_index:
-            continue
-        if match.pk in outside_dates:
-            continue
-        stage = stages[stage_index[match.stage_id]]
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:outside_hours:{match.pk}",
-                league=league,
-                stage=stage,
-                phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
-                step="outside_hours",
-                title=f"{match.code} is outside its field's hours",
-                hint=f"{notice} Move it into the field's hours.",
-                url=reverse(
-                    "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
-                ),
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
-                due=match.scheduled_start,
-                done=False,
-            )
+    for match in data.outside_dates:
+        day = match.scheduled_start.astimezone(ctx.tz)
+        out.stage(
+            match.stage_id,
+            8,
+            "outside_dates",
+            row=match.pk,
+            title=f"{match.code} is outside the tournament dates",
+            hint=(
+                f"It is placed on {day:%a} {day.day} {day:%b}, which is not a tournament day. "
+                "Move it onto a tournament day on the calendar."
+            ),
+            url=_calendar_url(out, match),
+            due=match.scheduled_start,
         )
-    return out
 
 
-def _rest_prediction_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "M7 only fits if a team is dangerously close to its other match" (REQ-SSC-027).
-
-    A match without a time squeezed between matches that have one, predicted from the stored
-    times (``soccer.schedule.rest_prediction``). Low priority: optional and undated. It goes
-    when the match gets a time or the matches around it move.
-    """
-    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
-    out = []
-    for prediction in data.rest_predictions:
-        match = prediction.match
-        if match.stage_id not in stage_index:
-            continue
-        index = stage_index[match.stage_id]
-        stage = stages[index]
-        minutes = match.stage.league.tournament.schedule_template.rest_threshold_minutes
-        if match.stage.league.tournament.schedule_template.autoplace_enabled:
-            url = reverse(
-                "soccer:stage_rest_clashes",
-                kwargs={"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-            )
-            how = "Pick one of the suggested slots, or move the matches around it."
-        else:
-            url = reverse(
-                "soccer:match_schedule",
-                kwargs={"slug": ctx.tournament.slug, "number": match.number},
-            )
-            how = "Give it a time by hand, or move the matches around it."
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:rest_prediction:{match.pk}",
-                league=league,
-                stage=stage,
-                phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 8,
-                step="rest_prediction",
-                title=f"{match.code} {registry.get(registry.TEAM_REST).only_fits}",
-                hint=(
-                    f"Not scheduled yet. Between {prediction.after.astimezone(ctx.tz):%a %H:%M} "
-                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M %Z} there is room for the "
-                    f"match, but not for {minutes} minutes of rest before and after it. {how}"
-                ),
-                url=url,
-                cap=Cap.SCHEDULE_EDIT,
-                required=False,
-                due=None,
-                done=False,
-            )
-        )
-    return out
-
-
-def _stage_items(league, stage, index, following, stages, ctx, data) -> list[TodoItem]:
+def _stage_items(out: LeagueItems, stage, following, ctx, data) -> None:
     summary = data.summaries.get(stage.pk)
     config = getattr(stage, "soccer_config", None)
     seeded = config is not None and config.seed_source_stage_id is not None
-    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    base = PHASE_STAGES + index * PHASE_STAGE_STEP
-    early_due = (summary.first_start if summary else None) or ctx.event_start
-    entries = data.entry_counts.get(stage.pk, 0)
-    out: list[TodoItem] = []
 
-    def add(step, number, **kwargs):
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:stage:{stage.pk}:{step}",
-                league=league,
-                stage=stage,
-                phase=base + number,
-                step=step,
-                **kwargs,
-            )
-        )
+    def add(number, step, route, *, pk=stage.pk, **item):
+        out.stage(stage.pk, number, step, url=out.league_url(route, pk=pk), **item)
 
     if not seeded or summary:
         # A seeded stage is filled and generated by Advance on the stage before it.
+        early_due = (summary.first_start if summary else None) or ctx.event_start
+        entries = data.entry_counts.get(stage.pk, 0)
+        needs_fixtures = {
+            "ready": summary is not None,
+            "waits_for": f"fixtures are generated for {stage.name}",
+        }
         if not seeded:
             add(
-                "add_teams",
                 1,
+                "add_teams",
+                "tournament:entry_list",
                 title=f"Add teams to {stage.name}",
                 hint=f"{entries} team{'s' if entries != 1 else ''} entered.",
-                url=reverse("tournament:entry_list", kwargs=kw),
                 cap=Cap.LEAGUE_CONFIGURE,
-                required=True,
                 due=early_due,
                 done=bool(entries or summary),
             )
         add(
-            "generate_fixtures",
             2,
+            "generate_fixtures",
+            "tournament:stage_generate_fixtures_confirm",
             title=f"Generate fixtures for {stage.name}",
             hint="" if (entries or summary) else "Add teams first.",
-            url=reverse("tournament:stage_generate_fixtures_confirm", kwargs=kw),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
             due=early_due,
             done=summary is not None,
             ready=bool(entries or summary),
             waits_for=f"teams are added to {stage.name}",
         )
+        unscheduled = summary.unscheduled_count if summary else 0
         add(
-            "autoplace",
             3,
+            "autoplace",
+            "tournament:stage_autoplace_confirm",
             title=f"Schedule {stage.name} on the calendar",
-            hint=(
-                f"{summary.unscheduled_count} match(es) without a time."
-                if summary and summary.unscheduled_count
-                else ("" if summary else "Generate fixtures first.")
-            ),
-            url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
+            hint=_left(summary, unscheduled, "without a time."),
             due=early_due,
-            done=summary is not None and not summary.unscheduled_count,
-            ready=summary is not None,
-            waits_for=f"fixtures are generated for {stage.name}",
+            done=summary is not None and not unscheduled,
+            **needs_fixtures,
         )
         unpublished = summary.unpublished_count if summary else 0
         add(
-            "publish",
             3,
+            "publish",
+            "soccer:stage_publish",
             title=(
                 f"The schedule of {unpublished} match{'es' if unpublished != 1 else ''} in {stage.name} "
                 f"{'is' if unpublished == 1 else 'are'} not published yet"
@@ -832,113 +574,101 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 "Teams and the public cannot see the times and fields of internal matches. "
                 "Results and standings are public already. Optional: publish when ready."
             ),
-            url=reverse("soccer:stage_publish", kwargs=kw),
-            cap=Cap.SCHEDULE_EDIT,
             required=False,
             due=early_due,
-            done=summary is None or not unpublished,
+            done=not unpublished,
             ready=summary is not None,
         )
-        # Published matches that were changed since (P-P2): soccer/publish/todo.py.
-        publish_changes_item(add, ctx, league, stage, summary, kw=kw, due=early_due)
+        changed = summary.changed_count if summary else 0
+        if changed:
+            # On the calendar filtered to the stage, where Publish lives.
+            out.stage(
+                stage.pk,
+                3,
+                "publish_changes",
+                title=(
+                    f"Publish {changed} change{'s' if changed != 1 else ''} in "
+                    f"{out.league.abbrev} · {stage.name}"
+                ),
+                hint=(
+                    f"Teams and the public still see the published values in {stage.name}; "
+                    "nobody is notified until you publish the changes."
+                ),
+                url=out.url("tournament:calendar") + "?" + urlencode({"stage": stage.pk}),
+                required=False,
+                due=early_due,
+            )
         outstanding = summary.outstanding_count if summary else 0
-        add(
-            "enter_results",
+        out.stage(
+            stage.pk,
             4,
+            "enter_results",
             title=f"Enter results for {stage.name}",
-            hint=(
-                f"{outstanding} match(es) still to score."
-                if outstanding
-                else ("" if summary else "Generate fixtures first.")
-            ),
-            # Open on this league's unscored matches, not the whole tournament (W-23).
+            hint=_left(summary, outstanding, "still to score."),
             url=(
-                reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
+                out.url("soccer:results_entry")
                 + "?"
-                + urlencode({"league": league.abbrev, "unscored": "1"})
+                + urlencode({"league": out.league.abbrev, "unscored": "1"})
             ),
             cap=Cap.RESULTS_ENTER,
-            required=True,
             due=summary.oldest_unscored_start if summary else None,
             done=summary is not None and not outstanding,
-            ready=summary is not None,
-            waits_for=f"fixtures are generated for {stage.name}",
             during_event=True,
+            **needs_fixtures,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
-            config = getattr(stage, "soccer_config", None)
             if config is not None and config.auto_pair_next_round and summary.current_round > 1:
                 # Rounds from 2 on are paired by the host's setting; placing and publishing
-                # their matches stays manual. Done once the paired round has times.
+                # their matches stays manual.
                 add(
+                    5,
                     "swiss_round_ready",
-                    5,
+                    "tournament:stage_autoplace_confirm",
                     title=f"Round {summary.current_round} is paired: schedule and publish its matches",
-                    hint=(
-                        f"{summary.unscheduled_count} match(es) without a time."
-                        if summary.unscheduled_count
-                        else ""
-                    ),
-                    url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
-                    cap=Cap.SCHEDULE_EDIT,
-                    required=True,
-                    due=None,
-                    done=not summary.unscheduled_count,
+                    hint=_left(summary, unscheduled, "without a time."),
+                    done=not unscheduled,
                 )
-            if summary.rounds_left:
-                reported = not summary.outstanding_count
-                add(
-                    "swiss_round",
-                    5,
-                    title=f"Generate round {summary.current_round + 1} of {summary.round_count}",
-                    hint="" if reported else "Once round results are in.",
-                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
-                    cap=Cap.SCHEDULE_EDIT,
-                    required=True,
-                    due=ctx.now if reported else None,
-                    done=False,
-                    ready=reported,
-                    waits_for=f"the results of round {summary.current_round} of {stage.name} are in",
-                )
-            else:
-                add(
-                    "swiss_round",
-                    5,
-                    title=f"Generate all {summary.round_count} rounds",
-                    hint="",
-                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
-                    cap=Cap.SCHEDULE_EDIT,
-                    required=True,
-                    due=None,
-                    done=True,
-                )
+            reported = not outstanding
+            add(
+                5,
+                "swiss_round",
+                "tournament:stage_next_round_confirm",
+                **(
+                    {
+                        "title": f"Generate round {summary.current_round + 1} of {summary.round_count}",
+                        "hint": "" if reported else "Once round results are in.",
+                        "due": ctx.now if reported else None,
+                        "ready": reported,
+                        "waits_for": f"the results of round {summary.current_round} of {stage.name} are in",
+                    }
+                    if summary.rounds_left
+                    else {"title": f"Generate all {summary.round_count} rounds", "done": True}
+                ),
+            )
 
     if following is not None and _seeded_from(following, stage):
-        target_summary = data.summaries.get(following.pk)
-        done = target_summary is not None
-        # The shared readiness check (the Advance page's own), asked only when there is
-        # something to ask: the source is complete and the target has no fixtures yet.
+        done = following.pk in data.summaries
+        # The Advance page's own readiness check, asked only when there is something to ask: the
+        # source is complete and the target has no fixtures yet. Until Advance could run there is
+        # no step.
         state = None
         if not done and summary is not None and summary.is_complete:
             state = advance_state(following)
         if done or (state is not None and state.is_eligible):
             add(
-                "advance",
                 6,
+                "advance",
+                "soccer:advance_preview",
+                pk=following.pk,
                 title=f"Advance to {following.name}",
                 hint=(
                     ""
                     if done or not state.under_supply
                     else "Fewer qualifiers than places: pick replacements on the Advance page."
                 ),
-                url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
                 due=None if done else ctx.now,
                 done=done,
-                ready=True,
             )
-        # Otherwise there is no step yet: it is not offered until Advance could run.
 
     if (
         config is not None
@@ -948,18 +678,19 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
     ):
         for place, names in _shared_places(stage):
             add(
-                f"shared_place_{place}",
                 8,
+                f"shared_place_{place}",
+                "soccer:stage_standings",
                 title=f"{_join_names(names)} share place {place}: set the places by hand",
                 hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
-                url=reverse("soccer:stage_standings", kwargs=kw),
-                cap=Cap.SCHEDULE_EDIT,
-                required=True,
-                due=None,
-                done=False,
             )
 
-    return out
+
+def _left(summary, count: int, what: str) -> str:
+    """The hint "3 match(es) without a time.", or what to do before there are matches."""
+    if summary is None:
+        return "Generate fixtures first."
+    return f"{count} match(es) {what}" if count else ""
 
 
 def _join_names(names) -> str:
@@ -967,19 +698,23 @@ def _join_names(names) -> str:
 
 
 def _shared_places(stage) -> list[tuple[int, list[str]]]:
-    """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
-    from soccer.results.stage_ranking import stage_ranking
-
-    by_place: dict[int, list[str]] = {}
-    for row in stage_ranking(stage):
-        if row.shared and row.place is not None:
-            by_place.setdefault(row.place, []).append(row.team.name)
-    return [(place, names) for place, names in sorted(by_place.items()) if len(names) > 1]
+    """``[(place, [team names])]`` for each place several teams of a finished ranking hold, until
+    an organizer has set the places by hand."""
+    ranking = place_overrides.apply_to_ranking(
+        final_ranking(stage), place_overrides.shown_for(stage, {Cap.SCHEDULE_EDIT})
+    )
+    by_place: dict[int, list] = {}
+    for row in ranking.rows:
+        if row.place is not None:
+            by_place.setdefault(row.place, []).append(row)
+    # ``shared`` is the computed tie: a place set by hand no longer has it.
+    return [
+        (place, [row.team.name for row in rows])
+        for place, rows in sorted(by_place.items())
+        if any(row.shared for row in rows)
+    ]
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:
     config = getattr(target, "soccer_config", None)
     return config is not None and config.seed_source_stage_id == source.pk
-
-
-SPORT = TodoSport(load=load, items=items)

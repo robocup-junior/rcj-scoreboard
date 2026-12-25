@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from core.ids import parse_pk
+from core.ids import parse_pks
 from core.publish.state import CHANGED, DRAFT, PUBLISHED, STATE_LABELS
 
 SHOW, GREY, HIDE = "show", "grey", "hide"
@@ -74,7 +74,7 @@ def parse(get) -> FilterState:
         for key in ",".join(get.getlist(name)).split(","):
             if key[:2] in ("d:", "l:") and key[2:]:
                 state.chips[key] = value
-    state.teams = {pk for t in get.getlist("team") if (pk := parse_pk(t)) is not None}
+    state.teams = set(parse_pks(get.getlist("team")))
     state.hide_others = get.get("others") == "hide"
     state.pub = {k for k in ",".join(get.getlist("pub")).split(",") if k in PUB_CHIPS}
     if not state.pub and get.get("review"):

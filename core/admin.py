@@ -3,8 +3,10 @@ from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponseRedirect
 
+from core.activity.audit import tournament_id_for
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.retention import lock_replies_for_archive
 from core.forms.league import (
@@ -13,6 +15,7 @@ from core.forms.league import (
     rescue_subleague_field,
 )
 from core.forms.team import TeamContactForm, check_unique_contact_emails
+from core.league_apps import sport_app
 from core.models import (
     Field,
     League,
@@ -31,12 +34,35 @@ from core.models import (
 from core.notifications.archive import drop_queued_mail
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.rejection_notice import lock_rejection_notices_for_archive
-from core.retention_switch import deletes_data
 from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
 
 User = get_user_model()
+
+
+class TournamentLockMixin:
+    """Saves and deletes take the tournament row lock first, as every other writer of a
+    tournament's rows does; an archived tournament may still be changed here. Django runs the
+    change form and the delete page in one transaction."""
+
+    def _lock(self, rows):
+        for tournament_id in sorted({tournament_id_for(row) for row in rows}):
+            lock_tournament(tournament_id, refuse_archived=False)
+
+    def save_model(self, request, obj, form, change):
+        stored = self.model._base_manager.filter(pk=obj.pk)  # maybe of another tournament
+        self._lock([obj, *stored])
+        super().save_model(request, obj, form, change)
+
+    def delete_model(self, request, obj):
+        self._lock([obj])
+        super().delete_model(request, obj)
+
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        self._lock(queryset)
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(User)
@@ -113,7 +139,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
     )
 
     def get_form(self, request, obj=None, **kwargs):
-        if deletes_data():
+        if SiteSettings.deletes_data():
             archive_help = (
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
@@ -217,7 +243,7 @@ class _StageAdminForm(forms.ModelForm):
 
 
 @admin.register(League)
-class LeagueModelAdmin(admin.ModelAdmin):
+class LeagueModelAdmin(TournamentLockMixin, admin.ModelAdmin):
     form = _LeagueAdminForm
     list_display = ("name", "abbrev", "league_type", "tournament", "order")
     list_filter = ("league_type", "tournament")
@@ -270,14 +296,14 @@ class LeagueModelAdmin(admin.ModelAdmin):
         # changeform's transaction holds the lock and undoes the save if the rename fails.
         with renaming_matches(obj):
             super().save_model(request, obj, form, change)
-        if not change and obj.league_type == League.Type.RESCUE:
-            from rescue.league_provisioning import provision_rescue_league
-
-            provision_rescue_league(obj, form.cleaned_data["rescue_subleague"])
+        if not change:
+            sport_app(obj.league_type).provision(
+                obj, entry=None, subleague=form.cleaned_data.get("rescue_subleague")
+            )
 
 
 @admin.register(Stage)
-class StageModelAdmin(admin.ModelAdmin):
+class StageModelAdmin(TournamentLockMixin, admin.ModelAdmin):
     list_display = ("name", "league", "order", "league_app", "stage_type", "status")
     list_filter = ("status", "league_app", "stage_type", "league__tournament")
     list_select_related = ("league__tournament",)
@@ -351,7 +377,7 @@ class TeamContactInline(admin.TabularInline):
 
 
 @admin.register(Team)
-class TeamModelAdmin(admin.ModelAdmin):
+class TeamModelAdmin(TournamentLockMixin, admin.ModelAdmin):
     inlines = [TeamContactInline]
     list_display = ("name", "league", "seed", "start_number")
     list_filter = ("league__tournament", "league")
@@ -409,7 +435,7 @@ class _FieldAdminForm(forms.ModelForm):
 
 
 @admin.register(Field)
-class FieldModelAdmin(PickListAdminMixin, admin.ModelAdmin):
+class FieldModelAdmin(TournamentLockMixin, PickListAdminMixin, admin.ModelAdmin):
     form = _FieldAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
@@ -417,17 +443,6 @@ class FieldModelAdmin(PickListAdminMixin, admin.ModelAdmin):
     search_fields = ("name", "short_name", "tournament__name")
     autocomplete_fields = ("tournament",)
     readonly_fields = ("created_at",)
-
-    def save_model(self, request, obj, form, change):
-        # Which leagues may use a field is read under the tournament lock (the CatiGoal
-        # committer's usable-field check), so change it under that lock too. The admin
-        # changeform runs in one transaction, so the lock covers the leagues save.
-        tournaments = {obj.tournament_id}
-        if change:
-            tournaments.add(Field.objects.values_list("tournament_id", flat=True).get(pk=obj.pk))
-        for tournament_id in sorted(tournaments):
-            lock_tournament(tournament_id, refuse_archived=False)
-        super().save_model(request, obj, form, change)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         field_id = request.resolver_match.kwargs.get("object_id")
@@ -437,7 +452,7 @@ class FieldModelAdmin(PickListAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(StageEntry)
-class StageEntryModelAdmin(admin.ModelAdmin):
+class StageEntryModelAdmin(TournamentLockMixin, admin.ModelAdmin):
     list_display = ("team", "stage", "group", "seed", "status", "frozen_at")
     list_filter = ("status", "stage__league__tournament", "stage__league")
     list_select_related = ("team", "stage__league")

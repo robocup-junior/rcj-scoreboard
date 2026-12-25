@@ -8,8 +8,7 @@ window.cardNotice = function (card, text) {
 
   var notices = document.querySelector("[data-card-notices]");
   if (!notices) return function () {};
-  var line = document.createElement("p");
-  line.className = "form-text mb-0";
+  var line = rcj.el("p", { class: "form-text mb-0" });
   notices.appendChild(line);
 
   // ``on``: the card is shown. The first call (page load) says nothing aloud, later changes do.
@@ -20,19 +19,14 @@ window.cardNotice = function (card, text) {
     was = on;
     line.textContent = "";
     if (!on) return;
-    line.appendChild(document.createTextNode(text + " "));
-    var link = document.createElement("a");
-    link.href = "#" + card.id;
-    link.textContent = "Go to them";
-    link.addEventListener("click", function (event) {
+    line.append(text + " ", rcj.el("a", { href: "#" + card.id, onclick: function (event) {
       // Not the bare #hash: following it would clear the focus the title takes.
       var title = document.getElementById(card.id + "-title");
       if (!title) return;
       event.preventDefault();
       title.tabIndex = -1;
       title.focus();
-    });
-    line.appendChild(link);
+    } }, "Go to them"));
     if (announce && window.matchMedia("(max-width: 760px)").matches) {
       line.scrollIntoView({ block: "nearest" });
     }

@@ -1,7 +1,7 @@
 """What differs between two rule graphs, as short sentences for the editor's "Not saved yet" note.
 
-Moving a node (``pos``) or folding its ports (``open``) is not a change. Both graphs have been through the editor's shape check,
-so nodes and links are dicts with string ids.
+Moving a node (``pos``) or folding its ports (``open``) is not a change. Both graphs have been read
+(``model.read``).
 """
 
 
@@ -20,16 +20,13 @@ def _ends(link: dict, nodes: dict) -> str:
 
 def _only_value(item: dict):
     """A Number node without its name, position and value: what a value edit leaves alone."""
-    settings = item.get("settings")
-    rest = (
-        {k: v for k, v in settings.items() if k != "value"} if isinstance(settings, dict) else None
-    )
+    rest = {k: v for k, v in item["settings"].items() if k != "value"}
     return {**_content(item), "label": 0, "settings": rest}
 
 
 def _settings_sentence(was: dict, now: dict) -> str:
-    if now.get("type") == "number" and _only_value(was) == _only_value(now):
-        old, new = (str((n.get("settings") or {}).get("value"))[:20] for n in (was, now))
+    if now["type"] == "number" and _only_value(was) == _only_value(now):
+        old, new = (str(n["settings"].get("value"))[:20] for n in (was, now))
         return f"Changed value of {_name(now)} from {old} to {new}."
     return f"Changed the settings of {_name(now)}."
 

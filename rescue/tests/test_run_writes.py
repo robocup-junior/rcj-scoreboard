@@ -1,6 +1,5 @@
 """Real row-lock ordering of Rescue run writes (judge POSTs and the edit form).
 
-SQLite ignores ``select_for_update``, so these only run on PostgreSQL (CI).
 The single-connection stale/locked behaviour is covered in ``test_views_runs.py``
 and the ``test_judging_*`` modules.
 """
@@ -9,23 +8,19 @@ import threading
 
 import pytest
 from django.db import connection, transaction
-from django.test import Client
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TournamentFactory
 from rescue import run_writes
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+from rescue.judge import views as judge_views
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.views_helpers import _member, _rescue_league, _run_stage, _staff
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 from rescue.views import runs as rescue_run_views
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(
-        connection.vendor != "postgresql", reason="SQLite ignores select_for_update."
-    ),
     pytest.mark.sweep,
 ]
 
@@ -50,21 +45,9 @@ def _signal_lock_entered(monkeypatch):
         entered.set()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(run_writes, "lock_run", wrapper)
+    monkeypatch.setattr(judge_views, "lock_run", wrapper)
     monkeypatch.setattr(rescue_run_views, "lock_run", wrapper)
     return entered
-
-
-def _url(name, tournament, stage, run):
-    return reverse(
-        f"rescue:{name}",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
 
 
 def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
@@ -81,19 +64,17 @@ def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monk
         status=RescueRun.Status.SCORED,
         score=42,
     )
-    judge = Client()
-    judge.force_login(_staff(tournament, "rescue.committee"))
-    url = _url("stage_run_judge_simulation", tournament, stage, run)
+    judge = signed_in(make_caller("rescue.committee", tournament))
+    page_url = url("rescue:stage_run_judge_simulation", run)
     entered = _signal_lock_entered(monkeypatch)
     results = []
 
     with transaction.atomic():
         # A sign-off in progress: it holds the row until it commits.
         signing = RescueRun.objects.select_for_update().get(pk=run.pk)
-        signing.status = RescueRun.Status.SIGNED
-        signing.save()
+        change(signing, status=RescueRun.Status.SIGNED)
         thread = _thread(
-            results, lambda: judge.post(url, {"score": 999, "minutes": 0, "seconds": 0})
+            results, lambda: judge.post(page_url, {"score": 999, "minutes": 0, "seconds": 0})
         )
         assert entered.wait(timeout=30)
         thread.join(timeout=1)
@@ -109,10 +90,9 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
-    host = Client()
-    host.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    url = _url("stage_run_edit", tournament, stage, run)
-    version = host.get(url).context["run_version"]
+    host = signed_in(make_caller("host", tournament))
+    page_url = url("rescue:stage_run_edit", run)
+    version = host.get(page_url).context["form"]["version"].value()
     data = {
         "field": run.field_id,
         "map": run.map_id,
@@ -128,10 +108,8 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
     with transaction.atomic():
         # A judge save in progress, holding the row until it commits.
         judged = RescueRun.objects.select_for_update().get(pk=run.pk)
-        judged.status = RescueRun.Status.SCORED
-        judged.score = 120
-        judged.save()
-        thread = _thread(results, lambda: host.post(url, data))
+        change(judged, status=RescueRun.Status.SCORED, score=120)
+        thread = _thread(results, lambda: host.post(page_url, data))
         assert entered.wait(timeout=30)
         thread.join(timeout=1)
         assert thread.is_alive()

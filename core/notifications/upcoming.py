@@ -14,23 +14,21 @@ what the page says is what the next passes would do.
 import datetime
 from dataclasses import dataclass, field
 
-from django.conf import settings
-
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
-from core.notifications.planner import fmt_when, plan_tournament, short_notice_minutes
+from core.notifications.message import fmt_when
+from core.notifications.planner import is_urgent, plan_tournament, start_of
+from core.text import counted
 
 HORIZON = datetime.timedelta(days=7)
-
-#: ``MailRow.source`` values.
-QUEUED, MAILING, HELD, REMINDER, SENT = "queued", "mailing", "held", "reminder", "sent"
 
 
 @dataclass
 class MailRow:
-    source: str
+    """One line of the page; the defaults are those of a row that waits."""
+
     when: datetime.datetime
-    future: bool
+    future: bool = True
     #: ``mail-<pk>``, ``mailing-<pk>`` or ``held-<email>``: what a row action names.
     key: str = ""
     to: list[str] = field(default_factory=list)
@@ -38,27 +36,22 @@ class MailRow:
     #: The calendar item the mail is about (title), "" for composed mail.
     about: str = ""
     category: str = ""  # the item's event category ("match", "shift", ...)
-    mail_type: str = ""  # ``OutboundEmail.Kind`` value
-    mail_type_label: str = ""
-    #: Every mail type tag the row has (``OutboundEmail.types``); ``mail_type`` is the first.
+    #: Every mail type tag the row has (``OutboundEmail.types``).
     mail_types: list[str] = field(default_factory=list)
-    status: str = ""  # a filter value: queued, sending, sent, opened, clicked, error, dropped
-    status_label: str = ""
+    status: str = OutboundEmail.Status.QUEUED
+    status_label: str = OutboundEmail.Status.QUEUED.label
     pill_class: str = "mute"
     #: "queued · <reason>" for a future row: why and when it waits.
     reason: str = ""
     team_ids: set[int] = field(default_factory=set)
     team_label: str = ""
     league_ids: set[int] = field(default_factory=set)
-    for_referee: bool = False
     #: "urgent": the item starts within the short-notice warning time.
     urgent: bool = False
     #: The stored row (to open it), when there is one.
     pk: int | None = None
     can_open: bool = False
     actions: bool = False  # Send now / Don't send
-    #: A waiting row whose body links to the test-mode address (Rewrite links to this server).
-    rewritable: bool = False
 
 
 def category_label(category: str) -> str:
@@ -69,7 +62,7 @@ def _reminder_reason(up) -> str:
     minutes = round((up.start - up.when).total_seconds() / 60)
     if up.point.startswith("m") and minutes >= 0:
         if minutes % 1440 == 0 and minutes:
-            return f"reminder {minutes // 1440} day{'s' if minutes > 1440 else ''} before"
+            return f"reminder {counted(minutes // 1440, 'day')} before"
         if minutes % 60 == 0 and minutes:
             return f"reminder {minutes // 60} h before"
         return f"reminder {minutes} min before"
@@ -80,7 +73,6 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
     """``emails``: scoped, filtered ``OutboundEmail`` rows (with ``team`` and ``teams__league``
     already loaded)."""
     rows = []
-    old_base = settings.MAIL_TEST_BASE_URL
     for mail in emails:
         future = mail.status in (OutboundEmail.Status.QUEUED, OutboundEmail.Status.SENDING)
         when = (mail.send_after or mail.created_at) if future else (mail.sent_at or mail.created_at)
@@ -94,7 +86,6 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
             )
         rows.append(
             MailRow(
-                source=QUEUED if future else SENT,
                 when=when,
                 future=future,
                 key=f"mail-{mail.pk}",
@@ -102,8 +93,6 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 subject=mail.subject,
                 about=(mail.payload or {}).get("heading", "") if mail.item_kind else "",
                 category=mail.item_kind,
-                mail_type=mail.kind,
-                mail_type_label=mail.get_kind_display(),
                 mail_types=list(mail.types or [mail.kind]),
                 status=mail.status,
                 status_label=mail.get_status_display(),
@@ -112,20 +101,17 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 team_ids={t.pk for t in teams},
                 team_label=", ".join(t.name for t in teams) or mail.team_name,
                 league_ids={t.league_id for t in teams if t.league_id},
-                for_referee=mail.for_referee,
                 pk=mail.pk,
                 actions=future and mail.status == OutboundEmail.Status.QUEUED,
-                rewritable=future
-                and mail.status == OutboundEmail.Status.QUEUED
-                and bool(old_base)
-                and old_base in (mail.html_body + mail.plain_body),
             )
         )
     return rows
 
 
-def mailing_rows(mailings, tz) -> list[MailRow]:
-    mailings = list(mailings)
+def mailing_rows(tournament, mailings, tz) -> list[MailRow]:
+    from core.mail.recipients import People
+
+    mailings, people = list(mailings), People(tournament)
     recipient_team_ids = {
         r["team_id"] for mailing in mailings for r in mailing.fixed_recipients if r.get("team_id")
     }
@@ -134,21 +120,15 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
     )
     rows = []
     for mailing in mailings:
-        who = mailing.who
+        who = mailing.who(people)
         team_ids = {r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")}
         rows.append(
             MailRow(
-                source=MAILING,
                 when=mailing.send_at,
-                future=True,
                 key=f"mailing-{mailing.pk}",
                 to=[who],
                 subject=mailing.subject,
-                mail_type=OutboundEmail.Kind.COMPOSE,
-                mail_type_label=OutboundEmail.Kind.COMPOSE.label,
                 mail_types=[OutboundEmail.Kind.COMPOSE],
-                status=OutboundEmail.Status.QUEUED,
-                status_label="Queued",
                 reason=f"scheduled {fmt_when(mailing.send_at, tz)} · {who}",
                 team_ids=team_ids,
                 league_ids={team_leagues[tid] for tid in team_ids if tid in team_leagues},
@@ -165,7 +145,6 @@ def planned_rows(
     conf = getattr(tournament, "notification_settings", None)
     if conf is None or not conf.enabled:
         return []
-    warn = datetime.timedelta(minutes=short_notice_minutes(conf))
     team_leagues = dict(
         Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
     )
@@ -179,35 +158,21 @@ def planned_rows(
             continue
         pending = [st for st in plan.save if st.pending_since]
         if pending and (plan.held_until or plan.held):
-            when = plan.held_until or now
-            starts = []
-            for st in pending:
-                fp = st.current_fp or st.notified_fp or {}
-                if fp.get("start"):
-                    starts.append(datetime.datetime.fromisoformat(fp["start"]))
-            count = len(pending)
             rows.append(
                 MailRow(
-                    source=HELD,
-                    when=when,
-                    future=True,
+                    when=plan.held_until or now,
                     key=f"held-{plan.email}",
                     to=[plan.email],
-                    subject=f"Schedule changes for {tournament.name} ({count} item{'s' if count > 1 else ''})",
+                    subject=f"Schedule changes for {tournament.name} ({counted(len(pending), 'item')})",
                     about=", ".join(sorted({st.title for st in pending}))[:200],
-                    mail_type=OutboundEmail.Kind.CHANGE,
-                    mail_type_label=OutboundEmail.Kind.CHANGE.label,
                     mail_types=[OutboundEmail.Kind.CHANGE],
-                    status=OutboundEmail.Status.QUEUED,
-                    status_label="Queued",
                     reason=plan.held,
                     team_ids=set(plan.audience_team_ids),
                     league_ids={
                         team_leagues[tid] for tid in plan.audience_team_ids if tid in team_leagues
                     }
                     | (referee_leagues if plan.for_referee else set()),
-                    for_referee=plan.for_referee,
-                    urgent=any(s - now <= warn for s in starts),
+                    urgent=any(is_urgent(start_of(st), now, conf) for st in pending),
                     actions=True,
                 )
             )
@@ -219,26 +184,19 @@ def planned_rows(
             row = groups.get(key)
             if row is None:
                 row = groups[key] = MailRow(
-                    source=REMINDER,
                     when=up.when,
-                    future=True,
                     key=f"reminder-{len(groups)}",
                     subject=f"Reminder: {up.title} at {fmt_when(up.start, tz)}",
                     about=up.title,
                     category=up.item_kind,
-                    mail_type=OutboundEmail.Kind.REMINDER,
-                    mail_type_label=OutboundEmail.Kind.REMINDER.label,
                     mail_types=[OutboundEmail.Kind.REMINDER],
-                    status=OutboundEmail.Status.QUEUED,
-                    status_label="Queued",
                     reason=_reminder_reason(up),
-                    urgent=up.start - now <= warn,
+                    urgent=is_urgent(up.start, now, conf),
                 )
             row.to.append(plan.email)
             row.team_ids |= team_ids
             if up.league_id:
                 row.league_ids.add(up.league_id)
-            row.for_referee = row.for_referee or plan.for_referee
     return rows + list(groups.values())
 
 

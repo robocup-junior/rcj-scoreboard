@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import (
     FieldFactory,
@@ -11,20 +10,16 @@ from core.tests.factories import (
     StageFactory,
     make_event_block,
 )
-from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
+from soccer.tests.scheduling_helpers import open_field, scheduled_match
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 T = datetime.time
 
 
-def url(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
-
-
 def data(client, tournament):
-    return client.get(reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})).json()
+    return client.get(url("calendar_data", tournament)).json()
 
 
 @pytest.fixture

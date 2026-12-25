@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras static %}
+{% load nav_extras static ui %}
 {% comment %}
-  The wizard's last step (core.views.setup_modules). The blob is always shown; "Hide for this visit"
+  The wizard's last step (core.views.setup). The blob is always shown; "Hide for this visit"
   only hides it in this browser tab until the page is loaded again (INS-8 a).
 {% endcomment %}
 
@@ -19,20 +19,18 @@
 {% else %}
   {% include "_error_summary.html" %}
   {% if "soccer.modules.manage" in caps %}
-  <div class="panel mb-3">
-    <div class="panel-head"><div class="panel-title">Register a module</div></div>
+  {% card title="Register a module" flush=True %}
     <form method="post" novalidate class="panel-body">
       {% csrf_token %}
       <div class="form-grid">{{ form }}</div>
       <button type="submit" class="btn btn-primary btn-sm">Register module</button>
     </form>
-  </div>
+  {% endcard %}
   {% else %}
   <p class="muted">The soccer committee registers modules.</p>
   {% endif %}
 
-  <div class="panel" id="module-registry">
-    <div class="panel-head"><div class="panel-title">Modules</div></div>
+  {% card title="Modules" id="module-registry" flush=True %}
     <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
       <thead>
@@ -48,10 +46,7 @@
             <td class="text-end">
               <span class="row-actions">
                 <a class="btn btn-outline-secondary btn-sm" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-                <form method="post" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
-                </form>
+                {% post_button "Delete" "soccer:module_delete" tournament.slug module.pk css="btn btn-outline-danger btn-sm" form_css="" %}
               </span>
             </td>
             {% endif %}
@@ -62,7 +57,7 @@
       </tbody>
     </table>
     </div>
-  </div>
+  {% endcard %}
   <script src="{% static 'js/mac_input.js' %}" defer></script>
   <script src="{% static 'js/camera.js' %}" defer></script>
   <script src="{% static 'js/jsqr.min.js' %}" defer></script>

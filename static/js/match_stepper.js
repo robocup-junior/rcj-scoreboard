@@ -1,6 +1,6 @@
 // Match edit form enhancers: .match-stepper +/- buttons clamp the sibling
 // .match-stepper-input at 0 and fire `change`. (The forfeit side shows only for a forfeit through
-// reveal_when.js.)
+// page_behaviours.js.)
 (function () {
   function adjustStepper(button, delta) {
     var container = button.closest(".match-stepper");
@@ -21,18 +21,12 @@
     }
   });
 
-  function init() {
-    // Delegated, so steppers inserted later (the Ctrl+K match popup) work too. Several
-    // pages and the base template can load this file; the first copy wires the page.
-    if (!document.documentElement.dataset.stepperWired) {
-      document.documentElement.dataset.stepperWired = "1";
-      document.addEventListener("click", function (event) {
-        var btn = event.target.closest && event.target.closest(".js-stepper-dec, .js-stepper-inc");
-        if (btn) adjustStepper(btn, btn.classList.contains("js-stepper-dec") ? -1 : 1);
-      });
-    }
-  }
-
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  // Delegated, so steppers inserted later (the Ctrl+K match popup) work too. Several
+  // pages and the base template can load this file; the first copy wires the page.
+  if (document.documentElement.dataset.stepperWired) return;
+  document.documentElement.dataset.stepperWired = "1";
+  document.addEventListener("click", function (event) {
+    var btn = event.target.closest && event.target.closest(".js-stepper-dec, .js-stepper-inc");
+    if (btn) adjustStepper(btn, btn.classList.contains("js-stepper-dec") ? -1 : 1);
+  });
 })();

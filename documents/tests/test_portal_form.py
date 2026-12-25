@@ -1,18 +1,16 @@
 """The team's document form page: outline, widgets per question type, the autosave setting, and
 the scripts that save."""
 
-import json
 import re
 from pathlib import Path
 
 import pytest
-from django.urls import reverse
 
 from core.models import UserPreference
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
-from tests.helpers import picked, run_node
+from tests.helpers import change, picked, post_json, run_node, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -102,8 +100,7 @@ def test_the_form_page_has_an_outline_a_widget_per_type_hints_and_the_autosave_s
 ):
     config = Document.objects.get(league=team.league)
     submission = Submission.objects.create(team=team, document=config)
-    submission.answers = {"q_text": "<p>Fast</p>", "q_few": ["a"]}
-    submission.save()
+    change(submission, answers={"q_text": "<p>Fast</p>", "q_few": ["a"]})
 
     html = _page(client, team)
 
@@ -146,21 +143,21 @@ def test_the_form_page_has_an_outline_a_widget_per_type_hints_and_the_autosave_s
         # A placeholder attribute drops line breaks, so the lines are joined with a space.
         ({"type": "url", "hint": "Public link\nUnlisted"}, 'placeholder="Public link Unlisted"'),
     ):
-        config.blocks = [
-            {
-                "block_id": "b",
-                "title": "B",
-                "questions": [{"question_id": "q", "title": "Q", **question}],
-            }
-        ]
-        config.save()
+        change(
+            config,
+            blocks=[
+                {
+                    "block_id": "b",
+                    "title": "B",
+                    "questions": [{"question_id": "q", "title": "Q", **question}],
+                }
+            ],
+        )
         assert needle in _page(client, team), needle
 
     assert 'data-delay="5"' in _page(client, team)
     for seconds in (1, 3, 5, 10):
-        response = client.post(
-            _setting_url(team), json.dumps({"seconds": seconds}), content_type="application/json"
-        )
+        response = post_json(client, url("portal:autosave_setting", team), {"seconds": seconds})
         assert response.status_code == 200 and response.json() == {"seconds": seconds}
         row = UserPreference.objects.get(user=contact, key="portal_autosave_seconds")
         assert row.value == {"seconds": seconds}
@@ -168,19 +165,10 @@ def test_the_form_page_has_an_outline_a_widget_per_type_hints_and_the_autosave_s
     assert 'data-delay="10"' in html
     assert picked(html, "autosave_delay") == "10"
     for bad in (7, 0, "5", None, True, [3]):
-        response = client.post(
-            _setting_url(team), json.dumps({"seconds": bad}), content_type="application/json"
-        )
+        response = post_json(client, url("portal:autosave_setting", team), {"seconds": bad})
         assert response.status_code == 400, bad
     row = UserPreference.objects.get(user=contact, key="portal_autosave_seconds")
     assert row.value == {"seconds": 10}, "a refused delay stores nothing"
-
-
-def _setting_url(team):
-    return reverse(
-        "portal:autosave_setting",
-        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
-    )
 
 
 @pytest.mark.sweep
@@ -290,7 +278,7 @@ def test_a_choice_question_is_a_pick_list_that_saves_and_submits(client, team, c
 
         def answer(value, url=answer_url):
             body = {"question_id": "q_vote", "value": value, "base_revision": ""}
-            return client.post(url, json.dumps(body), content_type="application/json")
+            return post_json(client, url, body)
 
         # One pick more than the limit is refused; the script posts the list of picked keys.
         assert answer(keys[: max_choices + 1]).status_code == 400
@@ -300,10 +288,8 @@ def test_a_choice_question_is_a_pick_list_that_saves_and_submits(client, team, c
         shown = re.findall(rf'type="{kind}" name="q_vote" value="(\w)"[^>]*checked', html)
         assert shown == picked_keys
 
-        submitted = client.post(
-            team_document_url(tournament, team, document, "submit"),
-            json.dumps({"share": False}),
-            content_type="application/json",
+        submitted = post_json(
+            client, team_document_url(tournament, team, document, "submit"), {"share": False}
         )
         assert submitted.status_code == 200
         assert Submission.objects.get(team=team, document=document).answers["q_vote"] == picked_keys

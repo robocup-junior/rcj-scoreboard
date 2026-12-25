@@ -1,6 +1,7 @@
 """Grouping a stage's matches into rounds, groups or knockout rounds, for the progress board
 and the publish table (``soccer.publish.matches.rounds_of``). Not a view: both import it."""
 
+from soccer.fixtures.rounds import round_of
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
@@ -22,24 +23,10 @@ def _swiss_round_index(match):
     return match.stage_round.index if match.stage_round_id else None
 
 
-def _se_round_label(code: str) -> str:
-    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"``."""
-    _, has_suffix, suffix = code.partition(":")
-    if not has_suffix:
-        return code
-    if suffix == "F":
-        return "Final"
-    if suffix == "3RD":
-        return "Third place"
-    if suffix == "PO":
-        return "Play-off"
-    if suffix.startswith("SF"):
-        return "Semi-finals"
-    if suffix.startswith("QF"):
-        return "Quarter-finals"
-    if suffix.startswith("R"):
-        return f"Round of {suffix[1:].partition(':')[0]}"
-    return suffix
+def _knockout_round(match) -> str | None:
+    """The round the code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"`` names."""
+    found = round_of(match.code.partition(":")[2])
+    return found and found.title
 
 
 def sections(stage, matches):
@@ -52,5 +39,7 @@ def sections(stage, matches):
         return _numbered_sections(grouped, "Round", "Unscheduled round")
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         # First-appearance order of the sequence-ordered matches follows the bracket.
-        return list(_group_by(matches, lambda m: _se_round_label(m.code)).items())
+        grouped = _group_by(matches, _knockout_round)
+        unnamed = "Other matches" if len(grouped) > 1 else "All matches"
+        return [(title or unnamed, ms) for title, ms in grouped.items()]
     return [("All matches", matches)]

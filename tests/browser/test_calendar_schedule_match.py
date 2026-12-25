@@ -4,10 +4,8 @@ conflict shows in the panel's notice with "Schedule it anyway" inside it."""
 
 import datetime as dt
 import re
-import zoneinfo
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import FieldFactory, TeamFactory
@@ -15,23 +13,9 @@ from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.factories import MatchFactory
 from tests.browser.picklist import pick
+from tests.helpers import at, url
 
 SELECTED = re.compile(r"\bsel\b")
-
-
-def _at(tournament, day, hour):
-    return dt.datetime.combine(
-        tournament.start_date + dt.timedelta(days=day),
-        dt.time(hour),
-        tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
-    )
-
-
-def _old_url(match):
-    return reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
 
 
 @pytest.mark.console_errors_ok("the confirmation's first answer is a 409 the panel shows")
@@ -49,7 +33,7 @@ def test_schedule_automatically_asks_in_the_notice_which_goes_with_a_change_or_s
         field=None,
         duration=dt.timedelta(minutes=30),
     )
-    start = _at(t, 0, 10)
+    start = at(t, 10)
     asked = []
 
     def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
@@ -65,10 +49,14 @@ def test_schedule_automatically_asks_in_the_notice_which_goes_with_a_change_or_s
                     "Placement", (), {"start": start, "field": field, "assignments": []}
                 )(),
             )
-        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+        return change_schedule(
+            [ScheduleChange(match, version, start, field)],
+            actor=actor,
+            confirmed_kinds={registry.OFF_GRID},
+        )
 
     monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
-    page.goto(_old_url(match))
+    page.goto(url("soccer:match_schedule", match))
 
     # A match without a time is selected in Matches without a time.
     expect(page.locator(f'[data-tray-list] [data-key="match:{match.pk}"]')).to_have_class(SELECTED)
@@ -122,17 +110,21 @@ def test_schedule_opens_the_calendar_on_the_match_which_sets_its_importance_and_
         home_team=TeamFactory(league=smoke.league),
         away_team=TeamFactory(league=smoke.league),
         field=field,
-        scheduled_start=_at(t, after, 10),
+        scheduled_start=at(t, 10, day=after),
         duration=dt.timedelta(minutes=30),
     )
     outside = (t.start_date + dt.timedelta(days=after)).isoformat()
-    start = _at(t, 0, 10)
+    start = at(t, 10)
 
     def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
-        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+        return change_schedule(
+            [ScheduleChange(match, version, start, field)],
+            actor=actor,
+            confirmed_kinds={registry.OFF_GRID},
+        )
 
     monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
-    page.goto(_old_url(match))
+    page.goto(url("soccer:match_schedule", match))
     card = page.locator(f'[data-key="match:{match.pk}"]')
     expect(card).to_have_class(SELECTED)
     expect(card).to_have_class(re.compile(r"\boutside\b"))

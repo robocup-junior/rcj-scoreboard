@@ -35,10 +35,11 @@ from core.rule_graph.catalogue import (
     link_kinds,
     ports_of,
 )
-from core.rule_graph.check import Problem, analyse, errors, port_kinds
+from core.rule_graph.check import Analysis, Problem, errors
 from core.rule_graph.dryrun import graph_analysis
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
+from core.rule_graph.port_kinds import port_kinds
 from core.rule_graph.summary import summaries_json, type_lines_json
 from core.rule_graph.units import MAX_ROWS
 from core.web.nav import safe_next_url
@@ -119,7 +120,7 @@ def read_posted(raw, scope: str, name: str) -> dict:
 
 def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     """``{node id: [port as dict]}`` for every node, so the browser can type a new link. Each port carries
-    the ``kinds`` of link it can still take or give (``check.port_kinds``); ``rows`` are the row nodes and
+    the ``kinds`` of link it can still take or give (``port_kinds``); ``rows`` are the row nodes and
     ``allowed`` the kinds the editor's legend lists, which the ports are held to (a port left with none keeps
     its base kind)."""
     kinds = port_kinds(graph, rows, allowed)
@@ -167,16 +168,9 @@ class EditorMixin:
         """What the graph is for (``graph["league"]``): decides which node types it may hold."""
         return item.league_type
 
-    def problems_of(self, item, graph) -> list[Problem]:
-        """Every problem of ``graph``: the graph check, plus what only the page knows."""
-        found, rows = graph_analysis(graph)
-        self._rows = (graph, rows)  # the editor draws Rows links from the same walk
-        return found
-
-    def rows_of(self, graph) -> list[str]:
-        """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
-        done = getattr(self, "_rows", None)
-        return done[1] if done and done[0] is graph else analyse(graph)[1]
+    def analysis_of(self, item, graph) -> Analysis:
+        """What the checks find in ``graph``: the graph check, plus what only the page knows."""
+        return graph_analysis(graph)
 
     def field_choices(self, rule_set, node, graph) -> dict | None:
         """``{field key: grouped select choices}`` for ``node``'s pop-up (read from the DRAFT ``graph``):
@@ -198,6 +192,7 @@ class EditorMixin:
         return []
 
     def try_it(self, item, graph, run: str) -> dict | None:
+        """What "Try these changes" shows for the draft ``graph``; ``None``: nothing to try yet."""
         return None
 
     def saved_message(self) -> str:
@@ -216,6 +211,9 @@ class EditorMixin:
             return graph_model.read(rule_set.definition)
         except graph_model.GraphFormatError:
             return None
+
+    def empty_graph(self, rule_set) -> dict:
+        return graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
 
     def get(self, request, *args, **kwargs):
         return self.page(self.rule_set())
@@ -240,7 +238,7 @@ class EditorMixin:
         rule_set,
         *,
         graph=None,
-        found=None,
+        analysis=None,
         status=200,
         tried=None,
         try_run="",
@@ -250,28 +248,21 @@ class EditorMixin:
     ):
         """The editor showing ``graph`` (default: the stored rules) with its problems."""
         stored = self.stored_graph(rule_set)
-        graph = graph or stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
-        baseline = stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
-        found = self.problems_of(rule_set, graph) if found is None else found
+        baseline = stored or self.empty_graph(rule_set)
+        graph = graph or baseline
+        found, rows = analysis or self.analysis_of(rule_set, graph)
         found = sorted(found, key=lambda p: p.level != "error")
-        rows = self.rows_of(graph)
         changes = graph_changes.sentences(baseline, graph)
         lines = [_problem_line(p) for p in found if p.level == "error"] if status == 400 else []
+        live = self._live(rule_set, graph, Analysis(found, rows))
         ctx = self.get_context_data(
             rule_set=rule_set,
             old_format=stored is None,
             graph_text=json.dumps(graph, separators=(",", ":")),
             base_hash=content_hash(rule_set.definition) if base_hash is None else base_hash,
-            problems=[p.as_json() for p in found],
+            problems=live["problems"],
             problem_card=self.problem_card,
-            rg_data={
-                "palette": describe(self.scope_of(rule_set)),
-                "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
-                "rowNodes": rows,
-                "summaries": summaries_json(graph),
-                "typeLines": type_lines_json(graph),
-            },
+            rg_data={"palette": describe(self.scope_of(rule_set)), **live},
             changes=changes[:CHANGE_LINES],
             more_changes=max(0, len(changes) - CHANGE_LINES),
             summary_title=summary,
@@ -290,25 +281,24 @@ class EditorMixin:
         )
         return self.render_to_response(ctx, status=status)
 
+    def _live(self, item, graph, analysis) -> dict:
+        """What the page's script draws ``graph`` with, on the page and after each check."""
+        found, rows = analysis
+        return {
+            "problems": [p.as_json() for p in found],
+            "ports": ports_json(graph, rows, link_kinds(self.scope_of(item))),
+            "rowNodes": rows,
+            "summaries": summaries_json(graph),
+            "typeLines": type_lines_json(graph),
+        }
+
     # ---- actions --------------------------------------------------------------------------
 
     def do_check(self, request, rule_set, graph):
         """Problems, ports, summaries and the changes saving would make. Never stores."""
-        stored = self.stored_graph(rule_set) or graph_model.empty_graph(
-            self.scope_of(rule_set), rule_set.name
-        )
-        found = self.problems_of(rule_set, graph)
-        rows = self.rows_of(graph)
-        return JsonResponse(
-            {
-                "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
-                "row_nodes": rows,
-                "summaries": summaries_json(graph),
-                "type_lines": type_lines_json(graph),
-                "changes": graph_changes.sentences(stored, graph),
-            }
-        )
+        stored = self.stored_graph(rule_set) or self.empty_graph(rule_set)
+        live = self._live(rule_set, graph, self.analysis_of(rule_set, graph))
+        return JsonResponse({**live, "changes": graph_changes.sentences(stored, graph)})
 
     def do_node_form(self, request, rule_set, graph):
         node = graph_model.node(graph, request.POST.get("node"))
@@ -322,8 +312,7 @@ class EditorMixin:
             )
         popup = editor_forms.node_popup(
             node,
-            graph,
-            self.problems_of(rule_set, graph),
+            self.analysis_of(rule_set, graph).problems,
             self.field_choices(rule_set, node, graph),
         )
         return render(request, "rule_graph/_graph_node_form.html", popup)
@@ -335,7 +324,7 @@ class EditorMixin:
         return render(
             request,
             "rule_graph/_graph_link_form.html",
-            editor_forms.link_popup(link, graph, self.problems_of(rule_set, graph)),
+            editor_forms.link_popup(link, graph, self.analysis_of(rule_set, graph).problems),
         )
 
     def do_apply(self, request, rule_set, graph):
@@ -386,13 +375,13 @@ class EditorMixin:
             stale = not token_matches(content_hash(current.definition), posted)
             if not stale:
                 graph_model.normalize_binds(graph)
-                found = self.problems_of(current, graph)
-                if not errors(found):
+                analysis = self.analysis_of(current, graph)
+                if not errors(analysis.problems):
                     self.store(request, current, graph)
                     return redirect(request.get_full_path())
         if stale:
             return self.page(current, graph=graph, status=409, base_hash=posted)
-        return self.page(current, graph=graph, status=400, found=found, base_hash=posted)
+        return self.page(current, graph=graph, status=400, analysis=analysis, base_hash=posted)
 
     def store(self, request, rule_set, graph) -> None:
         stored = self.stored_graph(rule_set)
@@ -408,27 +397,27 @@ class EditorMixin:
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)
-        found = self.problems_of(rule_set, graph)
-        opened_with = request.POST.get(
-            "base_hash", ""
-        )  # a later Save still sees another editor's save
-        if errors(found):
-            return self.page(
-                rule_set,
-                graph=graph,
-                found=found,
-                status=400,
-                summary="These changes cannot be tried yet",
-                base_hash=opened_with,
-            )
+        analysis = self.analysis_of(rule_set, graph)
+        if errors(analysis.problems):
+            return self.cannot_try(request, rule_set, graph, analysis)
         run = request.POST.get("try_run", "")
         run = run if run.isascii() and run.isdigit() else ""
-        tried = self.try_it(rule_set, graph, run) if self.can_try else None
         return self.page(
             rule_set,
             graph=graph,
-            found=found,
-            tried=tried or {"error": "Nothing to try yet."},
+            analysis=analysis,
+            tried=self.try_it(rule_set, graph, run) or {"error": "Nothing to try yet."},
             try_run=run,
-            base_hash=opened_with,
+            # A later Save still sees another editor's save.
+            base_hash=request.POST.get("base_hash", ""),
+        )
+
+    def cannot_try(self, request, rule_set, graph, analysis=None):
+        return self.page(
+            rule_set,
+            graph=graph,
+            analysis=analysis,
+            status=400,
+            summary="These changes cannot be tried yet",
+            base_hash=request.POST.get("base_hash", ""),
         )

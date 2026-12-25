@@ -10,10 +10,9 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import dateformat
 
-from core.activity.audit import LINKS_EXACT, created_changes, log_change
+from core.activity.audit import LINKS_EXACT, log_change, log_created
 from core.activity.record_states import UNKNOWN, record_states
 from core.models import League, Person, RoleAssignment
 from core.tests.factories import (
@@ -28,8 +27,10 @@ from core.tests.factories import (
 from soccer.models import Match, MatchReferee
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, RefereeFactory
-from soccer.tests.scheduling_helpers import at, eligible_referee
+from soccer.tests.scheduling_helpers import eligible_referee
 from tests.audit_guard import unlogged_writes
+from tests.facets import scenario
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -38,8 +39,7 @@ CREATE, UPDATE, DELETE = LogEntry.Action.CREATE, LogEntry.Action.UPDATE, LogEntr
 
 @pytest.fixture(autouse=True)
 def utc(tournament):
-    tournament.timezone = "UTC"
-    tournament.save(update_fields=["timezone"])
+    change(tournament, timezone="UTC")
 
 
 def states(entry):
@@ -65,13 +65,10 @@ def lifecycle(tournament, league, stage):
     """A Match created, scheduled on a field, its referee swapped, then given a result."""
     field = FieldFactory(tournament=tournament, name="Field 3")
     match = MatchFactory(stage=stage)
-    match.scheduled_start = at(tournament, 9)
-    match.field = field
-    match.save()
+    change(match, scheduled_start=at(tournament, 9), field=field)
     first, second = eligible_referee(league), eligible_referee(league)
     assignment = MatchReferee.objects.create(match=match, referee=first, role="main")
-    assignment.referee = second
-    assignment.save()
+    change(assignment, referee=second)
     match.refresh_from_db()
     commit_match_result_cas(
         match=match,
@@ -82,7 +79,7 @@ def lifecycle(tournament, league, stage):
     return match, assignment, first, second
 
 
-def _match_lifecycle_before_and_after(lifecycle):
+def facet_match_lifecycle_before_and_after(lifecycle):
     match, assignment, first, second = lifecycle
     created, scheduled, result = entries_for(match)
     home, away = str(match.home_team), str(match.away_team)
@@ -118,7 +115,7 @@ def _match_lifecycle_before_and_after(lifecycle):
     assert rebuilt == (False, False)
 
 
-def _delete_shows_only_before(tournament):
+def facet_delete_shows_only_before(tournament):
     referee = RefereeFactory(tournament=tournament, experience_level=3)
     referee.delete()
     deleted = LogEntry.objects.get(action=DELETE, content_type__model="referee")
@@ -136,7 +133,7 @@ def _strip_record(entry):
     return entry
 
 
-def _older_update_is_reconstructed_from_the_other_entries(lifecycle):
+def facet_older_update_is_reconstructed_from_the_other_entries(lifecycle):
     match = lifecycle[0]
     _, scheduled, result = (_strip_record(e) for e in entries_for(match))
 
@@ -153,7 +150,7 @@ def _older_update_is_reconstructed_from_the_other_entries(lifecycle):
     assert (before["status"], after["status"]) == ("Scheduled", "Completed")
 
 
-def _fields_on_which_the_log_and_the_row_disagree_are_unknown(stage):
+def facet_fields_on_which_the_log_and_the_row_disagree_are_unknown(stage):
     match = MatchFactory(stage=stage, comment="a")  # its create entry says "a"
     entry = _strip_record(log_change(match, action=UPDATE, changes={"home_goals": ["None", "1"]}))
     with unlogged_writes("the gap under test"):
@@ -166,7 +163,7 @@ def _fields_on_which_the_log_and_the_row_disagree_are_unknown(stage):
     assert before["comment"] is None and after["comment"] is None  # "a" forward, "b" back
 
 
-def _unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
+def facet_unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
     match = MatchFactory(stage=stage)
     entry = _strip_record(log_change(match, action=UPDATE, changes={"home_goals": ["None", "1"]}))
     match.delete()
@@ -178,10 +175,9 @@ def _unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
     assert after["home team"] is None and after["status"] is None
 
 
-def _masked_fields_stay_masked(tournament):
+def facet_masked_fields_stay_masked(tournament):
     person = RefereeFactory(tournament=tournament, person__notes="lives at 1 Secret Road").person
-    person.first_name = "Renamed"
-    person.save()
+    change(person, first_name="Renamed")
     entry = LogEntry.objects.get_for_object(person).get(action=UPDATE)
 
     assert "Secret" not in json.dumps(entry.additional_data)
@@ -198,7 +194,7 @@ def _masked_fields_stay_masked(tournament):
 LEGACY = {"version": [2, 3], "referees": [{}, {"1": "main"}]}
 
 
-def _legacy_entry_shape_still_renders(host_client, tournament, stage):
+def facet_legacy_entry_shape_still_renders(host_client, tournament, stage):
     match = MatchFactory(stage=stage)
     entry = _strip_record(log_change(match, action=UPDATE, changes=LEGACY))
 
@@ -207,15 +203,15 @@ def _legacy_entry_shape_still_renders(host_client, tournament, stage):
     assert rebuilt == (True, True)
     assert before["home team"] == after["home team"] == str(match.home_team)
 
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+    response = host_client.get(url("activity", tournament))
     assert response.status_code == 200
     assert '<span class="diff-new">1: main</span>' in response.content.decode()
 
 
-def _csv_has_before_and_after(host_client, tournament, lifecycle):
+def facet_csv_has_before_and_after(host_client, tournament, lifecycle):
     match = lifecycle[0]
     response = host_client.get(
-        reverse("tournament:activity_csv", kwargs={"slug": tournament.slug}),
+        url("activity_csv", tournament),
         {"what": LogEntry.objects.get_for_object(match).first().content_type_id},
     )
     rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
@@ -231,20 +227,25 @@ def _csv_has_before_and_after(host_client, tournament, lifecycle):
 def _old_style_matches(stage, count):
     for _ in range(count):
         match = MatchFactory(stage=stage, field=FieldFactory(tournament=stage.league.tournament))
-        log_change(match, action=CREATE, changes=created_changes(match))
+        log_created([match])
         _strip_record(log_change(match, action=UPDATE, changes={"comment": ["", "x"]}))
 
 
-def _query_count_does_not_grow_with_the_rows(host_client, tournament, stage):
-    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+@pytest.fixture
+def empty_log(host_client, stage):
+    LogEntry.objects.all().delete()
+
+
+def facet_query_count_does_not_grow_with_the_rows(host_client, tournament, stage):
+    page_url = url("activity", tournament)
     matches_only = {"what": ContentType.objects.get_for_model(Match).pk}
     _old_style_matches(stage, 2)
-    host_client.get(url, matches_only)  # warm the per-process caches
+    host_client.get(page_url, matches_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
-        host_client.get(url, matches_only)
+        host_client.get(page_url, matches_only)
     _old_style_matches(stage, 3)
     with CaptureQueriesContext(connection) as many:
-        response = host_client.get(url, matches_only)
+        response = host_client.get(page_url, matches_only)
 
     # 5 matches, each a create and an update to reconstruct, each on its own field and teams.
     assert len(response.context["rows"]) == 10 + 5  # plus the factories' own creates
@@ -257,18 +258,18 @@ def _league_role_assignments(tournament, count):
         RoleAssignmentFactory(person__tournament=tournament, role=role)
 
 
-def _query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament):
+def facet_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament):
     # A volunteer role's name reads its league, a nullable foreign key that a bare
     # select_related() leaves out.
-    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    page_url = url("activity", tournament)
     assignments_only = {"what": ContentType.objects.get_for_model(RoleAssignment).pk}
     _league_role_assignments(tournament, 2)
-    host_client.get(url, assignments_only)  # warm the per-process caches
+    host_client.get(page_url, assignments_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
-        host_client.get(url, assignments_only)
+        host_client.get(page_url, assignments_only)
     _league_role_assignments(tournament, 3)
     with CaptureQueriesContext(connection) as many:
-        response = host_client.get(url, assignments_only)
+        response = host_client.get(page_url, assignments_only)
 
     assert len(response.context["rows"]) == 5
     after = {value for _, value, _ in response.context["rows"][0]["after"].rows}
@@ -276,18 +277,16 @@ def _query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournamen
     assert len(many) == len(few)
 
 
-def _masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
+def facet_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
     # gender and country have choices; a masked value is none of them, and must still read
     # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
     volunteer = PersonFactory(tournament=tournament, notes="Secret allergy", external_id="EXT-9917")
-    volunteer.gender, volunteer.country = "male", "DE"
-    volunteer.save()
-    volunteer.gender, volunteer.country = "", ""
-    volunteer.save()
-    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    change(volunteer, gender="male", country="DE")
+    change(volunteer, gender="", country="")
+    page_url = url("activity", tournament)
     volunteers_only = {"what": ContentType.objects.get_for_model(Person).pk}
 
-    response = host_client.get(url, volunteers_only)
+    response = host_client.get(page_url, volunteers_only)
     cleared, changed, _created = response.context["rows"]  # newest first
     assert ("gender", "[redacted]", "[redacted]") in changed["changes"]
     assert ("country", "[redacted]", "[redacted]") in changed["changes"]
@@ -303,9 +302,7 @@ def _masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tou
     assert before["external id"] == "[redacted]"
 
     body = b"".join(
-        host_client.get(
-            reverse("tournament:activity_csv", kwargs={"slug": tournament.slug}), volunteers_only
-        ).streaming_content
+        host_client.get(url("activity_csv", tournament), volunteers_only).streaming_content
     ).decode()
     assert "gender: [redacted] → [redacted]" in body
     assert "country: [redacted] → [redacted]" in body
@@ -314,11 +311,7 @@ def _masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tou
     assert "external id: [redacted]" in body
 
 
-def _values(side):
-    return {label: value for label, value, _ in side.rows}
-
-
-def _many_to_many_fields_show_their_full_membership(tournament):
+def facet_many_to_many_fields_show_their_full_membership(tournament):
     first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
     field = FieldFactory(tournament=tournament)
     field.leagues.set([first])
@@ -341,14 +334,13 @@ def _many_to_many_fields_show_their_full_membership(tournament):
         assert rebuilt == (False, False)  # the membership is replayed, not a rebuilt record
 
 
-def _a_volunteers_past_tournaments_are_masked(tournament):
+def facet_a_volunteers_past_tournaments_are_masked(tournament):
     # #692: the log says that the list changed, never which tournaments are on it; the record
     # columns leave the field out (its entries name no member to replay).
     event = VolunteerEventFactory(tournament=tournament)
     volunteer = PersonFactory(tournament=tournament)
     volunteer.experience.add(event)
-    volunteer.first_name = "Renamed"
-    volunteer.save()
+    change(volunteer, first_name="Renamed")
     volunteer.experience.remove(event)
     _, added, renamed, removed = (_strip_record(e) for e in entries_for(volunteer))
     for entry, operation in ((added, "add"), (removed, "delete")):
@@ -361,7 +353,7 @@ def _a_volunteers_past_tournaments_are_masked(tournament):
     assert states(renamed)[2] == {"first name"}
 
 
-def _membership_changed_from_the_other_side_reads_unknown(tournament):
+def facet_membership_changed_from_the_other_side_reads_unknown(tournament):
     league = LeagueFactory(tournament=tournament)
     field = FieldFactory(tournament=tournament)
     field.leagues.add(league)
@@ -372,14 +364,12 @@ def _membership_changed_from_the_other_side_reads_unknown(tournament):
     assert after["leagues"] is None  # the entries say one league, the row none
 
 
-def _value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage):
+def facet_value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage):
     long = "x" * 2001
     match = MatchFactory(stage=stage, comment=long)
     created = entries_for(match)[0]
-    match.comment = "short"
-    match.save()
-    match.comment = long + "y"
-    match.save()
+    change(match, comment="short")
+    change(match, comment=long + "y")
     _, to_short, to_long = entries_for(match)
     assert states(created)[1]["comment"] is None
     for entry in (to_short, to_long):
@@ -409,7 +399,7 @@ def _as_auditlog_clear(entry):
     return entry
 
 
-def _a_cleared_membership_reads_its_real_members(tournament):
+def facet_a_cleared_membership_reads_its_real_members(tournament):
     first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
     LeagueFactory(tournament=tournament)  # never a member
     field = FieldFactory(tournament=tournament)
@@ -421,7 +411,7 @@ def _a_cleared_membership_reads_its_real_members(tournament):
     assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (both, "—")
 
 
-def _a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament):
+def facet_a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament):
     """No create entry: only the backward replay knows the membership, so it must be exact."""
     from auditlog.context import disable_auditlog
 
@@ -435,7 +425,7 @@ def _a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament
     assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (str(first), "—")
 
 
-def _an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament):
+def facet_an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament):
     """Logged by auditlog's own receiver (as before core.activity.audit swapped it), a clear lists
     every league as removed. Undoing it would claim them all, so before it is unknown;
     after it, nothing is left either way."""
@@ -461,37 +451,30 @@ def _an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament)
     assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (None, "—")
 
 
-def test_the_match_lifecycle_reads_before_and_after_on_the_page_and_in_the_csv(
-    host_client, tournament, lifecycle
-):
-    _match_lifecycle_before_and_after(lifecycle)
-    _csv_has_before_and_after(host_client, tournament, lifecycle)
-    _older_update_is_reconstructed_from_the_other_entries(lifecycle)
+test_the_match_lifecycle_reads_before_and_after_on_the_page_and_in_the_csv = scenario(
+    "host_client",
+    "tournament",
+    "lifecycle",
+    facets=[
+        facet_match_lifecycle_before_and_after,
+        facet_csv_has_before_and_after,
+        facet_older_update_is_reconstructed_from_the_other_entries,
+    ],
+)
 
 
-@pytest.mark.sweep
-def test_each_record_is_rebuilt_masked_or_unknown_where_the_log_cannot_tell(
-    host_client, tournament, stage
-):
-    _delete_shows_only_before(tournament)
-    _fields_on_which_the_log_and_the_row_disagree_are_unknown(stage)
-    _unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage)
-    _masked_fields_stay_masked(tournament)
-    _legacy_entry_shape_still_renders(host_client, tournament, stage)
-    _many_to_many_fields_show_their_full_membership(tournament)
-    _a_volunteers_past_tournaments_are_masked(tournament)
-    _membership_changed_from_the_other_side_reads_unknown(tournament)
-    _value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage)
-    _a_cleared_membership_reads_its_real_members(tournament)
-    _a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament)
-    _an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament)
+test_each_record_is_rebuilt_masked_or_unknown_where_the_log_cannot_tell = pytest.mark.sweep(
+    scenario("host_client", "tournament", "stage")
+)
 
 
-@pytest.mark.sweep
-def test_the_record_columns_stay_flat_in_queries_and_masked(host_client, tournament, stage):
-    LogEntry.objects.all().delete()
-    _query_count_does_not_grow_with_the_rows(host_client, tournament, stage)
-    LogEntry.objects.all().delete()
-    _query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament)
-    LogEntry.objects.all().delete()
-    _masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament)
+test_the_record_columns_stay_flat_in_queries_and_masked = pytest.mark.sweep(
+    scenario(
+        "empty_log",
+        facets=[
+            facet_query_count_does_not_grow_with_the_rows,
+            facet_query_count_does_not_grow_with_nullable_foreign_keys,
+            facet_masked_choices_read_as_redacted_on_the_page_and_in_the_csv,
+        ],
+    )
+)

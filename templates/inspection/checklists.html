@@ -1,9 +1,62 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags form_extras %}
+{# The Checklists tab (inspection.checklist_views): a new checklist, this tournament's, and the site library to copy from. A checklist in use that is being deleted has a red box ("delete", see inspection/_checklist_delete.html) under its row, or below the list. #}
 {% block page_title %}Checklists · Inspection · {% endblock %}
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
 {% page_tabs tabs label="Inspection" %}
-{% include "inspection/_checklist_list.html" with type_scope=tournament %}
+{% if not archived %}
+{% card title="New checklist" %}
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New checklist">{% csrf_token %}
+  <input type="hidden" name="action" value="create">
+  <div><label class="form-label" for="new-checklist-name">Name</label>
+    <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
+  <div><div class="form-label">For</div>
+    {% with choices=new_for_choices|as_choices %}{% picklist "league_type" choices selected=new_for|default:choices.0.0 single=True submit=False label="For" id="new-checklist-for" %}{% endwith %}</div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create checklist</button>
+</form>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="inspection/_checklist_filter_controls.html" type_scope=tournament live=1 %}
+
+{% card title="This tournament's checklists" count=checklists|length flush=True %}
+  {% table "Name" "Sport" "Items" "Versions" "Used by" "" label="Checklists" css="table-borderless" empty="No checklists match." %}
+    {% for row in checklists %}
+    {% with c=row.checklist %}
+    <tr data-checklist="{{ c.pk }}">
+      <td>{{ c.name }}{% if c.source_id %} <span class="muted">(copy of {{ c.source.name }})</span>{% endif %}</td>
+      <td>{{ c.get_sport_display }}</td>
+      <td>{{ row.item_count }}</td>
+      <td>{% if row.latest %}v{{ row.latest }}{% else %}<span class="muted">never recorded</span>{% endif %}</td>
+      <td>{% if row.users %}{% for abbrev in row.users %}<span class="pill mute">{{ abbrev }}</span> {% endfor %}{% else %}<span class="muted">no league</span>{% endif %}</td>
+      <td class="d-flex flex-wrap gap-2 align-items-center">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">{% if row.can_change %}Edit{% else %}View{% endif %}</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'inspection:setup' slug=tournament.slug %}?assign={{ c.pk }}{% if sport %}&amp;sport={{ sport }}{% endif %}">Assign</a>
+        {% if not archived %}
+        {% if c.source_id and row.can_change %}
+          {% post_button "Update from library" action="update_from_library" checklist=c.pk confirm="Replace the items of {{ c.name }} with the library's current ones? Recorded inspections keep the version they were made against." %}
+        {% endif %}
+        {% post_button "Copy" action="copy_checklist" checklist=c.pk %}
+        {% if row.users and row.can_change %}
+          {% post_button "Delete" action="delete" checklist=c.pk url="#delete-checklist" danger=True %}
+        {% elif row.can_change %}
+          {% post_button "Delete" action="delete" checklist=c.pk confirm="Delete {{ c.name }}? Recorded inspections keep the version they were made against." confirm_label="Delete the checklist" danger=True %}
+        {% else %}
+          <span title="You do not configure its sport and every league that uses it"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} (you may not change it)">Delete</button></span>
+        {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% if delete and delete.checklist.pk == c.pk %}
+    <tr id="delete-checklist" data-delete-row><td colspan="6">{% include "inspection/_checklist_delete.html" with box=delete %}</td></tr>
+    {% endif %}
+    {% endwith %}
+    {% endfor %}
+  {% endtable %}
+  {% if delete and not delete.in_rows %}<div id="delete-checklist">{% include "inspection/_checklist_delete.html" with box=delete %}</div>{% endif %}
+{% endcard %}
+
+{% include "library/_source_card.html" with param="checklist" label="Checklist library" empty="No library checklists match." intro='Library checklists are starting points. Copy one to this tournament, edit the copy, and assign it to an inspection point. Nothing changes by itself: editing a library checklist never changes a copy, and editing a copy never changes a recorded inspection. Use "Update from library" on a copy to pull the new version in.' %}
 {% endblock %}

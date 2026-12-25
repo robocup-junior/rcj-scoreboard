@@ -16,14 +16,15 @@ from django.db.models import Exists, OuterRef, Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from core import league_apps
 from core.activity.audit import scoped_models
-from core.activity.page import tournament_entries
+from core.activity.filters import tournament_entries
 from core.csv_safe import csv_safe
 from core.models import Team, User, tournament_tz
 from documents.graphs import overall
 from documents.models import Review, SubmissionImage, SubmissionVersion
 from interviews.models import Interview, InterviewAssignment, InterviewScore
-from interviews.ranking_page import InterviewsTabMixin
+from interviews.ranking_page import InterviewsRankingView
 
 # The same scope paths that keep a tournament's Activity page separate. A model or field
 # added later (e.g. a token, contact address or free-text note) stays out until it is listed
@@ -277,12 +278,9 @@ _LEFT_OUT = {
     "interviews.InterviewTemplate": TEMPLATE,
 }
 
-_providers = {}
 
-
-def register(sport, provider):
-    """Called from each sport's AppConfig.ready with its tournament_export module."""
-    _providers[sport] = provider
+def _exports():
+    return [app.export for app in league_apps.apps() if app.export is not None]
 
 
 def catalog():
@@ -290,7 +288,7 @@ def catalog():
     path, including the sports'."""
     fields_by_model, left_out = _FIELDS.copy(), _LEFT_OUT.copy()
     scopes = scoped_models() | _EXTRA_SCOPES
-    for provider in _providers.values():
+    for provider in _exports():
         fields_by_model.update(provider.FIELDS)
         left_out.update(provider.LEFT_OUT)
         scopes.update(getattr(provider, "EXTRA_SCOPES", {}))
@@ -424,7 +422,7 @@ def _interview_results(tournament):
     for interview in interviews.order_by("league__order", "league", "pk"):
         if interview.league != league:
             league, evaluation = interview.league, overall.evaluate(interview.league)
-        for row in InterviewsTabMixin.card(league, interview, evaluation)["rows"]:
+        for row in InterviewsRankingView.card(league, interview, evaluation)["rows"]:
             value = row["value"]
             yield (
                 interview.league.abbrev,
@@ -467,7 +465,7 @@ def _csv(archive, name, headers, rows):
 
 def _standings(archive, tournament, generated):
     for league in tournament.leagues.order_by("order", "pk"):
-        provider = _providers.get(league.league_type)
+        provider = league_apps.sport_app(league.league_type).export
         if provider is None:
             continue
         # Imports can bypass the abbreviation validator. Keep every page directly in standings/.
@@ -524,7 +522,7 @@ def write_export(file, tournament):
             "when actor_id action model object_id source operation changed_fields",
             _audit_rows(tournament, tz),
         )
-        for provider in _providers.values():
+        for provider in _exports():
             for name, headers, rows in provider.csv_files(tournament, tz):
                 _csv(archive, name, headers, rows)
         with (

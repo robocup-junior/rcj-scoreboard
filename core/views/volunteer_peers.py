@@ -10,11 +10,13 @@ from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.views.generic import View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
+from core.ids import parse_pk
 from core.mail.volunteer_texts import notify_grant
-from core.mixins import RoleRequiredMixin, archived_response
+from core.mixins import RoleRequiredMixin
 from core.models import User
-from core.people.peers import can_take_back, may_manage_peers, viewer_columns
+from core.people.approvers import Approver
+from core.people.peers import can_take_back, viewer_columns
 from core.people.service import (
     give_role,
     held_permissions,
@@ -24,11 +26,18 @@ from core.people.service import (
 from core.web.nav import safe_next_url
 
 
-class _PeerRolesGate(RoleRequiredMixin):
-    """Who may use the panel: the people who may decide volunteer requests."""
+class VolunteerPeerRolesView(RoleRequiredMixin, View):
+    """``user`` and the ticked ``roles`` among ``roles_shown`` (the viewer's columns), for the
+    people who may decide volunteer requests.
 
-    def has_required_role(self, user, tournament) -> bool:
-        return may_manage_peers(user, tournament, self.staff)
+    Giving a role needs the viewer to hold it; taking one back needs them to have granted it, or
+    to be the person themselves. Anything else is refused as a whole.
+    """
+
+    http_method_names = ["post"]
+
+    def has_required_role(self) -> bool:
+        return Approver(self.request.user, self.tournament, self.staff).manages_peers
 
     def permission_denied_message(self) -> str:
         return (
@@ -36,23 +45,11 @@ class _PeerRolesGate(RoleRequiredMixin):
             "volunteers' roles here."
         )
 
-
-class VolunteerPeerRolesView(_PeerRolesGate, View):
-    """``user`` and the ticked ``roles`` among ``roles_shown`` (the viewer's columns).
-
-    Giving a role needs the viewer to hold it; taking one back needs them to have granted it, or
-    to be the person themselves (VOL-9 a). Anything else is refused as a whole.
-    """
-
-    http_method_names = ["post"]
-
     def post(self, request, *args, **kwargs):
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 return self._apply(request)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         except ValidationError as exc:
             # The referee role stays while its referee has matches to play (take_role).
             return self._answer(request, " ".join(exc.messages), ok=False, status=400)
@@ -65,8 +62,7 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
 
     def _apply(self, request):
         tournament, actor = self.tournament, request.user
-        user_id = request.POST.get("user", "")
-        person = User.objects.filter(pk=user_id).first() if user_id.isdigit() else None
+        person = User.objects.filter(pk=parse_pk(request.POST.get("user"))).first()
         grants = (
             {
                 g.role.permission: g

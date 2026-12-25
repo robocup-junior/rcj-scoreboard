@@ -1,4 +1,4 @@
-"""The CP-SAT model of the referee planner (#382 S3/S4): plain data in, plain data out.
+"""The CP-SAT model of the referee planner: plain data in, plain data out.
 
 No database here, so tests build small instances by hand. :func:`plan` takes a
 :class:`PlanInput` (matches, referees, the pairs a referee may take, what is fixed) and
@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from decimal import Decimal
 from itertools import pairwise
 
@@ -79,6 +79,14 @@ class Weights:
     experienced_threshold: Decimal = Decimal("3.0")
     very_experienced_threshold: Decimal = Decimal("4.0")
 
+    @classmethod
+    def of(cls, settings) -> Weights:
+        """The host's ``RefereePlanSettings``: a weight is stored there as ``w_<name>``."""
+        names = [f.name for f in fields(cls)]
+        return cls(
+            **{n: getattr(settings, n if n.endswith("_threshold") else f"w_{n}") for n in names}
+        )
+
 
 @dataclass
 class PlanInput:
@@ -86,9 +94,9 @@ class PlanInput:
     referees: list[PRef]
     allowed: set[tuple[int, int]]  # (referee id, match id) the rules permit
     kept: dict[tuple[int, int], str] = field(default_factory=dict)  # pair -> role, forced to 1
-    roles: dict[tuple[int, int], str] = field(default_factory=dict)  # movable pair -> its role
-    movable: set[tuple[int, int]] = field(default_factory=set)  # existing unpinned (replan)
-    # Allowed pairs the referee can take but did not say they want (R32); each costs ``preference``.
+    # Existing pairs a re-plan may move -> their role.
+    roles: dict[tuple[int, int], str] = field(default_factory=dict)
+    # Allowed pairs the referee can take but did not say they want; each costs ``preference``.
     unwanted: set[tuple[int, int]] = field(default_factory=set)
     fixed_busy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = field(
         default_factory=dict
@@ -111,8 +119,6 @@ class PlanResult:
     assignments: dict[int, list[tuple[int, str]]]  # match id -> [(referee id, role)]
     understaffed: list[tuple[int, int, int]]  # (match id, assigned, required)
     counts: dict[int, int]  # referee id -> matches in this plan (scope only)
-    objective: float | None
-    seconds: float
 
     @property
     def found(self) -> bool:
@@ -167,32 +173,35 @@ def plan(data: PlanInput) -> PlanResult:
             model.Add(var == 0)
 
     # --- staffing -------------------------------------------------------------------------
-    n = {}
-    slack = {}
     objective = []  # (coefficient, expression); maximised
+
+    def reward(coefficient, term):
+        if coefficient:
+            objective.append((coefficient, term))
+
     exp_thr = int(w.experienced_threshold * 10)
     vexp_thr = int(w.very_experienced_threshold * 10)
-    klass = {}
-    for r in refs.values():
-        g = _grade10(r)
-        klass[r.id] = (
-            2
-            if r.grade is not None and g >= vexp_thr
-            else (1 if r.grade is not None and g >= exp_thr else 0)
-        )
+    # 2: very experienced, 1: experienced, 0: a newcomer (or not assessed).
+    klass = {
+        r.id: 0
+        if r.grade is None
+        else 2
+        if _grade10(r) >= vexp_thr
+        else int(_grade10(r) >= exp_thr)
+        for r in refs.values()
+    }
     all_grades = [_grade10(r) for r in refs.values() if r.id in by_ref]
     mean_grade = sum(all_grades) / len(all_grades) if all_grades else 0
 
     for m in matches.values():
         cands = by_match.get(m.id, [])
-        n[m.id] = sum(x[r, m.id] for r in cands) if cands else 0
-        limit = max(m.max_refs, m.min_refs)
-        forced_here = sum(1 for r in cands if (r, m.id) in forced)
+        n = sum(x[r, m.id] for r in cands) if cands else 0
         if cands:
-            model.Add(n[m.id] <= max(limit, forced_here))
-        slack[m.id] = model.NewIntVar(0, m.min_refs, f"slack_{m.id}")
-        model.Add(n[m.id] + slack[m.id] >= m.min_refs)
-        objective.append((-w.coverage, slack[m.id]))
+            forced_here = sum(1 for r in cands if (r, m.id) in forced)
+            model.Add(n <= max(m.max_refs, m.min_refs, forced_here))
+        slack = model.NewIntVar(0, m.min_refs, f"slack_{m.id}")
+        model.Add(n + slack >= m.min_refs)
+        reward(-w.coverage, slack)
         if not cands:
             continue
         imp = max(0.0, min(1.0, m.importance))
@@ -202,41 +211,35 @@ def plan(data: PlanInput) -> PlanResult:
             has_exp = model.NewBoolVar(f"exp_{m.id}")
             ex_refs = [x[r, m.id] for r in cands if klass[r] >= 1]
             model.Add(has_exp <= sum(ex_refs) if ex_refs else has_exp == 0)
-            objective.append((w.experienced, has_exp))
+            reward(w.experienced, has_exp)
 
         # Experience goes to the important matches (grades centred on the field's mean, so
         # staffing a match is never rewarded just for being staffed).
         for r in cands:
-            coefficient = round(w.importance_grade * imp * (_grade10(refs[r]) - mean_grade) / 10)
-            if coefficient:
-                objective.append((coefficient, x[r, m.id]))
+            above = _grade10(refs[r]) - mean_grade
+            reward(round(w.importance_grade * imp * above / 10), x[r, m.id])
 
         # More referees where it matters, up to the maximum.
         extra = model.NewIntVar(0, 5, f"extra_{m.id}")
-        model.Add(extra <= n[m.id] - m.min_refs + slack[m.id])
-        coefficient = round(w.importance_extra * imp)
-        if coefficient:
-            objective.append((coefficient, extra))
+        model.Add(extra <= n - m.min_refs + slack)
+        reward(round(w.importance_extra * imp), extra)
 
         # Composition ranking.
         very = sum(x[r, m.id] for r in cands if klass[r] == 2)
         exp = sum(x[r, m.id] for r in cands if klass[r] >= 1)
         new = sum(x[r, m.id] for r in cands if klass[r] == 0)
         c3, c2, c1 = (model.NewBoolVar(f"c{k}_{m.id}") for k in (3, 2, 1))
-        for flag, needs in (
-            (c3, ((very, 1), (exp, 2), (new, 1))),
-            (c2, ((exp, 2), (new, 1))),
-            (c1, ((exp, 1), (new, 3))),
+        for value, flag, needs in (
+            (3, c3, ((very, 1), (exp, 2), (new, 1))),
+            (2, c2, ((exp, 2), (new, 1))),
+            (1, c1, ((exp, 1), (new, 3))),
         ):
             for count, least in needs:
                 if isinstance(count, int):  # no referee of that class can take the match
                     model.Add(flag == 0)
                 else:
                     model.Add(count >= least).OnlyEnforceIf(flag)
-        for value, flag in ((3, c3), (2, c2), (1, c1)):
-            coefficient = round(w.composition * imp * value)
-            if coefficient:
-                objective.append((coefficient, flag))
+            reward(round(w.composition * imp * value), flag)
 
     # --- even match counts ------------------------------------------------------------------
     capacity = {r: len(ms) + data.fixed_count.get(r, 0) for r, ms in by_ref.items()}
@@ -245,22 +248,18 @@ def plan(data: PlanInput) -> PlanResult:
     for r, ms in by_ref.items():
         target = round(total_need * capacity[r] / total_cap) if total_cap else 0
         count = sum(x[r, m] for m in ms) + data.fixed_count.get(r, 0)
-        dev = model.NewIntVar(0, len(ms) + data.fixed_count.get(r, 0) + target, f"dev_{r}")
+        dev = model.NewIntVar(0, capacity[r] + target, f"dev_{r}")
         model.AddAbsEquality(dev, count - target)
-        beyond = model.NewIntVar(0, len(ms) + data.fixed_count.get(r, 0) + target, f"beyond_{r}")
+        beyond = model.NewIntVar(0, capacity[r] + target, f"beyond_{r}")
         model.Add(beyond >= dev - 1)
-        objective.append((-w.workload, dev))
-        objective.append((-2 * w.workload, beyond))
+        reward(-w.workload, dev)
+        reward(-2 * w.workload, beyond)
 
-    # --- stability ----------------------------------------------------------------------------
-    for pair in data.movable:
-        if pair in x and pair not in forced:
-            objective.append((w.stability, x[pair]))
-
-    # --- the leagues a referee wants (R32): "can" costs a little, "wants" nothing ---------------
-    for pair in sorted(data.unwanted):
-        if pair in x and pair not in forced:
-            objective.append((-w.preference, x[pair]))
+    # --- stability; of the leagues a referee takes "can" costs a little, "wants" nothing -----
+    for wishes, weight in ((data.roles, w.stability), (sorted(data.unwanted), -w.preference)):
+        for pair in wishes:
+            if pair in x and pair not in forced:
+                reward(weight, x[pair])
 
     # --- no long runs ---------------------------------------------------------------------------
     points = sorted({m.start for m in matches.values()})
@@ -286,7 +285,7 @@ def plan(data: PlanInput) -> PlanResult:
                     continue
                 run = model.NewBoolVar(f"run_{r}_{i}_{length}")
                 model.Add(sum(expressions) - (length - 1) <= run)
-                objective.append((-w.long_run * (length - 2) ** 2, run))
+                reward(-w.long_run * (length - 2) ** 2, run)
 
     # --- lunch ----------------------------------------------------------------------------------
     for window_index, window in enumerate(data.lunch):
@@ -301,8 +300,7 @@ def plan(data: PlanInput) -> PlanResult:
             m.end for m in matches.values() if window.start < m.end <= window.end - gap
         }
         for r, ms in by_ref.items():
-            relevant = [m for m in ms if m in in_window]
-            if not relevant:
+            if in_window.isdisjoint(ms):
                 continue
             busy = data.fixed_busy.get(r, [])
             options = []
@@ -320,7 +318,7 @@ def plan(data: PlanInput) -> PlanResult:
                 continue
             lunch = model.NewBoolVar(f"lunch_{r}_{window_index}")
             model.Add(lunch <= sum(options))
-            objective.append((w.lunch, lunch))
+            reward(w.lunch, lunch)
 
     model.Maximize(sum(coefficient * term for coefficient, term in objective))
 
@@ -334,39 +332,27 @@ def plan(data: PlanInput) -> PlanResult:
     status = solver.Solve(model)
     name = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return PlanResult(name, {}, [], {}, None, time.monotonic() - started)
+        return PlanResult(name, {}, [], {})
 
     chosen = defaultdict(list)
     for (r, m), var in x.items():
         if solver.Value(var):
             chosen[m].append(r)
+    known = {**data.roles, **data.kept}
     assignments = {}
     understaffed = []
     counts = defaultdict(int)
     for m in matches.values():
-        members = sorted(chosen.get(m.id, []))
+        members = chosen[m.id]
         for r in members:
             counts[r] += 1
-        known = {**data.roles, **data.kept}
-        kept_main = any(known.get((r, m.id)) == ROLE_MAIN for r in members)
         new_members = [r for r in members if (r, m.id) not in known]
         lead = None
-        if not kept_main and new_members:
+        if new_members and not any(known.get((r, m.id)) == ROLE_MAIN for r in members):
             lead = max(new_members, key=lambda r: (_grade10(refs[r]), -r))
-        rows = []
-        for r in members:
-            if (r, m.id) in known:
-                rows.append((r, known[r, m.id]))
-            else:
-                rows.append((r, ROLE_MAIN if r == lead else ROLE_ASSISTANT))
-        assignments[m.id] = rows
-        if len(rows) < m.min_refs:
-            understaffed.append((m.id, len(rows), m.min_refs))
-    return PlanResult(
-        name,
-        assignments,
-        understaffed,
-        dict(counts),
-        solver.ObjectiveValue(),
-        time.monotonic() - started,
-    )
+        assignments[m.id] = [
+            (r, known.get((r, m.id), ROLE_MAIN if r == lead else ROLE_ASSISTANT)) for r in members
+        ]
+        if len(members) < m.min_refs:
+            understaffed.append((m.id, len(members), m.min_refs))
+    return PlanResult(name, assignments, understaffed, dict(counts))

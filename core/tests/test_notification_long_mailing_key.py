@@ -33,7 +33,8 @@ def test_long_valid_mailing_address_keeps_per_team_idempotence():
         status=Mailing.Status.SCHEDULED,
     )
 
-    assert outbox.expand_due_mailings(now) == 3
+    assert outbox.expand_due_mailings(now) == []
+    assert OutboundEmail.objects.count() == 3
 
     rows = list(OutboundEmail.objects.filter(mailing=mailing))
     assert len(rows) == 3
@@ -45,10 +46,10 @@ def test_long_valid_mailing_address_keeps_per_team_idempotence():
     Mailing.objects.filter(pk=mailing.pk).update(
         status=Mailing.Status.SCHEDULED, updated_at=timezone.now()
     )
-    assert outbox.expand_due_mailings(now) == 0
+    assert outbox.expand_due_mailings(now) == []
     assert (
         set(OutboundEmail.objects.filter(mailing=mailing).values_list("dedupe_key", flat=True))
         == keys
     )
-    assert outbox.expand_due_mailings(now) == 0
+    assert outbox.expand_due_mailings(now) == []
     assert OutboundEmail.objects.filter(mailing=mailing).count() == 3

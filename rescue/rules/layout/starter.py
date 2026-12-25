@@ -2,7 +2,7 @@
 types of its inputs. The judge screen and the map builder read the result, never ``binds``.
 
 A layout says how each input is entered (``inputs``) and what the controls do; it names no element
-type (spec D60, D69): a type of a map names the input it feeds. A map-entered input has
+type: a type of a map names the input it feeds. A map-entered input has
 ``{"enter": "map"}`` (``weights``: a placement that counts n gives n tick rows)."""
 
 from __future__ import annotations

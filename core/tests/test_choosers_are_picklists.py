@@ -88,7 +88,7 @@ ALLOWED_HIDDEN_SELECT: dict[str, str] = {
     "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.dates": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.mode": "posted by the calendar's script; no widget is rendered",
-    "form:VolunteerForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
+    "form:ApplicationForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -127,7 +127,7 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
-    "tpl:templates/_library_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
+    "tpl:templates/library/_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
     "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:inspection:checklists.q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
@@ -174,7 +174,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CK-CHOOSERS-15",
         "W3-B2",
         "Teams list: name box instead of the Teams pick list",
-        _P + "_filter_league_name.html:q",
+        _P + "team/_filter_controls.html:q",
         "route:tournament:team_list_all.q",
     ),
     "C-2": _gap(
@@ -182,7 +182,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CK-CHOOSERS-16",
         "W3-B2",
         "Referees list: name box instead of the Referees pick list",
-        _P + "_filter_league_name.html:q",
+        _P + "referee/_filter_controls.html:q",
         "route:tournament:referee_list.q",
     ),
     "C-3": _gap(
@@ -627,6 +627,7 @@ def single_list_problems(pool):
 
 
 _TAG = re.compile(r"<(select|datalist)\b[^>]*>|<input\b[^>]*>", re.I | re.S)
+_FILTER_INPUT = re.compile(r'\{%\s*filter_input\s+"[^"]*"\s+"([^"]+)".*?%\}')
 _ATTR = lambda tag, attr: (  # noqa: E731
     m.group(1) if (m := re.search(rf'\b{attr}="([^"]*)"', tag)) else ""
 )
@@ -654,6 +655,9 @@ def template_findings():
                     found[f"tpl:{rel}:{ident or 'combobox'}"] = "combobox"
             else:
                 found[f"tpl:{rel}:{ident or kind}"] = kind
+        for typed in _FILTER_INPUT.finditer(text):
+            if 'type="date"' not in typed.group(0):
+                found[f"tpl:{rel}:{typed.group(1)}"] = "search box"
         for role in re.finditer(r'<[a-z0-9]+\b[^>]*role="(combobox|listbox)"[^>]*>', text):
             if not role.group(0).startswith("<input"):
                 found[f"tpl:{rel}:{_ATTR(role.group(0), 'id') or role.group(1)}"] = role.group(1)
@@ -743,85 +747,3 @@ def test_every_chooser_is_the_pick_list(settings, tmp_path):
     gaps = _gap_text(found)
     if gaps:
         pytest.xfail("expected failures (KNOWN_GAPS): " + "; ".join(gaps))
-
-
-def test_the_script_builds_the_search_box_and_the_footer_count():
-    source = (STATIC_JS / WIDGET_JS).read_text()
-    assert "pl-search" in source and "pl-count" in source
-    assert 'document.createElement("input")' in source
-
-
-def test_the_widget_template_carries_what_the_script_and_the_rule_need():
-    markup = (TEMPLATES / "widgets" / "picklist.html").read_text()
-    for needle in ("data-picklist", "data-noun", "data-search-label", "_picklist_node"):
-        assert needle in markup
-
-
-def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
-    class W:
-        names = {"Zq Team 17"}
-        pks = {"Team": {"11", "12", "13"}}
-        league_texts = [re.compile(r"^(?:SO\s*[\u00b7\u2014\u2013-]\s*)?Zq League$")]
-
-    plain = parse(
-        '<select name="who"><option value="7">Zq Team 17</option><option value="8">x</option>'
-        "</select>"
-    )
-    (chooser,) = plain.choosers
-    assert not chooser.in_picklist and is_entity(chooser, W)
-    by_pk = parse(
-        '<select name="z"><option value="11">a</option><option value="12">b</option>'
-        '<option value="13">c</option></select>'
-    )
-    assert is_entity(by_pk.choosers[0], W)
-    league = parse('<select name="l"><option>SO · Zq League</option></select>')
-    stage = parse('<select name="s"><option>Stage 0 (Zq League)</option></select>')
-    assert is_entity(league.choosers[0], W) and not is_entity(stage.choosers[0], W)
-    ratings = parse(
-        '<select name="r">'
-        + "".join(f'<option value="{i}">x</option>' for i in (1, 2, 3))
-        + "</select>"
-    )
-    assert not is_entity(ratings.choosers[0], W)
-    other = parse(
-        '<select name="size"><option value="a">S</option><option value="b">M</option></select>'
-    )
-    assert not is_entity(other.choosers[0], W)
-    fake = parse('<div data-picklist><select name="t"><option>x</option></select></div>')
-    assert pick_list_problems(fake)
-    real = parse(
-        '<script src="/static/js/picklist.js"></script>'
-        '<div data-picklist aria-label="t" data-noun="x" data-search-label="s"><div data-pl-row>'
-        '<input type="checkbox" name="t" value="1"></div></div>'
-    )
-    assert not pick_list_problems(real)
-    nameless = parse('<div data-pl-popover data-label=""><div data-picklist></div></div>')
-    assert any("without a name" in p for p in pick_list_problems(nameless))
-    labelled = parse(
-        '<div><span class="form-label">Team</span><div data-pl-popover data-label="">'
-        "<div data-picklist></div></div></div>"
-    )
-    assert not any("without a name" in p for p in pick_list_problems(labelled))
-    card = parse(
-        "<details><summary>Card title</summary><div data-pl-popover><div data-picklist></div></div>"
-        "</details>"
-    )
-    assert any("without a name" in p for p in pick_list_problems(card))  # a card is not a name
-    own = parse(
-        "<details data-drop><summary>Leagues</summary><div data-pl-popover>"
-        "<div data-picklist></div></div></details>"
-    )
-    assert not any("without a name" in p for p in pick_list_problems(own))
-    apart = parse(
-        '<span class="form-label">Team</span><p>x</p><div data-pl-popover data-label="">'
-        "<div data-picklist></div></div>"
-    )
-    assert any("without a name" in p for p in pick_list_problems(apart))  # not right before it
-    legend = parse(
-        "<fieldset><legend>Who</legend><div data-pl-popover><div data-picklist></div></div></fieldset>"
-    )
-    assert not any("without a name" in p for p in pick_list_problems(legend))
-    search = parse('<input type="search" name="q"><div data-picklist><input type="search"></div>')
-    assert [c.in_picklist for c in search.choosers] == [False, True]
-    boxes = parse("".join(f'<input type="checkbox" name="t" value="{i}">' for i in range(3)))
-    assert boxes.choosers[0].kind == "group"

@@ -41,7 +41,7 @@ QUERYSET_HOPS = {
     "defer",
 }
 #: Calls that write a change-log entry (``log_result_change`` wraps ``log_change``).
-LOGGERS = {"log_bulk", "log_change", "log_create", "log_result_change"}
+LOGGERS = {"log_created", "log_updated", "log_change", "log_create", "log_result_change"}
 
 #: "path::function" -> why the signal-free write there needs no change-log entry.
 NO_LOG_NEEDED = {
@@ -52,10 +52,6 @@ NO_LOG_NEEDED = {
     "soccer/refplan/solve.py::one_solve_at_a_time": (
         "pg_try_advisory_lock / pg_advisory_unlock: a lock, no row is written"
     ),
-    "soccer/catigoal/replay.py::Replay._apply_pairing": (
-        "transient clear of the teams so none is in two rows at once; every row is then "
-        "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"
-    ),
     "core/notifications/outbox.py::_hold": (
         "marks queued outbox rows with why they wait (sending is switched off, PUBLIC_BASE_URL is "
         "not set); the outbox row is itself the record and is not audit-registered"
@@ -64,16 +60,13 @@ NO_LOG_NEEDED = {
         "clears the 'sending is switched off' reason from queued outbox rows once sending is on "
         "again; the outbox row is itself the record and is not audit-registered"
     ),
-    "rescue/maps/tile_library/stage_tiles.py::_add": (
-        "copies library tiles into a stage; the caller (load, apply) writes the one summary "
-        "entry (summarize), by design: loading tiles is one entry, not one per tile (Shape 40)"
+    "rescue/maps/tile_library/library.py::TileLibrary.write": (
+        "copies library tiles into a stage or updates its copies; the caller (provision, apply) "
+        "writes the one summary entry (summarize), by design: loading tiles is one entry, not one "
+        "per tile (Shape 40)"
     ),
     "rescue/maps/tile_library/stage_tiles.py::copy_stage": (
         "a copied tournament's stage gets its tiles; one summary entry (summarize) says so"
-    ),
-    "rescue/maps/tile_library/stage_tiles.py::apply": (
-        "Update from the site library: updated copies are part of the one summary entry "
-        "(summarize) the function writes"
     ),
     "rescue/maps/tile_library/stage_tiles.py::clear_missing_links": (
         "a rule change: links to missing inputs become none; one summary entry (summarize), by "
@@ -198,7 +191,7 @@ class Referee:
 
 def logged(rows):
     Match.objects.bulk_update(rows, ["comment"])
-    log_bulk(rows, action=1, changes_for=dict)
+    log_updated(rows, changes_for=dict)
 """
     found = [(site, method, logs) for site, _, method, logs in _scan(source, "x.py")]
     assert found == [
@@ -219,7 +212,7 @@ def test_signal_free_writes_are_logged_or_explained_and_the_explained_ones_still
     ]
     assert not unexplained, (
         "Writes that skip auditlog's signals, in functions that write no change-log entry. "
-        "Log them (core.activity.audit.log_bulk / log_change) or list them in NO_LOG_NEEDED with the "
+        "Log them (core.activity.audit.log_created / log_updated / log_change) or list them in NO_LOG_NEEDED with the "
         "reason:\n  " + "\n  ".join(unexplained)
     )
     found = {site for site, *_ in sites}

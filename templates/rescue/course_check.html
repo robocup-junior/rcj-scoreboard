@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -21,7 +21,7 @@
     </div>
     <div class="d-flex flex-wrap gap-2">
       {% if map.is_finished %}
-        <form method="post" action="{{ ready_url }}">{% csrf_token %}<input type="hidden" name="action" value="draft"><button class="btn btn-sm" type="submit">Back to draft</button></form>
+        {% post_button "Back to draft" action="draft" url=ready_url css="btn btn-sm" form_css="" %}
       {% else %}
         <form method="post" action="{{ ready_url }}" data-mark-ready hidden>{% csrf_token %}<input type="hidden" name="action" value="ready"><button class="btn btn-primary" type="submit">Mark ready</button></form>
       {% endif %}
@@ -53,7 +53,7 @@
       {{ check_state|json_script:"check-state" }}
     </div>
   </div>
-  <div class="panel-body small" data-check-scope>Saving the map in the builder makes it Draft again and clears the ticks.</div>
+  <div class="panel-body small">Saving the map in the builder makes it Draft again and clears the ticks.</div>
 </section>
 <script src="{% static 'js/rescue_course_check.js' %}"></script>
 <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>

@@ -5,7 +5,7 @@ from django import forms
 from core.calendar.screen_setting import DEFAULT_PANELS, PANELS
 from core.concurrency import ModelForm
 from core.models import Screen, ScreenConfig, ScreenGroup
-from core.web.widgets import PickGroup, PickList
+from core.web.widgets import PickGroup, PickList, PickOne
 
 
 class LeaguePicker(PickList):
@@ -40,9 +40,6 @@ class _TournamentForm(ModelForm):
             raise forms.ValidationError("This name is already taken. Try a different one.")
         return name
 
-    def config_field(self, name):
-        self.fields[name].queryset = self.scope.configs
-
 
 def _config_picker():
     return PickList(noun="displays selected", rows=8)
@@ -74,10 +71,10 @@ class ScreenConfigForm(_TournamentForm):
         widgets = {
             "mode": forms.RadioSelect,
             "leagues": LeaguePicker(group_by=_sport_group, noun="leagues selected"),
-            "seconds": PickList(single=True),
-            "per_location": PickList(single=True),
-            "results_per_location": PickList(single=True),
-            "standings_top": PickList(single=True),
+            "seconds": PickOne(),
+            "per_location": PickOne(),
+            "results_per_location": PickOne(),
+            "standings_top": PickOne(),
         }
         help_texts = {
             "per_location": "Up next keeps, per field or room, what is on now and the next ones.",
@@ -88,7 +85,7 @@ class ScreenConfigForm(_TournamentForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = self.fields["leagues"]
-        leagues.queryset = self.scope.leagues.order_by("order", "name")
+        leagues.queryset = self.scope.leagues.select_related("tournament").order_by("order", "name")
         leagues.error_messages["required"] = "Tick at least one league."
 
     def clean_panels(self):
@@ -108,7 +105,7 @@ class ScreenGroupForm(_TournamentForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.config_field("configs")
+        self.fields["configs"].queryset = self.scope.configs
 
 
 class ScreenForm(_TournamentForm):
@@ -126,7 +123,7 @@ class ScreenForm(_TournamentForm):
         widgets = {
             "size": forms.RadioSelect,
             "orientation": forms.RadioSelect,
-            "group": PickList(single=True),
+            "group": PickOne(),
             "configs": _config_picker(),
         }
         help_texts = {
@@ -143,7 +140,7 @@ class ScreenForm(_TournamentForm):
         group = self.fields["group"]
         group.queryset = self.scope.groups
         group.empty_label = None
-        self.config_field("configs")
+        self.fields["configs"].queryset = self.scope.configs
         if not self.scope.groups.exists():
             # No TV group to follow: the one choice is hidden and the TV shows its own displays.
             self.fields["shows"].widget = forms.HiddenInput()

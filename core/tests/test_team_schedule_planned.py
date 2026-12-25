@@ -5,11 +5,11 @@ import datetime
 import pytest
 
 from core.teams.schedule import team_schedule
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import make_soccer_stage
-from soccer.tests.scheduling_helpers import open_field, slot_25
+from soccer.tests.scheduling_helpers import open_field, slot_25, with_referees
 
 pytestmark = pytest.mark.django_db
 
@@ -27,7 +27,7 @@ def _team_of(stage):
 
 def test_planned_rounds_show_as_not_yet_scheduled_then_as_a_window_without_an_opponent():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     team = _team_of(stage)
     # Planned rounds show once their matches are published; an internal round shows nothing.
     assert team_schedule(team)["unscheduled"] == []
@@ -44,8 +44,8 @@ def test_planned_rounds_show_as_not_yet_scheduled_then_as_a_window_without_an_op
     tournament = stage.league.tournament
     slot_25(tournament)
     open_field(tournament, end=datetime.time(18))
-    generate_swiss_round(stage)
-    scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    generate_fixtures(stage)
+    scheduling.autoplace_stage(with_referees(stage, 0))
     team = _team_of(stage)
     publish_stage(stage)
     for public in (False, True):

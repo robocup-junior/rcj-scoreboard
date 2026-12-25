@@ -102,18 +102,11 @@ class RemovalPreview:
         )
 
     def dropped(self, reviewer, team=None) -> int:
-        """``team``: ``None`` every assignment of ``reviewer``, ``"all"`` their all-teams one,
-        else a team (or its pk)."""
-        team_id = getattr(team, "pk", team)
+        """How many reviews go with ``reviewer``'s assignments, or with the one to ``team``."""
         gone = {
             pk
             for pk, reviewer_id, _user, assigned_team in self.rows
-            if reviewer_id == reviewer.pk
-            and (
-                team is None
-                or (team == "all" and assigned_team is None)
-                or (team != "all" and assigned_team == team_id)
-            )
+            if reviewer_id == reviewer.pk and (team is None or assigned_team == team.pk)
         }
         pairs = {(user, t) for pk, _rid, user, t in self.rows if pk not in gone}
         return sum(

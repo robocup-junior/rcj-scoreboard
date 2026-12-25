@@ -4,21 +4,19 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
 from tests.browser.picklist import pick
-
-pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
+from tests.helpers import at, change, url
 
 
 @pytest.fixture
 def item(smoke):
     t = smoke.tournament
-    tz = zoneinfo.ZoneInfo(t.timezone)
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
+    zoneinfo.ZoneInfo(t.timezone)
+    start = at(t, 10)
     ev = TeamEvent.objects.create(
         tournament=t,
         name="Opening ceremony",
@@ -31,9 +29,7 @@ def item(smoke):
 
 
 def edit(page, smoke, item):
-    page.goto(
-        reverse("tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": item.pk})
-    )
+    page.goto(url("team_event_edit", item))
     page.wait_for_function("window.rcj && rcj.dialog")
 
 
@@ -82,9 +78,7 @@ def test_ck_calitem_01_05_06_10_11_20_the_edit_page_cancels_reinstates_fades_and
     # the new state and does not reload, so the typed name in the form above stays.
     name = page.locator('input[name="name"]')
     name.fill("My typed name")
-    other = TeamEvent.objects.get(pk=item.pk)
-    other.staff = "Changed elsewhere"
-    other.save()
+    change(TeamEvent.objects.get(pk=item.pk), staff="Changed elsewhere")
     page.get_by_role("link", name="Cancel the calendar item").click()
     dialog.locator('[data-rcj="action"]').click()
     expect(dialog).to_contain_text("Nothing was saved")

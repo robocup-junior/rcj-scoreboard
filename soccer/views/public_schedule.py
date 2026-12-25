@@ -71,7 +71,7 @@ def _sort_key(match):
     return (
         start is None,
         start or dt.datetime.min.replace(tzinfo=dt.UTC),
-        match.field.name if match.field else "",
+        natural_name_key(match.field) if match.field else (),
         match.stage.league.order,
         match.stage.order,
         match.sequence,

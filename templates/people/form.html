@@ -34,14 +34,14 @@
       {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
-      <div class="alert alert-danger py-2" role="status" data-retraction-request>
+      <div class="alert alert-danger py-2" role="status">
         <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i T" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
-        {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
+        {% if is_organizer and object.retraction_reason %}<div>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
         <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
       </div>
     {% endif %}
     {% for marker in application_markers %}
-      <div class="alert alert-warning py-2" role="status" data-application-marker>
+      <div class="alert alert-warning py-2" role="status">
         {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}

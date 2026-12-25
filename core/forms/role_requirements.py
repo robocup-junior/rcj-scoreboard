@@ -1,4 +1,4 @@
-"""A role's requirements on its form (#683): one row per qualification of the tournament.
+"""A role's requirements on its form: one row per qualification of the tournament.
 
 The rows are fixed (every qualification, in its order), so there is no add-row script and no
 management form. Each row is named by its qualification's id, not its place, so a qualification
@@ -11,13 +11,13 @@ from django import forms
 
 from core.models import Person, Qualification, RoleRequirement
 from core.people.qualifications import MAX_NUMBER
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 
 class RequirementForm(forms.Form):
     """The minimum one role asks for one qualification (the field fits its kind).
 
-    ``core.forms.qualification_fields.value_field`` builds a person's value field from the same
+    ``core.forms.person_fields.value_field`` builds a person's value field from the same
     kinds, but the stored text differs: a yes/no requirement is stored as ``""`` (any row means
     required), a person's yes as ``"yes"``. A change to one kind's field belongs in both."""
 
@@ -46,7 +46,7 @@ class RequirementForm(forms.Form):
                     ("", "No requirement"),
                     *((level, level) for level in qualification.levels),
                 ],
-                widget=PickList(single=True, label=f"{name}: at least"),
+                widget=PickOne(f"{name}: at least"),
             )
         # Compare with what the editor saw, not the minimum loaded afresh on POST.
         field.show_hidden_initial = True

@@ -61,16 +61,11 @@
     else P.remove(doc, typeId, tile, where);
   }
 
-  function setWall(doc, tile, side, on) {
-    return doc.league === "line" ? L.setWall(doc, tile, side, on) : P.setWall(doc, tile, side, on);
-  }
-
   // --- the pointer's gestures ---------------------------------------------------------------------
 
   function attach(ed, view, panel) {
     const svg = view.svg;
     const state = { pan: null, gesture: null, space: false, last: null };
-    ed.tools = { attach: null };
 
     function tileOf(pick) {
       return pick.tile && !pick.hole ? pick.tile : null;
@@ -211,7 +206,7 @@
         // A step along an edge that touches a hole or the border is the outer wall: skip it quietly.
         if (D.isBorder(doc, tile[0], tile[1], tile[2], side) && doc.league === "maze") return;
         if (D.isHole(doc, tile[0], tile[1])) return;
-        setWall(doc, tile, side, on);
+        P.setWall(doc, tile, side, on);
       });
     }
 
@@ -244,7 +239,7 @@
         if (!e) return;
         ed.end("wall");
         ed.edit("wall", (doc) => {
-          setWall(doc, [e.x, e.y, ed.floor], e.side, !P.hasWall(doc, e.x, e.y, ed.floor, e.side));
+          P.setWall(doc, [e.x, e.y, ed.floor], e.side, !P.hasWall(doc, e.x, e.y, ed.floor, e.side));
         });
         return;
       }
@@ -276,7 +271,7 @@
         });
       } else if (kind === "wall") {
         const e = pick.edge;
-        if (e && e.dist < REACH) ed.live((d) => { if (!D.isBorder(d, e.x, e.y, ed.floor, e.side)) setWall(d, [e.x, e.y, ed.floor], e.side, false); });
+        if (e && e.dist < REACH) ed.live((d) => { if (!D.isBorder(d, e.x, e.y, ed.floor, e.side)) P.setWall(d, [e.x, e.y, ed.floor], e.side, false); });
       } else if (kind === "fill") {
         const tile = tileOf(pick);
         if (!tile) return;
@@ -567,9 +562,8 @@
     ed.space = (down) => { state.space = down; svg.classList.toggle("is-hand", down || ed.tool === "hand"); };
     ed.hoverNow = () => state.last;
     ed.gesturing = () => !!state.gesture;
-    ed.tools = { placeAt, removeAt, setWall, hoverFor, TOOLS, status };
     status();
   }
 
-  E.tools = { TOOLS, attach, placeAt, removeAt, setWall };
+  E.tools = { TOOLS, attach, placeAt, removeAt };
 })(this);

@@ -5,24 +5,25 @@ import datetime as dt
 import pytest
 
 from core.publish.bar import match_changes
-from core.stage_summary import fixture_summaries
+from core.publish.state import CHANGED, PUBLISHED
 from soccer.models import Match
 from soccer.models.schedule import LeagueScheduleOverrides
 from soccer.publish import matches as publishing
-from soccer.publish.snapshot import CHANGED, PUBLISHED, published_view
+from soccer.publish.snapshot import published_view
 from soccer.schedule.rounds import _span
 from soccer.schedule.timing import effective_match_duration
+from soccer.stages.summary import fixture_summaries
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def make_match(duration=None):
     match = MatchFactory(scheduled_start=dt.datetime(2027, 5, 1, 9, tzinfo=dt.UTC))
-    match.duration = duration
-    match.save(update_fields=["duration"])
+    change(match, duration=duration)
     return match
 
 
@@ -30,12 +31,12 @@ def set_default(match, level, minutes):
     league = match.stage.league
     if level == "league":
         override, _ = LeagueScheduleOverrides.objects.get_or_create(league=league)
-        override.match_duration = dt.timedelta(minutes=minutes)
-        override.save(update_fields=["match_duration"])
+        change(override, match_duration=dt.timedelta(minutes=minutes))
     else:
-        template = league.tournament.schedule_template
-        template.default_match_duration = dt.timedelta(minutes=minutes)
-        template.save(update_fields=["default_match_duration"])
+        change(
+            league.tournament.schedule_template,
+            default_match_duration=dt.timedelta(minutes=minutes),
+        )
 
 
 def publish(match):
@@ -91,10 +92,4 @@ def facet_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_le
     assert match_changes(match.stage.league.tournament, [match.stage.league_id])[0] == {}
 
 
-def test_the_published_default_duration():
-    """A published schedule keeps its duration: one match per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_default_changes_wait_for_publication_and_an_explicit_duration_is_unaffected,
-        facet_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_legacy_behavior,
-    )
+test_the_published_default_duration = scenario()

@@ -1,8 +1,8 @@
-"""Conflicts of interest between referees and teams (#382, #393).
+"""Conflicts of interest between referees and teams.
 
 Three rules, each switched per tournament on its schedule settings:
 
-- ``team``: a conflict recorded on the referee (``RefereeTeamConflict``, #393);
+- ``team``: a conflict recorded on the referee (``RefereeTeamConflict``);
 - ``organization``: the referee and the team share an organization or school;
 - ``region``: the referee and the team share an RCJ region.
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
-from core.affiliation import organization_keys, regions_overlap
+from core.affiliation import organization_keys
 
 KIND_TEAM = "team"
 KIND_ORGANIZATION = "organization"
@@ -48,20 +48,6 @@ class ConflictRules:
             .first()
         )
         return cls(*row) if row else cls()
-
-
-def affiliation_kinds(
-    referee_organizations, referee_regions, team_organizations, team_regions, rules: ConflictRules
-) -> frozenset[str]:
-    """The affiliation rules (switched on in ``rules``) that a referee and a team trip."""
-    kinds = set()
-    if rules.organization and organization_keys(referee_organizations) & organization_keys(
-        team_organizations
-    ):
-        kinds.add(KIND_ORGANIZATION)
-    if rules.region and regions_overlap(referee_regions, team_regions):
-        kinds.add(KIND_REGION)
-    return frozenset(kinds)
 
 
 def conflict_map(
@@ -147,7 +133,9 @@ def side_text(side: str, team_name: str, kinds: Collection[str] | None) -> str:
     return f"{side} team ({team_name}{': ' + ', '.join(notes) if notes else ''})"
 
 
-def label(match, conflicted: Collection[int] | Mapping[int, Collection[str]]) -> str | None:
+def conflict_of_interest_label(
+    match, conflicted: Collection[int] | Mapping[int, Collection[str]]
+) -> str | None:
     """``"conflict of interest with the home team (Alpha)"`` for ``match``'s sides in
     ``conflicted``: team ids, or a ``{team_id: kinds}`` mapping that names derived reasons.
 

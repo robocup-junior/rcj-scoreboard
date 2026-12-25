@@ -1,7 +1,7 @@
 /*
  * Cognitive targets in the map builders: five concentric rings, each one colour, and the victim
  * state their sum gives. Three parts: the rule (`state`, `total`, the twin of rescue/maps/rings.py,
- * tested on rescue/tests/fixtures/rings.json), the generator (`pattern`: a pattern for a wanted state,
+ * compared by tests/browser/test_rescue_editor_parity.py), the generator (`pattern`: a pattern for a wanted state,
  * drawn uniformly among all that give it) and the rings control of the inspector (`mount`).
  *
  * The printed colours and the ring geometry (ring 1 in the centre, each ring one fifth wider) and the
@@ -134,16 +134,6 @@
 
   // --- the control -----------------------------------------------------------------------------
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => {
-      if (k === "class") node.className = attrs[k];
-      else node.setAttribute(k, attrs[k]);
-    });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
   /*
    * Draw the rings control into `host`: the rings as nested buttons (click a ring, then pick its
    * colour from the swatches below), the sum and the state they give, and the generator (a button per
@@ -152,6 +142,7 @@
    * (onDraw is called instead of onChange for a drawn pattern). Returns { update(rings) }.
    */
   function mount(host, options) {
+    const el = rcj.el;
     const rule = options.rule;
     const rng = options.rng || Math.random;
     const colours = Object.keys(rule.colours);
@@ -231,5 +222,5 @@
     return { update(next) { rings = next.slice(); paint(); } };
   }
 
-  return { PRINT, NAMES, total, state, stateNames, blank, pattern, colour, background, words, mount };
+  return { total, state, blank, pattern, colour, background, words, mount };
 });

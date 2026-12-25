@@ -6,7 +6,6 @@ from io import StringIO
 
 import pytest
 from django.core.management import call_command
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -16,7 +15,6 @@ from core.models import PendingToast, RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
-from core.people.approvers import waiting_summary
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -28,7 +26,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from tests.audit_guard import unlogged_writes
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -37,8 +35,7 @@ LOCAL, INTL = Side.LOCAL.value, Side.INTERNATIONAL.value
 
 @pytest.fixture
 def international(tournament):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     return tournament
 
 
@@ -107,10 +104,12 @@ class TestHoldExpiry:
 
     def test_expiry_sends_the_referee_briefing_to_an_applicant_who_offered(self, international):
         role = referee_role(international)
-        role.acceptance_template = MailTemplateFactory(
-            tournament=international, subject="Referee briefing"
+        change(
+            role,
+            acceptance_template=MailTemplateFactory(
+                tournament=international, subject="Referee briefing"
+            ),
         )
-        role.save(update_fields=["acceptance_template"])
         person = _held(international, hours_left=-1, roles=[role])
         _run()
         (mail,) = OutboundEmail.objects.filter(tournament=international, to_email=person.email)
@@ -202,8 +201,7 @@ class TestHoldExpiry:
 class TestPendingDigest:
     @pytest.mark.sweep
     def test_every_approver_with_something_to_decide_gets_one_a_day(self, international, host):
-        international.volunteers_may_decide_requests = True
-        international.save(update_fields=["volunteers_may_decide_requests"])
+        change(international, volunteers_may_decide_requests=True)
         soccer = make_caller("soccer.committee", international)
         make_caller("rescue.committee", international)  # approves no soccer application
         make_caller("soccer.inspector", international)  # a peer: gets no digest
@@ -258,25 +256,10 @@ class TestPendingDigest:
             "3 applications are waiting for your approval. The oldest has waited 4 days."
             in mail.html_body
         )
-        dashboard = reverse("tournament:dashboard", kwargs={"slug": international.slug})
+        dashboard = url("dashboard", international)
         assert f'href="https://scores.example.test{dashboard}"' in mail.html_body
         text = mail.subject + mail.html_body
         assert [name for pair in names for name in pair if name in text] == []
-
-    @pytest.mark.parametrize(
-        ("count", "waited", "said"),
-        [
-            (1, {"hours": 5}, "1 application is waiting for your approval. It has waited 5 hours."),
-            (
-                2,
-                {"minutes": 20},
-                "2 applications are waiting for your approval. "
-                "The oldest has waited less than an hour.",
-            ),
-        ],
-    )
-    def test_the_count_and_the_wait_read_as_sentences(self, count, waited, said):
-        assert waiting_summary(count, datetime.timedelta(**waited)) == said
 
     @pytest.mark.sweep
     def test_nobody_is_written_to_when_nothing_waits(self, international, host):

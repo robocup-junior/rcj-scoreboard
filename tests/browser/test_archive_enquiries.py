@@ -2,12 +2,12 @@
 keyboard reaches and scrolls it."""
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry
 from core.tests.factories import PersonFactory, UserFactory
+from tests.helpers import url
 
 TABS = 120  # more than the page has links before the box
 
@@ -34,7 +34,7 @@ def test_the_enquiry_list_scrolls_and_the_keyboard_reaches_it(host_page, smoke):
             asker=ada.user,
         )
     page = host_page
-    page.goto(reverse("tournament:archive", kwargs={"slug": tournament.slug}))
+    page.goto(url("archive", tournament))
 
     box = page.locator("#archive-enquiry-list")
     expect(box.get_by_role("link", name="Question 14")).to_be_visible()

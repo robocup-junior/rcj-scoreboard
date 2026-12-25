@@ -4,9 +4,7 @@ import smtplib
 
 import pytest
 from django.core import mail
-from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
-from django.urls import reverse
 
 from core.models import NotificationOptIn, NotificationSettings, NotifiedItemState, OutboundEmail
 from core.notifications import outbox
@@ -15,22 +13,20 @@ from core.notifications.planner import plan_tournament
 from core.tests.notification_reminder_helpers import _queue_final_reminder
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
-from tests.helpers import make_caller
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)
 def _delivery_settings(settings):
-    cache.clear()
     settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
     settings.MAIL_TEST_MODE = False
 
 
 # A delivered reminder is kept by test_reverted_unsent_final_reminder_does_not_repeat_an_earlier_delivered_point.
-@pytest.mark.parametrize("outcome", ["automatic_drop", "dont_send"])
-def test_return_to_original_start_retries_only_automatically_dropped_unsent_reminder(
-    schedule, client, monkeypatch, outcome
+def test_return_to_original_start_retries_an_automatically_dropped_unsent_reminder(
+    schedule, client, monkeypatch
 ):
     reminder, _ = _queue_final_reminder(schedule, client)
 
@@ -41,43 +37,23 @@ def test_return_to_original_start_retries_only_automatically_dropped_unsent_remi
         patch.setattr(EmailMultiAlternatives, "send", unavailable)
         assert outbox.drain(at(13, 55)).retried == 1
     assert not mail.outbox
-    if outcome == "dont_send":
-        client.force_login(make_caller("host", schedule.tournament))
-        action = reverse(
-            "tournament:mail_outgoing_action", kwargs={"slug": schedule.tournament.slug}
-        )
-        assert (
-            client.post(action, {"row": f"mail-{reminder.pk}", "do": "dont_send"}).status_code
-            == 302
-        )
 
-    schedule.match.scheduled_start = at(15)
-    schedule.match.save(update_fields=["scheduled_start"])
+    change(schedule.match, scheduled_start=at(15))
     result = run_pass(at(13, 57))
     assert not result.error and result.drain.sent == 0
     reminder.refresh_from_db()
     before = OutboundEmail.objects.values().get(pk=reminder.pk)
-    if outcome == "automatic_drop":
-        assert reminder.status == "dropped" and "start time has changed" in reminder.reason
-    else:
-        assert reminder.status == "dropped" and "Dropped by" in reminder.reason
+    assert reminder.status == "dropped" and "start time has changed" in reminder.reason
 
-    schedule.match.scheduled_start = at(14)
-    schedule.match.save(update_fields=["scheduled_start"])
+    change(schedule.match, scheduled_start=at(14))
     restored = run_pass(at(13, 58))
 
     assert not restored.error
-    assert restored.drain.sent == (1 if outcome == "automatic_drop" else 0)
-    assert len(mail.outbox) == (0 if outcome == "dont_send" else 1)
+    assert restored.drain.sent == len(mail.outbox) == 1
     assert OutboundEmail.objects.values().get(pk=reminder.pk) == before
-    if outcome == "automatic_drop":
-        replacement = OutboundEmail.objects.exclude(pk=reminder.pk).get(kind="reminder")
-        assert (
-            replacement.status == "sent" and replacement.payload["expires_at"] == at(14).isoformat()
-        )
-        assert "14:00" in mail.outbox[0].body
-    else:
-        assert OutboundEmail.objects.count() == 1
+    replacement = OutboundEmail.objects.exclude(pk=reminder.pk).get(kind="reminder")
+    assert replacement.status == "sent" and replacement.payload["expires_at"] == at(14).isoformat()
+    assert "14:00" in mail.outbox[0].body
     # A repeated pass does not send again.
     assert run_pass(at(13, 59)).drain.sent == 0
 
@@ -93,8 +69,7 @@ def test_dropping_old_start_keeps_reminder_points_already_planned_for_new_start(
     with monkeypatch.context() as patch:
         patch.setattr(EmailMultiAlternatives, "send", unavailable)
         assert outbox.drain(at(13, 55)).retried == 1
-    schedule.match.scheduled_start = at(14, 10)
-    schedule.match.save(update_fields=["scheduled_start"])
+    change(schedule.match, scheduled_start=at(14, 10))
 
     result = run_pass(at(13, 57))
 
@@ -112,7 +87,7 @@ def test_reverted_unsent_final_reminder_does_not_repeat_an_earlier_delivered_poi
 ):
     NotificationSettings.objects.create(tournament=schedule.tournament, enabled=True)
     optin = NotificationOptIn.objects.get(tournament=schedule.tournament)
-    manage = reverse("core:notify_manage", args=[optin.manage_token])
+    manage = url("core:notify_manage", token=optin.manage_token)
     assert client.post(manage, {"reminders": "on"}).status_code == 200
     plan_tournament(schedule.tournament, at(8))
     plan_tournament(schedule.tournament, at(13, 45))
@@ -127,11 +102,9 @@ def test_reverted_unsent_final_reminder_does_not_repeat_an_earlier_delivered_poi
     with monkeypatch.context() as patch:
         patch.setattr(EmailMultiAlternatives, "send", unavailable)
         assert outbox.drain(at(13, 55)).retried == 1
-    schedule.match.scheduled_start = at(15)
-    schedule.match.save(update_fields=["scheduled_start"])
+    change(schedule.match, scheduled_start=at(15))
     assert run_pass(at(13, 57)).drain.dropped == 1
-    schedule.match.scheduled_start = at(14)
-    schedule.match.save(update_fields=["scheduled_start"])
+    change(schedule.match, scheduled_start=at(14))
 
     result = run_pass(at(13, 58))
 

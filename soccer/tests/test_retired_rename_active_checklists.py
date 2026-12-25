@@ -6,9 +6,9 @@ import pytest
 from django.core.management import call_command
 
 from core.tests.factories import LeagueFactory
-from inspection.checklists import add_item, archive_checklist, seed_checklist
+from inspection.checklists import archive_checklist, seed_checklist
 from inspection.models import ChecklistTemplate
-from inspection.tests.factories import LeagueInspectionFactory
+from inspection.tests.factories import ChecklistItemFactory, LeagueInspectionFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +23,7 @@ def test_retired_rename_uses_active_entry_ir_checklist_not_archived_name_match(t
     archived = None
     if target in ("archived_only", "archived_and_active"):
         archived = seed_checklist(league.tournament, "infrared", name)
-        add_item(archived, label="Old archived-only instruction", kind="bool")
+        ChecklistItemFactory(checklist=archived, label="Old archived-only instruction")
         archive_checklist(archived)
         archived_before = ChecklistTemplate.objects.filter(pk=archived.pk).values().get()
     active = None

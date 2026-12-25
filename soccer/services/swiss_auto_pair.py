@@ -1,4 +1,4 @@
-"""Optional automatic pairing of the next Swiss round (R47).
+"""Optional automatic pairing of the next Swiss round.
 
 Called after a result save. When the stage has ``auto_pair_next_round`` on and the save
 completed the latest round, the next round is paired with the normal pairing service
@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import logging
 
+from core.archive import TournamentArchived
 from core.models import StageRound
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 
 logger = logging.getLogger(__name__)
@@ -38,15 +40,15 @@ def auto_pair_next_round(match: Match, *, actor) -> StageRound | None:
     if latest is None or latest.pk != match.stage_round_id or latest.index >= config.swiss_rounds:
         return None
     try:
-        # Imported here: the view module imports the services layer.
-        from soccer.views.swiss import build_next_round_plan
-
-        plan = build_next_round_plan(stage)
-        if not plan.can_run:  # outstanding matches, no feasible pairing, round limit, ...
+        try:
+            review_fixtures(stage)
+        except FixtureGenerationError:  # outstanding matches, no feasible pairing, ...
             return None
         # Pairs "whatever the stage plans now": the preview is not shown to anyone. Planned
         # rows are filled and kept: nothing is deleted or unassigned where nobody looks.
-        return generate_swiss_round(stage, actor=actor, keep_planned=True)
+        return generate_fixtures(stage, actor=actor, keep_planned=True).round
+    except TournamentArchived:
+        return None
     except Exception:
         logger.exception("Automatic pairing of the next Swiss round failed for stage %s", stage.pk)
         return None

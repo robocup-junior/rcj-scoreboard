@@ -5,6 +5,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 from core.tests.factories import PersonFactory
+from tests.helpers import change
 
 
 @pytest.mark.django_db(transaction=True)
@@ -19,9 +20,7 @@ def test_the_round_trip_keeps_rows_and_the_archive_trigger_still_clears_dietary_
 
     person.refresh_from_db()
     assert (person.dietary, person.dietary_note) == ([], "")  # the columns start empty again
-    person.dietary, person.dietary_note = ["vegan"], "No nuts"
-    person.save()
-    tournament.is_archived = True
-    tournament.save()
+    change(person, dietary=["vegan"], dietary_note="No nuts")
+    change(tournament, is_archived=True)
     person.refresh_from_db()
     assert (person.dietary, person.dietary_note) == ([], "")

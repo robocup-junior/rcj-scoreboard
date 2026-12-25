@@ -3,18 +3,17 @@ a location warns first; the calendar item page publishes one item in it and take
 the public will see: test_calendar_toolbar.py.)"""
 
 import datetime as dt
-import zoneinfo
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.helpers import at, url
 
 
 def item(smoke, name, hour):
     t = smoke.tournament
-    start = dt.datetime.combine(t.start_date, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(t.timezone))
+    start = at(t, hour)
     ev = TeamEvent.objects.create(
         tournament=t, name=name, starts_at=start, ends_at=start + dt.timedelta(minutes=30)
     )
@@ -24,7 +23,7 @@ def item(smoke, name, hour):
 
 
 def calendar(smoke, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": smoke.tournament.slug})
+    base = url("calendar", smoke.tournament)
     return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
@@ -53,9 +52,7 @@ def test_a_missing_location_warns_before_the_popup_and_the_item_page_publishes_a
     # Stage PB-038: Publish on the item page opens the 'Publish 1 item' pop-up; once published,
     # Unpublish asks in the shared dialog and makes it not published again.
     ev = item(smoke, "Walk-in", 12)
-    edit = reverse(
-        "tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": ev.pk}
-    )
+    edit = url("team_event_edit", ev)
     page.goto(edit)
     expect(page.locator("[data-state-badge]")).to_have_text("Not published")
     expect(page.locator("[data-item-take-back]")).to_be_hidden()

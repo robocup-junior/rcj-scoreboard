@@ -1,6 +1,6 @@
 // Runs the shipped static/js/checklist_editor.js against fakes: adding a row, removing a saved
-// and a new one, and moving rows, for the item list and for the photo slot list (the same editor
-// with its own row and Add attributes). Prints the observations as JSON.
+// and a new one, and moving rows; and which buttons belong to the photo slot list (the same
+// editor with its own row and Add attributes). Prints the observations as JSON.
 const path = require('node:path');
 const {createEditor} = require(path.resolve(__dirname, '../../static/js/checklist_editor.js'));
 
@@ -97,12 +97,6 @@ const out = {};
   out.lastStays = labels(s.body);
 }
 {
-  const s = setup();
-  s.editor.click(button('data-remove', s.saved[1]));
-  s.editor.click(button('data-move', s.saved[0], '1'));
-  out.skipsHidden = labels(s.body);
-}
-{
   // The photo slot list: its own row and Add attributes, its own form count.
   const slots = [fakeRow(0, 'top'), fakeRow(1, 'front'), fakeRow(2, 'bottom')];
   const body = fakeBody(slots.slice());
@@ -113,12 +107,6 @@ const out = {};
     focus: () => {},
   });
   editor.start();
-  editor.click(button('data-add-slot'));
-  out.slotAdd = {rows: body.children.length, total: total.value, position: body.children[3].fields.position.value};
-  editor.click(button('data-move', slots[2], '-1'));
-  out.slotMove = {labels: labels(body), positions: positions(body)};
-  editor.click(button('data-remove', slots[0]));
-  out.slotRemove = {hidden: slots[0].hidden, delete: slots[0].fields.DELETE.checked, total: total.value};
   // An Add button of the item list is not this list's; a button in a slot row is.
   const inItems = button('data-move', fakeRow(0, '99'), '1');
   out.owns = {

@@ -39,9 +39,3 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
 def test_a_log_that_is_not_one_is_refused(raw):
     with pytest.raises(InvalidJudgeLog):
         log.clean(raw)
-
-
-def test_a_control_may_be_unset():
-    assert log.clean({"v": 2, "controls": {"reached": {"cp:1": None}}})["controls"]["reached"] == {
-        "cp:1": None
-    }

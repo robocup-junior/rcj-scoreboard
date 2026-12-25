@@ -25,12 +25,12 @@
 {% block form_fields %}
   {% if template_entry %}<input type="hidden" name="template" value="{{ template_entry.key }}">{% endif %}
   <div class="setup-section">
-    {% include "soccer/_setup_field.html" with field=form.league_type %}
+    {% include "league/_setup_field.html" with field=form.league_type %}
   </div>
-  {# One "Start from" list per answer, shown with it (league_type_toggle.js). #}
+  {# One "Start from" list per answer, shown with it (data-reveal-when, static/js/page_behaviours.js). #}
   {# data-pl-no-submit: the script below submits on a pick, the pick list must not as well. #}
   {% for plays, choices in template_panels %}{% with pick_id="id_template_"|add:plays %}
-  <div class="setup-section league-template" data-league-type-{{ plays }}-config data-pl-no-submit>
+  <div class="setup-section league-template" data-reveal-when="league_type" data-reveal-value="{{ plays }}" data-reveal-disable data-pl-no-submit>
     <input type="hidden" name="league_type" value="{{ plays }}" form="league-template">
     <div class="form-label" id="{{ pick_id }}_label">Start from</div>
     {% picklist "template" choices selected=template_key single=True label="Start from" id=pick_id option_attrs=template_option_attrs %}
@@ -41,11 +41,11 @@
   <fieldset class="setup-section">
     <legend>League details</legend>
     <div class="setup-grid">
-      {% include "soccer/_setup_field.html" with field=form.name %}
-      {% include "soccer/_setup_field.html" with field=form.abbrev %}
+      {% include "league/_setup_field.html" with field=form.name %}
+      {% include "league/_setup_field.html" with field=form.abbrev %}
     </div>
     {% if form.renamed_matches %}
-    <div class="alert alert-danger mb-0" role="alert" data-rename-warning>
+    <div class="alert alert-danger mb-0" role="alert">
       <strong>Changing the short code renames this league's {{ form.renamed_matches }} match{{ form.renamed_matches|pluralize:"es" }}.</strong>
       Match codes start with the league's code: with the code NEW, {{ form.rename_example.0 }} becomes {{ form.rename_example.1 }}.
     </div>
@@ -57,39 +57,39 @@
     {% elif form.suggested_window %}<p class="setup-intro">The tournament has no hours, so the usual hours ({{ form.suggested_window.0|time:"H:i" }}&ndash;{{ form.suggested_window.1|time:"H:i" }}) are filled in as a suggestion. They apply to this league as they are; type over them to change them, or clear both to give the league no hours of its own.</p>
     {% else %}<p class="setup-intro">The tournament has no hours. Set both times to give this league its own hours, or leave both blank.</p>{% endif %}
     <div class="setup-grid">
-      {% include "soccer/_setup_field.html" with field=form.day_starts_at hide_help=True %}
-      {% include "soccer/_setup_field.html" with field=form.day_ends_at hide_help=True %}
+      {% include "league/_setup_field.html" with field=form.day_starts_at hide_help=True %}
+      {% include "league/_setup_field.html" with field=form.day_ends_at hide_help=True %}
     </div>
     {% include "_hours_note.html" %}
-    <div data-league-type-soccer-config>
+    <div data-reveal-when="league_type" data-reveal-value="soccer" data-reveal-disable>
       <p class="setup-intro">Grid start is when the first slot of each day begins; later slots follow every slot length.</p>
       <div class="setup-grid">
-        {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
+        {% include "league/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
-      {% if form.apply_grid_anchor_to_leagues %}{% include "soccer/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}{% endif %}
+      {% if form.apply_grid_anchor_to_leagues %}{% include "league/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}{% endif %}
     </div>
   </fieldset>
-  <div data-league-type-soccer-config>
+  <div data-reveal-when="league_type" data-reveal-value="soccer" data-reveal-disable>
     <fieldset class="setup-section">
       <legend>Match timing</legend>
       <p class="setup-intro">The tournament's slot length is filled in; type over it for this league. The slot is the time one match reserves on its field, buffer included.</p>
       <div class="setup-grid">
-        {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
+        {% include "league/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
       </div>
     </fieldset>
     <fieldset class="setup-section">
       <legend>Fields</legend>
-      {% include "soccer/_setup_field.html" with field=form.table_type %}
+      {% include "league/_setup_field.html" with field=form.table_type %}
     </fieldset>
     <fieldset class="setup-section">
       <legend>Soccer scoring</legend>
       <div class="setup-grid">
-        {% include "soccer/_setup_field.html" with field=form.points_win %}
-        {% include "soccer/_setup_field.html" with field=form.points_draw %}
-        {% include "soccer/_setup_field.html" with field=form.points_loss %}
-        {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
-        {% include "soccer/_setup_field.html" with field=form.goal_diff_cap %}
-        {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
+        {% include "league/_setup_field.html" with field=form.points_win %}
+        {% include "league/_setup_field.html" with field=form.points_draw %}
+        {% include "league/_setup_field.html" with field=form.points_loss %}
+        {% include "league/_setup_field.html" with field=form.bye_home_goals %}
+        {% include "league/_setup_field.html" with field=form.goal_diff_cap %}
+        {% include "league/_setup_field.html" with field=form.tiebreak_order %}
       </div>
       <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
       <p class="setup-intro" data-cap-example>Try it: a finished match
@@ -99,11 +99,11 @@
         counts in the standings as <strong data-cap-counted></strong> (goal difference <span data-cap-diff></span>). The match keeps its actual score.</p>
     </fieldset>
   </div>
-  <fieldset class="setup-section" data-league-type-rescue-config>
+  <fieldset class="setup-section" data-reveal-when="league_type" data-reveal-value="rescue" data-reveal-disable>
     <legend>Rescue league</legend>
     {% if form.rescue_subleague %}
       <p class="setup-intro">Choose which Rescue league. This creates its Main competition stage; Technical Challenges are added from the league page. The choice cannot be changed later.</p>
-      {% include "soccer/_setup_field.html" with field=form.rescue_subleague %}
+      {% include "league/_setup_field.html" with field=form.rescue_subleague %}
     {% elif object.rescue_config %}
       <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>
     {% endif %}
@@ -111,7 +111,6 @@
 {% endblock %}
 
 {% block form_after %}
-<script src="{% static 'js/league_type_toggle.js' %}" defer></script>
 <script src="{% static 'js/tiebreak_order_editor.js' %}" defer></script>
 <script>
   // Add league: picking a template reloads the form filled in from it. The pick lists sit in the

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 {% comment %}
   Generic create / edit page. Context from core.web.crud.FormPageMixin:
   form, form_title, submit_label, cancel_url, page_crumb (the last crumb); optional next_url
@@ -7,7 +7,7 @@
   would replace, and its button then submits with confirm_replace=1. Override {% block form_fields %} to lay fields out by hand.
 {% endcomment %}
 
-{% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs page_crumb %}{% endblock %}
 
 {% block tournament_content %}
 {% block form_top %}{% endblock %}

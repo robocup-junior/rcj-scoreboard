@@ -6,11 +6,11 @@ import zoneinfo
 
 import pytest
 
-from core.referees.csv_import import (
+from core.tests.factories import LeagueFactory
+from soccer.referees.csv_import import (
     COLUMNS,
     parse_referee_file,
 )
-from core.tests.factories import LeagueFactory
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
 LATER_COLUMNS = ("past_events", "organizations", "regions", "login_email", "notify_consent")

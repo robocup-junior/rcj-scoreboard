@@ -49,13 +49,12 @@
   const RO = !!root.dataset.readonly;
   const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   C.PXM = PXM_BASE; // Hours mode can zoom in 3 times
-  const CSRF = root.dataset.csrf;
-  C.D = JSON.parse(document.getElementById('cal-data').textContent);
-  const INIT = JSON.parse(document.getElementById('cal-state').textContent);
-  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The page gives
+  C.D = rcj.data('cal-data');
+  const INIT = rcj.data('cal-state');
+  /* The publish state in words: the colour or pattern alone is not enough. The page gives
      core.publish.state.STATE_LABELS ({% publish_words %}); a match's never-published state is
      'internal'. Published and unchanged, what every read-only calendar shows, goes without saying. */
-  const PUB_LABELS = JSON.parse(document.getElementById('publish-words').textContent);
+  const PUB_LABELS = rcj.data('publish-words');
   const PUB_WORDS = { draft: PUB_LABELS.draft.toLowerCase(), internal: PUB_LABELS.draft.toLowerCase(), changed: PUB_LABELS.changed.toLowerCase() };
   C.WIN = WINDOW ? INIT.window : null;
 
@@ -78,24 +77,9 @@
   const QS = new URLSearchParams(location.search);
   const REVIEW = STAGE == null && !VENUE && !WINDOW && !RO && QS.has('review') ? { focus: QS.get('focus') || '' } : null;
   C.FLASH = new Set(); // the keys blinking after "Review on the calendar"
-  const bulk = [];
 
-  const pad = (n) => String(n).padStart(2, '0');
-  const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  const h = rcj.el, hhmm = RCJLocalTime.hhmm;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  function h(tag, attrs, ...kids) {
-    const e = document.createElement(tag);
-    for (const k in attrs || {}) {
-      const v = attrs[k];
-      if (v == null || v === false) continue;
-      if (k === 'class') e.className = v;
-      else if (k === 'style') e.style.cssText = v;
-      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-      else e.setAttribute(k, v === true ? '' : v);
-    }
-    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
-    return e;
-  }
 
   /* ---- data indexes ---- */
   // C.LG, C.TEAM, C.TBL, C.MATCH, C.EVENT: set by index(), again after every reload
@@ -245,59 +229,49 @@
     if (o.silence) opts.warnings = lines.map((text) => ({ kind: o.silence, level: 'amber', text })); else opts.lines = lines;
     return rcj.dialog.ask(opts).then((r) => ({ ok: r.ok, silence: r.suppress.length > 0, published: !!r.ticks.published, value: r.value, tick: !!r.ticks.tick }));
   }
-  async function post(url, body) {
-    // Tokens come from the displayed dataset, including bulk field moves and Publish.
+  // rcj.api.post with the token of every item shown, unless the body brings its own.
+  function post(url, body) {
     const tokens = {};
-    realMatches().forEach((m) => { tokens[m.kind + ':' + m.id] = m.token; });
+    realMatches().forEach((m) => { tokens[mkey(m)] = m.token; });
     realEvents().forEach((e) => { tokens['event:' + e.id] = e.token; });
-    body = Object.assign({}, body, { tokens: body.tokens || tokens });
-    const r = await fetch(url, {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
-      body: JSON.stringify(body),
-    });
-    let json = {};
-    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
-    return { status: r.status, json };
+    return rcj.api.post(url, Object.assign({ tokens }, body));
   }
-  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
-  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
-  async function write(url, payload) {
+  /* Say why the server refused a write. After a newer edit or the archiving the calendar is out of
+     date: it is loaded again. */
+  async function refused(answer) {
+    const archived = answer.kind === 'archived', stale = answer.kind === 'stale';
+    toast(archived ? 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.' : answer.message, 'bad');
+    if (stale) showLatest();
+    if (stale || archived) await reload();
+  }
+  /* Send a write. While the server wants a confirmation, question(body, given) asks for it and
+     answers what to send as ``confirm`` (``given``: what was sent last), or null for a no.
+     Resolves to whether it was saved. */
+  async function confirmed(url, payload, question) {
     let confirm = {};
-    for (let round = 0; round < 6; round++) {
-      const r = await post(url, Object.assign({}, payload, { confirm }));
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
-      const j = r.json;
-      if (r.status === 409 && j.needs_confirm) {
-        const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
-        let ok = quiet;
-        if (!quiet) {
-          const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
-          const res = await ask(j.warnings, {
-            strong: j.strong, neutral, silence: neutral ? 'swap' : null,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
-          });
-          ok = res.ok;
-        }
-        if (!ok) return false;
-        confirm = {
-          kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
-          referees: j.referees != null ? j.referees : confirm.referees, leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
-        };
-        continue;
-      }
-      if (r.status === 423 || j.reason === 'archived') {
-        toast(ARCHIVED, 'bad');
-        await reload();
-        return false;
-      }
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) { showLatest(); await reload(); }
-      return false;
+    for (let round = 0; round < 6 && confirm; round++) {
+      const answer = await post(url, Object.assign({}, payload, { confirm }));
+      if (answer.ok) { toast(answer.body.message || 'Saved', 'ok'); await reload(); return true; }
+      if (answer.kind !== 'needsConfirm') { await refused(answer); return false; }
+      confirm = await question(answer.body, confirm);
     }
     return false;
   }
+  const write = (url, payload) => confirmed(url, payload, async (j, given) => {
+    const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1; // a swap and nothing else
+    if (!(neutral && rcj.dialog.isSuppressed('swap'))) {
+      const res = await ask(j.warnings, {
+        strong: j.strong, neutral, silence: neutral ? 'swap' : null,
+        title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
+        button: neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
+      });
+      if (!res.ok) return null;
+    }
+    return {
+      kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
+      referees: j.referees != null ? j.referees : given.referees, leagues: !!j.leagues || !!given.leagues, overlaps: !!j.overlaps || !!given.overlaps,
+    };
+  });
   /* The page's data again, from the data endpoint with the page's query (Show by, its filters)
      or with ``query`` (an in-place change of Show by: the URL follows only once it arrived, with
      ``push`` a new history entry). Answers true when the data came, false when it did not, and
@@ -310,19 +284,14 @@
     const mine = ++reloads;
     // The small calendar asks for its days' cut (core.calendar.page.window_only).
     const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
-    let ok = false, fresh = null;
-    try {
-      const url = new URL(C.D.urls.data, location.href);
-      q.forEach((v, k) => url.searchParams.append(k, v));
-      url.searchParams.set('next', location.pathname + '?' + q.toString());
-      if (NOTICES) url.searchParams.set('notices', '1');
-      const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
-      // Any other HTML answer (a proxy's page) is a failure too.
-      if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
-    } catch (e) { /* keep what we have */ }
+    const url = new URL(C.D.urls.data, location.href);
+    q.forEach((v, k) => url.searchParams.append(k, v));
+    url.searchParams.set('next', location.pathname + '?' + q.toString());
+    if (NOTICES) url.searchParams.set('notices', '1');
+    const { ok, body: fresh } = await rcj.api.get(url);
+    if (fresh.login_url) { rcj.api.signIn(fresh); return null; }
     if (mine !== reloads) return null;
-    if (ok) {
+    if (ok) { // else: keep what we have
       C.D = fresh;
       if (query && !WINDOW && !RO) {
         try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
@@ -359,7 +328,7 @@
 
   /* ---- geometry ---- */
   // Day and Show by are single pick lists inside [data-day-select] / [data-by-select].
-  const pickOf = (sel) => { const b = $(sel + ' input[type=radio]:checked'); return b ? b.value : ''; };
+  const pickOf = (sel) => rcj.picked($(sel));
   const pickSet = (sel, v) => {
     const list = $(sel + ' [data-picklist]');
     if (!list) return;
@@ -374,21 +343,14 @@
   const Y = (min) => (min - C.D.from) * C.PXM;
   const LANE = 112; // the Calendar items lane's width when it is shown
   C.LW = 0; // the lane's width in this render: 0 unless an item on the shown days has no column to sit in
-  /* ---- the slice (SLICE-7 a): an embed may show only some tables, no Events lane, Hours mode from the start;
-     the "Full calendar" toggle (state in localStorage) shows everything and every toolbar ---- */
-  const SLICE = {
-    toggle: !!root.dataset.sliceToggle,
-    tables: root.dataset.sliceTables != null ? root.dataset.sliceTables.split(',').filter(Boolean).map(Number) : null,
-    lane: root.dataset.sliceLane !== '0',
-    paint: !!root.dataset.slicePaint,
-  };
-  const sliceKey = 'rcj-calendar-full';
-  S.full = false;
-  try { S.full = !SLICE.toggle || localStorage.getItem(sliceKey) === '1'; } catch (e) { S.full = !SLICE.toggle; }
-  const sliced = () => WINDOW || (SLICE.toggle && !S.full);
+  /* ---- the slice: a stage page's calendar starts without most of its toolbars; "Full calendar"
+     (remembered in this browser) shows them ---- */
+  const SLICE_KEY = 'rcj-calendar-full';
+  S.full = !root.dataset.sliceToggle || rcj.local.get(SLICE_KEY) === '1';
+  // The locations the grid has a column for.
   const sliceTables = () => {
-    if (WINDOW) return C.D.tables.filter((t) => C.WIN.tables.includes(t.id));
-    const all = sliced() && SLICE.tables ? C.D.tables.filter((t) => SLICE.tables.includes(t.id)) : C.D.tables;
+    const all = C.D.tables;
+    if (WINDOW) return all.filter((t) => C.WIN.tables.includes(t.id));
     if (S.newCols) return all.filter((t) => t.group === S.newCols.group).concat(S.newCols.tables);
     const typed = (t) => !S.fieldTypes.size || C.D.by !== 'location' || S.fieldTypes.has(C.D.locationTypes[t.id]);
     return (VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all).filter(typed);
@@ -403,7 +365,7 @@
     return ids.length > 0 && (!t.leagues.length || t.leagues.some((l) => ids.includes(l)));
   };
   function applySlice() {
-    root.classList.toggle('sliced', sliced());
+    root.classList.toggle('sliced', !S.full);
     const b = $('[data-slice-btn]');
     if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
   }
@@ -431,10 +393,7 @@
     const coll = (t) => !!hidden[t.id] && !visible[t.id];
     const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
     if (WINDOW) C.LW = C.WIN.lane ? (shown.length ? LANE : Math.max(LANE, Math.floor((hostW - 60) / days.length))) : 0;
-    else {
-      const laneOk = !(sliced() && !SLICE.lane);
-      C.LW = laneOk && (evs.some((e) => inLane(e, ids)) || C.PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
-    }
+    else C.LW = evs.some((e) => inLane(e, ids)) || C.PROP.items.some((p) => !(p.tables || []).length) || !shown.length ? LANE : 0;
     // On the Fields & rooms page every column is wide enough for its name: none is "empty".
     const empty = (t) => !VENUE && !busy[t.id] && !S.paint && !C.PROP.items.some((p) => (p.tables || []).includes(t.id));
     const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
@@ -504,7 +463,7 @@
     else if (e.scope.leagues.length && C.LG[e.scope.leagues[0]]) { hh = C.LG[e.scope.leagues[0]].hue; ss = '50%'; }
     return '--eh:' + hh + ';--es:' + ss;
   }
-  /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
+  /* An event is drawn as a band across the tables of the leagues in its scope: a team's
      event more lightly, an info-only one not at all, and one that holds a table has its own block. */
   /* A venue-wide item (lunch, blocked, soft, info) stays a band even when it names a location. */
   const cardsIn = (e) => (e.venue ? [] : (e.held || []));
@@ -561,10 +520,10 @@
 
   // For the other files of the calendar.
   Object.assign(C, {
-    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, CSRF, PUB_WORDS, S, REVIEW, bulk, hhmm, clamp, h, index,
+    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, PUB_WORDS, S, REVIEW, hhmm, clamp, h, index,
     realMatches, realEvents, fieldName, mkey, plusDays, realKey, hue, worst, chip, matchState, eventState, itemState,
-    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, write, reload,
-    pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE, sliceKey, sliceTables, applySlice, inLane, columns,
+    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, ask, post, refused, confirmed, write, reload,
+    pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE_KEY, sliceTables, applySlice, inLane, columns,
     laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,
   });

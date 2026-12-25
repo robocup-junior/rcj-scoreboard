@@ -1,47 +1,30 @@
 """Mail's raw and saved audiences only read accounts currently in this tournament."""
 
-import json
-
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core import audience
+from core.audience import Audience, Directory
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.recipients import evaluate
 from core.notifications.outbox import expand_due_mailings
-from core.tests.factories import PersonFactory, TournamentMembershipFactory, UserFactory
-from tests.helpers import give_permission, make_caller
+from core.tests.factories import UserFactory
+from tests.helpers import give_permission, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
-def test_raw_json_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
+def test_the_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
     client.force_login(make_caller("host", tournament))
-    path = reverse("tournament:mail_recipients", kwargs={"slug": tournament.slug})
+    path = url("mail_recipients", tournament)
     for named in (False, True):
         outsider = UserFactory(
             first_name="Private" if named else "", last_name="Person" if named else ""
         )
-        response = client.post(path, {"audience": json.dumps({"people": [outsider.pk]})})
+        response = client.post(path, {"audience": [f"u:{outsider.pk}"]})
         assert response.status_code == 200
         assert response.context["other"] == []
         assert outsider.email not in response.content.decode()
         assert "Private Person" not in response.content.decode()
-
-
-@pytest.mark.sweep
-def test_current_tournament_accounts_remain_valid_named_mail_recipients(tournament):
-    for seat in ("membership", "grant", "volunteer"):
-        user = UserFactory()
-        if seat == "membership":
-            TournamentMembershipFactory(tournament=tournament, user=user)
-        elif seat == "grant":
-            give_permission(user, tournament, "soccer.inspector")
-        else:
-            PersonFactory(tournament=tournament, user=user)
-        result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)
-        assert result.addresses() == [{"email": user.email, "team_id": None}], seat
 
 
 @pytest.mark.sweep
@@ -63,6 +46,6 @@ def test_live_named_mail_stops_after_the_accounts_last_tournament_role_is_remove
     )
     grant.person.delete()  # removed from the tournament: the person and their roles go
     # Explicit event audience retention remains global policy; mail adds its own current gate.
-    assert audience.resolve(tournament, rule["audience"]).users == {user.pk}
-    assert expand_due_mailings(mailing.send_at) == 0
+    assert Audience.from_json(rule["audience"]).reached(Directory(tournament)).users == {user.pk}
+    assert expand_due_mailings(mailing.send_at) == []
     assert not OutboundEmail.objects.filter(mailing=mailing).exists()

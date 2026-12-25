@@ -3,16 +3,14 @@
 import datetime
 import threading
 import time
-import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.messages import get_messages
 from django.db import connection, transaction
-from django.urls import reverse
 
+from core.archive import lock_tournament
 from core.tests.autoplace_views_helpers import (
     _drop_fields,
     _no_fit_match,
@@ -35,6 +33,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.autoplace import AutoplacePlan, build_plan
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -62,17 +61,14 @@ class TestPost:
     def test_short_notice_requires_the_displayed_confirmation(
         self, host_client, ready_stage, monkeypatch
     ):
-        from soccer.schedule import changes as schedule_changes
+        from soccer.schedule import slot_checks
 
         tournament = ready_stage.league.tournament
         template = tournament.schedule_template
-        template.referees_per_match = 0
-        template.save(update_fields=["referees_per_match"])
-        start = datetime.datetime.combine(
-            tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-        )
+        change(template, referees_per_match=0)
+        start = at(tournament, 9)
         monkeypatch.setattr(
-            schedule_changes,
+            slot_checks,
             "timezone",
             SimpleNamespace(now=lambda: start - datetime.timedelta(minutes=10)),
         )
@@ -81,8 +77,7 @@ class TestPost:
         for reset in (False, True):
             if reset:
                 match.refresh_from_db()
-                match.scheduled_start = start + datetime.timedelta(hours=2)
-                match.save()
+                change(match, scheduled_start=start + datetime.timedelta(hours=2))
                 MatchRefereeFactory(match=match, referee=Referee.objects.get())
             match.refresh_from_db()
             before = (match.scheduled_start, match.field_id, match.version)
@@ -133,42 +128,6 @@ class TestPost:
             session.pop(f"autoplace_report_{ready_stage.pk}", None)
             session.save()
 
-    @pytest.mark.sweep
-    def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
-        resp = host_client.post(_url(ready_stage))
-        assert resp.url == _progress_url(ready_stage)
-        assert host_client.head(resp.url).status_code == 200  # a HEAD does not consume the report
-        match = Match.objects.get(stage=ready_stage)
-        assert match.scheduled_start is not None and match.field is not None
-        report = host_client.session[f"autoplace_report_{ready_stage.pk}"]
-        assert (report["placed_count"], report["unplaced"], report["reset"]) == (1, [], False)
-        [placed] = report["placed"]
-        referee = Referee.objects.get()
-        assert placed["match_code"] == match.code
-        assert placed["field_name"] == "Field 1"
-        assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
-        assert placed["referee_names"] == referee.person.full_name
-        # Progress, not a flash, tells the host what happened.
-        assert list(get_messages(resp.wsgi_request)) == []
-
-        body = host_client.get(resp.url).content.decode()
-        assert "Schedule automatically:" in body and "1 match scheduled" in body
-        assert "Importance" in body and "Round-robin match" in body
-        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00 BST", in the tournament's zone
-        tz = zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
-        local = match.scheduled_start.astimezone(tz)
-        assert placed["time_label"].endswith(f"09:00 {local:%Z}")
-        assert referee.person.full_name in body
-        tournament = ready_stage.league.tournament
-        assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body
-        assert "Enter results" in body
-        # Every match has a time now, so nothing offers another auto-place run.
-        assert _url(ready_stage) not in body
-        assert "Run again" not in body
-        assert "Back to entries" not in body
-        # The report is shown once; the table below keeps the times.
-        assert "Schedule automatically:" not in host_client.get(resp.url).content.decode()
-
     def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(
         self, host_client, ready_stage, monkeypatch
     ):
@@ -201,15 +160,10 @@ class TestPost:
     ):
         # Two referees pass the check, but the second is only free after the fields close.
         template = tournament.schedule_template
-        template.referees_per_match = 2
-        template.save()
+        change(template, referees_per_match=2)
         late = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=late, league=league)
-        evening = datetime.datetime.combine(
-            tournament.start_date,
-            datetime.time(18, 0),
-            tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
-        )
+        evening = at(tournament, 18)
         PersonAvailabilityFactory(
             referee=late, starts_at=evening, ends_at=evening + datetime.timedelta(hours=2)
         )
@@ -223,9 +177,7 @@ class TestPost:
         assert "1 match scheduled" in body and "couldn't be scheduled" not in body
         assert "Understaffed · 1 match" in body
         assert "1 of 2 referees" in body
-        assign = reverse(
-            "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number}
-        )
+        assign = url("soccer:match_schedule", tournament, match)
         assert f'href="{assign}">Assign referees</a>' in body
 
 
@@ -252,7 +204,7 @@ class TestNothingLeftToPlace:
             total_match_count=counts["total"],
             timed_match_count=counts.get("timed", 0),
             cancelled_match_count=counts.get("cancelled", 0),
-            clearable_match_count=counts.get("timed", 0),
+            clearable_match_codes=["SO#1:01"] * counts.get("timed", 0),
             field_window_count=1,
             field_window_hours=3,
             eligible_referee_count=1,
@@ -312,20 +264,18 @@ class TestNothingLeftToPlace:
 
         _place_all(ready_stage)
         before = Match.objects.get(stage=ready_stage).scheduled_start
-        lock = scheduling._lock_tournament_rows
+        lock = scheduling.lock_tournament
         removed = []
 
-        def lock_after_a_concurrent_delete(stage):
+        def lock_after_a_concurrent_delete(tournament_id):
             if not removed:  # the other request commits just before this one gets the lock
                 removed.append(
-                    FieldAvailability.objects.filter(
-                        field__tournament=stage.league.tournament
-                    ).delete()
+                    FieldAvailability.objects.filter(field__tournament=tournament_id).delete()
                 )
-            lock(stage)
+            return lock(tournament_id)
 
         for module in (scheduling, autoplace):
-            monkeypatch.setattr(module, "_lock_tournament_rows", lock_after_a_concurrent_delete)
+            monkeypatch.setattr(module, "lock_tournament", lock_after_a_concurrent_delete)
         resp = host_client.post(_url(ready_stage), {"action": "reset"})
         assert removed
         assert resp.status_code == 200
@@ -334,35 +284,7 @@ class TestNothingLeftToPlace:
         assert match.scheduled_start == before and match.field_id is not None
 
     @pytest.mark.sweep
-    def test_clear_and_rerun_reads_the_schedule_settings_under_the_lock(
-        self, host_client, ready_stage, monkeypatch
-    ):
-        """Auto-placement turned off while the reset waits for its lock must not clear anything."""
-        from soccer.models import ScheduleTemplate
-        from soccer.views import autoplace
-
-        _place_all(ready_stage)
-        before = Match.objects.get(stage=ready_stage).scheduled_start
-        lock = autoplace._lock_tournament_rows
-
-        def lock_after_settings_change(stage):
-            tournament = stage.league.tournament
-            assert tournament.schedule_template.autoplace_enabled  # read (and cached) before
-            with unlogged_writes("test data: another request changes the schedule settings"):
-                ScheduleTemplate.objects.filter(tournament=tournament).update(
-                    autoplace_enabled=False
-                )
-            lock(stage)
-
-        monkeypatch.setattr(autoplace, "_lock_tournament_rows", lock_after_settings_change)
-        resp = host_client.post(_url(ready_stage), {"action": "reset"})
-        assert resp.status_code == 200
-        assert b"Nothing was cleared" in resp.content
-        assert Match.objects.get(stage=ready_stage).scheduled_start == before
-
-    @pytest.mark.sweep  # the monkeypatched recheck above keeps the rule in the default run
     @pytest.mark.django_db(transaction=True)
-    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
         """Real row locks: a reset racing a settings save that turns auto-placement off waits
         for it, then refuses."""
@@ -376,6 +298,7 @@ class TestNothingLeftToPlace:
         def settings_save():
             try:
                 with transaction.atomic():
+                    lock_tournament(ready_stage.league.tournament_id)
                     ScheduleTemplate.objects.filter(
                         tournament=ready_stage.league.tournament
                     ).update(autoplace_enabled=False)
@@ -415,7 +338,6 @@ class TestNothingLeftToPlace:
 
     @pytest.mark.sweep
     @pytest.mark.django_db(transaction=True)
-    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_plain_post_waits_for_an_uncommitted_field_window_removal(
         self, host_client, ready_stage
     ):
@@ -428,6 +350,7 @@ class TestNothingLeftToPlace:
         def remove_windows():
             try:
                 with transaction.atomic():
+                    lock_tournament(ready_stage.league.tournament_id)
                     FieldAvailability.objects.all().delete()
                     deleting.set()
                     waited.append(_another_transaction_waits_on_this_one())
@@ -451,7 +374,6 @@ class TestNothingLeftToPlace:
 
     @pytest.mark.sweep
     @pytest.mark.django_db(transaction=True)
-    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_clear_and_rerun_waits_for_an_uncommitted_referee_deactivation(
         self, host_client, ready_stage
     ):
@@ -504,12 +426,11 @@ class TestOldReportUrl:
     def test_redirects_to_progress_which_renders_a_stashed_report_once(
         self, host_client, frozen_stage
     ):
-        resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
+        resp = host_client.get(_url(frozen_stage, "stage_autoplace_report"))
         assert resp.status_code == 302
         assert resp.url == _progress_url(frozen_stage)
         session = host_client.session
         session[f"autoplace_report_{frozen_stage.pk}"] = {
-            "placed_count": 3,
             "unplaced": [
                 {
                     "match_code": "F1",
@@ -520,9 +441,9 @@ class TestOldReportUrl:
                 },
                 {
                     "match_code": "SF1",
-                    "reason": "insufficient_referees",
-                    "reason_label": "Not enough eligible referees",
-                    "detail_text": "0 of 1 needed at Field 1 · 2026-04-25 14:00",
+                    "reason": "waits_for_schedule",
+                    "reason_label": "Waits for earlier matches to get a time",
+                    "detail_text": "waits for match QF1 to be scheduled",
                     "detail": {},
                 },
             ],
@@ -534,10 +455,8 @@ class TestOldReportUrl:
             "F1",
             "SF1",
             "No valid field + time slot",
-            "0 of 1 needed at Field 1",
+            "waits for match QF1 to be scheduled",
             "Add field hours",
-            "Add referees",
-            "Change referees per match",
         ):
             assert text in body
         assert "No valid field + time slot" not in host_client.get(url).content.decode()

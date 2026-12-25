@@ -4,21 +4,16 @@ tab is what the league's public full standings page shows, nothing else."""
 from datetime import UTC, datetime
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-#: The points of the counting runs, as the Runs tab saves them in `_publish_rounds`.
-_SUM = RescueRankingConfig(count_mode="sum", best_n=20)
 
 
 def build_world():
@@ -34,7 +29,6 @@ def build_world():
         "stage": stage,
         "r1": r1,
         "r2": r2,
-        "slug": tournament.slug,
     }
 
 
@@ -43,9 +37,7 @@ world = module_world(build_world)
 
 def _as(role, world):
     """A client signed in as ``role`` on the world's tournament."""
-    client = Client()
-    client.force_login(make_caller(role, world["tournament"]))
-    return client
+    return signed_in(make_caller(role, world["tournament"]))
 
 
 def _run(world, team, round_, score, **kwargs):
@@ -54,13 +46,13 @@ def _run(world, team, round_, score, **kwargs):
 
 
 def _standings(client, world):
-    url = reverse("soccer:league_standings", kwargs={"slug": world["slug"], "abbrev": "RL"})
-    return client.get(url).content.decode()
+    page_url = url("soccer:league_standings", world["league"])
+    return client.get(page_url).content.decode()
 
 
 def _post(client, world, tab, **data):
-    url = reverse(f"rescue:ranking_{tab}", kwargs={"slug": world["slug"]})
-    return client.post(url, {"league": world["league"].pk, **data})
+    page_url = url(f"rescue:ranking_{tab}", world["league"])
+    return client.post(page_url, {"league": world["league"].pk, **data})
 
 
 def _publish_rounds(client, world, *rounds):
@@ -120,7 +112,7 @@ def test_rerun_rule_decides_which_run_of_a_round_shows_and_counts(client, world)
     )
 
     assert ">60<" in _standings(client, world) and ">100<" not in _standings(client, world)
-    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 60
+    assert compute_ranking(world["stage"]).rows[0].final_score == 60
 
 
 @pytest.mark.sweep
@@ -182,5 +174,6 @@ def test_each_stage_publishes_and_ranks_its_own_rounds(client, world):
     html = _standings(client, world)
     assert ">40<" in html and ">99<" not in html
     # One counting run per (team, round): the stages' two R1 rounds never merge.
-    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 70
-    assert compute_ranking(final, config=_SUM)[0][0].final_score == 99
+    assert compute_ranking(world["stage"]).rows[0].final_score == 70
+    RescueRankingConfig.objects.create(stage=final, count_mode="sum", best_n=20)
+    assert compute_ranking(final).rows[0].final_score == 99

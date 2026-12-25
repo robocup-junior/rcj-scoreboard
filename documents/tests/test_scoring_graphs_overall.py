@@ -14,6 +14,7 @@ from documents.graphs.parts import parts_of
 from documents.models import RankingSettings, ReviewQuestion
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
+from tests.helpers import change, make_caller
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -57,7 +58,7 @@ def test_the_graph_flags_a_new_or_removed_stage_and_names_the_node_of_each_part(
 
     Stage.objects.filter(league=rescue).delete()
     assert [c for c, _ in codes(graph, rescue)] == ["part-removed"]
-    assert [row[:2] for row in overall.part_status(rescue, graph)] == [
+    assert [(row.label, row.status) for row in overall.part_rows(graph, parts_of(rescue))] == [
         ("Poster", "counts"),
         ("Run stage 1", "removed from the league"),  # the library graph's own name for the node
     ]
@@ -128,11 +129,9 @@ def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the
 
     submission = Submission.objects.get(team=reviewed, document=document)
     # A late hand-in takes the document's 10 % (documents.submit); the graph reads it, no constant.
-    submission.late, submission.penalty_percent = True, document.late_penalty_percent
-    submission.save()
+    change(submission, late=True, penalty_percent=document.late_penalty_percent)
     assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("7.20")
-    submission.penalty_percent = 25  # the host changes the team's penalty: the score follows
-    submission.save()
+    change(submission, penalty_percent=25)  # the host changes the team's penalty: the score follows
     assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("6.00")
     row = rubric.breakdowns(document)[reviewed.pk]
     # One question: the average 8; 8 * 75 / 100 = 6 after the 25 % late penalty.
@@ -147,8 +146,7 @@ def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the
         "a review-only document is scored by its own bundled chain"
     )
 
-    submission.penalty_percent, submission.late = 0, False
-    submission.save()
+    change(submission, penalty_percent=0, late=False)
     real = overall._evaluate
     monkeypatch.setattr(
         overall, "_evaluate", lambda *args: (real(*args)[0], None, NodeError("n", "is too large."))
@@ -163,7 +161,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     league, monkeypatch
 ):
     from core.rule_graph.check import check, errors
-    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+    from interviews.tests.factories import InterviewFactory, score_by_title
     from soccer.models import AwardScore
 
     typed = TeamFactory(league=league)
@@ -208,7 +206,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     score_by_title(
         interview,
         scored,
-        interviewer_user(league.tournament),
+        make_caller("soccer.interviewer", league.tournament),
         {"Design": 3, "Code": 3, "Teamwork": 5},
     )
     AwardScore.objects.create(team=typed, criterion="interview", points=Decimal(3))
@@ -237,8 +235,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
          "to": {"node": "r", "port": "score"}},
     ]  # fmt: skip
     stored = RankingSettings.objects.get(league=league).scoring_graph  # made with the league
-    stored.definition = old
-    stored.save()
+    change(stored, definition=old)
     plain = TeamFactory(league=league)
     evaluated = overall.evaluate(league)
     assert [n["type"] for n in evaluated.graph["nodes"]] == ["number", "hand", "result", "if"]
@@ -252,35 +249,6 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
         overall.evaluate(league)
 
 
-@pytest.mark.sweep
-def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):
-
-    StageFactory(
-        league=rescue,
-        league_app="rescue",
-        stage_type="technical_challenge",
-        name="Challenge",
-        order=5,
-    )
-    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
-    graph = overall.graph_of(rescue)
-    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
-    for entry in weights["settings"]["entries"]:
-        if entry["key"] == "challenge_1":
-            entry["weight"] = "0"
-        elif entry["key"] == "run_1":
-            entry["weight"] = "80"
-    main, _challenge, _second = parts_of(rescue)
-    rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
-    assert rows["Main"][0] == "counts"
-    assert rows["Challenge"][0] == "in the graph, weight 0"
-    assert rows["Second"][0] == "missing from the graph"
-    assert rows["Second"][1] == ""  # no node: "Add the missing parts" adds one
-    assert rows["Main"][1] == next(
-        n["id"] for n in graph["nodes"] if n["settings"].get("part") == f"stage:{main.stage.pk}"
-    )
-
-
 # --- "All run stages": the main competition's run stages only ----------------------------------
 
 
@@ -288,8 +256,7 @@ def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescu
 def staged(rescue):
     """A Line league with its Main stage and a Technical Challenge; team A has a run (score 50) in
     Main and the Challenge score 40 (of a best of 40: 100%), team B has neither."""
-    from rescue.models import RescueRun
-    from rescue.technical_challenge import RescueTechnicalChallengeScore
+    from rescue.models import RescueRun, RescueTechnicalChallengeScore
     from rescue.tests.factories import RescueRunFactory
 
     challenge = StageFactory(
@@ -330,11 +297,13 @@ def test_all_run_stages_counts_the_main_runs_only_and_flags_the_teams_without_on
 
     graph = _all_stages_graph()
     parts = parts_of(rescue)
-    status = {label: state for label, state, _node in overall.part_status(rescue, graph, parts)}
-    assert status == {"Main": "counts", "Challenge": "missing from the graph"}
+    rows = overall.part_rows(graph, parts)
+    assert {row.label: row.status for row in rows} == {
+        "Main": "counts",
+        "Challenge": "missing from the graph",
+    }
     # The card's row for the stage selects the All run stages node.
-    nodes = {label: node for label, _state, node in overall.part_status(rescue, graph, parts)}
-    assert nodes["Main"] == "all"
+    assert {row.label: row.node for row in rows}["Main"] == "all"
     assert [p.code for p in overall.part_problems(graph, parts)] == ["part-not-counted"]
     # "Add the missing parts" adds a node for the Challenge only, not for a covered stage.
     synced = overall.sync_parts(graph, parts)

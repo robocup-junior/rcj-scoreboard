@@ -1,22 +1,15 @@
 """Clearing event fields releases the previous reservation."""
 
-import datetime
 import json
 
 import pytest
-from django.urls import reverse
 
-from core import audience
+from core.audience import Audience, Directory
 from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, TeamFactory
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(
-        tournament.start_date, datetime.time(hour, minute), tzinfo=datetime.UTC
-    )
 
 
 def test_clearing_fields_overrides_stale_proposed_item(host_client, tournament, league):
@@ -28,14 +21,14 @@ def test_clearing_fields_overrides_stale_proposed_item(host_client, tournament, 
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 20),
         "fields": [field],
-        "audience": audience.from_values([f"t:{team.pk}"], tournament),
+        "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
     }
     event = save_team_event(tournament, data, confirm=True)
     response = host_client.post(
-        reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk}),
+        url("team_event_edit", event),
         {
             "name": event.name,
-            "kind": event.kind,
+            "categories": [event.kind],
             "scheduling": event.scheduling,
             "audience": [f"t:{team.pk}"],
             "tables": [],

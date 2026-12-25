@@ -11,17 +11,14 @@
  */
 (() => {
   'use strict';
-  const cal = window.RCJCalendar, data = document.getElementById('plan-data');
+  const cal = window.RCJCalendar, data = rcj.data('plan-data');
   if (!cal || !data) return;
-  const { items: slots, groups } = JSON.parse(data.textContent);
+  const { items: slots, groups } = data;
   if (!slots.length) return;
   const form = document.querySelector('[data-plan-form]');
   const input = form && form.querySelector('input[name="items"]');
   const status = document.querySelector('[data-plan-status]');
-  const caption = document.querySelector('[data-mini-caption]');
-  const MARGIN = 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  const hhmm = RCJLocalTime.hhmm;
   const minutes = (stamp) => +stamp.slice(11, 13) * 60 + +stamp.slice(14, 16);
   const say = (text) => { if (status) status.textContent = text; };
   const proposed = () => slots.map((s, n) => ({
@@ -34,20 +31,11 @@
   // when an item of those days holds no location. On a narrow screen the grid scrolls sideways to
   // the first planned slot.
   function frame() {
-    const items = proposed();
-    const days = [...new Set(items.map((i) => i.day))].sort();
-    const from = Math.max(0, Math.floor((Math.min(...items.map((i) => i.start)) - MARGIN) / 15) * 15);
-    const to = Math.min(1440, Math.ceil((Math.max(...items.map((i) => i.end)) + MARGIN) / 15) * 15);
-    const held = new Set(items.map((i) => i.tables[0]));
+    const items = proposed(), days = items.map((i) => i.day), held = new Set(items.map((i) => i.tables[0]));
     const tables = cal.data().tables.filter((t) => held.has(t.id) || groups.includes(t.group)).map((t) => t.id);
     // calendar_core.js puts an item in the lane when it holds no card column (cardsIn).
     const lane = cal.data().events.some((e) => (e.venue || !(e.held || []).length) && e.segments.some((s) => days.includes(s.day)));
-    cal.setProposed(items);
-    cal.setWindow({ day: days[0], days, from, to, tables, lane });
-    if (caption) {
-      const name = (date) => { const d = cal.data().days.find((x) => x.date === date); return d ? d[days.length > 1 ? 'short' : 'full'] : date; };
-      caption.textContent = days.map(name).join(', ') + ' · ' + hhmm(from) + '–' + hhmm(to);
-    }
+    window.RCJMini.show(items, { margin: 60, tables, lane });
     const host = document.querySelector('#cal-app [data-calendar-host]'), first = host && host.querySelector('.cal2-prop');
     if (first) host.scrollLeft += first.getBoundingClientRect().left - host.getBoundingClientRect().left - 60;
   }
@@ -60,8 +48,8 @@
       row.querySelector('[data-slot-where]').textContent = s.where;
       const cell = row.querySelector('[data-slot-checks]');
       cell.replaceChildren(...(s.reasons.length
-        ? s.reasons.map((r) => Object.assign(document.createElement('div'), { className: 'doc-hint', textContent: r }))
-        : [Object.assign(document.createElement('span'), { className: 'muted', textContent: 'No warnings' })]));
+        ? s.reasons.map((r) => rcj.el('div', { class: 'doc-hint' }, r))
+        : [rcj.el('span', { class: 'muted' }, 'No warnings')]));
     });
   }
 
@@ -74,26 +62,22 @@
     say('Checking…');
     const body = new FormData(form);
     body.set('probe', '1');
-    let r = null, j = {};
-    try {
-      // getAttribute: an <input name="action"> in the form shadows form.action.
-      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      j = await r.json();
-    } catch (e) { /* offline, or an answer that is not JSON: said below */ }
+    // getAttribute: an <input name="action"> in the form shadows form.action.
+    const { ok, body: answer } = await rcj.api.post(form.getAttribute('action') || location.href, body);
     if (mine !== seq) return; // a newer change is being checked
-    if (!r || !r.ok || !Array.isArray(j.items)) {
+    if (!ok || !Array.isArray(answer.items)) {
       // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
       const reason = 'Not checked after the change. Change it again or preview again.';
       unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
       cal.setProposed(proposed());
       if (input) input.value = JSON.stringify(slots);
       fill();
-      say((j && j.error) || 'The checks could not be run. Change it again or preview again.');
+      say(answer.error || 'The checks could not be run. Change it again or preview again.');
       return;
     }
     unchecked.clear();
     // The answer's end is the length the saved run will have (its round's), whatever a resize drew.
-    j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
+    answer.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
     cal.setProposed(proposed());
     if (input) input.value = JSON.stringify(slots);
     fill();

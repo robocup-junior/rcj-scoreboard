@@ -6,19 +6,19 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as audience_module
-from core import audience_readers
-from core.models import Field, Person, TeamEvent, tournament_tz
+from core.audience import Directory, effective
+from core.models import Field, Person, TeamEvent, User, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
 from interviews.models import InterviewAssignment
-from interviews.tests.factories import InterviewFactory, interviewer_user
+from interviews.tests.factories import InterviewFactory, score_by_title
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import change, make_caller, url
 
 UTC = datetime.UTC
+ADA = User(pk=5, first_name="Ada")
 
 
 def at(hour, minute=0):
@@ -30,7 +30,8 @@ def minutes(n):
 
 
 def group(*teams, length=15, before=0, after=0, users=()):
-    return sch.Group((1,), teams, users, minutes(length), minutes(before), minutes(after))
+    pairs = tuple((1, team) for team in teams)
+    return sch.Group(pairs, users, minutes(length), minutes(before), minutes(after))
 
 
 # --- Pure planner ---------------------------------------------------------------------
@@ -49,16 +50,6 @@ def test_groups_fill_a_league_first_and_only_the_leftovers_mix_leagues():
     ]
     assert sch.chunk(entries, 2) == [["a1", "a2"], ["a3", "a4"], ["b1", "b2"], ["a5", "b3"]]
     assert sch.chunk(entries[:3], 4) == [["a1", "a2", "a3"]]
-
-
-@pytest.mark.sweep
-def test_a_team_with_a_match_is_placed_clear_of_it_by_its_buffers():
-    # The match runs 09:20-09:50. Ending 10 min before it and starting 5 min after it leaves
-    # 09:55 (08:55 is before the window opens).
-    busy = sch.Busy(games={1: [(at(9, 20), at(9, 50))]})
-    placed, failed = sch.place_groups([group(1, before=10, after=5)], {7: [(at(9), at(12))]}, busy)
-    assert [(p.start, p.end, p.room) for p in placed] == [(at(9, 55), at(10, 10), 7)]
-    assert failed == []
 
 
 def test_a_group_of_two_waits_for_the_busier_team_and_other_items_keep_the_transition():
@@ -104,24 +95,23 @@ def test_one_interviewer_cannot_sit_in_two_groups_at_once():
         ),
         (
             {7: [(at(9), at(10))]},
-            sch.Busy(users={5: [(at(8), at(11))]}, user_names={5: "Ada"}),
+            sch.Busy(users={ADA: [(at(8), at(11))]}),
             "interviewer Ada is busy",
         ),
         (  # the room is taken most of the hour; the interviewer is what blocks the rest
             {7: [(at(9), at(10))]},
             sch.Busy(
                 rooms={7: [(at(9), at(9, 40))]},
-                users={5: [(at(9, 40), at(11))]},
-                user_names={5: "Ada"},
+                users={ADA: [(at(9, 40), at(11))]},
             ),
             "interviewer Ada is busy",
         ),
     ],
 )
 def test_what_blocked_a_group_is_named(windows, busy, expected):
-    placed, failed = sch.place_groups([group(1, users=(5,))], windows, busy)
+    placed, failed = sch.place_groups([group(1, users=(ADA,))], windows, busy)
     assert placed == []
-    assert expected in failed[0].reason
+    assert expected in failed[0][1]
 
 
 # --- Planning a tournament ------------------------------------------------------------
@@ -129,14 +119,13 @@ def test_what_blocked_a_group_is_named(windows, busy, expected):
 
 @pytest.fixture
 def world(tournament, league):
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
     room = FieldFactory(
         tournament=tournament, name="Room 1", short_name="R1", group=Field.Group.ROOM
     )
     teams = [TeamFactory(league=league, name=f"Team {n}") for n in (1, 2, 3)]
     interview = InterviewFactory(league=league, duration_minutes=15, teams_per_interview=1)
-    interviewers = [interviewer_user(tournament) for _ in range(2)]
+    interviewers = [make_caller("soccer.interviewer", tournament) for _ in range(2)]
     for team in teams:
         for user in interviewers:
             InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
@@ -195,10 +184,17 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     assert "no free time in the chosen window" in plan.unplaced[0][1]
     assert [r for _, r in run(w, save=False, rooms=[]).unplaced] == ["no room chosen"] * 3
 
+    # An interviewer who declared a conflict with a team is not seated with it, only with others.
+    first, second = w["interviewers"]
+    declared = score_by_title(
+        w["interview"], w["teams"][0], first, {}, conflict_declared_at=timezone.now()
+    )
+    seated = {s.teams[0].name: set(s.interviewers) for s in run(w, save=False).slots}
+    assert seated == {"Team 1": {second}, "Team 2": {first, second}, "Team 3": {first, second}}
+    declared.delete()
+
     # Slots go around a team's match with its buffers.
-    w["interview"].buffer_before_minutes = 20
-    w["interview"].buffer_after_minutes = 25
-    w["interview"].save()
+    change(w["interview"], buffer_before_minutes=20, buffer_after_minutes=25)
     opponent = TeamFactory(league=w["league"], name="Opponent")
     match = MatchFactory(
         stage=StageFactory(league=w["league"]),
@@ -220,8 +216,7 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     }
     match.delete()
     opponent.delete()
-    w["interview"].buffer_before_minutes = w["interview"].buffer_after_minutes = 0
-    w["interview"].save()
+    change(w["interview"], buffer_before_minutes=0, buffer_after_minutes=0)
 
     # An interviewer refereeing a match is not seated during it.
     person = Person.objects.get(tournament=w["tournament"], user=w["interviewers"][0])
@@ -242,8 +237,7 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     match.delete()
 
     # Teams are grouped by teams per interview.
-    w["interview"].teams_per_interview = 2
-    w["interview"].save()
+    change(w["interview"], teams_per_interview=2)
     plan = run(w, save=False)
     assert [[t.name for t in s.teams] for s in plan.slots] == [
         ["Team 1", "Team 2"],
@@ -295,13 +289,12 @@ def test_saving_and_replacing_scheduled_interviews(world):
         (u.pk, "interviewer") for u in w["interviewers"]
     }
     # The seated interviewers are in the item's audience, so it is on their own calendar.
-    directory = audience_module.Directory(event.tournament)
-    assert {u.pk for u in w["interviewers"]} <= audience_readers.user_ids(event, directory)
+    directory = Directory(event.tournament)
+    assert {u.pk for u in w["interviewers"]} <= effective(event).people_reached(directory).user_ids
 
     # Scheduled interviews are left alone unless replaced.
     published = TeamEvent.objects.get(name="Interview: Team 2")
-    published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
-    published.save()
+    change(published, published_at=datetime.datetime(2026, 11, 1, tzinfo=UTC))
     TeamEvent.objects.get(name="Interview: Team 3").delete()
     again = run(w, save=True)
     assert [t.name for s in again.slots for t in s.teams] == ["Team 3"]
@@ -327,8 +320,7 @@ def test_saving_and_replacing_scheduled_interviews(world):
     talk = InterviewFactory(league=other, name="Other talk", duration_minutes=15)
     both = [interview, talk]
     for one in both:
-        one.mix_leagues, one.teams_per_interview = True, 2
-        one.save()
+        change(one, mix_leagues=True, teams_per_interview=2)
     # three teams: one leftover joins the other league's team
     plan = run(w, save=False, interviews=both)
     assert [[t.name for t in s.teams] for s in plan.slots] == [
@@ -363,21 +355,21 @@ def test_the_schedule_tab_previews_checks_schedules_and_warns_before_replacing(
     replaces and a probe with Replace ticked clears nothing; an archived tournament offers no
     preview."""
     w = world
-    url = reverse("interviews:schedule", kwargs={"slug": w["tournament"].slug})
+    page_url = url("interviews:schedule", w["tournament"])
     day = w["tournament"].start_date.isoformat()
     base = {"interviews": [w["interview"].pk], "rooms": [w["room"].pk], "days": [day]}
 
     sport = w["league"].league_type
     for items in ("[1]", '[{"interviews": "1", "teams": [1], "table": 1}]', "not json"):
         response = organizer_client.post(
-            f"{url}?sport={sport}", {**base, "start": "09:00", "end": "12:00", "items": items}
+            f"{page_url}?sport={sport}", {**base, "start": "09:00", "end": "12:00", "items": items}
         )
         assert response.status_code == 302
         assert "preview=1" in response.url and f"sport={sport}" in response.url
     assert not TeamEvent.objects.exists()
 
     query = {**base, "start": "09:00", "end": "09:30"}
-    page = organizer_client.get(url, {**query, "preview": "1"}).content.decode()
+    page = organizer_client.get(page_url, {**query, "preview": "1"}).content.decode()
     assert 'id="cal-app"' in page and 'id="plan-data"' in page  # the calendar, with the plan
     assert "Team 1" in page and "Could not be placed" in page
     assert "no free time in the chosen window" in page
@@ -385,23 +377,22 @@ def test_the_schedule_tab_previews_checks_schedules_and_warns_before_replacing(
     items = json.loads(_posted_items(page))
     items[1]["start"], items[1]["end"] = items[0]["start"], items[0]["end"]
 
-    probe = organizer_client.post(url, {**query, "items": json.dumps(items), "probe": "1"})
+    probe = organizer_client.post(page_url, {**query, "items": json.dumps(items), "probe": "1"})
     assert [i["level"] for i in probe.json()["items"]] == ["red", "red"]
     assert not TeamEvent.objects.exists()
 
     items[1]["start"], items[1]["end"] = f"{day}T10:00", f"{day}T10:15"
-    response = organizer_client.post(url, {**query, "items": json.dumps(items)})
+    response = organizer_client.post(page_url, {**query, "items": json.dumps(items)})
     assert response.status_code == 302
     assert TeamEvent.objects.filter(kind="interview").count() == 2
     assert local(w, TeamEvent.objects.get(name="Interview: Team 2").starts_at) == "10:00"
 
     run(w, save=True)  # the remaining team
     published = TeamEvent.objects.get(name="Interview: Team 1")
-    published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
-    published.save()
+    change(published, published_at=datetime.datetime(2026, 11, 1, tzinfo=UTC))
     query = {**base, "start": "09:00", "end": "12:00", "preview": "1"}
-    kept = organizer_client.get(url, query).content.decode()
-    replacing = organizer_client.get(url, {**query, "replace": "on"}).content.decode()
+    kept = organizer_client.get(page_url, query).content.decode()
+    replacing = organizer_client.get(page_url, {**query, "replace": "on"}).content.decode()
     assert "3 teams already have an interview on the calendar (2 in a draft, 1 published)" in kept
     assert "will be deleted" not in kept and "Replace and schedule" not in kept
     assert "Schedule replaces 3 calendar items already on the calendar." in replacing
@@ -413,15 +404,14 @@ def test_the_schedule_tab_previews_checks_schedules_and_warns_before_replacing(
     # Checking a move with Replace ticked clears nothing either.
     items = json.loads(_posted_items(replacing))
     probe = organizer_client.post(
-        url, {**query, "replace": "on", "items": json.dumps(items), "probe": "1"}
+        page_url, {**query, "replace": "on", "items": json.dumps(items), "probe": "1"}
     )
     assert probe.status_code == 200 and len(probe.json()["items"]) == 3
     assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 3
     assert TeamEvent.objects.filter(published_at__isnull=False).count() == 1
 
-    w["tournament"].is_archived, w["tournament"].archived_at = True, timezone.now()
-    w["tournament"].save()
-    page = organizer_client.get(url, {"interviews": [w["interview"].pk], "preview": "1"})
+    change(w["tournament"], is_archived=True, archived_at=timezone.now())
+    page = organizer_client.get(page_url, {"interviews": [w["interview"].pk], "preview": "1"})
     assert page.status_code == 200
     assert "The tournament is archived" in page.content.decode()
     assert 'name="preview"' not in page.content.decode()

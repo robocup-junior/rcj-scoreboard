@@ -5,17 +5,31 @@ from django.conf import global_settings
 from django.db.models import Case, F, IntegerField, When
 
 from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
-from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
-from core.forms.dietary import dietary_fields, dietary_section_present
-from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
+from core.forms.person_fields import (
+    BOX_FIELDS,
+    DAYS_FIELD,
+    NOTICE_FIELD,
+    AvailabilityFieldsMixin,
+    ConsentFieldsMixin,
+    QualificationFieldsMixin,
+    dietary_fields,
+    dietary_section_present,
+    initial_values,
+)
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
-from core.models import Tournament
-from core.people.applications import DETAILS, applicant_person
+from core.models import JoinLink, Tournament
+from core.people.applications import applicant_person
+from core.people.default_roles import RoleTick, role_ticks
 from core.people.models import Person, Role
 from core.people.registration import offered as registration_offered
-from core.roles import ROLES, SPORTS_ORDERED, Sport
-from core.web.widgets import PickList, RankedChoiceField, RankedPicker
+from core.people.service import (
+    REFEREE_SUMMARY,
+    assignable_roles,
+    permission_role,
+    referee_role,
+)
+from core.roles import ROLES, Sport
+from core.web.widgets import PickList, PickOne, RankedChoiceField, RankedPicker
 from documents.review_offers import (
     MIN_TOTAL,
     TOO_FEW,
@@ -57,21 +71,19 @@ def wish_label(role) -> str:
     return f"{sport}: {name[:1].upper()}{name[1:]}"
 
 
-#: The two questions of an international tournament (Shape 7), in the card "RoboCup registration".
+#: The two questions of an international tournament, in the card "RoboCup registration".
 REGISTRATION_FIELDS = ("registration_support", "symposium_attending")
 
 
 def registration_fields() -> dict:
     """The volunteer's questions about their RoboCup registration in Cvent and the symposium."""
-    box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
     return {
         "registration_support": Person._meta.get_field("registration_support").formfield(
             label="Do you need help with your RoboCup registration?",
             help_text="Free registration may be available for accepted volunteers.",
-            **box,
         ),
         "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
-            label="Will you attend the RoboCup Symposium?", help_text="", **box
+            label="Will you attend the RoboCup Symposium?", help_text=""
         ),
     }
 
@@ -79,14 +91,15 @@ def registration_fields() -> dict:
 def _sport_rank():
     """Order roles by sport (general first, then Rescue, OnStage, Soccer), league, name."""
     return Case(
-        *(When(sport=sport.value, then=n) for n, sport in enumerate(SPORTS_ORDERED, start=1)),
+        *(When(sport=sport.value, then=n) for n, sport in enumerate(Sport.ordered(), start=1)),
         default=0,
         output_field=IntegerField(),
     )
 
 
 class JoinSettingsForm(ModelForm):
-    """The three join switches live on separate cards, each saved independently."""
+    """The three join switches live on separate cards, each saved independently: ``fields``
+    names those of the card. A card posts every switch it shows, so an unticked one means off."""
 
     class Meta:
         model = Tournament
@@ -105,26 +118,99 @@ class JoinSettingsForm(ModelForm):
         }
 
 
+#: The value of the join link grid's tick for the referee role.
+REFEREE_TICK = "referee"
+
+
 class JoinLinkForm(TokenFormMixin, forms.Form):
-    """The host edits permissions by key. The snapshot uses the saved role IDs."""
+    """A join link of ``tournament`` as ``actor`` edits it (``instance``), or a new one (None).
+
+    The roles are ticked by key in ``role_groups``. A key the list does not offer ``actor`` is
+    dropped: a role they may not give, a committee role, host. A post without the tick list
+    leaves the roles as they are, and one without the Active box leaves ``active``. The
+    snapshot uses the saved role IDs.
+    """
 
     token_required = False
     use_version = False
     token_extra_fields = ("code", "revoked_at")
-    label = forms.CharField(max_length=100)
-    roles = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
+    label = forms.CharField(
+        max_length=100,
+        error_messages={"required": "Give the join link a label, e.g. Referees."},
+    )
+    roles = forms.Field(required=False, widget=forms.CheckboxSelectMultiple)
     active = forms.BooleanField(required=False)
     auto_approve = forms.BooleanField(required=False)
 
-    def __init__(self, *args, instance, role_groups, **kwargs):
-        self.instance = instance
+    def __init__(self, *args, tournament, actor, instance=None, **kwargs):
+        self.instance, self.tournament, self.actor = instance, tournament, actor
         super().__init__(*args, **kwargs)
-        self.fields["roles"].choices = [
-            (tick.key, tick.label) for _, group in role_groups for _, tick in group
+        #: The tick list as ``(sport label, [(column label, tick)])`` grid groups.
+        self.role_groups = self._role_groups()
+        self.ticks = [tick for _, group in self.role_groups for _, tick in group]
+        self.fields["roles"].widget.choices = [(tick.key, tick.label) for tick in self.ticks]
+
+    def _role_groups(self) -> list[tuple[str, list]]:
+        """The link's roles ticked, or the tournament default, never a committee role (a link
+        never gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot
+        inspector", "Soccer: Referee" is "Referee". The referee role closes the soccer group for
+        whoever may give it (it has no permission set, so no key of its own)."""
+        link, tournament, actor = self.instance, self.tournament, self.actor
+        linked = [] if link is None else list(link.roles.all())
+        ticked = None if link is None else [role.permission for role in linked]
+        groups: dict[str, list] = {}
+        for tick in role_ticks(tournament, actor, ticked=ticked):
+            role = ROLES[tick.key]
+            if not role.committee:
+                sport = role.sport.label
+                groups.setdefault(sport, []).append((tick.label.removeprefix(f"{sport}: "), tick))
+        referee = referee_role(tournament)
+        if assignable_roles(actor, tournament).filter(pk=referee.pk).exists():
+            tick = RoleTick(
+                key=REFEREE_TICK,
+                label=referee.name,
+                summary=REFEREE_SUMMARY,
+                checked=any(role.is_referee for role in linked),
+                disabled=False,
+            )
+            sport = Sport.SOCCER.label
+            groups.setdefault(sport, []).append((referee.name.removeprefix(f"{sport}: "), tick))
+        return list(groups.items())
+
+    def clean_roles(self) -> list[Role] | None:
+        """The roles ticked, None when the post carried no tick list."""
+        posted = self.cleaned_data["roles"]
+        if not posted and "roles_shown" not in self.data:
+            return None
+        return [
+            referee_role(self.tournament)
+            if tick.key == REFEREE_TICK
+            else permission_role(self.tournament, tick.key)
+            for tick in self.ticks
+            if tick.key in posted and not tick.disabled
         ]
 
+    def save(self) -> JoinLink:
+        data, link = self.cleaned_data, self.instance
+        roles = data["roles"]
+        values = {"label": data["label"], "auto_approve": data["auto_approve"]}
+        # Only a new code turns a link on again that was deactivated for good.
+        if "active_shown" in self.data and not (link and link.is_revoked):
+            values["active"] = data["active"]
+        if link is None:
+            return JoinLink.create_for(
+                self.tournament, created_by=self.actor, roles=roles or (), **values
+            )
+        for name, value in values.items():
+            setattr(link, name, value)
+        link.save(update_fields=list(values))
+        if roles is not None:
+            # The tick list shows the permission roles and the referee role; a custom role stays.
+            link.roles.set([*link.roles.filter(permission="", is_referee=False), *roles])
+        return link
 
-class VolunteerForm(
+
+class ApplicationForm(
     QualificationFieldsMixin,
     ReviewCountsMixin,
     RefereeCardMixin,
@@ -139,7 +225,7 @@ class VolunteerForm(
     (``core.forms.referee_card``). Wishing a Document reviewer role (or joining through a link
     that gives one) asks how many of each document of its leagues they can review
     (``documents.review_offers``). Last comes the privacy notice to confirm and the two opt-in
-    boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
+    boxes (``core.forms.person_fields``); ``person`` is the record the sender already has here."""
 
     token = forms.CharField(required=False, widget=forms.HiddenInput)
 
@@ -150,7 +236,7 @@ class VolunteerForm(
         return snapshot_token(
             person,
             {
-                **{name: getattr(person, name) for name in DETAILS},
+                **{name: getattr(person, name) for name in Person.DETAILS},
                 "status": person.status,
                 "first_name": person.first_name,
                 "last_name": person.last_name,
@@ -163,6 +249,19 @@ class VolunteerForm(
                 "qualifications": initial_values(person),
             },
         )
+
+    @classmethod
+    def start_values(cls, tournament, names, person) -> dict:
+        """What every form starts from: the names of ``names`` (the account, or the person who
+        sends it again), the token, and the custom qualification values of ``person``, whom the
+        application updates (None: nobody yet), so an untouched yes/no box posts back as it is
+        stored instead of clearing it."""
+        return {
+            "first_name": names.first_name,
+            "last_name": names.last_name,
+            "token": cls.application_token(tournament, person),
+            **(initial_values(person) if person else {}),
+        }
 
     def check_application(self, tournament, user):
         """Under the tournament lock, before replacing the volunteer's details."""
@@ -178,16 +277,14 @@ class VolunteerForm(
     last_name = forms.CharField(
         max_length=100, error_messages={"required": "Enter your last name."}
     )
-    gender = Person._meta.get_field("gender").formfield(
-        widget=PickList(single=True, label="Gender")
-    )
+    gender = Person._meta.get_field("gender").formfield(widget=PickOne("Gender"))
     age = forms.IntegerField(
         required=False,
         validators=Person._meta.get_field("age").validators,
         widget=forms.NumberInput(attrs={"data-field-short": ""}),
     )
     english_proficiency = Person._meta.get_field("english_proficiency").formfield(
-        label="English proficiency", widget=PickList(single=True, label="English proficiency")
+        label="English proficiency", widget=PickOne("English proficiency")
     )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
@@ -196,7 +293,7 @@ class VolunteerForm(
         help_text="Add the roles you'd like, best first.",
     )
     tshirt_size = Person._meta.get_field("tshirt_size").formfield(
-        label="T-shirt size", widget=PickList(single=True, label="T-shirt size")
+        label="T-shirt size", widget=PickOne("T-shirt size")
     )
     languages = forms.MultipleChoiceField(
         required=False,
@@ -249,7 +346,7 @@ class VolunteerForm(
                 str(pk): text
                 for pk, text in wishable.exclude(description="").values_list("pk", "description")
             }
-        # The list, plus any language typed before it existed, so a stored value still shows.
+        # The list, plus any stored language that is not on it, so it still shows.
         initial = self.initial.get("languages")
         known = split_languages(initial) if isinstance(initial, str) else list(initial or [])
         self.initial["languages"] = known
@@ -314,7 +411,7 @@ class VolunteerForm(
         return [self[name] for name in self.fields if name in self.errors]
 
     def clean_languages(self) -> str:
-        """Stored as before: the names in the list's order, comma-separated."""
+        """The names in the list's order, comma-separated."""
         picked = set(self.cleaned_data["languages"])
         choices = [name for name, _ in self.fields["languages"].choices]
         value = ", ".join(name for name in choices if name in picked)
@@ -349,14 +446,17 @@ class VolunteerForm(
         if sum(cleaned.get(name) or 0 for name in names) < MIN_TOTAL:
             self.add_error(None, TOO_FEW)
 
-    def review_counts(self) -> dict:
-        """``{document: count or None}`` of the documents of the wished leagues."""
-        return self.review_values(self.review_shown)
-
-    def wishes(self) -> list[Role]:
-        """The wished roles, best first."""
-        return list(self.cleaned_data.get("wish_roles") or [])
-
-    def details(self) -> dict:
-        """The application fields stored on the person as sent (those the form asked for)."""
-        return {name: self.cleaned_data[name] for name in DETAILS if name in self.cleaned_data}
+    def application(self) -> dict:
+        """What was sent, as :func:`core.people.applications.record_application` takes it. The
+        details and the review numbers are those the form asked for."""
+        data = self.cleaned_data
+        return {
+            "first_name": data["first_name"],
+            "last_name": data["last_name"],
+            "wishes": list(data.get("wish_roles") or []),
+            "details": {name: data[name] for name in Person.DETAILS if name in data},
+            "review_counts": self.review_values(self.review_shown),
+            "referee_answers": self.referee_answers(),
+            "availability": self.availability_picks(),
+            "qualifications": self.qualification_values(),
+        }

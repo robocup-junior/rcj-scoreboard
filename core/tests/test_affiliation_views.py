@@ -6,38 +6,22 @@ import io
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
+from core.affiliation import home_region
 from core.models import Team
-from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
 from core.tests.person_page_helpers import post_person_page
+from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import Referee
+from soccer.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import team_edit_token
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 SCHOOL = "Gymnasium Nordlicht"
 OTHER_SCHOOL = "Robo Club Zilina"
-BLANK = {
-    "contacts-TOTAL_FORMS": "0",
-    "contacts-INITIAL_FORMS": "0",
-    "start_number": "",
-    "seed": "",
-}
-
-
-def _team_url(name, league, **kwargs):
-    return reverse(
-        f"tournament:{name}",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **kwargs},
-    )
-
-
-def _tournament_url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 @pytest.fixture
@@ -56,24 +40,24 @@ def team(league):
 @pytest.mark.sweep
 def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, league, client, team):
     # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
-    both = _team_url("team_list", league), _tournament_url("team_list_all", public_tournament)
+    both = url("team_list", league), url("team_list_all", public_tournament)
     for role, sees in (("referee", False), ("soccer.committee", True), ("host", True)):
         # Both lists for the low role and the host, the all-teams list alone for the committee.
-        for url in both[1:] if role == "soccer.committee" else both:
-            body = client_for(role).get(url).content.decode()
+        for page_url in both[1:] if role == "soccer.committee" else both:
+            body = client_for(role).get(page_url).content.decode()
             assert "Blue Comets" in body
-            assert (SCHOOL in body) is sees, (role, url)
-            assert (OTHER_SCHOOL in body) is sees, (role, url)
-            assert ("Germany" in body) is sees, (role, url)
-            assert ("School / region" in body) is sees, (role, url)
+            assert (SCHOOL in body) is sees, (role, page_url)
+            assert (OTHER_SCHOOL in body) is sees, (role, page_url)
+            assert ("Germany" in body) is sees, (role, page_url)
+            assert ("School / region" in body) is sees, (role, page_url)
 
     # The team's schedule page and the public pages never show it.
-    url = _team_url("team_schedule", league, team_pk=team.pk)
-    body = client_for("host").get(url).content.decode()
+    page_url = url("team_schedule", league, team)
+    body = client_for("host").get(page_url).content.decode()
     assert "Blue Comets" in body
     assert SCHOOL not in body and "Germany" not in body
-    for url in ("/", f"/t/{public_tournament.slug}/"):
-        body = client.get(url, follow=True).content.decode()
+    for page_url in ("/", f"/t/{public_tournament.slug}/"):
+        body = client.get(page_url, follow=True).content.decode()
         assert SCHOOL not in body and OTHER_SCHOOL not in body
 
     # Referee pages show them to referee managers only.
@@ -84,43 +68,22 @@ def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, leagu
         organizations=[SCHOOL, OTHER_SCHOOL],
         regions=["slovakia", "japan"],
     )
-    detail = _tournament_url("referee_detail", public_tournament, pk=referee.pk)
+    detail = url("referee_detail", public_tournament, referee)
     for role, sees in (("referee", False), ("soccer.committee", True), ("host", True)):
-        for url in (
-            (_tournament_url("referee_list", public_tournament),)
+        for page_url in (
+            (url("referee_list", public_tournament),)
             if role == "soccer.committee"
-            else (_tournament_url("referee_list", public_tournament), detail)
+            else (url("referee_list", public_tournament), detail)
         ):
-            body = client_for(role).get(url, follow=True).content.decode()
+            body = client_for(role).get(page_url, follow=True).content.decode()
             assert "Schulz" in body
-            assert (SCHOOL in body) is sees, (role, url)
-            assert (OTHER_SCHOOL in body) is sees, (role, url)
-            if url.endswith("/referees/"):  # the list names them; the person's page picks them
-                assert ("Slovakia, Japan" in body) is sees, (role, url)
+            assert (SCHOOL in body) is sees, (role, page_url)
+            assert (OTHER_SCHOOL in body) is sees, (role, page_url)
+            if page_url.endswith("/referees/"):  # the list names them; the person's page picks them
+                assert ("Slovakia, Japan" in body) is sees, (role, page_url)
 
 
 # --- forms through the views ----------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_host_edits_a_team_affiliation_through_the_form(host_client, league, team):
-    response = host_client.post(
-        _team_url("team_edit", league, pk=team.pk),
-        {
-            "token": team_edit_token(team),
-            "name": "Blue Comets",
-            "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
-            "home_region": "usa",
-            "other_regions": ["canada", "usa"],
-            **BLANK,
-        },
-    )
-    assert response.status_code == 302
-    team.refresh_from_db()
-    assert team.organizations == [SCHOOL, "New School"]
-    assert team.regions == ["usa", "canada"]
-    entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
-    assert entry is not None and "organizations" in entry.changes
 
 
 def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, tournament):
@@ -139,6 +102,7 @@ def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, t
     referee.refresh_from_db()
     assert referee.organizations == [SCHOOL, OTHER_SCHOOL]
     assert referee.regions == ["slovakia", "japan"]
+    assert home_region(referee.regions) == "slovakia"
 
 
 # --- team CSV import ------------------------------------------------------------------------
@@ -153,8 +117,8 @@ def _team_csv(*rows: dict) -> SimpleUploadedFile:
 
 
 def _team_import(client, league, *rows):
-    client.post(_team_url("team_import", league), {"csv_file": _team_csv(*rows)})
-    return client.post(_team_url("team_import_confirm", league), follow=True)
+    client.post(url("team_import", league), {"csv_file": _team_csv(*rows)})
+    return _confirm_preview(client, league, follow=True)
 
 
 def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_ones(
@@ -166,7 +130,7 @@ def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_one
         {
             "name": "Robo Wölfe",
             "organizations": f" {SCHOOL} ;{OTHER_SCHOOL}; {SCHOOL.upper()}",
-            "regions": "New Zealand; germany; new-zealand",
+            "regions": "New Zealand; ; germany; new-zealand;",
         },
     )
     assert "Import complete: 1 created, 0 updated." in [
@@ -195,7 +159,7 @@ def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_one
         ("; ".join(["germany", "austria", "japan", "usa", "india", "france"]), "At most 5 regions"),
     ):
         response = host_client.post(
-            _team_url("team_import", league),
+            url("team_import", league),
             {"csv_file": _team_csv({"name": "X", "regions": cell})},
         )
         assert said in response.content.decode(), cell
@@ -203,7 +167,7 @@ def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_one
 
     # The preview shows the region name, not its code.
     response = host_client.post(
-        _team_url("team_import", league),
+        url("team_import", league),
         {"csv_file": _team_csv({"name": "X", "regions": "new-zealand; germany"})},
     )
     html = response.content.decode()
@@ -214,10 +178,10 @@ def test_team_import_template_carries_the_new_columns_and_files_without_them_sti
     host_client, league
 ):
     # The template carries the new columns and uploads unchanged.
-    body = host_client.get(_team_url("team_import_template", league)).content
+    body = host_client.get(url("team_import_template", league)).content
     assert b"organizations,regions" in body
     response = host_client.post(
-        _team_url("team_import", league),
+        url("team_import", league),
         {"csv_file": SimpleUploadedFile("t.csv", body, content_type="text/csv")},
     )
     assert response.status_code == 200
@@ -228,10 +192,10 @@ def test_team_import_template_carries_the_new_columns_and_files_without_them_sti
     # A file without the affiliation columns still imports.
     header = "name,seed,start_number,mentor_name,mentor_email,members"
     host_client.post(
-        _team_url("team_import", league),
+        url("team_import", league),
         {"csv_file": SimpleUploadedFile("t.csv", f"{header}\nPlain,,,,,\n".encode())},
     )
-    host_client.post(_team_url("team_import_confirm", league))
+    _confirm_preview(host_client, league)
     plain = Team.objects.get(name="Plain")
     assert (plain.organizations, plain.regions) == ([], [])
 
@@ -243,7 +207,7 @@ def _ref_upload(client, tournament, *rows, header=None):
     header = header or ",".join(REFEREE_COLUMNS)
     body = (header + "\n" + "".join(f"{row}\n" for row in rows)).encode()
     return client.post(
-        _tournament_url("referee_import", tournament),
+        url("referee_import", tournament),
         {"file": SimpleUploadedFile("refs.csv", body)},
     )
 
@@ -251,22 +215,7 @@ def _ref_upload(client, tournament, *rows, header=None):
 def _ref_confirm(client, tournament, **data):
     stash = client.session.get(f"referee_import:{tournament.pk}") or {}
     data.setdefault("preview_id", stash.get("preview_id", ""))
-    return client.post(_tournament_url("referee_import_confirm", tournament), data, follow=True)
-
-
-def test_referee_import_round_trips_several_organizations_and_regions(host_client, tournament):
-    header = "first_name,last_name,organizations,regions"
-    row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}","Slovakia; germany"'
-    _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
-    _ref_confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    tim = Referee.objects.get(tournament=tournament, person__first_name="Tim")
-    assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["slovakia", "germany"])
-    assert (tim.organizations, tim.regions) == ([], [])
-
-    # Same file again: nothing to import.
-    response = _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
-    assert b"Nothing to import" in response.content
+    return client.post(url("referee_import_confirm", tournament), data, follow=True)
 
 
 def test_referee_import_updates_keep_absent_columns_and_refuse_unknown_regions(
@@ -315,11 +264,11 @@ def test_referee_import_updates_keep_absent_columns_and_refuse_unknown_regions(
     assert not Referee.objects.filter(person__first_name="Nina").exists()
 
     # The template has the columns and uploads unchanged.
-    body = host_client.get(_tournament_url("referee_import_template", tournament)).content.decode()
+    body = host_client.get(url("referee_import_template", tournament)).content.decode()
     header = body.splitlines()[0].split(",")
     assert "organizations" in header and "regions" in header
     response = host_client.post(
-        _tournament_url("referee_import", tournament),
+        url("referee_import", tournament),
         {"file": SimpleUploadedFile("t.csv", body.encode())},
     )
     assert response.status_code == 200

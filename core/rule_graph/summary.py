@@ -8,11 +8,12 @@ import re
 from fractions import Fraction
 
 from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.fields import OPS
 from core.rule_graph.units import decimal_text, parse_decimal, whole
+from core.text import counted
 
 MINUS, DASH, TIMES, DIVIDE = "\u2212", "\u2013", "\u00d7", "\u00f7"  # typographic
 SHOWN_VALUES = 4
-OPS = {"gt": ">", "gte": "≥", "lt": "<", "lte": "≤", "eq": "="}
 
 
 def _decimal(value) -> str:
@@ -35,8 +36,8 @@ def _range(s) -> str:
 
 
 def _compare(s) -> str:
-    op = OPS.get(s.get("op")) if isinstance(s.get("op"), str) else None
-    return f"a {op} b" if op else ""
+    sign, _words = OPS.get(s.get("op"), ("", "")) if isinstance(s.get("op"), str) else ("", "")
+    return f"a {sign} b" if sign else ""
 
 
 def _lookup(s) -> str:
@@ -98,7 +99,7 @@ def _assessed(s) -> str:
     if not rows:
         return ""
     top = sum((parse_decimal(t) for q in rows if (t := _decimal(q.get("top")))), Fraction(0))
-    return f"{len(rows)} question{'s' if len(rows) != 1 else ''} \u00b7 max {decimal_text(top)}"
+    return f"{counted(len(rows), 'question')} \u00b7 max {decimal_text(top)}"
 
 
 def _competition(s) -> str:
@@ -113,10 +114,9 @@ PART_KINDS = {"document": "Document", "interview": "Interview"}
 
 def type_line_of(node: dict) -> str:
     """The line under an ``assessed`` node's name: what it stands for. Empty for every other type."""
-    if node.get("type") != "assessed":
+    if node["type"] != "assessed":
         return ""
-    settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
-    part = settings.get("part")
+    part = node["settings"].get("part")
     kind = re.split(r"[:#]", part, maxsplit=1)[0] if isinstance(part, str) else ""
     return PART_KINDS.get(kind, "Pick a document or interview")
 
@@ -130,7 +130,7 @@ def _round(s) -> str:
     even = s.get("mode") == "even"
     if not decimals and not even:
         return "half up"
-    places = "whole number" if not decimals else f"{decimals} decimal{'s' if decimals != 1 else ''}"
+    places = "whole number" if not decimals else counted(decimals, "decimal")
     return f"{places}, half to even" if even else f"{places}, half up"
 
 
@@ -181,9 +181,8 @@ _SUMMARIES = {
 
 def summary_of(node: dict) -> str:
     """The node's most important setting as a short line; empty when it has none."""
-    settings = node.get("settings")
-    make = _SUMMARIES.get(node.get("type"))
-    return make(settings if isinstance(settings, dict) else {}) if make else ""
+    make = _SUMMARIES.get(node["type"])
+    return make(node["settings"]) if make else ""
 
 
 def summaries_json(graph: dict) -> dict:

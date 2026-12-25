@@ -10,12 +10,12 @@ import zoneinfo
 from dataclasses import dataclass
 from decimal import Decimal
 
-from auditlog.models import LogEntry
-from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import transaction
 
-from core.activity.audit import audit_context, created_changes, log_bulk
+from core.activity.audit import audit_context, log_created
+from core.archive import lock_tournament
+from core.management.demo import DemoCommand
 from core.models import (
     Field,
     League,
@@ -30,7 +30,7 @@ from core.models import (
 )
 from core.people.service import referee_by_name
 from core.regions import region_for_country
-from soccer.fixtures import generate_fixtures
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
@@ -44,7 +44,6 @@ from soccer.models import (
 from soccer.publish.matches import publish_quietly
 from soccer.schedule.autoplace import autoplace_stage
 
-DEFAULT_SLUG = "demo-open-2027"
 DEMO_MARKER = {"seed_demo": True}
 HOST_EMAIL = "demo-host@example.org"
 START_DATE = datetime.date(2027, 4, 9)
@@ -150,39 +149,33 @@ CONFLICTS = (
 )
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Create (or top up) the synthetic demo soccer tournament. Safe to re-run."
+    default_slug = "demo-open-2027"
 
     def add_arguments(self, parser):
-        parser.add_argument("--slug", default=DEFAULT_SLUG, help=f"default: {DEFAULT_SLUG}")
+        super().add_arguments(parser)
         parser.add_argument(
             "--reset",
             action="store_true",
             help="Delete the demo tournament (only that slug) and rebuild it.",
         )
         parser.add_argument("--yes", action="store_true", help="Skip the --reset confirmation.")
-        parser.add_argument("--force", action="store_true", help="Allow running with DEBUG off.")
 
-    def handle(self, *args, slug, reset, yes, force, **options):
-        if not settings.DEBUG and not force:
-            raise CommandError(
-                "Refusing to seed demo data while DEBUG is off (production?). "
-                "Pass --force if you really mean it."
-            )
-        self.slug = slug
-        existing = Tournament.objects.filter(slug=slug).first()
+    def seed(self, existing):
+        slug = self.slug
         if existing and existing.external_ref.get("seed_demo") is not True:
             raise CommandError(
                 f"Tournament {slug!r} exists but was not created by seed_demo; leaving it alone."
             )
-        if existing and existing.is_archived:
-            raise CommandError(
-                f"Tournament {slug!r} is archived and read-only; unarchive it first."
-            )
-        if reset and existing:
-            if not yes and input(f"Delete tournament {slug!r} and all its data? [y/N] ") != "y":
+        if existing and self.options["reset"]:
+            if (
+                not self.options["yes"]
+                and input(f"Delete tournament {slug!r} and all its data? [y/N] ") != "y"
+            ):
                 raise CommandError("Aborted.")
             with transaction.atomic():
+                lock_tournament(existing.pk, refuse_archived=False)
                 # Referee and team links are PROTECT, so clear them bottom-up first.
                 MatchReferee.objects.filter(match__stage__league__tournament=existing).delete()
                 Match.objects.filter(stage__league__tournament=existing).delete()
@@ -263,7 +256,7 @@ class Command(BaseCommand):
                     },
                 )
                 if created:
-                    self._contacts(team, spec, seed)
+                    self._contacts(team, seed)
             self._line(
                 f"  {spec.abbrev:<5} {spec.name} ({spec.players}v{spec.players}): "
                 f"{league.teams.count()} teams"
@@ -278,7 +271,7 @@ class Command(BaseCommand):
         )
 
     @staticmethod
-    def _contacts(team, spec, seed):
+    def _contacts(team, seed):
         slug = "".join(c for c in team.name.lower() if c.isalnum())
         TeamContact.objects.create(
             team=team,
@@ -368,12 +361,7 @@ class Command(BaseCommand):
                     StageEntry(stage=stage, team=team, seed=team.seed)
                     for team in league.teams.all()
                 )
-                log_bulk(
-                    entries,
-                    action=LogEntry.Action.CREATE,
-                    actor=self.host,
-                    changes_for=created_changes,
-                )
+                log_created(entries, actor=self.host)
             if not stage.stage_rounds.exists():
                 generate_fixtures(stage, actor=self.host)
             note = self._autoplace(stage)

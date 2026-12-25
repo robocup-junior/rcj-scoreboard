@@ -27,55 +27,35 @@
 
 {% if rows %}
 {% timezone tournament.timezone %}
-<div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
-      <tr>
-        <th scope="col">Name</th>
-        <th scope="col">League</th>
-        <th scope="col">Country</th>
-        <th scope="col">Asked</th>
-        <th scope="col">Symposium</th>
-        <th scope="col">State</th>
-        <th scope="col" class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row, league in rows %}
-      <tr id="registration-{{ row.person.pk }}">
-        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
-        <td data-label="League">{{ league }}</td>
-        <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
-        <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
-        <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
-        <td data-label="State" class="text-nowrap">
-          {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">E-mail not sent</small></div>{% endif %}
-          {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
-          {% else %}<span class="pill warn">Requested</span>{% endif %}
-        </td>
-        <td class="text-end stack-actions" data-label="">
-          {% if row.state != "registered" %}
-          <form method="post" class="d-inline">
-            {% csrf_token %}
-            <input type="hidden" name="person" value="{{ row.person.pk }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>
-            {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
-          </form>
-          {% elif row.person.pk in unsent %}
-          <form method="post" class="d-inline">
-            {% csrf_token %}
-            <input type="hidden" name="person" value="{{ row.person.pk }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">Send again</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+{% table "Name" "League" "Country" "Asked" "Symposium" "State" end:"Actions" css="align-middle stack" %}
+  {% for row, league in rows %}
+  <tr id="registration-{{ row.person.pk }}">
+    <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+    <td data-label="League">{{ league }}</td>
+    <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
+    <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
+    <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
+    <td data-label="State" class="text-nowrap">
+      {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">E-mail not sent</small></div>{% endif %}
+      {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
+      {% else %}<span class="pill warn">Requested</span>{% endif %}
+    </td>
+    <td class="text-end stack-actions" data-label="">
+      {% if row.state != "registered" %}
+      <form method="post" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="person" value="{{ row.person.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>
+        {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
+      </form>
+      {% elif row.person.pk in unsent %}
+      {% post_button "Send again" person=row.person.pk next=request.get_full_path css="btn btn-sm btn-outline-primary" send="action=resend" %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+{% endtable %}
 {% endtimezone %}
 <p class="small text-muted">Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates. When it could not be sent, Send again tries once more.</p>
 {% else %}
@@ -101,7 +81,7 @@
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <div>
       <div class="form-label">Volunteer</div>
-      {% picklist "person" addable single=True popover="Volunteer" label="Volunteer" id="registration-person" %}
+      {% picklist "person" addable single=True popover="Volunteer" id="registration-person" %}
     </div>
     <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="add">Add</button>
   </form>

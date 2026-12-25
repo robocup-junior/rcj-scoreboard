@@ -5,13 +5,12 @@ A host may opt a contact in (a minor's guardian's consent is the host's responsi
 is recorded as a note); each such address gets one welcome mail with a one-click opt-out.
 
 The welcome mail goes out when the host **first publishes anything** in the tournament (a
-match or a team event), not when the contact is added (Q6a, 2026-11-03), and only while
+match or a team event), not when the contact is added, and only while
 notifications are enabled. A host can also send it by hand (``send_welcomes``), for one
 contact or for everyone who has not had it.
 """
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -25,6 +24,7 @@ from core.models import (
     TeamContact,
 )
 from core.notifications.archive import redact_action_addresses
+from core.notifications.audience import referees_at
 
 Source = NotificationOptIn.Source
 
@@ -36,8 +36,6 @@ def record_optin(
     source: str,
     recorded_by=None,
     note: str = "",
-    reminders: bool = True,
-    changes: bool = True,
 ) -> tuple[NotificationOptIn, bool]:
     """Create or reactivate the email opt-in; ``(row, newly_active)``."""
     email = email.strip().lower()
@@ -51,8 +49,6 @@ def record_optin(
                     source=source,
                     recorded_by=recorded_by,
                     consent_note=note,
-                    reminders=reminders,
-                    changes=changes,
                 )
             return row, True
         except IntegrityError:  # a concurrent request made it first
@@ -64,7 +60,7 @@ def record_optin(
         found.opted_out_at = None
         found.opted_in_at = timezone.now()
         found.source, found.recorded_by, found.consent_note = source, recorded_by, note
-        found.reminders, found.changes = reminders, changes
+        found.reminders = found.changes = True
         found.save()
     return found, True
 
@@ -99,11 +95,30 @@ def forget_pending_for_address(tournament_id, email, *, channel="email") -> None
     queued.delete()
 
 
-def opt_out(optin: NotificationOptIn) -> bool:
-    if not optin.active:
+def opt_out(optin: NotificationOptIn) -> None:
+    if optin.active:
+        optin.opted_out_at = timezone.now()
+        optin.save(update_fields=["opted_out_at"])
+
+
+def save_own_choice(optin: NotificationOptIn, *, reminders: bool, changes: bool) -> bool:
+    """What the person themself picked on their manage page; choosing nothing opts them out.
+    False, and nothing saved, when it would switch something on in an archived tournament."""
+    switching_on = (
+        not optin.active or (reminders and not optin.reminders) or (changes and not optin.changes)
+    )
+    if optin.tournament.is_archived and switching_on:
         return False
-    optin.opted_out_at = timezone.now()
-    optin.save(update_fields=["opted_out_at"])
+    if not reminders and not changes:
+        opt_out(optin)
+        return True
+    optin.reminders, optin.changes = reminders, changes
+    if not optin.active:  # they chose to switch it back on themselves
+        forget_pending(optin)
+        optin.opted_out_at = None
+        optin.opted_in_at = timezone.now()
+        optin.source, optin.recorded_by = Source.SELF, None
+    optin.save()
     return True
 
 
@@ -140,7 +155,7 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
 
 
 def unactivated_referee_emails(tournament) -> list[str]:
-    """Emails of active referees whose person has no account yet, who may be emailed (D-W2b-1).
+    """Emails of active referees whose person has no account yet, who may be emailed.
 
     Never a disabled referee, nor one whose person was declined (or whose address is the
     account of a declined person here).
@@ -205,8 +220,6 @@ def _is_team_contact(optin: NotificationOptIn) -> bool:
 
 def _contact_teams_and_referee(optin: NotificationOptIn):
     """The teams this address is a contact of, and whether it is an active referee here."""
-    from soccer.models import Referee  # soccer imports core: keep it local
-
     teams = list(
         Team.objects.filter(
             league__tournament_id=optin.tournament_id, contacts__email__iexact=optin.email
@@ -214,18 +227,7 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
         .select_related("league")
         .distinct()
     )
-    is_referee = (
-        Referee.objects.filter(tournament_id=optin.tournament_id, active=True)
-        .filter(
-            Q(person__user__email__iexact=optin.email)
-            | (
-                (Q(person__user__isnull=True) | Q(person__user__email=""))
-                & Q(person__email__iexact=optin.email)
-            )
-        )
-        .exists()
-    )
-    return teams, is_referee
+    return teams, referees_at(optin.tournament, optin.email).exists()
 
 
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
@@ -270,10 +272,8 @@ def has_published_anything(tournament_id) -> bool:
     )
 
 
-def after_publish(tournament) -> int:
-    """The host published something: queue the welcome mails not yet queued (idempotent, so
-    only the first publish sends anything)."""
-    return queue_pending_welcomes(tournament)
+def _welcome_key(optin: NotificationOptIn) -> str:
+    return f"welcome:{optin.pk}:{optin.opted_in_at:%s}"
 
 
 def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundEmail | None:
@@ -286,12 +286,17 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
     if conf is None or not conf.enabled:
         return None  # sent when notifications are switched on (queue_pending_welcomes)
     if not force and not has_published_anything(optin.tournament_id):
-        return None  # sent at the first publish (after_publish)
+        return None  # sent at the first publish (queue_pending_welcomes)
+    return _create_welcome(optin)
+
+
+def _create_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
+    """The row of a welcome mail that is due; ``None`` if there is one already."""
     # Team-scoped like every notification: committees see the welcome mail of their contacts.
     teams, is_referee = _contact_teams_and_referee(optin)
     sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
     delivery, created = OutboundEmail.objects.get_or_create(
-        dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
+        dedupe_key=_welcome_key(optin),
         defaults={
             "tournament_id": optin.tournament_id,
             "to_email": optin.email,
@@ -313,23 +318,30 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
     return delivery if created else None
 
 
-def queue_pending_welcomes(tournament) -> int:
+def queue_pending_welcomes(tournament) -> None:
     """At enabling and at a publish: the welcome mails of every active host-recorded opt-in
     that has none yet (each is queued once, whatever the number of calls)."""
-    count = 0
-    for optin in NotificationOptIn.objects.filter(
-        tournament=tournament, opted_out_at__isnull=True
-    ).exclude(source=Source.SELF):
-        count += queue_welcome(optin) is not None
-    return count
-
-
-def welcome_sent(optin: NotificationOptIn) -> bool:
-    return OutboundEmail.objects.filter(
-        tournament_id=optin.tournament_id,
-        kind=OutboundEmail.Kind.WELCOME,
-        dedupe_key__startswith=f"welcome:{optin.pk}:",
-    ).exists()
+    if not (
+        NotificationSettings.objects.filter(tournament=tournament, enabled=True).exists()
+        and has_published_anything(tournament.pk)
+    ):
+        return
+    waiting = {
+        _welcome_key(optin): optin
+        for optin in NotificationOptIn.objects.filter(
+            tournament=tournament, opted_out_at__isnull=True
+        )
+        .exclude(source=Source.SELF)
+        .select_related("tournament")
+    }
+    # A publish calls this every time, and nearly always every welcome is queued already.
+    queued = OutboundEmail.objects.filter(dedupe_key__in=list(waiting)).values_list(
+        "dedupe_key", flat=True
+    )
+    for key in queued:
+        del waiting[key]
+    for optin in waiting.values():
+        _create_welcome(optin)
 
 
 def welcome_candidates(tournament) -> list[tuple[NotificationOptIn, bool]]:
@@ -339,10 +351,19 @@ def welcome_candidates(tournament) -> list[tuple[NotificationOptIn, bool]]:
         .exclude(source=Source.SELF)
         .order_by("email")
     )
-    return [(row, welcome_sent(row)) for row in rows]
+    # Any consent of the opt-in counts, so match its id and not the whole ``_welcome_key``.
+    sent = {
+        int(key.split(":")[1])
+        for key in OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind=OutboundEmail.Kind.WELCOME,
+            dedupe_key__startswith="welcome:",
+        ).values_list("dedupe_key", flat=True)
+    }
+    return [(row, row.pk in sent) for row in rows]
 
 
-def send_welcomes(tournament, optin_ids=None) -> int:
+def send_welcomes(tournament, optin_ids) -> int:
     """The host's manual "Send welcome email": the chosen opt-ins (``None``: every one not yet
     sent). Needs notifications switched on. Returns how many mails were queued."""
     count = 0

@@ -1,43 +1,41 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 {% load static %}
 
-{% block title %}Request a Tournament · RCJ Scoreboard{% endblock %}
+{% block page_title %}Request a Tournament · {% endblock %}
 
 {% block topbar_crumbs %}
   <a href="/">Home</a><span class="sep">/</span><span class="cur">Request a tournament</span>
 {% endblock %}
 
-{% block content %}
-<div class="main-head">
-  <div>
-    <div class="eyebrow">organize</div>
-    <h1>Request a tournament</h1>
-    <div class="sub">
-      Tournaments belong to a RoboCupJunior region. Tell that region's admins
-      about your tournament; once one of them approves, the tournament is created
-      and you become one of its organizers.
-    </div>
+{% block eyebrow %}<div class="eyebrow">organize</div>{% endblock %}
+{% block tournament_heading %}Request a tournament{% endblock %}
+{% block sub %}<div class="sub">
+  Tournaments belong to a RoboCupJunior region. Tell that region's admins
+  about your tournament; once one of them approves, the tournament is created
+  and you become one of its organizers.
+</div>{% endblock %}
+{% block page_attrs %}class="page" style="max-width:720px"{% endblock %}
+
+{% block tournament_content %}
+<form method="post" novalidate>
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  {% for field in form %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Send request</button>
+    <a href="/" class="btn btn-outline-secondary">Cancel</a>
   </div>
-</div>
+</form>
+{% endblock %}
 
-<div class="page" style="max-width:720px">
-  <form method="post" novalidate>
-    {% csrf_token %}
-
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-    {% endif %}
-
-    {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
-
-    <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Send request</button>
-      <a href="/" class="btn btn-outline-secondary">Cancel</a>
-    </div>
-  </form>
-</div>
+{% block content %}{{ block.super }}
 {% if form.region_timezones %}{{ form.region_timezones|json_script:"region-timezones" }}{% endif %}
 {% if form.timezone_aliases is not None %}{{ form.timezone_aliases|json_script:"timezone-aliases" }}{% endif %}
 <script src="{% static 'js/tournament_create.js' %}" defer></script>

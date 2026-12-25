@@ -16,23 +16,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.utils import timezone
 
+from core.backups.health import tournament_requested
 from core.backups.models import BackupRun
-from core.models import Tournament, tournament_tz
 
 _DUMP = re.compile(r"rcj-(daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
 #: How long each kind of snapshot is kept; the daily ones follow their own day and month rule.
 _KEEP = {"live": timedelta(hours=1), "hourly": timedelta(hours=48), "manual": timedelta(days=7)}
 #: A dump's media snapshot, or one a stopped run left half made.
 _MEDIA = re.compile(r"(rcj-(?:daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z))\.media(\.partial)?")
-
-
-def tournament_requested(now):
-    tournaments = Tournament.objects.filter(is_archived=False, goes_live_on__isnull=False)
-    for event in tournaments.only("slug", "timezone", "goes_live_on", "end_date"):
-        today = now.astimezone(tournament_tz(event)).date()
-        if event.goes_live_on - timedelta(days=1) <= today <= event.end_date + timedelta(days=1):
-            return True
-    return False
 
 
 def expired(dumps, now):
@@ -180,8 +171,6 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        if connection.vendor != "postgresql":
-            raise CommandError("Backups require PostgreSQL.")
         now = timezone.now()
         kind = "daily"
         if options["run"]:

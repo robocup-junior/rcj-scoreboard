@@ -15,15 +15,15 @@ from core.affiliation import (
     add_regions_fields,
     clean_regions_fields,
 )
-from core.forms.referee import (
-    conflict_team_choices,
-    conflict_teams_field,
-    fold_wanted,
-    league_name,
-)
 from core.people.referee_answers import NOTE_MAX
 from core.roles import Sport
 from core.web.widgets import PickList
+from soccer.referees.forms import (
+    ConflictTeamsField,
+    conflict_team_choices,
+    fold_wanted,
+    league_name,
+)
 
 #: Every field of the card, in the order the card draws them (the error summary follows it).
 CARD_FIELDS = (
@@ -100,7 +100,7 @@ class RefereeCardMixin:
                 "Tick the leagues you offer to referee. The organizers decide on it; "
                 "you join as a volunteer now either way."
             )
-        self.fields["conflict_teams"] = conflict_teams_field(
+        self.fields["conflict_teams"] = ConflictTeamsField(
             schools=False,
             required=False,
             label="Teams you must not referee",

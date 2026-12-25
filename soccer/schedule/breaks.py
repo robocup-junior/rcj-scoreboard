@@ -1,4 +1,4 @@
-"""Lunch for teams and referees (#388): who has a free meal slot, and what to do when nobody can.
+"""Lunch for teams and referees: who has a free meal slot, and what to do when nobody can.
 
 Pure functions over busy intervals, shared by auto-place and its report. The cascade for one
 person on one day, with the day's lunch window and the slot length:
@@ -6,8 +6,7 @@ person on one day, with the day's lunch window and the slot length:
 1. a free interval of at least one slot inside the window (``level`` 1);
 2. otherwise the free interval of at least one slot, on their day (first start to last
    end), closest to the middle of that day (``level`` 2);
-3. otherwise the shortest longest run of back-to-back matches they can end up with
-   (``level`` 3: no free slot at all that day).
+3. otherwise nothing: no free slot at all that day (``level`` 3).
 
 Lunch is soft: auto-place steers around it when it can and never refuses a match for it.
 """
@@ -17,6 +16,8 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 
+from core.calendar.availability import merge
+
 Interval = tuple[datetime.datetime, datetime.datetime]
 
 
@@ -24,7 +25,6 @@ Interval = tuple[datetime.datetime, datetime.datetime]
 class Lunch:
     level: int
     interval: Interval | None = None
-    longest_run: datetime.timedelta | None = None
 
     @property
     def has_lunch(self) -> bool:
@@ -32,22 +32,12 @@ class Lunch:
         return self.level == 1
 
 
-def _merged(busy: list[Interval]) -> list[Interval]:
-    merged: list[Interval] = []
-    for start, end in sorted(busy):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return merged
-
-
 def free_gaps(busy: list[Interval], within: Interval) -> list[Interval]:
     """The free intervals of ``within`` (clipped busy time removed), in time order."""
     lo, hi = within
     gaps = []
     cursor = lo
-    for start, end in _merged([(max(s, lo), min(e, hi)) for s, e in busy if e > lo and s < hi]):
+    for start, end in merge([(max(s, lo), min(e, hi)) for s, e in busy if e > lo and s < hi]):
         if start > cursor:
             gaps.append((cursor, start))
         cursor = max(cursor, end)
@@ -81,7 +71,7 @@ def assess(busy: list[Interval], window: Interval, slot: datetime.timedelta) -> 
     if has_lunch(busy, window, slot):
         gap = next(g for g in free_gaps(busy, window) if g[1] - g[0] >= slot)
         return Lunch(1, gap)
-    merged = _merged(busy)
+    merged = merge(busy)
     if merged:
         day = (merged[0][0], merged[-1][1])
         middle = day[0] + (day[1] - day[0]) / 2
@@ -89,8 +79,7 @@ def assess(busy: list[Interval], window: Interval, slot: datetime.timedelta) -> 
         if gaps:
             best = min(gaps, key=lambda g: abs((g[0] + (g[1] - g[0]) / 2) - middle))
             return Lunch(2, best)
-    longest = max((end - start for start, end in merged), default=datetime.timedelta(0))
-    return Lunch(3, None, longest)
+    return Lunch(3)
 
 
 def keeps_lunch(

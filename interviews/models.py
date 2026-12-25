@@ -2,8 +2,8 @@
 teams, and their scores. Templates (a site library and each tournament's copies) are the
 starting points, as document types are for documents.
 
-The rubric rows mirror ``documents.ReviewBlock``/``ReviewQuestion`` field for field (and
-``related_name``), so the duck-typed rubric helpers of ``documents`` work on an interview."""
+The rubric rows and the scores share their abstract bases (``documents.models.judging``) and
+``related_name`` with those of a document, so the rubric helpers of ``documents`` work on both."""
 
 import uuid
 
@@ -14,14 +14,16 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from core.activity.audit import audit_register
+from core.activity.tags import ACCESS, Tags
 from core.models import League
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
+from documents.models.judging import JudgeSheet, RubricBlock, RubricQuestion
 
 
 class InterviewSettings(models.Model):
-    """The settings of an interview, and a template's defaults for them. Length, teams per
-    interview, mixing and buffers are stored and shown; scheduling reads them later."""
+    """The settings of an interview, and a template's defaults for them. The Schedule tab
+    (``interviews.schedule``) plans with the length, teams per interview, mixing and buffers."""
 
     interviewers_per_team = models.PositiveSmallIntegerField(
         default=2, validators=[MinValueValidator(1), MaxValueValidator(10)]
@@ -134,55 +136,28 @@ class Interview(InterviewSettings):
         return f"{self.name} ({self.league})"
 
 
-class InterviewBlock(models.Model):
-    """A rubric section of an interview (as ``documents.ReviewBlock``). ``client_key`` is minted
-    by the rubric builder and is the identity the sync diffs against."""
-
+class InterviewBlock(RubricBlock):
     interview = models.ForeignKey(Interview, on_delete=models.CASCADE, related_name="review_blocks")
-    client_key = models.CharField(max_length=64)
-    title = models.CharField(max_length=200)
-    weight = models.DecimalField(max_digits=6, decimal_places=2, default=1)
-    order = models.PositiveIntegerField(default=0)
 
-    class Meta:
-        ordering = ["order", "id"]
+    class Meta(RubricBlock.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["interview", "client_key"], name="interviews_block_one_per_key"
             ),
         ]
 
-    def __str__(self):
-        return self.title
 
-
-class InterviewQuestion(models.Model):
-    """One rubric question of an interview block (as ``documents.ReviewQuestion``)."""
-
+class InterviewQuestion(RubricQuestion):
     review_block = models.ForeignKey(
         InterviewBlock, on_delete=models.CASCADE, related_name="questions"
     )
-    client_key = models.CharField(max_length=64)
-    title = models.CharField(max_length=300)
-    description = models.TextField(blank=True, default="")
-    scale_least = models.IntegerField(default=1)
-    scale_most = models.IntegerField(default=6)
-    required = models.BooleanField(default=True)
-    #: Rubric levels: ``[{"points": ..., "to": ..., "description": ...}]``; ``None`` keeps the
-    #: integer scale.
-    levels = models.JSONField(null=True, blank=True)
-    order = models.PositiveIntegerField(default=0)
 
-    class Meta:
-        ordering = ["order", "id"]
+    class Meta(RubricQuestion.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["review_block", "client_key"], name="interviews_question_one_per_key"
             ),
         ]
-
-    def __str__(self):
-        return self.title
 
 
 class InterviewAssignment(models.Model):
@@ -213,10 +188,9 @@ class InterviewAssignment(models.Model):
             raise ValidationError({"team": "The team is not in the interview's league."})
 
 
-class InterviewScore(models.Model):
-    """One interviewer's scores of one team. ``scores``: ``{question id: points}``;
-    ``comments``: ``{block id: text, "overall": text}``, for organizers only. A score counts
-    when it is submitted, has no declared conflict and its assignment still exists."""
+class InterviewScore(JudgeSheet):
+    """One interviewer's scores of one team. It counts when it is submitted, has no declared
+    conflict and its assignment still exists (``interviews.scoring.counting_scores_qs``)."""
 
     interview = models.ForeignKey(Interview, on_delete=models.CASCADE, related_name="scores")
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="interview_scores")
@@ -224,13 +198,6 @@ class InterviewScore(models.Model):
         "core.User", on_delete=models.CASCADE, related_name="interview_scores"
     )
     scores = models.JSONField(default=dict, blank=True)
-    comments = models.JSONField(default=dict, blank=True)
-    submitted_at = models.DateTimeField(null=True, blank=True)
-    conflict_declared_at = models.DateTimeField(null=True, blank=True)
-    conflict_reason = models.TextField(blank=True, default="")
-    reopened_at = models.DateTimeField(null=True, blank=True)
-    reopen_requested_at = models.DateTimeField(null=True, blank=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
@@ -243,16 +210,12 @@ class InterviewScore(models.Model):
         return f"{self.interviewer} score of {self.team}"
 
 
-for _model, _path, _unscoped in (
-    # NULL tournament: the site library, which is not audited (as the checklist library).
-    (InterviewTemplate, "tournament", True),
-    (Interview, "league__tournament", False),
-    (InterviewBlock, "interview__league__tournament", False),
-    (InterviewQuestion, "review_block__interview__league__tournament", False),
-    (InterviewAssignment, "interview__league__tournament", False),
-    (InterviewScore, "interview__league__tournament", False),
-):
-    audit_register(_model, tournament=_path, unscoped_rows=_unscoped)
+# The site library's rows (tournament NULL) are not audited.
+audit_register(InterviewTemplate, unscoped_rows=True)
+audit_register(Interview, tournament="league__tournament")
+audit_register(InterviewBlock, InterviewScore, tournament="interview__league__tournament")
+audit_register(InterviewQuestion, tournament="review_block__interview__league__tournament")
+audit_register(InterviewAssignment, tournament="interview__league__tournament", tags=Tags(ACCESS))
 
 
 def drop_lost_interview_assignments(person, user_id=None) -> None:

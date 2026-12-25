@@ -5,7 +5,7 @@ Opt-ins and the mail log stay. ``forget_followers`` deletes visitors' follows an
 follower's address in the mail rows that were sent to it (a stranger's address must not outlive
 the follow; an address that also has an opt-in stays, as the opt-in does).
 ``forget_planner_state`` deletes the planner's bookkeeping (item and recipient state). Both run
-only while deleting personal data is switched on (``core.retention_switch``), through
+only while deleting personal data is switched on (``SiteSettings.deletes_data``), through
 ``core.teams.contact_retention``.
 """
 
@@ -28,7 +28,7 @@ def redact_action_addresses(mails, email: str) -> None:
 
     Runs whatever the site switch ``archive_deletes_data`` says: archiving reaches it only with
     the switch on (``forget_followers``), and a rejoining visitor's queued mail is deleted either
-    way, so its entries would keep the address with no row left to find them by (#692)."""
+    way, so its entries would keep the address with no row left to find them by."""
     entries = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(OutboundEmail),
         object_id__in=mails.values("pk"),

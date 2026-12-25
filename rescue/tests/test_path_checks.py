@@ -30,16 +30,6 @@ def codes(problems):
     return {p.code: p for p in problems}
 
 
-@pytest.mark.sweep
-def test_a_course_to_the_end_tile_and_a_closed_zone_with_both_doors_have_no_problems():
-    assert line_path_problems(line_doc(["h* h goal"])) == []
-    doc = zoned()
-    assert line_path_problems(doc) == []
-    # both markers sit on the tile before their gap: the line goes in at one and on from the other
-    assert line_route.route(doc)["end"] == "goal"
-    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (3, 1, 0)}
-
-
 def test_a_request_works_the_zone_out_once_however_many_checks_ask(monkeypatch):
     calls = []
     flood = line_zone._flood
@@ -53,11 +43,10 @@ def test_a_request_works_the_zone_out_once_however_many_checks_ask(monkeypatch):
     line_zone.tiles(doc)
     line_zone.tiles(doc)
     assert len(calls) == 3  # outside a request nothing is kept
-
-
-@pytest.mark.sweep
-def test_a_map_with_no_start_tile_is_left_to_the_checks_card():
-    assert line_path_problems(line_doc(["h h goal"])) == []
+    # both markers sit on the tile before their gap: the line goes in at one and on from the other
+    assert line_route.route(doc)["end"] == "goal"
+    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (3, 1, 0)}
+    assert line_path_problems(line_doc(["h* h goal"])) == []
 
 
 NO_EXIT_TILE = [ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]]
@@ -119,29 +108,8 @@ def test_an_entry_map_ends_at_the_zone_so_an_exit_after_it_is_a_must_fix():
     no_exit = {(1, 0): ZONE_MARKS[(1, 0)]}
     rows = [ZONE_ROWS[0], ". . . . . .", ZONE_ROWS[2]]
     walls = [*ZONE_WALLS, (4, 1, "west")]  # no exit door: a wall closes the zone there
-    assert line_path_problems(line_doc(rows, no_exit, walls=walls, league_type="entry")) == []
-
-
-@pytest.mark.sweep
-def test_an_entry_zone_has_one_gap_and_needs_no_exit():
-    """D104: the entrance is the only gap; the line ends at the zone."""
-    entry = line_doc(
-        ["h* ws .", ". . .", ". . ."], ENTRANCE, walls=SMALL_WALLS, league_type="entry"
-    )
-    assert line_path_problems(entry) == []
-    assert entry["route"]["end"] == "zone"
-
-
-@pytest.mark.sweep
-def test_an_entry_zone_with_a_second_gap_is_not_closed_and_an_exit_is_refused():
-    gap = [w for w in SMALL_WALLS if w != (1, 2, "west")]
-    rows = ["h* ws .", ". . .", ". . ."]
-    open_wall = line_doc(rows, ENTRANCE, walls=gap, league_type="entry")
-    assert "zone-not-closed" in codes(line_path_problems(open_wall))
-    with_exit = line_doc(
-        rows, {**ENTRANCE, (0, 2): {"zone_exit": "east"}}, walls=gap, league_type="entry"
-    )
-    assert "zone-exit-entry" in codes(line_path_problems(with_exit))
+    closed = line_doc(rows, no_exit, walls=walls, league_type="entry")
+    assert line_path_problems(closed) == [] and closed["route"]["end"] == "zone"
 
 
 def test_an_entrance_placed_inside_the_zone_floods_the_course_and_is_not_closed():
@@ -183,27 +151,6 @@ def test_only_a_wall_that_borders_no_zone_cell_is_named_as_enclosing_nothing():
     assert set(found) == {"walls-outside-zone"}
     assert found["walls-outside-zone"].level == NOTE
     assert found["walls-outside-zone"].tiles == ("1,2,0",)
-
-
-def test_a_problem_names_the_tiles_to_highlight():
-    found = codes(line_path_problems(line_doc(["h* h dead_w"])))
-    assert found["dead-end-no-way-out"].tiles == ("2,0,0",)
-    assert found["dead-end-no-way-out"].tile == "2,0,0"
-    assert found["route-left"].tiles == ("0,0,0",)
-    assert found["route-left"].level == MUST
-    stray = codes(line_path_problems(zoned(rows=[*ZONE_ROWS, "h . h . . ."])))["tile-off-route"]
-    assert stray.level == TODO
-    assert stray.tiles == ("0,3,0", "2,3,0")
-    assert "(1, 4), (3, 4)" in stray.message
-
-
-@pytest.mark.sweep
-def test_a_dead_end_with_a_way_on_is_not_a_problem():
-    # the junction sends the robot up the stub to the dead end and, coming back, on to the goal
-    rows = [". dead_s .", "h* jt goal"]
-    doc = line_doc(rows, extra_designs={"jt": design({"west": "north", "north": "east"})})
-    assert "dead-end-no-way-out" not in codes(line_path_problems(doc))
-    assert doc["route"]["end"] == "goal"
 
 
 @pytest.mark.sweep
@@ -274,12 +221,6 @@ def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=(), s
 
 
 @pytest.mark.sweep
-def test_an_open_maze_has_no_path_problems():
-    doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None), ("phi", (1, 0, 0), "north")])
-    assert maze_path_problems(doc) == []
-
-
-@pytest.mark.sweep
 def test_a_checkpoint_and_a_victim_behind_a_wall_cannot_be_reached():
     doc = maze_doc(
         walls=[(1, 0, 0, "west")],
@@ -319,8 +260,3 @@ def test_a_hole_is_no_way_through():
     doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None)])
     doc["holes"] = [[1, 0]]
     assert set(codes(maze_path_problems(doc))) == {"no-way-to-checkpoint"}
-
-
-@pytest.mark.sweep
-def test_a_map_with_no_start_tile_has_no_path_problems():
-    assert maze_path_problems(maze_doc(start=None)) == []

@@ -1,7 +1,6 @@
 """A CSV choice belongs to the person the host saw during preview."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamContact
 from core.tests.team_import_views_helpers import (
@@ -10,21 +9,14 @@ from core.tests.team_import_views_helpers import (
     _seed_consented_pat,
     _stash_key,
 )
-from tests.helpers import team_edit_token
+from tests.helpers import team_edit_token, url
 
 pytestmark = pytest.mark.django_db
 
 
 def edit_person(client, league, contact, name):
     response = client.post(
-        reverse(
-            "tournament:team_edit",
-            kwargs={
-                "slug": league.tournament.slug,
-                "abbrev": league.abbrev,
-                "pk": contact.team_id,
-            },
-        ),
+        url("team_edit", league, pk=contact.team_id),
         {
             "name": contact.team.name,
             "token": team_edit_token(contact.team),

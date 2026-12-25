@@ -3,11 +3,10 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
 
 from core.models import League
-from core.storage import delete_storage_file_on_commit
+from core.models.guards import foreign_errors
+from core.storage import delete_files_with
 
 
 def cabinet_file_path(instance, filename):
@@ -91,20 +90,12 @@ class CabinetFile(models.Model):
             raise ValidationError("A sport folder file has no league or team.")
         if self.sport and self.sport not in League.Type.values:
             raise ValidationError({"sport": "Unknown sport."})
-        if (
-            self.league_id
-            and self.tournament_id
-            and self.league.tournament_id != self.tournament_id
+        if errors := foreign_errors(
+            self,
+            league="League must belong to the same tournament as the file.",
+            team="Team must belong to the same tournament as the file.",
         ):
-            raise ValidationError(
-                {"league": "League must belong to the same tournament as the file."}
-            )
-        if (
-            self.team_id
-            and self.tournament_id
-            and self.team.league.tournament_id != self.tournament_id
-        ):
-            raise ValidationError({"team": "Team must belong to the same tournament as the file."})
+            raise ValidationError(errors)
 
     @classmethod
     def from_upload(cls, upload, user, **folder):
@@ -120,11 +111,4 @@ class CabinetFile(models.Model):
         )
 
 
-@receiver(post_delete, sender=CabinetFile)
-def _delete_cabinet_file(sender, instance, **kwargs):
-    """Remove the storage object when a CabinetFile row is deleted.
-
-    Rows are deleted through more paths than the UI (Django admin, FK
-    cascades from League/Team/Tournament), hence a signal receiver.
-    """
-    delete_storage_file_on_commit(instance.file, "cabinet file")
+delete_files_with(CabinetFile, "file", label="cabinet file")

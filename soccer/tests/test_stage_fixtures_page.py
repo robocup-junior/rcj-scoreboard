@@ -6,33 +6,24 @@ import datetime
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
 from soccer.publish import matches as publishing
-from soccer.stages import fixtures_page as stage_fixtures_page
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 MIN25 = datetime.timedelta(minutes=25)
 
 
-def _kw(stage):
-    return {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-
-
-def page_url(stage):
-    return reverse("tournament:entry_list", kwargs=_kw(stage))
-
-
 def checks_url(stage):
-    return reverse("tournament:stage_continue_checks", kwargs=_kw(stage))
+    return url("stage_continue_checks", stage)
 
 
 @pytest.fixture
@@ -47,7 +38,7 @@ def rr(stage):
 
 
 def get(client, stage, **params):
-    r = client.get(page_url(stage), params)
+    r = client.get(url("entry_list", stage), params)
     assert r.status_code == 200
     return r, r.content.decode()
 
@@ -71,7 +62,7 @@ def generate(client, response):
 
 def _withdraw_url(stage, team):
     entry = stage.entries.get(team=team)
-    return reverse("tournament:entry_withdraw", kwargs={**_kw(stage), "eid": entry.pk})
+    return url("entry_withdraw", stage, eid=entry.pk)
 
 
 def facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate(host_client, rr):
@@ -100,14 +91,7 @@ def facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate(host_
     assert f'<a class="fx2-link" href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in body
     groups = body.split('id="fx-groups"')[1]
     assert f'href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in groups
-    team_page = reverse(
-        "tournament:team_edit",
-        kwargs={
-            "slug": rr.league.tournament.slug,
-            "abbrev": rr.league.abbrev,
-            "pk": rr.teams[0].pk,
-        },
-    )
+    team_page = url("team_edit", rr.teams[0])
     assert not re.search(rf'href="{re.escape(team_page)}"[^>]*>Withdraw', body)
     assert "Opens the team page" not in body and "Withdraw</button>" not in body
 
@@ -158,7 +142,7 @@ def facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first(host_c
     box = body.split('id="fx-fixtures"')[1].split('id="fx-calendar"')[0]
     assert 'id="fx-generate-btn"' in box and "Generate" in box
     resp = generate(host_client, body)
-    assert resp.status_code == 302 and resp.url == page_url(rr) + "#fixtures"
+    assert resp.status_code == 302 and resp.url == url("entry_list", rr) + "#fixtures"
     assert Match.objects.filter(stage=rr).count() == 6
     _r, after = get(host_client, rr)
     assert "6 generated" in after and 'id="fx-generate-btn"' not in after
@@ -179,7 +163,7 @@ def facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first(host_c
     assert entry.status == "active"  # asking changes nothing
     # Its Withdraw posts to the same URL, which withdraws and comes back to the Fixtures page.
     resp = host_client.post(withdraw)
-    assert resp.status_code == 302 and resp.url == page_url(rr)
+    assert resp.status_code == 302 and resp.url == url("entry_list", rr)
     entry.refresh_from_db()
     assert entry.status == "withdrawn"
     _r, after = get(host_client, rr)
@@ -191,12 +175,10 @@ def facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename(host_c
     RescueRunFactory(
         stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
     )
-    rescue.abbrev = "RX"  # the run keeps RL#1:01
-    rescue.save()
-    rr.league.abbrev = "RL"
-    rr.league.save()
-    rr.order = 1
-    rr.save()
+    # the run keeps RL#1:01
+    change(rescue, abbrev="RX")
+    change(rr.league, abbrev="RL")
+    change(rr, order=1)
     _r, body = get(host_client, rr)
     resp = generate(host_client, body)
     assert resp.status_code == 200 and "RL#1:01" in resp.content.decode()
@@ -208,18 +190,18 @@ def facet_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, rr)
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
     r, body = get(host_client, stage)
     assert 'id="fx-generate-btn" disabled' in body and 'id="generate-help"' in body
-    assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(stage)) not in body
+    assert url("stage_generate_fixtures_confirm", stage) not in body
     assert not r.context["fx"].can_generate
 
 
 def facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page(
     schedule_viewer_for, client_for, public_tournament, rr
 ):
-    body = schedule_viewer_for(public_tournament).get(page_url(rr)).content.decode()
+    body = schedule_viewer_for(public_tournament).get(url("entry_list", rr)).content.decode()
     assert 'id="fx-app"' in body and "fx-generate" not in body
-    assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(rr)) not in body
+    assert url("stage_generate_fixtures_confirm", rr) not in body
     # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee is the low role.
-    body = client_for("referee").get(page_url(rr)).content.decode()
+    body = client_for("referee").get(url("entry_list", rr)).content.decode()
     assert 'id="fx-app"' not in body and "Team A" in body
 
 
@@ -239,8 +221,7 @@ def placed(rr, tournament):
         )
         for a, b in [(rr.teams[0], rr.teams[1]), (rr.teams[2], rr.teams[3])]
     ]
-    ms[0].scheduled_start, ms[0].field = at(tournament, 9), table
-    ms[0].save()
+    change(ms[0], scheduled_start=at(tournament, 9), field=table)
     # Always after ``rr``: the factory's order counts up over the whole test run, so a fixed
     # number would sit before ``rr`` in a long-lived worker.
     other = StageFactory(
@@ -282,7 +263,7 @@ def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_
     assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
     # Auto-place sits on the calendar box and returns to the page.
     calendar = body.split('id="fx-calendar"')[1]
-    autoplace = reverse("tournament:stage_autoplace_confirm", kwargs=_kw(placed))
+    autoplace = url("stage_autoplace_confirm", placed)
     assert f'id="fx-autoplace" href="{autoplace}?next=' in calendar
     assert ">Schedule automatically</a>" in calendar
     assert 'id="fx-autoplace"' not in body.split('id="fx-calendar"')[0]  # not on the fixtures box
@@ -295,20 +276,15 @@ def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_
     assert r.context["fx"].calendar["data"]["urls"]["unplace"].endswith("/calendar/unplace/")
     # Continue names the next stage; from the last stage it goes to the league page.
     assert "Continue to Knockout &rarr;" in body
-    assert f'id="fx-continue-btn" href="{page_url(placed.other)}"' in body
+    assert f'id="fx-continue-btn" href="{url("entry_list", placed.other)}"' in body
     league = placed.other.league
     _r, last = get(host_client, placed.other)
-    page = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    page = url("league_detail", league)
     assert f"Continue to {league.name} &rarr;" in last
     assert f'id="fx-continue-btn" href="{page}"' in last
 
 
-def facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks(
-    host_client, placed, tournament
-):
+def facet_continue_lists_what_is_unfinished_and_open_clashes(host_client, placed, tournament):
     # One match is unplaced, one has an empty slot.
     MatchFactory(stage=placed, home_team=placed.teams[0], away_team=None, scheduled_start=None)
     r = host_client.get(checks_url(placed))
@@ -328,18 +304,6 @@ def facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks(
     )
     checks = host_client.get(checks_url(placed)).json()["checks"]
     assert any("scheduling clash" in c and "still open" in c for c in checks)
-    # A later step can add its own checks.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            stage_fixtures_page,
-            "EXTRA_CHECKS",
-            [lambda stage, matches: [f"{len(matches)} matches are still internal."]],
-        )
-        extra = host_client.get(checks_url(placed)).json()["checks"]
-    assert any(c.endswith("matches are still internal.") for c in extra)
-    # Other sports have nothing to check here: an empty answer, no soccer data.
-    rescue = StageFactory(league=placed.league, league_app="rescue", stage_type="line", order=5)
-    assert host_client.get(checks_url(rescue)).json()["checks"] == []
 
 
 def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published(
@@ -361,47 +325,25 @@ def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_
     ]
     assert host_client.get(checks_url(rr)).json()["checks"] == []  # quiet when everything is done
     for match in matches:
-        match.visibility = "internal"
-        match.save()
+        change(match, visibility="internal")
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "2 matches are still internal (teams cannot see them)." in checks
     publishing.set_visibility(tournament, [matches[0].pk], "publish")
     matches[0].refresh_from_db()
-    matches[0].scheduled_start = at(tournament, 9, 25)
-    matches[0].save()
+    change(matches[0], scheduled_start=at(tournament, 9, 25))
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "1 match is still internal (teams cannot see them)." in checks
     assert "1 match has changes not published." in checks
 
 
-@pytest.mark.sweep
-def test_the_stage_fixtures_page_of_a_fresh_stage(
-    client,
-    host,
-    host_client,
-    rr,
-    stage,
-    schedule_viewer_for,
-    client_for,
-    public_tournament,
-    tournament,
-):
-    """The stage fixtures page before and after Generate: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate,
-        facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first,
-        facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename,
-        facet_generate_is_disabled_with_a_reason_when_it_cannot_run,
-        facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page,
-        facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published,
-    )
-
-
-def test_the_stage_fixtures_page_of_a_placed_stage(client, host, host_client, placed, tournament):
-    """The calendar box and Continue of a generated stage: one world, each facet rolled back (run_facets)."""
-    run_facets(
-        locals(),
+test_the_stage_fixtures_page_of_a_fresh_stage = pytest.mark.sweep(
+    scenario("host_client", "rr", "public_tournament")
+)
+test_the_stage_fixtures_page_of_a_placed_stage = scenario(
+    "host_client",
+    "placed",
+    facets=[
         facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage,
-        facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks,
-    )
+        facet_continue_lists_what_is_unfinished_and_open_clashes,
+    ],
+)

@@ -16,15 +16,14 @@ from documents.coverage import counting_reviews_qs
 from documents.models import Document
 
 
-def counting_documents(league, documents=None) -> list[Document]:
-    """The documents of ``league`` that feed its ranking: on, scored and counting. ``documents``:
-    the league's documents when the caller already has them (saves the query)."""
-    if documents is None:
-        documents = Document.objects.on().filter(league=league)
+def counting_documents(league) -> list[Document]:
+    """The documents of ``league`` that feed its ranking: on, scored and counting."""
     return [
         d
-        for d in sorted(documents, key=lambda d: (d.order, d.pk))
-        if d.is_on and d.counts_toward_ranking and not d.is_unscored
+        for d in Document.objects.on()
+        .filter(league=league, counts_toward_ranking=True)
+        .order_by("order", "pk")
+        if not d.is_unscored
     ]
 
 
@@ -45,6 +44,16 @@ def submitted_reviews(document):
 def is_scored(value) -> bool:
     """Whether a review's score for a question is filled in (0 is a score)."""
     return value is not None and value != ""
+
+
+def points_given(sheet, questions) -> list[Decimal]:
+    """The points a judge's ``sheet`` gives the ``questions`` it scores, each at most the
+    question's top; a question without a score gives none."""
+    return [
+        min(Decimal(str(value)), question_top(q))
+        for q in questions
+        if is_scored(value := sheet.scores.get(str(q.pk)))
+    ]
 
 
 def level_ranges(levels) -> list[tuple[int, int, dict]]:
@@ -95,12 +104,17 @@ def payload_max_points(payload) -> Decimal:
     )
 
 
-def rubric_questions(document) -> list:
-    """The document's rubric questions in order. Reads the blocks and their questions in at most
-    two queries (none when the caller prefetched ``review_blocks__questions``)."""
-    blocks = list(document.review_blocks.all())
+def rubric_blocks(item) -> list:
+    """The rubric sections of a document or an interview, with their questions, both in order. At
+    most two queries (none when the caller prefetched ``review_blocks__questions``)."""
+    blocks = list(item.review_blocks.all())
     prefetch_related_objects(blocks, "questions")
-    return [q for block in blocks for q in block.questions.all()]
+    return blocks
+
+
+def rubric_questions(item) -> list:
+    """The questions of ``rubric_blocks(item)``, in order."""
+    return [q for block in rubric_blocks(item) for q in block.questions.all()]
 
 
 def document_max_points(document) -> Decimal:

@@ -11,8 +11,8 @@ from core.activity.audit import (
     SITE_MODELS,
     AuditScopeError,
     audit_context,
-    log_bulk,
     log_change,
+    log_updated,
     scoped_models,
     site_entries,
     site_models,
@@ -23,7 +23,7 @@ from inspection.tests import factories as isf
 from rescue.tests import factories as rescue_factories
 from soccer.models import MatchCapabilityToken, Referee
 from soccer.tests import factories as soccer_factories
-from tests.helpers import entry_markers
+from tests.helpers import change, entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -317,13 +317,14 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     entry = log_change(team2, action=LogEntry.Action.UPDATE, changes={}, extra={"operation": "x"})
     assert entry_markers(entry) == {"operation": "x", "tournament_id": other.pk}
     team = factories.TeamFactory()
-    both = log_bulk([team, team2], action=LogEntry.Action.UPDATE, changes_for=lambda t: {})
+    both = log_updated([team, team2], changes_for=lambda t: {})
     assert [e.additional_data["tournament_id"] for e in both] == [
         team.league.tournament_id,
         other.pk,
-    ], "log_bulk stamps each object's own tournament"
-    team.league = factories.LeagueFactory(tournament=team.league.tournament)
-    team.save()  # moving within its tournament is allowed
+    ], "log_updated stamps each object's own tournament"
+    change(
+        team, league=factories.LeagueFactory(tournament=team.league.tournament)
+    )  # moving within its tournament is allowed
 
 
 @pytest.mark.sweep
@@ -352,6 +353,8 @@ def test_site_models_are_logged_without_a_tournament(factory, rename):
     for entry in entries:
         assert entry.additional_data["scope"] == "site"
         assert "tournament_id" not in entry.additional_data
+        # The tags of the Activity page are for tournament entries.
+        assert not {"involves", "category", "tag_v", "source"} & set(entry.additional_data)
     assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
 
 
@@ -361,10 +364,10 @@ def test_site_entries_stay_off_every_tournament_activity(tournament):
         RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
     entry = site_entries().get(content_type__model="regionadmin")
     assert entry.additional_data["operation"] == "x"  # markers still apply
-    # The Activity page and its CSV read one tournament's entries only (``activity_queryset``).
-    from core.activity.page import ActivityFilter, activity_queryset
+    # The Activity page and its CSV read one tournament's entries only (``ActivityFilter.entries``).
+    from core.activity.filters import ActivityFilter
 
-    assert entry not in activity_queryset(tournament, ActivityFilter())
+    assert entry not in ActivityFilter().entries(tournament)
     assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
 
 
@@ -399,8 +402,7 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
         tournament=tournament, experience_level=3, past_events=None
     )
-    referee.active = False
-    referee.save()
+    change(referee, active=False)
     referee.delete()
     created, updated, deleted = LogEntry.objects.filter(content_type__model="referee").order_by(
         "pk"
@@ -491,13 +493,15 @@ def test_volunteer_personal_data_stays_masked(tournament):
         languages="Basque",
         referee_answers={"conflict_note": "my cousin coaches Zebra"},
     )
-    volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
-    volunteer.languages = "Welsh"
-    volunteer.age = 31
-    volunteer.english_proficiency = "native"
-    volunteer.notes = ""
-    volunteer.first_name = "Renamed"
-    volunteer.save()
+    change(
+        volunteer,
+        referee_answers={"conflict_note": "my aunt coaches Yak"},
+        languages="Welsh",
+        age=31,
+        english_proficiency="native",
+        notes="",
+        first_name="Renamed",
+    )
     created, updated = LogEntry.objects.get_for_object(volunteer).order_by("pk")
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
@@ -536,7 +540,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
 
 def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
-    from core.forms.volunteer import VolunteerRoleCreateForm
+    from core.forms.roles import VolunteerRoleCreateForm
     from core.people.service import give_role, take_role
 
     league = factories.LeagueFactory(tournament=tournament)

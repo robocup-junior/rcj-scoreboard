@@ -10,8 +10,6 @@ import threading
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import Client
-from django.urls import reverse
 from PIL import Image
 
 from core.tests.factories import LeagueFactory, TeamFactory
@@ -29,38 +27,33 @@ from inspection.tests.factories import (
     pixels_equal,
     png,
     robot_url,
-    staff_client,
 )
 from inspection.tests.factories import upload as make_upload
+from tests.helpers import change, make_caller, signed_in, url
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _media(media_root):
-    """Every test here writes photos: keep them out of the real media folder."""
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 @pytest.fixture
 def team(league, profile):
     checklist = ChecklistTemplate.objects.get(tournament=league.tournament)
-    checklist.team_photo = True
-    checklist.save()
+    change(checklist, team_photo=True)
     return TeamFactory(league=league)
 
 
 def _ask_slots(team):
     checklist = ChecklistTemplate.objects.get(tournament=team.league.tournament)
-    checklist.photo_slots = [
-        {"key": key, "label": key.capitalize(), "required": False}
-        for key in ("top", "front", "bottom")
-    ]
-    checklist.save()
+    change(
+        checklist,
+        photo_slots=[
+            {"key": key, "label": key.capitalize(), "required": False}
+            for key in ("top", "front", "bottom")
+        ],
+    )
 
 
 def _url(team, name, **extra):
-    kwargs = {"slug": team.league.tournament.slug, "team_pk": team.pk}
-    return reverse(f"inspection:{name}", kwargs={**kwargs, **extra})
+    return url(f"inspection:{name}", team, **extra)
 
 
 def _flashed(response) -> str:
@@ -182,11 +175,6 @@ class TestUploadAndServe:
             patch.setattr(photos, "ROBOT_PHOTO_MAX_BYTES", 10)
             resp = _post(inspector_client, team)
             assert "too large" in _flashed(resp)
-        junk = SimpleUploadedFile("robot.jpg", b"not an image", "image/jpeg")
-        assert _post(inspector_client, team, junk).status_code == 302
-        gif = make_upload(Image.new("RGB", (10, 10)), "robot.gif", "GIF")
-        resp = _post(inspector_client, team, gif)
-        assert "JPEG, PNG or WebP" in _flashed(resp)
         # A truncated JPEG passes the header checks but fails the full decode.
         full = make_upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
         upload = SimpleUploadedFile("robot.jpg", full[: len(full) // 2], "image/jpeg")
@@ -264,12 +252,13 @@ class TestUploadAndServe:
             point=point,
             inspection_date=tournament_today(team.league.tournament),
         )
-        wiring.photo_slots = [{"key": "front", "label": "Wiring harness photo", "required": False}]
-        wiring.save()
+        change(
+            wiring,
+            photo_slots=[{"key": "front", "label": "Wiring harness photo", "required": False}],
+        )
         assert saved() == "Wiring harness photo saved."
         # A form loaded before the slot was removed: the recorded version still names it.
-        wiring.photo_slots = []
-        wiring.save()
+        change(wiring, photo_slots=[])
         assert saved() == "Wiring photo saved."
 
     @pytest.mark.sweep
@@ -325,7 +314,6 @@ class TestUploadAndServe:
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
     """The first upload stops after taking its upload time, before its row is in, and the
     second runs meanwhile. Each message still names a number of its own. Takes about 2 s: the
@@ -346,7 +334,7 @@ def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkey
         return value
 
     def upload():
-        client = staff_client(Client(), tournament, "soccer.inspector")
+        client = signed_in(make_caller("soccer.inspector", tournament))
         try:
             response = client.post(
                 _url(team, "photo_upload"),

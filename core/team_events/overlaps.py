@@ -5,17 +5,15 @@ Soccer imports this module, so it imports soccer and rescue only inside function
 
 from __future__ import annotations
 
-import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 from django.db.models import Q
 
-from core import audience as audience_module
-from core import audience_readers
+from core.audience import Directory, effective
 from core.calendar.busy import holds
-from core.models import Field, Team, TeamContact
+from core.models import Field, Team, TeamContact, tournament_tz
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
     FIELD_EVENT,
@@ -47,6 +45,10 @@ def _span_label(start, end, tz) -> str:
 
 def _clash(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
+
+
+def _in_the_way(probe, item) -> bool:
+    return _clash(probe.starts_at, probe.ends_at, item.starts_at, item.ends_at)
 
 
 @dataclass(frozen=True)
@@ -104,10 +106,101 @@ def _probe_people(probe: Probe, people: dict) -> list[Person]:
     return sorted(chosen, key=lambda person: (person.name, person.key))
 
 
+def _own_teams(tournament, people: Iterable[Person]) -> dict[str, set[int]]:
+    """``{Person.key: team ids}``: the teams each of ``people`` is a contact of."""
+    from django.db.models.functions import Lower
+
+    own: dict[str, set[int]] = defaultdict(set)
+    emails = {person.email: person for person in people if person.email}
+    if emails:
+        for team_id, email in (
+            TeamContact.objects.filter(team__league__tournament=tournament)
+            .annotate(lowered=Lower("email"))
+            .filter(lowered__in=list(emails))
+            .values_list("team_id", "lowered")
+        ):
+            own[emails[email].key].add(team_id)
+    return own
+
+
+@dataclass(frozen=True)
+class _Clashes:
+    """The warnings of one probe and the people running it (``crew``), one method per kind of
+    thing in the way, from what ``overlap_warnings`` read for all the probes."""
+
+    tz: object
+    teams: dict[int, str]  # the names
+    fields: dict[int, str]
+    own_teams: dict[str, set[int]]
+
+    def held(self, probe, crew, held):
+        """Its locations and its people are on a match or run."""
+        for hold in held:
+            if not hold.clashes(probe.starts_at, probe.ends_at):
+                continue
+            label = f"{hold.label} at {_span_label(hold.start, hold.end, self.tz)}"
+            if hold.location_id in probe.field_ids:
+                yield EventWarning(
+                    FIELD_GAME, f"{self.fields[hold.location_id]} is used by {label}"
+                )
+            for person in crew:
+                if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
+                    doing = "referees" if hold.kind == "match" else "is on"
+                    yield EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}")
+
+    def match(self, probe, crew, match):
+        """Its teams or its people's own teams play, or its teams do within the transition."""
+        teams = sorted(probe.team_ids & match.team_ids, key=self.teams.get)
+        label = f"{match.label} at {_span_label(match.start, match.end, self.tz)}"
+        if match.clashes(probe.starts_at, probe.ends_at):
+            for team_id in teams:
+                yield EventWarning(TEAM_GAME, f"{self.teams[team_id]} plays {label}")
+            for person in crew:
+                if match.team_ids & self.own_teams.get(person.key, set()):
+                    yield EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}")
+            return
+        pad = probe.transition
+        if not pad or not match.clashes(probe.starts_at - pad, probe.ends_at + pad):
+            return
+        after = match.start >= probe.ends_at
+        gap = (match.start - probe.ends_at) if after else (probe.starts_at - match.end)
+        for team_id in teams:
+            yield EventWarning(
+                TEAM_TRANSITION,
+                f"{self.teams[team_id]} has {label}, {int(gap.total_seconds() // 60)} min "
+                f"{'after' if after else 'before'} this slot "
+                f"(transition {int(pad.total_seconds() // 60)} min)",
+            )
+
+    def run(self, probe, crew, run):
+        """Its team or its people's own team has a Rescue run."""
+        if not run.clashes(probe.starts_at, probe.ends_at):
+            return
+        for team_id in run.team_ids:
+            text = f"{self.teams[team_id]} has a Rescue run at {_clock(run.start, self.tz)}"
+            for person in crew:
+                if team_id in self.own_teams.get(person.key, ()):
+                    yield EventWarning(STAFF_GAME, f"{person.name}'s team {text}")
+            if team_id in probe.team_ids:
+                yield EventWarning(TEAM_RUN, text)
+
+    def item(self, probe, name, other, team_ids, people):
+        """The calendar item ``other`` (a stored one or a proposed one), called ``name``, has its
+        teams, its locations or some of the ``people`` running it."""
+        label = f"{name} at {_span_label(other.starts_at, other.ends_at, self.tz)}"
+        for team_id in sorted(probe.team_ids & team_ids, key=self.teams.get):
+            yield EventWarning(TEAM_EVENT, f"{self.teams[team_id]} is also in {label}")
+        for shared in sorted(probe.field_ids & other.field_ids, key=self.fields.get):
+            yield EventWarning(FIELD_EVENT, f"{self.fields[shared]} is held by {label}")
+        for person in people:
+            yield EventWarning(STAFF_EVENT, f"{person.name} also runs {label}")
+
+
 def overlap_warnings(
     tournament, probes: list[Probe], directory=None, *, compare_probes=False
 ) -> dict[object, list[EventWarning]]:
-    """Warnings per probe key: games, Rescue runs and other events in the way.
+    """Warnings per probe key: games, Rescue runs and other events in the way
+    (``compare_probes``: the other probes too).
 
     Everything is read in a handful of queries for all the probes together, so a series of
     150 slots is as cheap as one event.
@@ -115,10 +208,8 @@ def overlap_warnings(
     result: dict[object, list[EventWarning]] = {probe.key: [] for probe in probes}
     if not probes:
         return result
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
     lo = min(p.starts_at - p.transition for p in probes)
     hi = max(p.ends_at + p.transition for p in probes)
-    team_ids = set().union(*(p.team_ids for p in probes))
     field_ids = set().union(*(p.field_ids for p in probes))
     people = staff_people(
         tournament,
@@ -127,23 +218,14 @@ def overlap_warnings(
     )
     # A person running an event who is also a team's contact has that team's games and runs
     # of their own.
-    own_teams: dict[str, set[int]] = defaultdict(set)
-    emails = {person.email: person for person in people.values() if person.email}
-    if emails:
-        from django.db.models.functions import Lower
-
-        for team_id, email in (
-            TeamContact.objects.filter(team__league__tournament=tournament)
-            .annotate(lowered=Lower("email"))
-            .filter(lowered__in=list(emails))
-            .values_list("team_id", "lowered")
-        ):
-            own_teams[emails[email].key].add(team_id)
-    own_team_ids = set().union(*own_teams.values()) if own_teams else set()
-    watched_teams = team_ids | own_team_ids
-    staff_referee_ids = {p.referee_id for p in people.values() if p.referee_id is not None}
-    names = dict(Team.objects.filter(pk__in=watched_teams).values_list("pk", "name"))
-    field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
+    own_teams = _own_teams(tournament, people.values())
+    watched_teams = set().union(*(p.team_ids for p in probes), *own_teams.values())
+    clashes = _Clashes(
+        tournament_tz(tournament),
+        dict(Team.objects.filter(pk__in=watched_teams).values_list("pk", "name")),
+        dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name")),
+        own_teams,
+    )
 
     # Matches and runs on the probes' locations, of their teams or the staff's own teams, or
     # with their people on them (core.calendar.busy).
@@ -154,118 +236,41 @@ def overlap_warnings(
         location_ids=field_ids,
         team_ids=watched_teams,
         user_ids={p.user_id for p in people.values() if p.user_id is not None},
-        referee_ids=staff_referee_ids,
+        referee_ids={p.referee_id for p in people.values() if p.referee_id is not None},
     )
-    events = list(
-        _blocking(tournament, lo, hi).prefetch_related(
-            "teams", "leagues", "staff_referees", "staff_users", "fields"
-        )
-    )
+    events = list(_blocking(tournament, lo, hi).prefetch_related("fields"))
     members = audiences(events)
-    directory = directory or audience_module.Directory(tournament)
+    directory = directory or Directory(tournament)
 
     for probe in probes:
         out = result[probe.key]
         crew = _probe_people(probe, people)
-        for hold in held:
-            if not hold.clashes(probe.starts_at, probe.ends_at):
-                continue
-            label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
-            if hold.location_id in probe.field_ids:
-                out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
-                )
-            for person in crew:
-                if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
-                    doing = "referees" if hold.kind == "match" else "is on"
-                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
-        for match in (hold for hold in held if hold.kind == "match"):
-            start, end = match.start, match.end
-            if not _clash(probe.starts_at, probe.ends_at, start, end):
-                pad = probe.transition
-                close = probe.team_ids & match.team_ids
-                if pad and close and _clash(probe.starts_at - pad, probe.ends_at + pad, start, end):
-                    after = start >= probe.ends_at
-                    gap = int(
-                        (
-                            (start - probe.ends_at) if after else (probe.starts_at - end)
-                        ).total_seconds()
-                        // 60
-                    )
-                    for team_id in sorted(close, key=names.get):
-                        out.append(
-                            EventWarning(
-                                TEAM_TRANSITION,
-                                f"{names[team_id]} has {match.label} at {_span_label(start, end, tz)}, "
-                                f"{gap} min {'after' if after else 'before'} this slot "
-                                f"(transition {int(pad.total_seconds() // 60)} min)",
-                            )
-                        )
-                continue
-            label = f"{match.label} at {_span_label(start, end, tz)}"
-            for team_id in sorted(probe.team_ids & match.team_ids, key=names.get):
-                out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
-            for person in crew:
-                if match.team_ids & own_teams.get(person.key, set()):
-                    out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
-        for run in (hold for hold in held if hold.kind == "run" and hold.team_ids):
-            if not run.clashes(probe.starts_at, probe.ends_at):
-                continue
-            (team_id,) = run.team_ids
-            for person in crew:
-                if team_id in own_teams.get(person.key, ()):
-                    out.append(
-                        EventWarning(
-                            STAFF_GAME,
-                            f"{person.name}'s team {names[team_id]} has a Rescue run "
-                            f"at {_clock(run.start, tz)}",
-                        )
-                    )
-            if team_id in probe.team_ids:
-                out.append(
-                    EventWarning(
-                        TEAM_RUN,
-                        f"{names[team_id]} has a Rescue run at {_clock(run.start, tz)}",
-                    )
-                )
+        out += clashes.held(probe, crew, held)
+        for hold in held:  # the matches, then the runs
+            out += getattr(clashes, hold.kind)(probe, crew, hold)
         for event in events:
-            if event.pk == probe.exclude_pk or not _clash(
-                probe.starts_at, probe.ends_at, event.starts_at, event.ends_at
-            ):
-                continue
-            label = f"{event.name} at {_span_label(event.starts_at, event.ends_at, tz)}"
-            for team_id in sorted(probe.team_ids & members[event.pk], key=names.get):
-                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
-            for shared in sorted(probe.field_ids & event.field_ids, key=field_names.get):
-                out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
-            referee_ids = audience_readers.referee_ids(event, directory)
-            user_ids = audience_readers.user_ids(event, directory)
-            for person in crew:
-                if person.referee_id in referee_ids or (
-                    person.user_id is not None and person.user_id in user_ids
-                ):
-                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
+            if event.pk != probe.exclude_pk and _in_the_way(probe, event):
+                reached = effective(event).people_reached(directory)
+                also = [
+                    person
+                    for person in crew
+                    if person.referee_id in reached.referee_ids
+                    or (person.user_id is not None and person.user_id in reached.user_ids)
+                ]
+                out += clashes.item(probe, event.name, event, members[event.pk], also)
         for other in probes if compare_probes else ():
-            if other is probe or not _clash(
-                probe.starts_at, probe.ends_at, other.starts_at, other.ends_at
-            ):
-                continue
-            label = f"another proposed calendar item at {_span_label(other.starts_at, other.ends_at, tz)}"
-            for team_id in sorted(probe.team_ids & other.team_ids, key=names.get):
-                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
-            for shared in sorted(probe.field_ids & other.field_ids, key=field_names.get):
-                out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
-            other_crew = _probe_people(other, people)
-            for person in crew:
-                if person in other_crew:
-                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
+            if other is not probe and _in_the_way(probe, other):
+                others = _probe_people(other, people)
+                also = [person for person in crew if person in others]
+                name = "another proposed calendar item"
+                out += clashes.item(probe, name, other, other.team_ids, also)
     return result
 
 
 def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
     """``{event pk: number of overlap warnings}`` for the host list's conflicts column."""
     members = audiences(events)
-    directory = audience_module.Directory(tournament)
+    directory = Directory(tournament)
     probes = [
         Probe(
             key=event.pk,
@@ -274,11 +279,12 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             team_ids=frozenset(members[event.pk] if event.warns else ()),
             field_ids=event.field_ids,
             exclude_pk=event.pk,
-            staff_referee_ids=frozenset(audience_readers.referee_ids(event, directory)),
-            staff_user_ids=frozenset(audience_readers.user_ids(event, directory)),
+            staff_referee_ids=frozenset(reached.referee_ids),
+            staff_user_ids=frozenset(reached.user_ids),
         )
         for event in events
         if not event.is_cancelled and not event.is_info and not event.is_venue
+        for reached in [effective(event).people_reached(directory)]
     ]
     return {
         key: len(found) for key, found in overlap_warnings(tournament, probes, directory).items()

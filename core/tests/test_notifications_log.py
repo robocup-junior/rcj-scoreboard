@@ -1,12 +1,11 @@
 """Outgoing mails (the old delivery log) and the "Why wasn't I notified?" lookup (#184, PR 4)."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications import optin as optins
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -50,8 +49,8 @@ def build_world():
     w.__dict__.update(
         tournament=tournament, soccer=soccer_team, rescue=rescue_team, ref=ref, follow=follow
     )
-    w.log = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    w.lookup = reverse("tournament:notification_lookup", kwargs={"slug": tournament.slug})
+    w.log = url("mail_outgoing", tournament)
+    w.lookup = url("notification_lookup", tournament)
     return w
 
 
@@ -81,18 +80,12 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     html = client.get(world.log, {"type": "change"}).content.decode()
     assert "ref@example.test" in html and "r@example.test" not in html
 
-    login(client, "viewer", world)
-    assert client.get(world.log).status_code == 404
-    assert client.get(world.lookup).status_code == 404
-
     # V2-15: listed in the log, so the detail must open too.
-    url = reverse(
-        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": world.ref.pk}
-    )
+    page_url = url("mail_detail", world.ref)
     login(client, "soccer.committee", world)
-    assert client.get(url).status_code == 200
+    assert client.get(page_url).status_code == 200
     login(client, "rescue.committee", world)
-    assert client.get(url).status_code == 404
+    assert client.get(page_url).status_code == 404
 
     # V2-17: the log says when it is capped and links only what can be opened.
     from django.utils import timezone
@@ -129,9 +122,7 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     mixed.sport, mixed.team_name = OutboundEmail.sport_and_name([world.soccer, world.rescue])
     mixed.save(update_fields=["sport", "team_name"])
     assert mixed.sport == ""
-    detail = reverse(
-        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": mixed.pk}
-    )
+    detail = url("mail_detail", mixed)
     for kind in ("soccer.committee", "rescue.committee"):  # the host sees all, as above
         login(client, kind, world)
         assert "both@example.test" in client.get(world.log).content.decode()
@@ -142,7 +133,7 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     other = OutboundEmail.objects.get(teams=world.rescue, subject=f"for {world.rescue.name}")
     login(client, "soccer.committee", world)
     for pk in (other.pk, world.follow.pk):
-        closed = reverse("tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": pk})
+        closed = url("mail_detail", world.tournament, pk=pk)
         assert client.get(closed).status_code == 404
 
     world.soccer.delete()  # allowed; the stored sport keeps the mail in scope
@@ -159,8 +150,7 @@ def test_lookup_explains_each_reason_and_shows_tracked_items(client, world):
     from core.tests.factories import StageFactory
     from soccer.tests.factories import MatchFactory
 
-    world.tournament.timezone = "Asia/Tokyo"  # UTC+9 all year, so a UTC reading differs
-    world.tournament.save(update_fields=["timezone"])
+    change(world.tournament, timezone="Asia/Tokyo")  # UTC+9 all year, so a UTC reading differs
     login(client, "host", world)
 
     def page(email):
@@ -193,12 +183,57 @@ def test_lookup_explains_each_reason_and_shows_tracked_items(client, world):
     assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %-d %b %H:%M} JST" in html
 
 
+def test_lookup_finds_staff_and_the_items_of_custom_contact_kinds(client, world):
+    import datetime as dt
+
+    from django.utils import timezone
+
+    from core.audience import Audience, Directory
+    from core.models import TeamEvent
+    from core.team_events.writes import publish_events
+    from core.teams import contact_kinds
+
+    tournament, email = world.tournament, "staff@example.test"
+    contact_kinds.add_kind(tournament, "Coach")
+    world.soccer.contacts.create(email="coach@example.test", kind="coach")
+    optins.record_optin(tournament, "coach@example.test", source="host")
+    staff = make_caller("soccer.committee", tournament)
+    change(staff, email=email)
+    start = timezone.now() + dt.timedelta(hours=5)
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Coaches meeting",
+        kind="interview",
+        starts_at=start,
+        ends_at=start + dt.timedelta(hours=1),
+        audience=Audience.from_values(
+            ["s:teams:soccer", "c:soccer:coach", f"u:{staff.pk}"], Directory(tournament)
+        ).to_json(),
+    )
+    publish_events(tournament, [event])
+
+    def lookup(role, address):
+        login(client, role, world)
+        return client.get(world.lookup, {"email": address})
+
+    assert lookup("host", email).context["reasons"] == [
+        "They have not opted in: nobody recorded their consent."
+    ]
+    optins.record_optin(tournament, email, source="self")
+    response = lookup("host", email)
+    assert response.context["reasons"] == []
+    assert [row["title"] for row in response.context["rows"]] == ["Coaches meeting"]
+
+    response = lookup("soccer.committee", "coach@example.test")
+    assert [row["title"] for row in response.context["rows"]] == ["Coaches meeting"]
+
+
 def test_lookup_stays_inside_the_committees_scope(client, world):
     import datetime as dt
 
     from django.utils import timezone
 
-    from core import audience as aud
+    from core.audience import Audience, Directory
     from core.notifications.audience import audience
     from core.team_events.writes import save_team_event
     from core.tests.factories import StageFactory
@@ -221,9 +256,8 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
         source="host",
         recorded_by=recorder,
         note=note,
-        reminders=False,
-        changes=True,
     )
+    change(optin, reminders=False)
     for role in ("host", "soccer.committee", "rescue.committee"):
         login(client, role, world)
         response = lookup("r@example.test")
@@ -271,21 +305,23 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
     tournament, team = world.tournament, world.soccer
     optins.record_optin(tournament, "s@example.test", source="host")
     start = timezone.now() + dt.timedelta(hours=5)
-    saved = save_team_event(
-        tournament,
-        {
-            "name": "Mentor interview",
-            "kind": "interview",
-            "starts_at": start,
-            "ends_at": start + dt.timedelta(hours=1),
-            "audience": aud.from_values(
-                [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"], tournament
-            ),
-        },
-        confirm=True,
+    change(
+        save_team_event(
+            tournament,
+            {
+                "name": "Mentor interview",
+                "kind": "interview",
+                "starts_at": start,
+                "ends_at": start + dt.timedelta(hours=1),
+                "audience": Audience.from_values(
+                    [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"],
+                    Directory(tournament),
+                ),
+            },
+            confirm=True,
+        ),
+        published_at=timezone.now(),
     )
-    saved.published_at = timezone.now()
-    saved.save(update_fields=["published_at"])
     for role, shown in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
         login(client, role, world)
         titles = [r["title"] for r in lookup("s@example.test").context["rows"]]

@@ -4,11 +4,10 @@
 // box with a number of its own is tinted.
 (function () {
   "use strict";
-  var data = document.getElementById("accommodation-night-labels");
+  var labels = rcj.data("accommodation-night-labels");
   var form = document.querySelector("[data-blocks-form]");
   var said = document.getElementById("accommodation-unblocked");
-  if (!data || !form || !said) return;
-  var labels = JSON.parse(data.textContent);
+  if (!labels || !form || !said) return;
   var nights = Object.keys(labels).sort();
 
   function field(name) {

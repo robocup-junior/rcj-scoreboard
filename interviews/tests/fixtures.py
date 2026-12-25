@@ -15,9 +15,9 @@ def interview(league):
 @pytest.fixture
 def interviewer(tournament):
     """A user holding ``soccer.interviewer`` in ``tournament``."""
-    from interviews.tests.factories import interviewer_user
+    from tests.helpers import make_caller
 
-    return interviewer_user(tournament)
+    return make_caller("soccer.interviewer", tournament)
 
 
 @pytest.fixture
@@ -29,6 +29,6 @@ def interviewer_client(client, interviewer):
 @pytest.fixture
 def organizer_client(client, tournament):
     """A soccer committee member (``Cap.INTERVIEWS_CONFIGURE``)."""
-    from inspection.tests.factories import staff_client
+    from tests.helpers import make_caller, signed_in
 
-    return staff_client(client, tournament, "soccer.committee")
+    return signed_in(make_caller("soccer.committee", tournament), client)

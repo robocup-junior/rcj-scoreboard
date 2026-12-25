@@ -2,8 +2,8 @@
 // that column (numbers descending first, columns with data-sort-type="text" ascending first), a
 // second click flips. Cells may carry data-sort-value (raw number) so "12.50%" and pills sort
 // right; otherwise the cell text is used. Ties keep server order. The choice is remembered in
-// localStorage like cards_remember.js (page path + ?sport= + table id) and reapplied on load and
-// after `content:swapped`. A <th data-sort="none"> or one holding a form control (a select-all
+// localStorage like a remembered card (page path + ?sport= + table id) and reapplied on load and
+// after a swap. A <th data-sort="none"> or one holding a form control (a select-all
 // checkbox) gets no button.
 (function () {
   "use strict";
@@ -43,20 +43,16 @@
   }
 
   function storageKey(table) {
-    return window.rcj.local.key("sort", table.id);
+    return rcj.local.key("sort", table.id);
   }
 
   function load(table) {
-    try {
-      var v = JSON.parse(window.rcj.local.get(storageKey(table)));
-      return v && typeof v.col === "number" && (v.dir === "asc" || v.dir === "desc") ? v : null;
-    } catch (e) {
-      return null;
-    }
+    var v = rcj.local.read(storageKey(table));
+    return v && typeof v.col === "number" && (v.dir === "asc" || v.dir === "desc") ? v : null;
   }
 
   function save(table, state) {
-    window.rcj.local.set(storageKey(table), JSON.stringify(state));
+    rcj.local.write(storageKey(table), state);
   }
 
   function kindOf(th) {
@@ -95,27 +91,14 @@
       table.dataset.sortReady = "1";
       Array.prototype.forEach.call(table.tHead.rows[0].cells, function (th, col) {
         if (!sortable(th)) return;
-        var button = document.createElement("button");
-        button.type = "button";
-        button.className = "sort-button";
-        while (th.firstChild) button.appendChild(th.firstChild);
-        var arrow = document.createElement("span");
-        arrow.className = "sort-arrow";
-        arrow.setAttribute("aria-hidden", "true");
-        button.appendChild(arrow);
-        th.appendChild(button);
-        button.addEventListener("click", function () {
+        th.append(rcj.el("button", { type: "button", class: "sort-button", onclick: function () {
           var state = nextState(load(table), col, kindOf(th));
           save(table, state);
           render(table, state);
-        });
+        } }, Array.from(th.childNodes), rcj.el("span", { class: "sort-arrow", "aria-hidden": "true" })));
       });
     }
     render(table, load(table));
-  }
-
-  function apply(root) {
-    (root || document).querySelectorAll("table[data-sortable]").forEach(init);
   }
 
   if (typeof module !== "undefined" && module.exports) {
@@ -123,8 +106,5 @@
     return;
   }
 
-  document.addEventListener("content:swapped", function (event) {
-    apply(event.detail && event.detail.root);
-  });
-  apply(document);
+  rcj.onContent(function (part) { part.querySelectorAll("table[data-sortable]").forEach(init); });
 })();

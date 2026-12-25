@@ -5,19 +5,16 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.notifications.models import ReminderRule
+from core.seeded import ListError
 from core.team_events import categories as cats
 from core.team_events.models import EventCategory
 from core.tests.factories import TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def make_event(tournament, **fields):
@@ -76,19 +73,16 @@ def test_the_seed_the_first_category_as_the_kind_and_adding_and_deleting_categor
     # The kind is the first category.
     event = make_event(tournament, kind="lunch")
     assert event.categories == ["lunch"]
-    event.categories = ["ceremony", "lunch"]
-    event.save()
+    change(event, categories=["ceremony", "lunch"])
     event.refresh_from_db()
     assert event.kind == "ceremony" and event.categories == ["ceremony", "lunch"]
-    event.kind = "interview"
-    event.save()
+    change(event, kind="interview")
     event.refresh_from_db()
     assert event.categories == ["interview", "ceremony", "lunch"]
     # Its label follows the category; ensure is idempotent and keeps edits.
     assert event.get_kind_display() == "Interview"
     row = tournament.event_categories.get(key="interview")
-    row.label = "Jury talk"
-    row.save()
+    change(row, label="Jury talk")
     assert TeamEvent.objects.get(pk=event.pk).get_kind_display() == "Jury talk"
     cats.ensure(tournament)
     assert tournament.event_categories.get(key="interview").label == "Jury talk"
@@ -107,20 +101,20 @@ def test_the_seed_the_first_category_as_the_kind_and_adding_and_deleting_categor
     assert not other.event_categories.filter(label="Jury walk").exists()
     assert added.key == "jury_walk" and added.who == ["teams"]
     assert added.default_scheduling == "try" and added.default_public and added.colour == "#aa0000"
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.add_category(tournament, "jury WALK")
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.add_category(tournament, "  ")
     # Deleting: an unused category plainly, a built-in never, one with events needs a target.
     assert cats.delete_category(added) == 0
     assert not EventCategory.objects.filter(pk=added.pk).exists()
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.delete_category(tournament.event_categories.get(key="lunch"))
     ReminderRule.objects.create(
         tournament=tournament, category="interview", reminders=[{"before": 30}]
     )
     moved = make_event(tournament, kind="interview")
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.delete_category(row)
     target = tournament.event_categories.get(key="other")
     assert cats.delete_category(row, move_to=target) == 2
@@ -171,6 +165,24 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert row.default_scheduling == "try" and row.default_public
     new = tournament.event_categories.get(key="jury_walk")
     assert new.who == ["referees"] and not new.default_public
+    # A page somebody saved over since is refused and keeps what was typed.
+    page = host_client.get(url("event_categories", tournament))
+    lunch = tournament.event_categories.get(key="lunch")
+    cats.add_category(tournament, "Another host's")
+    draft = {
+        "token": page.context["token"],
+        f"label_{lunch.pk}": "Dinner",
+        f"who_{lunch.pk}": ["referees"],
+        "new_label": "Mine",
+        "new_who": ["volunteers"],
+    }
+    refused = host_client.post(url("event_categories", tournament), draft)
+    assert refused.status_code == 409 and refused.context["token"] == draft["token"]
+    typed = next(r["c"] for r in refused.context["rows"] if r["c"].pk == lunch.pk)
+    assert (typed.label, typed.who) == ("Dinner", ["referees"])
+    assert 'name="new_who" value="volunteers" checked' in refused.content.decode()
+    lunch.refresh_from_db()
+    assert lunch.label == "Lunch" and not tournament.event_categories.filter(label="Mine").exists()
     # The edit is logged as an update.
     assert _entries(tournament, action=LogEntry.Action.UPDATE, object_pk=str(row.pk)).exists()
     # The event form offers the tournament's categories, never the match one.
@@ -180,8 +192,7 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert boxes and not any(b'value="match"' in box for box in boxes)
     # The calendar data carries the colour of the first category.
     briefing = tournament.event_categories.get(key="briefing")
-    briefing.colour, briefing.label = "#112233", "Jury briefing"
-    briefing.save()
+    change(briefing, colour="#112233", label="Jury briefing")
     event = make_event(tournament, kind="briefing")
     response = host_client.get(url("calendar_data", tournament))
     shown = next(e for e in response.json()["events"] if e["id"] == event.pk)
@@ -194,7 +205,9 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
         and b"2 calendar items" in page.content
         and b"Move them to" in page.content
     )
-    refused = host_client.post(url("event_category_delete", tournament, pk=row.pk))
+    refused = host_client.post(
+        url("event_category_delete", tournament, pk=row.pk), {"move_to": "abc"}
+    )
     assert refused.status_code == 400 and EventCategory.objects.filter(pk=row.pk).exists()
     other = tournament.event_categories.get(key="other")
     done = host_client.post(
@@ -223,11 +236,11 @@ def test_reading_never_writes(host_client, tournament, league):
 
 def test_the_default_who_of_the_categories_page_round_trips():
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    from core import audience as aud
+    from core.audience import Audience
 
     for ticks in ([], ["teams"], ["teams", "mentors"], ["referees"], ["referees", "volunteers"]):
-        assert aud.to_who(aud.from_who(ticks)) == ticks
-    only_mentors = aud.from_who(["mentors"])
-    assert aud.to_who(only_mentors) == ["mentors"]
-    assert only_mentors["sections"][0]["contacts"] == ["mentor"]
-    assert all("leagues" not in s or s["leagues"] == [] for s in only_mentors["sections"])
+        assert Audience.from_who(ticks).to_who() == ticks
+    only_mentors = Audience.from_who(["mentors"])
+    assert only_mentors.to_who() == ["mentors"]
+    assert only_mentors.sections[0].contacts == ("mentor",)
+    assert not any(sec.leagues for sec in only_mentors.sections)

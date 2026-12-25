@@ -13,23 +13,11 @@ from core.people.accommodation import (
     MAX_FILE_BYTES,
     MAX_FILE_MB,
     MAX_FILES,
-    block_tree,
     night_label,
     offered_nights,
 )
-from core.web.widgets import PickList
-
-
-def _style(form):
-    for field in form.fields.values():
-        widget = field.widget
-        if isinstance(widget, forms.CheckboxInput):
-            widget.attrs["class"] = "form-check-input"
-        elif isinstance(widget, (forms.CheckboxSelectMultiple, forms.RadioSelect, forms.FileInput)):
-            continue
-        else:
-            widget.attrs.setdefault("class", "form-control")
-
+from core.people.accommodation_beds import block_tree
+from core.web.widgets import PickList, PickOne
 
 # --- the Blocks tab ---------------------------------------------------------------------------
 
@@ -85,10 +73,6 @@ class AccommodationSettingsForm(NightBedsMixin, ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        _style(self)
-        self.fields["accommodation_total_beds"].widget.attrs["class"] = (
-            "form-control form-control-sm"
-        )
         self.add_night_beds(
             offered_nights(self.instance),
             self.instance.accommodation_night_beds,
@@ -116,7 +100,7 @@ class BlockForm(NightBedsMixin, ModelForm):
     class Meta:
         model = AccommodationBlock
         fields = ("name", "beds", "parent", "is_default")
-        widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
+        widgets = {"parent": PickOne("Inside", empty="Top level")}
 
     def __init__(self, *args, roles, blocks, nights, **kwargs):
         super().__init__(*args, **kwargs)
@@ -131,15 +115,9 @@ class BlockForm(NightBedsMixin, ModelForm):
         parent.label = "Inside"
         parent.queryset = blocks.exclude(pk=self.instance.pk) if self.instance.pk else blocks
         parent.empty_label = "Top level"
-        self.fields["name"].widget.attrs.update(
-            {"class": "form-control form-control-sm", "placeholder": "New block"}
-        )
-        self.fields["beds"].widget.attrs.update(
-            {"class": "form-control form-control-sm", "style": "max-width: 6rem"}
-        )
-        self.fields["is_default"].widget.attrs.update(
-            {"class": "form-check-input", "aria-label": "Default"}
-        )
+        self.fields["name"].widget.attrs["placeholder"] = "New block"
+        self.fields["beds"].widget.attrs["style"] = "max-width: 6rem"
+        self.fields["is_default"].widget.attrs["aria-label"] = "Default"
         self.add_night_beds(nights, self.instance.night_beds, self.instance.beds)
 
     token_extra_fields = ("night_beds",)
@@ -402,7 +380,7 @@ class VolunteerAccommodationForm(forms.Form):
     nights = forms.MultipleChoiceField(
         required=False,
         label="Nights",
-        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+        widget=forms.CheckboxSelectMultiple,
     )
     arrival_at = forms.DateTimeField(required=False, label="Arrival (optional)")
     departure_at = forms.DateTimeField(required=False, label="Departure (optional)")
@@ -434,6 +412,8 @@ class VolunteerAccommodationForm(forms.Form):
             "invalid_choice": "The list of files has changed. Check the files and try again."
         },
     )
+    #: What the page showed (``core.people.accommodation.request_token``); the view compares it.
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, tournament, request=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -443,7 +423,6 @@ class VolunteerAccommodationForm(forms.Form):
         self.fields["remove"].choices = [(str(f.pk), f.original_name) for f in self.stored]
         self.fields["files"].widget.attrs["accept"] = "application/pdf,image/*"
         localize_datetime_fields(self, tournament, "arrival_at", "departure_at")
-        _style(self)
 
     def clean_remove(self):
         # A repeated checkbox value still deletes just one of this request's files.
@@ -490,26 +469,28 @@ class ConfirmForm(forms.Form):
             (REWORK, "Rework: send the request back to the volunteer with a note"),
         ],
         initial=APPROVE,
-        widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
+        widget=forms.RadioSelect,
     )
     nights = forms.MultipleChoiceField(
         required=False,
         label="Nights",
-        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+        widget=forms.CheckboxSelectMultiple,
     )
     block = forms.ChoiceField(
         required=False,
         label="Block",
-        widget=PickList(single=True, label="Block"),
+        widget=PickOne("Block"),
     )
     note = forms.CharField(
         required=False,
         max_length=1000,
         label="Note to the volunteer (optional)",
-        widget=forms.Textarea(attrs={"rows": 2, "class": "form-control"}),
+        widget=forms.Textarea(attrs={"rows": 2}),
     )
-    #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
+    #: The beds over the LOC said yes to (``core.people.accommodation_decisions.NeedsConfirm``).
     override = forms.CharField(required=False, widget=forms.HiddenInput)
+    #: What the page showed (``core.people.accommodation_beds.decision_token``); the view compares it.
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, tournament, blocks, **kwargs):
         super().__init__(*args, **kwargs)

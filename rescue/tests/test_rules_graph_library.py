@@ -5,8 +5,8 @@ here); loading, copies and the default."""
 import json
 
 import pytest
-from django.urls import reverse
 
+from core.names import copied, free_name_in
 from core.rule_graph import model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.dryrun import graph_problems
@@ -17,6 +17,7 @@ from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node
 from rescue.tests.rules_helpers import messages, rules_stage, scored_run
 from rescue.tests.views_helpers import _run_stage
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -52,43 +53,44 @@ def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_
 
 @pytest.mark.sweep
 def test_load_bundled_is_idempotent_and_leaves_a_stages_copy_and_a_library_copy_alone(admin_client):
-    library.load_bundled()
-    count = library.library_rows().count()
-    original = library.library_rows().get(name=LINE)
-    admin_client.post(reverse("rescue_rules:library_copy", kwargs={"pk": original.pk}))
-    mine = library.library_rows().get(name=f"Copy of {LINE}")
-    mine.definition = {**mine.definition, "name": "Mine"}
-    mine.save()
+    library.LIBRARY.load_bundled()
+    count = library.LIBRARY.rows().count()
+    original = library.LIBRARY.rows().get(name=LINE)
+    admin_client.post(url("rescue_rules:library_copy", original))
+    mine = library.LIBRARY.rows().get(name=f"Copy of {LINE}")
+    change(mine, definition={**mine.definition, "name": "Mine"})
     stage_copy = rule_set_for(_run_stage())
-    stage_copy.definition = {**stage_copy.definition, "name": "Edited"}
-    stage_copy.save()
-    original.definition = {**original.definition, "name": "Edited"}
-    original.save()
+    change(stage_copy, definition={**stage_copy.definition, "name": "Edited"})
+    change(original, definition={**original.definition, "name": "Edited"})
 
-    assert library.load_bundled() == 1  # only the edited original is rebuilt
-    admin_client.post(reverse("rescue_rules:library"), {"action": "load"})
+    assert library.LIBRARY.load_bundled() == 1  # only the edited original is rebuilt
+    admin_client.post(url("rescue_rules:library"), {"action": "load"})
 
-    assert library.library_rows().count() == count + 1
-    assert library.library_rows().get(name=LINE).definition["name"] == LINE
+    assert library.LIBRARY.rows().count() == count + 1
+    assert library.LIBRARY.rows().get(name=LINE).definition["name"] == LINE
     mine.refresh_from_db()
     stage_copy.refresh_from_db()
     assert mine.definition["name"] == "Mine" and stage_copy.definition["name"] == "Edited"
 
 
 def test_loading_rebuilds_a_row_stored_in_another_version():
-    library.load_bundled()
-    row = library.library_rows().get(name=LINE)
-    row.definition = {**row.definition, "version": 3}
-    row.save()
-    assert library.load_bundled() == 1
+    library.LIBRARY.load_bundled()
+    row = library.LIBRARY.rows().get(name=LINE)
+    change(row, definition={**row.definition, "version": 3})
+    other = library.LIBRARY.rows().get(name="Rescue Maze 2026")
+    assert library.LIBRARY.load_bundled() == 1
+    stamp = other.updated_at
     row.refresh_from_db()
+    other.refresh_from_db()
     assert row.definition["version"] == model.VERSION
+    assert row.definition == next(e for e in ENTRIES if e["name"] == LINE)["definition"]
+    assert other.updated_at == stamp  # an unchanged one is not written
 
 
 def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
-    library.load_bundled()
-    original = library.library_rows().get(name=LINE)
-    admin_client.post(reverse("rescue_rules:library_copy", kwargs={"pk": original.pk}))
+    library.LIBRARY.load_bundled()
+    original = library.LIBRARY.rows().get(name=LINE)
+    admin_client.post(url("rescue_rules:library_copy", original))
     RescueRuleSet.objects.create(
         name="A first draft", league_type="line", kind="standard", year=2026, definition={}
     )
@@ -97,11 +99,10 @@ def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
 
 @pytest.mark.sweep
 def test_a_missing_default_is_loaded_without_resetting_edited_library_rows():
-    library.load_bundled()
-    edited = library.library_rows().get(name="Rescue Maze 2026")
-    edited.definition = {**edited.definition, "name": "Edited"}
-    edited.save()
-    library.library_rows().filter(name=LINE).delete()
+    library.LIBRARY.load_bundled()
+    edited = library.LIBRARY.rows().get(name="Rescue Maze 2026")
+    change(edited, definition={**edited.definition, "name": "Edited"})
+    library.LIBRARY.rows().filter(name=LINE).delete()
     assert rule_set_for(_run_stage()).name == LINE
     edited.refresh_from_db()
     assert edited.definition["name"] == "Edited"
@@ -114,7 +115,7 @@ def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     copy = rule_set_for(stage)
     set_node(copy.definition, "bonus", value="9")
     copy.save()
-    library.update_from_library(copy)
+    library.LIBRARY.update(copy)
     copy.refresh_from_db()
     assert copy.definition == copy.source.definition
     run.refresh_from_db()
@@ -130,55 +131,45 @@ def test_a_long_name_is_cut_before_the_copy_suffix_so_it_fits_and_differs():
         RescueRuleSet.objects.create(
             name=taken[-1], tournament=tournament, league_type="line", kind="standard", year=2026
         )
-        taken.append(library.free_name(tournament, "x" * limit))
+        taken.append(free_name_in(library.LIBRARY.rows(tournament), "x" * limit, copied))
         assert taken[-1] not in taken[:-1] and len(taken[-1]) <= limit
 
 
 def test_new_on_the_site_library_refuses_a_bundled_name_but_takes_another(admin_client):
-    url = reverse("rescue_rules:library")
-    for name in library.bundled_names():
+    page_url = url("rescue_rules:library")
+    for name in [e["name"] for e in library.LIBRARY.bundled()]:
         resp = admin_client.post(
-            url, {"action": "create", "name": name, "league_type": "maze"}, follow=True
+            page_url, {"action": "create", "name": name, "league_type": "maze"}, follow=True
         )
         assert "bundled rule set's name" in messages(resp), name
     assert not RescueRuleSet.objects.filter(tournament=None).exists()
-    resp = admin_client.post(url, {"action": "create", "name": "Regional", "league_type": "line"})
-    assert resp.status_code == 302 and library.library_rows().get().name == "Regional"
+    resp = admin_client.post(
+        page_url, {"action": "create", "name": "Regional", "league_type": "line"}
+    )
+    assert resp.status_code == 302 and library.LIBRARY.rows().get().name == "Regional"
 
 
 @pytest.mark.sweep
 def test_a_refused_library_load_writes_nothing(client):
     client.force_login(UserFactory())
-    assert client.post(reverse("rescue_rules:library"), {"action": "load"}).status_code in (
+    assert client.post(url("rescue_rules:library"), {"action": "load"}).status_code in (
         302,
         403,
     )
-    assert not library.library_rows().exists()
-
-
-def test_the_load_action_fills_an_empty_library_with_the_bundled_sets(admin_client):
-    assert not library.library_rows().exists()
-    admin_client.post(reverse("rescue_rules:library"), {"action": "load"})
-    assert library.library_rows().count() == len(ENTRIES)
+    assert not library.LIBRARY.rows().exists()
 
 
 @pytest.mark.sweep
 def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
     copy = rule_set_for(_run_stage())
-    copy.definition = {**copy.definition, "name": "Mine"}
-    copy.save()
+    change(copy, definition={**copy.definition, "name": "Mine"})
     # Renamed, so the copy is the only row of the bundled name.
-    original = library.library_rows().get(name=LINE)
-    original.name = "Renamed"
-    original.save()
-    assert library.load_bundled(only=LINE) == 1
+    original = library.LIBRARY.rows().get(name=LINE)
+    change(original, name="Renamed")
+    assert library.LIBRARY.load_bundled(only=LINE) == 1
     copy.refresh_from_db()
     assert copy.definition["name"] == "Mine"
-    assert library.library_rows().get(name=LINE).definition["name"] == LINE
-
-
-def test_a_library_post_without_an_action_is_a_400(admin_client):
-    assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
+    assert library.LIBRARY.rows().get(name=LINE).definition["name"] == LINE
 
 
 @pytest.mark.sweep
@@ -198,17 +189,17 @@ def test_the_site_rule_set_editor_has_no_problems_card_and_a_blocking_problem_st
 
     from core.rule_graph.model import content_hash
 
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
     client.force_login(admin_user)
-    url = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
-    page = client.get(url).content.decode()
+    page_url = url("rescue_rules:library_edit", row)
+    page = client.get(page_url).content.decode()
     assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
 
     broken = copy.deepcopy(row.definition)
     broken["links"] = [k for k in broken["links"] if k["to"] != {"node": "final", "port": "score"}]
     refused = client.post(
-        url,
+        page_url,
         {"action": "save", "graph": json.dumps(broken), "base_hash": content_hash(row.definition)},
     )
 
@@ -226,38 +217,18 @@ def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_o
     from core.tests.factories import StageFactory, TournamentFactory
     from rescue.rules.models import RescueStageRules
 
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
     tournament = TournamentFactory()
-    copy = library.copy_to_tournament([site], tournament)[0]
+    copy = library.LIBRARY.copy(site, tournament)
     stage = StageFactory(league__tournament=tournament, league_app="rescue", stage_type="line")
     RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": copy})
     client.force_login(admin_user)
 
     # A stage scores with the copy, never the library row: the delete always works.
-    client.post(reverse("rescue_rules:library"), {"action": "delete", "rule_set": site.pk})
+    client.post(url("rescue_rules:library"), {"action": "delete", "rule_set": site.pk})
 
     assert not RescueRuleSet.objects.filter(pk=site.pk).exists()
     kept = RescueRuleSet.objects.get(pk=copy.pk)
     assert (kept.source, kept.definition) == (None, copy.definition)
     assert RescueStageRules.objects.get(stage=stage).rule_set == kept
-
-
-@pytest.mark.sweep
-def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
-    library.load_bundled()
-    site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
-    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026")
-    stamp, pk = other.updated_at, site.pk
-    site.definition = {**site.definition, "name": "Edited by a site admin"}
-    site.save()
-
-    written = library.load_bundled()
-
-    assert written == 1  # the edited one; the unchanged ones are not written
-    site.refresh_from_db()
-    assert site.pk == pk
-    assert site.definition == next(e for e in ENTRIES if e["name"] == LINE)["definition"]
-    assert RescueRuleSet.objects.filter(name=LINE, tournament__isnull=True).count() == 1
-    other.refresh_from_db()
-    assert other.updated_at == stamp

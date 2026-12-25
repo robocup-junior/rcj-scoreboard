@@ -1,7 +1,7 @@
-{# D-V4-14: the final ranking is published by hand. Expects final_ready, final_published, can_publish_overall, league. #}
+{# D-V4-14: the final ranking is published by hand. Expects final_ready, final_published, can_publish_overall, league. #}{% load ui %}
 {% if can_publish_overall and final_ready and not tournament.is_archived %}
   <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
-        class="d-inline-flex flex-wrap gap-2 align-items-center" data-final-ranking-publish
+        class="d-inline-flex flex-wrap gap-2 align-items-center"
         {% if not final_published %}data-confirm-label="Publish the final ranking" data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can unpublish it later."{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.path }}">
@@ -16,12 +16,6 @@
     {% endif %}
   </form>
   {% if final_published and unpublished_ranking_change %}
-    <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
-          class="d-inline-flex" data-final-ranking-republish
-          data-confirm-label="Publish the changes" data-confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before.">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ request.path }}">
-      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish the changes</button>
-    </form>
+    {% post_button "Publish the changes" "soccer:final_ranking_publish" tournament.slug league.abbrev next=request.path css="btn btn-sm btn-primary" form_css="d-inline-flex" confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before." send="action=publish" %}
   {% endif %}
 {% endif %}

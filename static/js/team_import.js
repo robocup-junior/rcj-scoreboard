@@ -1,5 +1,5 @@
 /**
- * The logic of the "Import teams..." dialog of a choice question (P-M12, MAT-27 a, MAT-28 a).
+ * The logic of the "Import teams..." dialog of a choice question.
  *
  * No DOM in here, so it runs in the page (``window.TeamImport``) and under node (the tests).
  * A team is ``{id, name, league, regions: [], organizations: []}``; a filter ``f`` is
@@ -112,5 +112,5 @@
     return text;
   }
 
-  return { matchTeams, regionList, optionOf, applyImport, formatWhen, makeMeta, filterOfMeta, addedSince, infoLine };
+  return { matchTeams, regionList, applyImport, makeMeta, filterOfMeta, addedSince, infoLine };
 });

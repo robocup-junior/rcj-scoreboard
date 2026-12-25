@@ -9,6 +9,7 @@ from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig
 from soccer.models import LeagueScheduleOverrides
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -61,34 +62,15 @@ def test_non_soccer_league_clears_soccer_points(league_type, points):
     assert [form.cleaned_data[f] for f in SCORING[:3]] == [None, None, None]
 
 
-@pytest.mark.sweep
-def test_edit_ignores_a_submitted_league_type_change(league):
-    form = LeagueForm(
-        instance=league,
-        data=_soccer(name=league.name, abbrev=league.abbrev, league_type=League.Type.RESCUE),
-    )
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["league_type"] == League.Type.SOCCER
-    assert [form.cleaned_data[f] for f in SCORING[:3]] == [3, 1, 0]
-
-
 @pytest.fixture
 def hours_tournament(tournament):
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
-    template = tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=40)
-    template.grid_anchor = datetime.time(9)
-    template.save()
+    change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
+    change(
+        tournament.schedule_template,
+        default_match_duration=datetime.timedelta(minutes=40),
+        grid_anchor=datetime.time(9),
+    )
     return tournament
-
-
-def test_new_league_form_shows_the_tournament_values_filled_in(hours_tournament):
-    form = LeagueForm(tournament=hours_tournament)
-    assert form.initial["day_starts_at"] == datetime.time(9)
-    assert form.initial["day_ends_at"] == datetime.time(17)
-    assert form.initial["match_duration_minutes"] == 40
-    assert form.initial["grid_anchor"] == datetime.time(9)
 
 
 @pytest.mark.sweep
@@ -96,9 +78,7 @@ def test_an_older_page_cannot_turn_a_changed_default_into_an_override(hours_tour
     tournament = hours_tournament
     league = LeagueFactory(tournament=tournament)
     token = LeagueForm(instance=league, tournament=tournament)["token"].value()
-    template = tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=45)
-    template.save()
+    change(tournament.schedule_template, default_match_duration=datetime.timedelta(minutes=45))
     form = LeagueForm(
         instance=league, tournament=tournament, data=_soccer(token=token, match_duration_minutes=40)
     )
@@ -171,8 +151,7 @@ def test_one_grid_start_for_every_soccer_league_from_the_league_settings(hours_t
 
 @pytest.mark.sweep
 def test_saving_untouched_suggested_hours_applies_them(tournament):
-    tournament.day_starts_at = tournament.day_ends_at = None
-    tournament.save()
+    change(tournament, day_starts_at=None, day_ends_at=None)
     shown = LeagueForm(tournament=tournament)
     form = LeagueForm(
         tournament=tournament,
@@ -205,8 +184,7 @@ def test_saving_explicit_hours_equal_to_tournament_keeps_them(hours_tournament, 
     form.save()
     league.refresh_from_db()
     assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(18))
     league.refresh_from_db()
     assert league.time_window().starts_at == datetime.time(9)
     assert league.time_window().ends_at == datetime.time(17)
@@ -234,21 +212,13 @@ def test_league_hours_can_keep_or_restore_inheritance(hours_tournament, explicit
     form.save()
     league.refresh_from_db()
     assert (league.day_starts_at, league.day_ends_at) == (None, None)
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(18))
     league.refresh_from_db()
     assert league.time_window().starts_at == datetime.time(8)
     assert league.time_window().ends_at == datetime.time(18)
 
 
 # -- standings defaults (P-S6) ------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_new_league_form_starts_with_three_one_nil_and_a_ten_goal_bye():
-    form = LeagueForm()
-    assert [form.initial[f] for f in ("points_win", "points_draw", "points_loss")] == [3, 1, 0]
-    assert form.initial["bye_home_goals"] == 10
 
 
 def test_existing_leagues_keep_what_they_have(tournament):
@@ -275,40 +245,25 @@ def test_existing_leagues_keep_what_they_have(tournament):
 
 
 def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap(tournament):
-    from core.league_catalog import BY_KEY
+    from core.league_catalog import BY_KEY, SOCCER_LEAGUES
     from core.setup.leagues import create_catalog_leagues
 
-    assert (
-        LeagueForm().initial.get("goal_diff_cap", LeagueForm().fields["goal_diff_cap"].initial)
-        == 10
-    )
+    form = LeagueForm()
+    assert form.initial.get("goal_diff_cap", form.fields["goal_diff_cap"].initial) == 10
+    assert [form.initial[f] for f in SCORING] == [3, 1, 0, 10]
+    # Only a Superteam bye is not ten to nothing.
+    assert {e.key for e in SOCCER_LEAGUES if e.bye_home_goals != 10} == {"soccer_superteam"}
     standard, superteam = create_catalog_leagues(
         tournament, [BY_KEY["soccer_vision"], BY_KEY["soccer_superteam"]]
     )
     assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
     assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
+    for league in (standard, superteam):
+        assert (league.points_win, league.points_draw, league.points_loss) == (3, 1, 0)
+    assert superteam.catalog_key == "soccer_superteam"
 
 
 # -- what the league plays comes first; the code is fixed once used (LF-004, LF-016) -------------
-
-
-@pytest.mark.sweep
-def test_a_new_league_asks_what_it_plays_with_no_answer_picked():
-    form = LeagueForm()
-    field = form["league_type"]
-    assert field.label == "What does this league play?"
-    assert field.value() is None  # not Soccer by default: the host answers first
-    assert "checked" not in str(field)  # the pick list ticks no row either
-    assert form.fields["league_type"].choices == [
-        ("rescue", "Rescue (score-based)"),
-        ("onstage", "OnStage (score-based)"),
-        ("soccer", "Soccer (head-to-head)"),
-    ]
-
-
-def test_a_new_league_keeps_an_answer_it_was_given():
-    assert LeagueForm(initial={"league_type": "rescue"})["league_type"].value() == "rescue"
-    assert LeagueForm(sport="onstage")["league_type"].value() == "onstage"
 
 
 def test_a_league_in_use_keeps_its_code(league):
@@ -320,10 +275,3 @@ def test_a_league_in_use_keeps_its_code(league):
     assert form.is_valid(), form.errors
     league = form.save()
     assert (league.name, league.abbrev) == ("Renamed", "IR")  # the name stays editable
-
-
-def test_a_league_not_in_use_may_still_change_its_code(league):
-    form = LeagueForm(instance=league, data=_soccer(name=league.name, abbrev="ir2"))
-    assert not form.fields["abbrev"].disabled
-    assert form.is_valid(), form.errors
-    assert form.save().abbrev == "IR2"

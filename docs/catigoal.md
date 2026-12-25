@@ -4,10 +4,7 @@ CatiGoal (`catigoal.com`) is the legacy "RCJ Soccer CMS" many events
 are published on. The importer (`soccer/catigoal/`) pulls a published
 tournament — leagues, stages, teams, venues, referees and matches —
 from CatiGoal's public read API and creates it here, normally as
-**scheduled fixtures to be played and scored in this app**. The full
-design (API reverse-engineering, stage classification, planner/
-committer architecture) is in the spec:
-[`docs/superpowers/specs/2026-06-12-catigoal-match-ingest-design.md`](superpowers/specs/2026-06-12-catigoal-match-ingest-design.md).
+**scheduled fixtures to be played and scored in this app**.
 This page is the operator's guide.
 
 ## Web import (preview → confirm)
@@ -68,10 +65,20 @@ up feed changes:
   feed row is **skipped** (a re-import of an unchanged feed is a
   near-zero-write no-op), a changed one is **updated** in place, a
   new one is **created**.
+- A match with only one team is a **bye**. In a knockout stage, one
+  without a score is a fixture whose other team is not known yet: a
+  later refresh fills it in.
 - **Results played here are never overwritten**: match updates only
   sync fixture fields (teams, time, venue, officials, …) while the
   local row is still in the `scheduled` state. Once a result has
   been reported in this app, a re-import leaves it alone.
+- **Officials** follow the feed only where the feed changes them on a
+  match that is still scheduled. A referee assigned here stays, a pinned
+  assignment is never changed, and an official taken off here is not put
+  back.
+- The **stage format** (rounds, legs, bracket) is set when the stage is
+  created. A refresh leaves it as you set it, and only raises the number
+  of Swiss rounds when the feed has more.
 - Hand-added local matches are never touched, but a full import into
   a tournament that has them requires the explicit
   `--replace-imported` / merge acknowledgement (the refresh button
@@ -89,57 +96,46 @@ row the refresh did change (e.g. a team reassignment), that result is
 rejected with a 409 conflict like any other stale write (#205, #148).
 The preview's match **Update** count is an upper bound: it counts every
 row CatiGoal re-published, and the committed result reports the rows
-that turned out unchanged as skipped. The bookkeeping-only write leaves
-no audit entry and does not touch `updated_at`.
+that turned out unchanged as skipped. The bookkeeping-only write has an
+audit entry like any other change, but does not touch `updated_at`.
+
+## How stage names are read
+
+CatiGoal has no stage type, so the importer reads it from the name (`soccer/catigoal/stages.py`).
+The first line that fits decides:
+
+| Name | Imported as |
+|---|---|
+| starts with "Interview" | no stage; its entries with a start time become calendar items |
+| contains "friendly" | not imported |
+| "SwissR3", "Swiss System", "Swiss Phase" | Swiss; the numbered ones are rounds of one stage |
+| ends with "Group Phase 5" | round robin; the numbered ones that follow each other are rounds of one stage |
+| contains "final", "semi", "quarter", "play-off", "knockout", "round of", "third place" and similar, or is "QF", "SF 2", "KO", "RO16" | knockout |
+| contains "group", "round robin", "pool", "prelim", "division" or "league", is "RR", or starts with "Stage" | round robin |
+| anything else | not imported, with a warning in the preview |
 
 ## Goal cap: actual vs counted scores (#433)
 
 A league's `goal_diff_cap` (default 10) decides what a game counts for in the standings;
-results store the actual goals. An imported or replayed score is stored exactly as the feed
-gives it and is treated as the **actual** score, so:
+results store the actual goals. An imported score is stored exactly as the feed gives it and
+is treated as the **actual** score, so:
 
 - If CatiGoal published scores it had **already cut** to the cap (a 15:3 shown as 13:3), they
   are stored as 13:3. They sit at the cap, so the standings count them unchanged, and the
-  original actual goals are lost. The replay's standings comparison is then correct, but the
-  match pages show 13:3 as the actual result.
+  original actual goals are lost. The match pages show 13:3 as the actual result.
 - If the feed carries the real scores, the standings count the capped score and can differ
-  from CatiGoal's own table when CatiGoal did not cap. The replay report shows such a team's
-  goals as a difference, which is the signal to check the league's cap.
+  from CatiGoal's own table when CatiGoal did not cap. Check the league's cap then.
 - The "points do not fit the score" and "score exactly at the cap" confirmations are for
-  hand entry (grid, match form, Ctrl+K popup, referee app warning). Import and replay do not
-  prompt; they write what the feed says.
+  hand entry (grid, match form, Ctrl+K popup, referee app warning). The import does not
+  prompt; it writes what the feed says.
 
-## Replaying a past event (end-to-end check, #385)
+## Tiebreaks and byes (#432)
 
-Two commands run a finished CatiGoal event through the scoreboard and report where the
-scoreboard would have done something different:
-
-```sh
-# GETs only: the public feed plus the public standings pages. Real names: keep it private.
-uv run python manage.py catigoal_replay_export GO2026 /private/go2026.json
-# Creates a NEW tournament (default slug replay-<code>), DEBUG only.
-uv run python manage.py replay_catigoal /private/go2026.json --report-md /private/report.md
-```
-
-The replay walks the event in CatiGoal's time order. For each Swiss round it generates the
-round, compares the pairing, puts CatiGoal's real pairing in place, auto-places it, enters
-the real results and compares the table. A "Finals" stage with a final and a third-place
-match (no semi-finals) becomes one knockout stage in the "Final and third place" format. Each difference is labelled
-`bug`, `rule` (different but valid), `unsupported`, `data` (a CatiGoal artefact, e.g. a
-table published before later corrections) or `info` (scheduling and referees). Results
-missing from the feed are recovered from the published standings.
-
-`--anonymise` on the export replaces team, school and referee names. The anonymised German
-Open 2026 data is `soccer/tests/data/go2026_replay.json`; its slow test runs with
-`RUN_SLOW_TESTS=1 uv run pytest soccer/tests/test_replay_catigoal.py`.
-
-Tiebreaks (#432): each league has an ordered `tiebreak_order` (goal difference, goals
-scored, head-to-head; default goal difference then head-to-head). CatiGoal used different
-orders in different leagues, so a league entry in the replay JSON may carry
-`"tiebreak_order": [...]`; without it the default applies and the report lists the
-difference (German Open 1vs1 Lightweight: CatiGoal ranks the level top two by goals
-scored). A bye counts as the league's `bye_home_goals` (default 10, i.e. 10:0 and 3
-points); set it to 0 to reproduce CatiGoal's live 0:0 byes.
+Each league has an ordered `tiebreak_order` (goal difference, goals scored, head-to-head;
+default goal difference then head-to-head). CatiGoal used different orders in different
+leagues, so set the order in the league's settings when a table has to match CatiGoal's.
+A bye counts as the league's `bye_home_goals` (default 10, i.e. 10:0 and 3 points); set it
+to 0 to reproduce CatiGoal's live 0:0 byes.
 
 ## Configuration
 
@@ -159,21 +155,21 @@ rather than tying up a worker).
   Check the tournament code (it must be published on CatiGoal), and
   that the host is reachable from the server. Nothing was written;
   just retry.
-- **"N team(s) have no resolvable country; pass --default-country
-  XX"** — some team affiliations don't parse to an ISO country, and
+- **"Some teams have no resolvable country; pick a default
+  country."** — some team affiliations don't parse to an ISO country, and
   both the CLI and the web preview refuse to proceed until a default
   country is chosen (web form field / CLI flag). The affected teams
   are listed in the warnings; the default is only applied to those,
   so pick the most common one and correct any stragglers in team
   management after the import.
-- **"CatiGoal published no timezone for …"** — the feed's start
+- **"CatiGoal published no timezone for this tournament; choose one."** — the feed's start
   times are naive wall-clock; without a timezone the whole schedule
   would be read as UTC and shift. Supply `--timezone Europe/Rome`
   (or the form's timezone picker). A *timezone_mismatch* warning
   means your override differs from what CatiGoal published — clear
   it unless the feed's timezone is actually wrong.
-- **"Tournament has local non-CatiGoal matches; pass
-  --replace-imported to merge."** — the target tournament contains
+- **"This tournament has local non-CatiGoal matches; enable the
+  merge option and try again."** — the target tournament contains
   hand-built matches. Re-run with `--replace-imported` (CLI) or tick
   the merge checkbox (web); local matches are left untouched either
   way.
@@ -183,7 +179,7 @@ rather than tying up a worker).
   CatiGoal import from the wrong region. Rename/delete the clashing
   local tournament, or re-import from the owning region.
 - **"stage '…' did not classify; its matches were NOT imported"** —
-  a stage name the classifier doesn't recognise (see the spec's
-  stage taxonomy). The rest of the import proceeds; either rename
+  a stage name the classifier doesn't recognise (see "How stage
+  names are read"). The rest of the import proceeds; either rename
   the stage on CatiGoal to a recognised pattern and re-import, or
   build that stage locally.

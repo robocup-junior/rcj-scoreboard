@@ -1,11 +1,9 @@
 """Show by People and Team (#553): the calendar's items in a column per person who runs them,
 or per team they are for; the old referee calendar address opens the People view."""
 
-import json
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.models import EventCategory, TeamEvent
 from core.team_events.models import TeamEventUser
@@ -14,14 +12,10 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
-from tests.helpers import picked
+from soccer.tests.scheduling_helpers import eligible_referee, open_field, scheduled_match
+from tests.helpers import at, change, data_of, picked, url
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 @pytest.fixture
@@ -47,8 +41,7 @@ def world(tournament, league, stage):
     RunPerson.objects.create(run=run, user=jo, role="rescue.judge")
 
     category = EventCategory.objects.get(tournament=tournament, key="interview")
-    category.needs = [{"role": "interviewer", "label": "Interviewer", "count": 2}]
-    category.save(update_fields=["needs"])
+    change(category, needs=[{"role": "interviewer", "label": "Interviewer", "count": 2}])
     interview = TeamEvent.objects.create(
         tournament=tournament,
         name="Interview",
@@ -80,14 +73,8 @@ def _columns(data):
     return out
 
 
-def _page_data(html):
-    """The calendar data the page draws from (its ``cal-data`` script)."""
-    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
-    return json.loads(raw.group(1))
-
-
 def test_show_by_people_and_team(host_client, tournament, league, world):
-    people = _url("calendar_data", tournament) + "?by=people"
+    people = url("calendar_data", tournament) + "?by=people"
     data = host_client.get(people).json()
     names = {t["id"]: t["name"] for t in data["tables"]}
     columns = _columns(data)
@@ -117,17 +104,18 @@ def test_show_by_people_and_team(host_client, tournament, league, world):
     assert [t["id"] for t in named["tables"]] == [rita]
 
     # The old referee calendar address opens the People view.
-    response = host_client.get(_url("calendar_referees", tournament) + "?mode=count")
+    response = host_client.get(url("calendar_referees", tournament, query={"mode": "count"}))
     assert response.status_code == 302
-    html = host_client.get(response["Location"]).content.decode()
+    response = host_client.get(response["Location"])
+    html = response.content.decode()
     assert picked(html, "by") == "people"
     assert re.search(r'name="mode" value="count" aria-pressed="true"', html)
-    assert [t["name"] for t in _page_data(html)["tables"]] == ["Available"]
+    assert [t["name"] for t in data_of(response)["tables"]] == ["Available"]
 
     # By team: the picked teams' matches, runs and interviews.
     alpha, beta, gamma = world["alpha"].pk, world["beta"].pk, world["other"].pk
-    url = _url("calendar_data", tournament) + f"?by=team&team={alpha}&team={beta}"
-    columns = _columns(host_client.get(url).json())
+    page_url = url("calendar_data", tournament, query={"by": "team", "team": [alpha, beta]})
+    columns = _columns(host_client.get(page_url).json())
     assert set(columns) == {f"team:{alpha}", f"team:{beta}"}
     assert columns[f"team:{alpha}"] == {
         f"match:{world['match'].pk}",
@@ -145,18 +133,19 @@ def test_show_by_people_and_team(host_client, tournament, league, world):
     )
     briefing.teams.set([world["beta"]])
     briefing.leagues.set([league])
-    data = host_client.get(url + f"&team={gamma}").json()
+    data = host_client.get(page_url + f"&team={gamma}").json()
     assert f"event:{briefing.pk}" in _columns(data)[f"team:{beta}"]
     (band,) = [e for e in data["events"] if e["id"] == briefing.pk]
     assert set(band["tables"]) == {f"team:{alpha}", f"team:{gamma}"}
-    data = host_client.get(_url("calendar_data", tournament) + f"?by=team&team={alpha}").json()
+    data = host_client.get(
+        url("calendar_data", tournament, query={"by": "team", "team": alpha})
+    ).json()
     (band,) = [e for e in data["events"] if e["id"] == briefing.pk]
     assert band["tables"] == [f"team:{alpha}"]
 
     # A referee who also judges has one column with both.
     ref = world["rita"]
-    ref.person.user = UserFactory(first_name="Rita", last_name="Ref")
-    ref.person.save()
+    change(ref.person, user=UserFactory(first_name="Rita", last_name="Ref"))
     RunPerson.objects.create(run=world["run"], user=ref.person.user, role="rescue.judge")
     data = host_client.get(people).json()
     columns = _columns(data)
@@ -167,6 +156,7 @@ def test_show_by_people_and_team(host_client, tournament, league, world):
     # Without a filter the page shows twelve teams and asks to filter.
     for n in range(12):
         TeamFactory(league=league, name=f"Extra {n:02d}")
-    html = host_client.get(_url("calendar", tournament) + "?by=team").content.decode()
-    assert len(_page_data(html)["tables"]) == 12
+    response = host_client.get(url("calendar", tournament, query={"by": "team"}))
+    html = response.content.decode()
+    assert len(data_of(response)["tables"]) == 12
     assert "Pick teams or hide leagues" in html

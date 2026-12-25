@@ -3,11 +3,11 @@ preview of a picked audience."""
 
 from __future__ import annotations
 
-from core.audience import Directory, discipline_name, from_values, resolve
+from dataclasses import replace
 
-
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
+from core.audience import SECTIONS, Audience, Directory
+from core.roles import Sport
+from core.text import counted
 
 
 def tree_choices(directory: Directory, *, mode: str = "full") -> list:
@@ -18,83 +18,44 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
     from core.web.widgets import PickGroup
 
     where = mode == "where"
-    teams_of: dict[int, list] = {}
+    rows: dict[tuple, list] = {}  # ``{(section kind, league id): [(value, name)]}``
     for team_id, (league_id, name) in directory.teams.items():
-        teams_of.setdefault(league_id, []).append((team_id, name))
-    refs_of: dict[int, list] = {}
-    for referee_id, leagues in directory.referee_leagues.items():
-        for league_id in leagues:
-            refs_of.setdefault(league_id, []).append(referee_id)
-    vols_of: dict[int, list] = {}
-    for volunteer_id, leagues in directory.volunteer_leagues.items():
-        for league_id in leagues:
-            if league_id is not None:
-                vols_of.setdefault(league_id, []).append(volunteer_id)
-    choices: list = [("everyone", "Everyone in the tournament")]
-    for discipline, leagues in directory.by_discipline.items():
-        title = discipline_name(discipline)
-        sections: list = []
-        league_groups = []
-        for lg in leagues:
-            rows = [
-                (f"t:{t}", name) for t, name in sorted(teams_of.get(lg.pk, ()), key=lambda r: r[1])
-            ]
-            if rows:
-                league_groups.append(
-                    (
-                        PickGroup(
-                            f"{lg.name} ({lg.abbrev}) · {_plural(len(rows), 'team')}",
-                            f"l:teams:{lg.pk}",
-                        ),
-                        rows,
-                    )
-                )
-        if where:
-            # The league headings stand directly under the discipline.
-            if league_groups:
-                choices.append((PickGroup(title, f"d:{discipline}"), league_groups))
-            continue
-        if league_groups:
-            sections.append((PickGroup(f"{title} teams", f"s:teams:{discipline}"), league_groups))
-        if discipline == "soccer":  # referees are a soccer model
-            groups = []
-            for lg in leagues:
-                ids = refs_of.get(lg.pk, [])
-                if ids:
-                    groups.append(
-                        (
-                            PickGroup(
-                                f"{lg.name} ({lg.abbrev}) · {len(ids)}", f"l:referees:{lg.pk}"
-                            ),
-                            [
-                                (f"r:{r}", directory.referees[r]["name"])
-                                for r in sorted(ids, key=lambda r: directory.referees[r]["name"])
-                            ],
-                        )
-                    )
-            if groups:
-                sections.append(
-                    (PickGroup(f"{title} referees", f"s:referees:{discipline}"), groups)
-                )
+        rows.setdefault(("teams", league_id), []).append((f"t:{team_id}", name))
+    if not where:
+        for kind, leagues_of, people in (
+            ("referees", directory.referee_leagues, directory.referees),
+            ("volunteers", directory.volunteer_leagues, directory.volunteers),
+        ):
+            for pk, league_ids in leagues_of.items():
+                for league_id in league_ids:
+                    row = (f"{kind[0]}:{pk}", people[pk]["name"])
+                    rows.setdefault((kind, league_id), []).append(row)
+
+    def by_league(kind, leagues) -> list:
         groups = []
         for lg in leagues:
-            ids = vols_of.get(lg.pk, [])
-            if ids:
-                groups.append(
-                    (
-                        PickGroup(f"{lg.name} ({lg.abbrev}) · {len(ids)}", f"l:volunteers:{lg.pk}"),
-                        [
-                            (f"v:{v}", directory.volunteers[v]["name"])
-                            for v in sorted(ids, key=lambda v: directory.volunteers[v]["name"])
-                        ],
-                    )
-                )
-        if groups:
-            sections.append(
-                (PickGroup(f"{title} volunteers", f"s:volunteers:{discipline}"), groups)
-            )
-        if sections:
-            choices.append((PickGroup(title, f"d:{discipline}"), sections))
+            found = sorted(rows.get((kind, lg.pk), ()), key=lambda row: row[1])
+            if found:
+                size = counted(len(found), "team") if kind == "teams" else len(found)
+                label = f"{lg.name} ({lg.abbrev}) · {size}"
+                groups.append((PickGroup(label, f"l:{kind}:{lg.pk}"), found))
+        return groups
+
+    choices: list = [("everyone", "Everyone in the tournament")]
+    for discipline, leagues in directory.by_discipline.items():
+        title = Sport(discipline).label
+        if where:  # the league headings stand directly under the discipline
+            under = by_league("teams", leagues)
+        else:
+            under = [
+                (PickGroup(f"{title} {kind}", f"s:{kind}:{discipline}"), groups)
+                for kind in SECTIONS
+                # Referees are a soccer model.
+                if (kind != "referees" or discipline == "soccer")
+                and (groups := by_league(kind, leagues))
+            ]
+        if under:
+            choices.append((PickGroup(title, f"d:{discipline}"), under))
     if not where:
         general = sum(1 for leagues in directory.volunteer_leagues.values() if None in leagues)
         choices.append(("g:volunteers", f"General Volunteers · {general}"))
@@ -136,7 +97,7 @@ def people_choices(directory: Directory) -> list:
         if rows:
             groups.append(
                 (
-                    PickGroup(f"{discipline_name(discipline)} committee and roles · {len(rows)}"),
+                    PickGroup(f"{Sport(discipline).label} committee and roles · {len(rows)}"),
                     rows,
                 )
             )
@@ -155,36 +116,22 @@ def people_choices(directory: Directory) -> list:
     return groups
 
 
-def preview(tournament, values, directory: Directory | None = None) -> dict:
+def preview(directory: Directory, values) -> dict:
     """The live list: ``{"lines": [...], "included": [values already reached by a section]}``
     for the ticked values. The named people are listed by name."""
-    d = directory or Directory(tournament)
-    a = from_values(values, directory=d)
-    reached = resolve(tournament, a, d)
-    lines = [line for line in reached.lines if "named" not in line]
-    # Who the ticked sections reach without the named people, to grey them in the list.
-    bare = {**a, "people": [], "sections": [dict(sec) for sec in a["sections"]]}
-    for sec in bare["sections"]:
-        if sec.get("kind") == "referees":
-            sec["people"] = []
-    sections_only = resolve(tournament, bare, d)
-    already = {f"r:{x}" for x in sections_only.referees}
-    already |= {f"u:{x}" for x in sections_only.users}
-    already |= {
-        f"u:{d.volunteers[v]['user_id']}"
-        for v in sections_only.volunteers
-        if d.volunteers[v]["user_id"]
-    }
-    already |= {
-        f"u:{d.referees[r]['user_id']}" for r in sections_only.referees if d.referees[r]["user_id"]
-    }
-    names = []
-    users = set(a.get("people", ()))
-    if users:
-        from core.models import User
+    from core.models import User
 
-        for user in User.objects.filter(pk__in=users).order_by("email"):
-            if f"u:{user.pk}" not in already:
-                names.append(user.get_full_name().strip() or user.email)
-    lines += sorted(names)
+    a = Audience.from_values(values, directory)
+    lines = [line for line in a.reached(directory).lines if "named" not in line]
+    # Who the ticked sections reach without the named people, to grey them in the list.
+    unnamed = tuple(
+        replace(sec, people=None) if sec.kind == "referees" else sec for sec in a.sections
+    )
+    reached = replace(a, people=(), sections=unnamed).reached(directory)
+    already = {f"r:{pk}" for pk in reached.referees} | {f"u:{pk}" for pk in reached.user_ids}
+    named = [pk for pk in a.people if f"u:{pk}" not in already]
+    if named:
+        lines += sorted(
+            user.get_full_name().strip() or user.email for user in User.objects.filter(pk__in=named)
+        )
     return {"lines": lines, "included": sorted(already)}

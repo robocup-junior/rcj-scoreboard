@@ -4,9 +4,8 @@ import datetime as dt
 import json
 
 import pytest
-from django.urls import reverse
 
-from core import audience
+from core.audience import Audience, Directory
 from core.fields.locations import room
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import outbox
@@ -16,6 +15,7 @@ from core.team_events.notify import affected_recipients, team_event_items
 from core.team_events.writes import publish_events
 from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -52,9 +52,9 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
         starts_at=at(14),
         ends_at=at(14, 15),
         public=False,
-        audience=audience.from_values(
-            ["s:teams:soccer", *(f"c:soccer:{kind}" for kind in selected)], tournament
-        ),
+        audience=Audience.from_values(
+            ["s:teams:soccer", *(f"c:soccer:{kind}" for kind in selected)], Directory(tournament)
+        ).to_json(),
     )
     event.fields.set([room(tournament, "Private room")])
     event.teams.set([team])
@@ -68,8 +68,7 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
     if selected == ("member", "mentor"):
         # A queued selected contact must still hold the selected kind when drained.
         member = team.contacts.get(kind="member")
-        member.kind = "coach"
-        member.save(update_fields=["kind"])
+        change(member, kind="coach")
         settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
         settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
         settings.MAIL_TEST_MODE = True
@@ -105,7 +104,7 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(host_client, tourn
         for n, team in enumerate(teams)
     ]
     response = host_client.post(
-        reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
+        url("team_event_create", tournament),
         {
             "name": "Coaches only",
             "categories": ["interview"],
@@ -123,7 +122,7 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(host_client, tourn
         [section] = event.audience["sections"]
         assert section["teams"] == [team.pk]
         assert section["contacts"] == ["coach"]
-        reached = audience.resolve(tournament, event.audience)
+        reached = Audience.from_json(event.audience).reached(Directory(tournament))
         assert reached.contacts["coach"] == {(team.pk, f"coach{teams.index(team)}@example.test")}
         assert not reached.contacts["member"]
     publish_events(tournament, events)

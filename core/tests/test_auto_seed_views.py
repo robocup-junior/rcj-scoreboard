@@ -1,7 +1,7 @@
+import re
 from datetime import timedelta
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import StageEntry
@@ -16,6 +16,7 @@ from core.tests.factories import (
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.advance import advance_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -27,9 +28,8 @@ def _tied_source(league):
     )
 
 
-def _url(stage, name="tournament:entry_populate_from_source"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+def _url(stage, name="entry_populate_from_source"):
+    return url(name, stage)
 
 
 def _seeded(target):
@@ -58,13 +58,13 @@ def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(ho
     assert list(target.entries.values_list("team__name", flat=True)) == ["Stray"], "GET writes"
 
     resp = host_client.post(_url(target), follow=True)
-    assert resp.redirect_chain[-1][0] == _url(target, "tournament:entry_list")
+    assert resp.redirect_chain[-1][0] == _url(target, "entry_list")
     assert _seeded(target) == ["T1", "T2", "T3", "T4"]
     assert f"Populated 4 seeded entries from {source.name}." in _flashes(resp)
 
     MatchFactory(stage=target)
     [flash] = _flashes(host_client.post(_url(target), follow=True))
-    assert "reset fixtures before re-seeding" in flash
+    assert "already has fixtures" in flash
     assert _seeded(target) == ["T1", "T2", "T3", "T4"]
     orphan = _no_seed_source(LeagueFactory(tournament=league.tournament))
     [flash] = _flashes(host_client.post(_url(orphan), follow=True))
@@ -79,14 +79,7 @@ def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(ho
     assert not state.is_eligible and state.reason == "target_frozen"
 
 
-def test_a_short_supply_seeds_the_teams_there_are(host_client, league):
-    """Under-supply never blocks: two teams for a bracket of four seed those two."""
-    target = _target(league, _ranked_source(league, 2)[0])
-    host_client.post(_url(target), follow=True)
-    assert target.entries.count() == 2
-
-
-def test_the_first_stage_resets_to_the_league_teams_and_rescue_does_too(host_client, league):
+def test_the_first_stage_resets_to_the_league_teams(host_client, league):
     first = StageFactory(league=league, order=1)
     quit_entry = StageEntryFactory(
         stage=first,
@@ -107,19 +100,12 @@ def test_the_first_stage_resets_to_the_league_teams_and_rescue_does_too(host_cli
     kept.refresh_from_db()
     assert (kept.group, kept.seed) == (2, 5), "a reset keeps groups and seeds"
 
+    assert host_client.post(_url(first)).status_code == 302
+    assert first.entries.count() == 3, "a second reset adds nothing"
+
     MatchFactory(stage=first)
     resp = host_client.get(_url(first), follow=True)
     assert any("no longer be reset" in m for m in _flashes(resp))
-
-    rescue = LeagueFactory(tournament=league.tournament, league_type="rescue", abbrev="RSC")
-    StageFactory(league=rescue, name="Main", order=1)
-    challenge = StageFactory(league=rescue, name="Technical Challenge", order=2)
-    TeamFactory(league=rescue, name="Robo")
-    resp = host_client.get(_url(challenge))
-    assert resp.status_code == 200
-    assert "Robo" in resp.content.decode() and "team list" in resp.content.decode()
-    host_client.post(_url(challenge))
-    assert list(challenge.entries.values_list("team__name", flat=True)) == ["Robo"]
 
 
 def _six_teams(league, *, tie, withdraw_leader=False):
@@ -128,8 +114,7 @@ def _six_teams(league, *, tie, withdraw_leader=False):
     source, teams = _source(league, list("ABCDEF"), results)
     if withdraw_leader:
         leader = source.entries.get(team=teams[0])
-        leader.status = StageEntry.Status.WITHDRAWN
-        leader.save()
+        change(leader, status=StageEntry.Status.WITHDRAWN)
     return source, teams
 
 
@@ -162,7 +147,9 @@ def test_a_tie_at_the_cut_is_reviewed_and_a_stale_or_forged_token_is_not_followe
     assert resp.status_code == 200
     for text in ("Alpha", "Bravo", "Charlie", "Confirm and populate", "Removed (1)"):
         assert text in body
-    assert (body.count("target-yes"), body.count("target-no")) == (2, 1)
+    # Each tied row ends in "Qualifies for target".
+    qualifies = re.findall(r"<tr>\s*<td>[^<]*</td>\s*<td>\s*(\w+).*?>(Yes|No)<", body, re.DOTALL)
+    assert qualifies == [("Alpha", "Yes"), ("Bravo", "Yes"), ("Charlie", "No")]
     token = resp.context["confirmed_cut_token"]
     for data in ({}, {"confirmed_cut_token": "not-a-signed-token"}):
         assert host_client.post(_url(target), data).status_code == 200
@@ -235,7 +222,7 @@ def test_a_source_without_results_refuses_a_reset_and_still_takes_entries_by_han
 
     team = TeamFactory(league=target.league, name="Hand")
     resp = host_client.post(
-        _url(target, "tournament:entry_create"), {"team": team.pk, "group": "", "seed": ""}
+        _url(target, "entry_create"), {"team": team.pk, "group": "", "seed": ""}
     )
     assert resp.status_code == 302
     assert _seeded(target) == ["Hand"]

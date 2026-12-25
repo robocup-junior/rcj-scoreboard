@@ -1,5 +1,5 @@
 {% extends "portal/base.html" %}
-{% load ui %}
+{% load tz ui %}
 
 {% block portal_title %}Handouts · {% endblock %}
 {% block portal_content %}
@@ -11,7 +11,7 @@
         <li>
           <a href="{% url 'portal:cabinet_file' slug=tournament.slug team_pk=team.pk file_pk=file.pk %}">{{ file.original_name }}</a>
           {% if file.is_new %}<span class="pill accent">New</span>{% endif %}
-          <span class="team-file-meta">{{ file.created_at|date:"j M Y" }} · {{ file.size|filesizeformat }}</span>
+          <span class="team-file-meta">{% timezone tournament.timezone %}{{ file.created_at|date:"j M Y" }}{% endtimezone %} · {{ file.size|filesizeformat }}</span>
         </li>
       {% endfor %}
     </ul>

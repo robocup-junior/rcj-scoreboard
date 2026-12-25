@@ -5,19 +5,16 @@ import icalendar
 import pytest
 from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 
 from core.ical import links
-from core.notifications.items import soccer_referee_items
 from core.tests.factories import UserFactory
 from soccer.models import MatchReferee, RefereeTeamConflict
-from soccer.publish import matches as publishing
+from soccer.publish.notices import referee_items
 from soccer.referees.conflict_alerts import NOTICE
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
-from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
-from soccer.tests.publish_changes_helpers import publish, resave
+from soccer.tests.publish_changes_helpers import publish, publish_changes, resave
 from soccer.tests.publish_changes_helpers import world as world
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -28,15 +25,11 @@ def referee(world, email):
 
 
 def client_of(ref):
-    client = Client()
-    client.force_login(ref.person.user)
-    return client
+    return signed_in(ref.person.user)
 
 
 def my_matches(ref):
-    return client_of(ref).get(
-        reverse("tournament:my_matches", kwargs={"slug": ref.tournament.slug})
-    )
+    return client_of(ref).get(url("my_matches", ref))
 
 
 def listed(response):
@@ -49,7 +42,7 @@ def listed(response):
 
 def home_count(ref):
     """The "upcoming matches" count of Home (opened from a page, so it does not redirect)."""
-    response = client_of(ref).get(reverse("core:home"), HTTP_REFERER="http://testserver/")
+    response = client_of(ref).get(url("core:home"), HTTP_REFERER="http://testserver/")
     return response.context["upcoming_count"]
 
 
@@ -60,7 +53,7 @@ def unassign(match, ref):
 def feed(ref):
     cache.clear()  # the feed body is cached for a minute
     link = links.get_or_create_link(ref.tournament, "referee", referee=ref)[0]
-    response = Client().get(reverse("core:ical_feed", args=[link.token]))
+    response = Client().get(url("core:ical_feed", token=link.token))
     events = icalendar.Calendar.from_ical(response.content).walk("VEVENT")
     return sorted(str(event["SUMMARY"]) for event in events)
 
@@ -77,12 +70,12 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     unassign(m, first)
     assert listed(my_matches(first)) == [(m.pk, "main")]
     assert listed(my_matches(second)) == []
-    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", first.pk)]
-    publishing.publish_changes(world.t)
+    assert [i.scope for i in referee_items(world.t)] == [("referee", first.pk)]
+    publish_changes(world.t)
     assert listed(my_matches(first)) == []
     assert listed(my_matches(second)) == [(m.pk, "assistant")]
     assert home_count(second) == 1
-    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", second.pk)]
+    assert [i.scope for i in referee_items(world.t)] == [("referee", second.pk)]
 
     # (A changed role shows when published: the swap above and the feed below.)
     # A conflict notice waits for the assignment to be published.
@@ -93,7 +86,7 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     RefereeTeamConflict.objects.create(referee=ref, team=world.mine)
     notice = NOTICE.format(code=m.code)
     assert my_matches(ref).context["conflict_notices"] == []
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert my_matches(ref).context["conflict_notices"] == [notice]
 
     # The calendar feed lists the published assignments as last published.
@@ -110,11 +103,10 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     assert feed(ref) == before
     # Working changes: a new assignment, a new role, hidden placeholders. Nothing moves yet.
     MatchRefereeFactory(match=later, referee=ref)
-    row.role = "assistant"
-    row.save()
+    change(row, role="assistant")
     resave(slot, hide_placeholders=True)
     assert feed(ref) == before
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert feed(ref) == [
         "Referee (Assistant): Mine v Opponent to be decided (SO)",
         "Referee (Main): Mine v Rival (SO)",
@@ -127,9 +119,7 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     m = world.match(7, home_team=world.mine, away_team=world.rival)
     publish(world, m)
     MatchRefereeFactory(match=m, referee=editor)
-    referee_page = client_of(editor).get(
-        reverse("tournament:referee_matches", kwargs={"slug": world.t.slug, "pk": editor.pk})
-    )
+    referee_page = client_of(editor).get(url("referee_matches", editor))
     assert listed(referee_page) == [(m.pk, "main")]
     assert listed(my_matches(editor)) == []
 

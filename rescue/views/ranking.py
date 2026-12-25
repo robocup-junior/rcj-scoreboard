@@ -1,69 +1,45 @@
-"""Rescue stage ranking views: the standings page and its print version."""
+"""Rescue stage ranking views: the standings page, its print version and the PDF tables."""
 
 from django.shortcuts import render
 from django.template.defaultfilters import floatformat
 from django.utils import timezone
-from django.views.generic import TemplateView
+from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from core.standings_pdf.render import Table
-from rescue import place_overrides
-from rescue.models import RescueRankingConfig
+from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
+from rescue.models import RUN_STAGE_TYPES
+from rescue.place_overrides import staff_overall, staff_ranking
 from rescue.publishing import public_overall, round_tables
-from rescue.ranking import compute_ranking
-from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import compute_technical_challenge_scores
-from rescue.views.guards import (
-    _is_run_stage,
-    _is_technical_challenge_stage,
-    _require_rescue_stage,
-    _require_run_stage,
-)
+from rescue.ranking_stages import technical_challenge_scores
+from rescue.views.base import RescueStagePage
 
 
-def _ranking_context(tournament, stage):
-    """Shared standings context for the ranking and print views: the internal stage ranking,
-    with the places organizers set by hand."""
-    rows, mode, best_n = compute_ranking(
-        stage, config=getattr(stage, "rescue_ranking_config", None)
-    )
-    place_overrides.apply(rows, place_overrides.stage_overrides(stage))
-    return {
-        "tournament": tournament,
-        "league": stage.league,
-        "stage": stage,
-        "rows": rows,
-        "mode": mode,
-        "mode_label": RescueRankingConfig.Counting(mode).label,
-        "best_n": best_n,
-    }
-
-
-class RescueRankingView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+class RescueRankingView(CapabilityRequiredMixin, RescueStagePage, View):
     """Team standings for a Rescue run stage, internal: the public sees round scores and the
     Overall ranking on the league's standings page once the committee publishes them
     (``rescue.publishing``)."""
 
     required_caps = Cap.RANKING_VIEW
+    stage_types = RUN_STAGE_TYPES
     template_name = "rescue/ranking.html"
 
     def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        return render(request, self.template_name, _ranking_context(self.tournament, stage))
+        ranking = staff_ranking(self.stage)
+        context = self.page_context(
+            rows=ranking.rows,
+            mode_label=ranking.config.get_count_mode_display(),
+            best_n=ranking.config.best_n,
+            generated_at=timezone.now(),
+        )
+        return render(request, self.template_name, context)
 
 
-class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    """Browser printing for anyone who can read :class:`RescueRankingView`."""
+class RescueRankingPrintView(RescueRankingView):
+    """Browser printing."""
 
-    required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking_print.html"
-
-    def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        ctx = _ranking_context(self.tournament, stage)
-        ctx["generated_at"] = timezone.now()
-        return render(request, self.template_name, ctx)
 
 
 def _total(total) -> str:
@@ -102,8 +78,7 @@ def _rank(row):
 
 
 def _internal_overall(league):
-    ranking = compute_overall(league)
-    place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
+    ranking = staff_overall(league)
     return Table(
         f"{league.name} · Overall ranking · Internal",
         [
@@ -130,20 +105,21 @@ def pdf_tables(league, stage, caps, *, overall):
         yield _internal_overall(league)
     elif stage is None:
         yield from _league_tables(league)
-    elif _is_technical_challenge_stage(stage):
-        scores = compute_technical_challenge_scores(stage)
+    elif stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE:
+        scores = technical_challenge_scores(stage)
         yield Table(
             f"{league.name} · {stage.name} · Internal",
             ["Team", "Score"],
             [
-                [team.name, floatformat(scores[team.pk]["raw"], 2)]
+                [team.name, floatformat(scores[team.pk], 2) if team.pk in scores else "—"]
                 for team in league.teams.order_by("name")
             ],
         )
-    elif _is_run_stage(stage):
-        ctx = _ranking_context(league.tournament, stage)
+    elif stage.stage_type in RUN_STAGE_TYPES:
+        ranking = staff_ranking(stage)
+        counted = f"{ranking.config.get_count_mode_display()}, best {ranking.config.best_n}"
         yield Table(
-            f"{league.name} · {stage.name} · Internal · {ctx['mode_label']}, best {ctx['best_n']}",
+            f"{league.name} · {stage.name} · Internal · {counted}",
             ["Rank", "Team", "Score", "Time", "Games used"],
             [
                 [
@@ -155,6 +131,6 @@ def pdf_tables(league, stage, caps, *, overall):
                         floatformat(game.effective_score, 1) for game in row.games if game.used
                     ),
                 ]
-                for row in ctx["rows"]
+                for row in ranking.rows
             ],
         )

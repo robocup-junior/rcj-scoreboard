@@ -1,22 +1,19 @@
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import UserFactory
 from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.referees import assignments
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
-    MatchRefereeFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
-from tests.helpers import pick_rows
+from tests.facets import scenario
+from tests.helpers import change, make_caller, pick_rows, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -32,33 +29,18 @@ def referee(tournament):
     return RefereeFactory(tournament=tournament)
 
 
-def _url(name, match, **extra):
-    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number, **extra}
-    return reverse(f"soccer:{name}", kwargs=kwargs)
-
-
 def _assign_url(match):
-    return _url("match_referee_assign", match)
+    return url("soccer:match_referee_assign", match)
 
 
 def _remove_url(match, mr):
-    return _url("match_referee_remove", match, mr_pk=mr.pk)
+    return url("soccer:match_referee_remove", match, mr_pk=mr.pk)
 
 
 def _assignments(match):
     return list(
         MatchReferee.objects.filter(match=match).order_by("pk").values_list("pk", "referee_id")
     )
-
-
-def _assigned_referee_client(client, match):
-    user = UserFactory()
-    MatchRefereeFactory(
-        match=match,
-        referee=RefereeFactory(tournament=match.stage.league.tournament, person__user=user),
-    )
-    client.force_login(user)
-    return client
 
 
 def facet_host_can_assign_and_remove(host_client, match, referee):
@@ -86,6 +68,7 @@ def _make_non_scheduled(match, status):
         Match.objects.filter(pk=match.pk).update(**updates)
 
 
+@pytest.mark.parametrize("action", ["assign", "remove"])
 def facet_host_cannot_change_referees_on_a_cancelled_match_and_is_told_why(
     host_client, match, referee, action
 ):
@@ -96,12 +79,13 @@ def facet_host_cannot_change_referees_on_a_cancelled_match_and_is_told_why(
         resp = host_client.post(_assign_url(match), {"referee": referee.pk, "role": "main"})
     else:
         resp = host_client.post(_remove_url(match, mr))
-    assert resp.status_code == 302 and resp.url == _url("match_edit", match)
+    assert resp.status_code == 302 and resp.url == url("soccer:match_edit", match)
     assert _assignments(match) == before
     page = host_client.get(resp.url).content.decode()
     assert "scheduled or played" in page and "cancelled" in page  # never a silent no-op
 
 
+@pytest.mark.parametrize("action", ["assign", "remove"])
 def facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
     host_client, match, referee, action
 ):
@@ -110,11 +94,12 @@ def facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
     before = _assignments(match)
     _make_non_scheduled(match, Match.Status.COMPLETED)
     match.refresh_from_db()
+    assert match.is_assignable  # who officiated is part of the record (W-26)
     score = (match.home_goals, match.away_goals, match.status)
     post = {"referee": referee.pk, "role": "main"} if action == "assign" else {}
-    url = _assign_url(match) if action == "assign" else _remove_url(match, mr)
+    address = _assign_url(match) if action == "assign" else _remove_url(match, mr)
 
-    resp = host_client.post(url, post)
+    resp = host_client.post(address, post)
     assert resp.status_code == 200
     page = resp.content.decode()
     assert (
@@ -125,11 +110,13 @@ def facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
     assert _assignments(match) == before  # nothing written by the question
 
     # An amber confirmation never covers it.
-    amber = host_client.post(url, {**post, "confirm_blocked": "1", "confirm_kinds": "played_match"})
+    amber = host_client.post(
+        address, {**post, "confirm_blocked": "1", "confirm_kinds": "played_match"}
+    )
     assert amber.status_code == 200 and _assignments(match) == before
 
-    done = host_client.post(url, {**post, "confirm_red": "1", "confirm_kinds": "played_match"})
-    assert done.status_code == 302 and done.url == _url("match_edit", match)
+    done = host_client.post(address, {**post, "confirm_red": "1", "confirm_kinds": "played_match"})
+    assert done.status_code == 302 and done.url == url("soccer:match_edit", match)
     if action == "assign":
         assert MatchReferee.objects.filter(match=match, referee=referee).exists()
     else:
@@ -140,7 +127,7 @@ def facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
 
 def facet_played_match_page_shows_the_referee_section_with_the_red_note(host_client, match):
     _make_non_scheduled(match, Match.Status.COMPLETED)
-    page = host_client.get(_url("match_edit", match)).content.decode()
+    page = host_client.get(url("soccer:match_edit", match)).content.decode()
     assert "data-played-note" in page and 'id="assign-referee"' in page
 
 
@@ -177,19 +164,14 @@ def facet_remove_other_matchs_assignment_is_noop(host_client, match, referee):
     assert MatchReferee.objects.filter(pk=other_mr.pk).exists()
 
 
-def facet_match_edit_shows_referee_section_for_host(host_client, match, referee):
-    # Assigned via the service so no flash message can supply the markers.
-    mr = assignments.assign_referee(match, referee)
-    body = host_client.get(_url("match_edit", match)).content.decode()
-    assert _assign_url(match) in body
-    assert _remove_url(match, mr) in body
-    assert "No availability window" in body
-
-
+@pytest.mark.parametrize("who", ["host", "soccer.committee"])
+@pytest.mark.parametrize("validation", ["form", "model"])
 def facet_invalid_result_preserves_referee_section(client_for, match, referee, who, validation):
     mr = assignments.assign_referee(match, referee, MatchReferee.Role.ASSISTANT)
     match.refresh_from_db()  # an assignment bumps the match version
     available = RefereeFactory(tournament=referee.tournament)
+    page = client_for(who).get(url("soccer:match_edit", match)).content.decode()
+    assert _assign_url(match) in page and _remove_url(match, mr) in page
     data = {
         "version": match.version,
         "status": Match.Status.COMPLETED,
@@ -197,18 +179,17 @@ def facet_invalid_result_preserves_referee_section(client_for, match, referee, w
         "away_goals": "3",
     }
     if validation == "model":
-        match.stage.stage_type = "single_elim"
-        match.stage.save(update_fields=["stage_type"])
+        change(match.stage, stage_type="single_elim")
         data["home_goals"] = "3"
 
-    response = client_for(who).post(_url("match_edit", match), data)
+    response = client_for(who).post(url("soccer:match_edit", match), data)
 
     assert response.status_code == 400
     body = response.content.decode()
     error = "Required for this status." if validation == "form" else "winner"
     assert error in body
     assert "No referees assigned yet." not in body
-    assert _remove_url(match, mr) in body
+    assert _assign_url(match) in body and _remove_url(match, mr) in body
     assert "No availability window" in body
     assert f'type="radio" name="referee" value="{available.pk}"' in body and str(available) in body
     for value, label in MatchReferee.Role.choices:
@@ -222,10 +203,12 @@ def facet_invalid_result_preserves_referee_section(client_for, match, referee, w
     assert _assignments(match) == [(mr.pk, referee.pk)]
 
 
+@pytest.mark.parametrize("method", ["get", "post"])
 def facet_referee_section_hidden_from_assigned_referee(client, match, method):
-    caller = _assigned_referee_client(client, match)
-    resp = getattr(caller, method)(
-        _url("match_edit", match), {"version": match.version, "status": Match.Status.COMPLETED}
+    signed_in(make_caller("assigned_referee", match.stage.league.tournament, match=match), client)
+    resp = getattr(client, method)(
+        url("soccer:match_edit", match),
+        {"version": match.version, "status": Match.Status.COMPLETED},
     )
     assert resp.status_code == (200 if method == "get" else 400)
     assert "referee_section" not in resp.context
@@ -234,9 +217,10 @@ def facet_referee_section_hidden_from_assigned_referee(client, match, method):
 
 def facet_picker_names_a_conflict_without_the_reason(host_client, match, referee):
     RefereeTeamConflictFactory(referee=referee, team=match.home_team, reason="Private reason")
-    body = host_client.get(_url("match_edit", match)).content.decode()
+    body = host_client.get(url("soccer:match_edit", match)).content.decode()
     why = f"conflict of interest with the home team ({match.home_team.name})"
     assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
+    assert "<select" not in body
     assert f"{referee} — {why}" in body
     assert f"{referee}: {why}. Assigning them asks you to confirm." in body
     assert "Private reason" not in body
@@ -262,6 +246,7 @@ def facet_assigning_a_conflicted_referee_asks_to_confirm_first(host_client, matc
     assert _assignments(match) == []
 
 
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
 def facet_a_referee_manager_confirms_a_conflicted_assignment(client_for, match, referee, role):
     RefereeTeamConflictFactory(referee=referee, team=match.away_team)
     response = client_for(role).post(
@@ -271,7 +256,7 @@ def facet_a_referee_manager_confirms_a_conflicted_assignment(client_for, match, 
     assert response.status_code == 302
     [mr] = MatchReferee.objects.filter(match=match)
     assert (mr.referee, mr.role) == (referee, "main")
-    entry = LogEntry.objects.get_for_model(MatchReferee).get(object_pk=str(mr.pk))
+    entry = log_entries(mr).get()
     assert entry.additional_data["event"] == assignments.CONFLICT_OVERRIDE_EVENT
     messages = [str(m) for m in response.wsgi_request._messages]
     assert any("Conflict of interest with the away team" in m for m in messages)
@@ -287,12 +272,12 @@ def facet_unassigned_referee_cannot_confirm_a_conflicted_assignment(client_for, 
 
 
 def facet_match_page_flags_a_match_that_needs_a_referee(host_client, match, referee):
-    body = host_client.get(_url("match_edit", match)).content.decode()
+    body = host_client.get(url("soccer:match_edit", match)).content.decode()
     assert "Needs a referee." in body
     assert "0 of 1 assigned." in body
 
     assignments.assign_referee(match, referee)
-    body = host_client.get(_url("match_edit", match)).content.decode()
+    body = host_client.get(url("soccer:match_edit", match)).content.decode()
     assert "Needs a referee." not in body
 
 
@@ -303,118 +288,15 @@ def facet_the_stages_own_referee_count_decides_whether_a_match_needs_one(
     config, _ = SoccerStageConfig.objects.update_or_create(
         stage=match.stage, defaults={"rr_legs": 1, "referees_per_match": 0}
     )
-    assert "Needs a referee." not in host_client.get(_url("match_edit", match)).content.decode()
+    assert (
+        "Needs a referee." not in host_client.get(url("soccer:match_edit", match)).content.decode()
+    )
 
-    config.referees_per_match = 2
-    config.save()
+    change(config, referees_per_match=2)
     assignments.assign_referee(match, referee)
-    body = host_client.get(_url("match_edit", match)).content.decode()
+    body = host_client.get(url("soccer:match_edit", match)).content.decode()
     assert "Needs a referee." in body
     assert "1 of 2 assigned." in body
 
 
-def facet_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
-    host_client, match, referee
-):
-    body = host_client.get(_url("match_edit", match)).content.decode()
-    assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
-    assert "<select" not in body
-    host_client.post(_assign_url(match), {"referee": referee.pk, "role": MatchReferee.Role.MAIN})
-    assert MatchReferee.objects.filter(match=match, referee=referee).exists()
-
-
-@pytest.mark.django_db
-def test_scenarios(request, match):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, match) as get:  # host_can_assign_and_remove
-        facet_host_can_assign_and_remove(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(request, match) as get:  # an_unassigned_referee_cannot_remove
-        facet_an_unassigned_referee_cannot_remove(
-            client_for=get("client_for"), match=match, referee=get("referee")
-        )
-    for p0 in cases("action", ["assign", "remove"]):
-        with facet(
-            request, match
-        ) as get:  # host_cannot_change_referees_on_a_cancelled_match_and_is_told_why
-            facet_host_cannot_change_referees_on_a_cancelled_match_and_is_told_why(
-                host_client=get("host_client"), match=match, referee=get("referee"), **p0
-            )
-    for p0 in cases("action", ["assign", "remove"]):
-        with facet(
-            request, match
-        ) as get:  # referees_on_a_played_match_change_only_with_the_red_confirmation
-            facet_referees_on_a_played_match_change_only_with_the_red_confirmation(
-                host_client=get("host_client"), match=match, referee=get("referee"), **p0
-            )
-    with facet(
-        request, match
-    ) as get:  # played_match_page_shows_the_referee_section_with_the_red_note
-        facet_played_match_page_shows_the_referee_section_with_the_red_note(
-            host_client=get("host_client"), match=match
-        )
-    with facet(
-        request, match
-    ) as get:  # played_match_with_a_conflicted_referee_asks_red_then_the_conflict
-        facet_played_match_with_a_conflicted_referee_asks_red_then_the_conflict(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(request, match) as get:  # assign_unknown_referee_is_rejected
-        facet_assign_unknown_referee_is_rejected(host_client=get("host_client"), match=match)
-    with facet(request, match) as get:  # remove_other_matchs_assignment_is_noop
-        facet_remove_other_matchs_assignment_is_noop(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(request, match) as get:  # match_edit_shows_referee_section_for_host
-        facet_match_edit_shows_referee_section_for_host(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    for p0 in cases("who", ["host", "soccer.committee"]):
-        for p1 in cases("validation", ["form", "model"]):
-            with facet(request, match) as get:  # invalid_result_preserves_referee_section
-                facet_invalid_result_preserves_referee_section(
-                    client_for=get("client_for"),
-                    match=match,
-                    referee=get("referee"),
-                    **p0,
-                    **p1,
-                )
-    for p0 in cases("method", ["get", "post"]):
-        with facet(request, match) as get:  # referee_section_hidden_from_assigned_referee
-            facet_referee_section_hidden_from_assigned_referee(
-                client=get("client"), match=match, **p0
-            )
-    with facet(request, match) as get:  # picker_names_a_conflict_without_the_reason
-        facet_picker_names_a_conflict_without_the_reason(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(request, match) as get:  # assigning_a_conflicted_referee_asks_to_confirm_first
-        facet_assigning_a_conflicted_referee_asks_to_confirm_first(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    for p0 in cases("role", ["host", "soccer.committee"]):
-        with facet(request, match) as get:  # a_referee_manager_confirms_a_conflicted_assignment
-            facet_a_referee_manager_confirms_a_conflicted_assignment(
-                client_for=get("client_for"), match=match, referee=get("referee"), **p0
-            )
-    with facet(request, match) as get:  # unassigned_referee_cannot_confirm_a_conflicted_assignment
-        facet_unassigned_referee_cannot_confirm_a_conflicted_assignment(
-            client_for=get("client_for"), match=match, referee=get("referee")
-        )
-    with facet(request, match) as get:  # match_page_flags_a_match_that_needs_a_referee
-        facet_match_page_flags_a_match_that_needs_a_referee(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(
-        request, match
-    ) as get:  # the_stages_own_referee_count_decides_whether_a_match_needs_one
-        facet_the_stages_own_referee_count_decides_whether_a_match_needs_one(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
-    with facet(
-        request, match
-    ) as get:  # referee_picker_is_a_single_choice_pick_list_that_posts_the_referee
-        facet_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
-            host_client=get("host_client"), match=match, referee=get("referee")
-        )
+test_scenarios = scenario("match")

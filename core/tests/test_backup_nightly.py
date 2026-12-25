@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.postgresql.client import DatabaseClient
 
+from core.backups.health import tournament_requested
 from core.backups.models import BackupRun
 from core.forms.tournament import TournamentUpdateForm
 from core.management.commands import backup_nightly
@@ -45,10 +46,10 @@ def test_host_marks_local_tournament_window(host_client, tournament):
     )
     begins = datetime(2027, 3, 3, 15, tzinfo=UTC)
     ends = datetime(2027, 3, 7, 15, tzinfo=UTC)
-    assert not backup_nightly.tournament_requested(begins - timedelta(minutes=1))
-    assert backup_nightly.tournament_requested(begins)
-    assert backup_nightly.tournament_requested(ends - timedelta(minutes=1))
-    assert not backup_nightly.tournament_requested(ends)
+    assert not tournament_requested(begins - timedelta(minutes=1))
+    assert tournament_requested(begins)
+    assert tournament_requested(ends - timedelta(minutes=1))
+    assert not tournament_requested(ends)
 
 
 def test_rotation_keeps_latest_per_day_and_month(tmp_path):
@@ -82,7 +83,7 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
 @pytest.fixture
 def postgres_dump(monkeypatch, settings, tmp_path_factory, db):
     database = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
-    connection = Mock(vendor="postgresql", settings_dict=database, client=DatabaseClient)
+    connection = Mock(settings_dict=database, client=DatabaseClient)
     monkeypatch.setattr(backup_nightly, "connection", connection)
     monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
     settings.MEDIA_ROOT = tmp_path_factory.mktemp("media")
@@ -250,21 +251,7 @@ def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeyp
     assert (tmp_path / f"{dump.stem}.media/kept.png").read_bytes() == b"kept"
 
 
-@pytest.mark.sweep
-def test_a_missing_media_directory_fails_after_the_dump(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    assert [path.suffix for path in backups.iterdir()] == [".dump"]
-
-
-@pytest.mark.sweep
-def test_a_failed_media_snapshot_still_rotates_old_dumps(
+def test_a_failed_media_snapshot_still_rotates_old_dumps_and_uploads_the_new_one(
     tmp_path, postgres_dump, monkeypatch, settings
 ):
     settings.MEDIA_ROOT = tmp_path / "missing"
@@ -273,24 +260,15 @@ def test_a_failed_media_snapshot_still_rotates_old_dumps(
     old = "rcj-live-20250315T030000.000000Z"
     (backups / f"{old}.dump").write_bytes(b"old")
     (backups / f"{old}.media").mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    (dump,) = backups.iterdir()
-    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
-
-
-def test_a_failed_media_snapshot_still_uploads_the_dump(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
     monkeypatch.setenv("BACKUP_S3_BUCKET", "bucket")
     uploaded = []
     monkeypatch.setattr(backup_nightly, "upload", lambda path, bucket: uploaded.append(path))
     monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
     with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=tmp_path / "backups")
-    assert [path.suffix for path in uploaded] == [".dump"]
+        call_command("backup_nightly", directory=backups)
+    (dump,) = backups.iterdir()
+    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
+    assert uploaded == [dump]
 
 
 def test_a_media_folder_that_cannot_be_read_fails_the_snapshot(tmp_path, monkeypatch):

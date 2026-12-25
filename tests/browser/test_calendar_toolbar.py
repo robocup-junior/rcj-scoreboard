@@ -8,11 +8,11 @@ import datetime as dt
 import re
 import zoneinfo
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.helpers import change, url
 
 
 def item(smoke, name, day, hour):
@@ -34,8 +34,7 @@ def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
-    t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)  # a full day to paint on
-    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    change(t, day_starts_at=dt.time(8), day_ends_at=dt.time(18))  # a full day to paint on
     table = FieldFactory(tournament=t, name="Paint table")
     page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={t.start_date.isoformat()}")
 
@@ -88,7 +87,7 @@ def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
     expect(page.locator("[data-tools-btn]")).to_be_hidden()
 
     # Stage Fields & rooms: the columns fill the width under a full-width card.
-    page.goto(reverse("tournament:locations", kwargs={"slug": t.slug}))
+    page.goto(url("locations", t))
     card_box = page.locator(".cal2-filtercard").bounding_box()
     grid_box = page.locator("[data-calendar-host]").bounding_box()
     main = page.locator(".cal2").bounding_box()

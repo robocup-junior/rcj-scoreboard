@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.helpers import signed_in
+
 # Playwright's sync API keeps an asyncio loop running in this thread, and Django refuses ORM
 # calls while one is running. The tests only touch the ORM between browser calls.
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
@@ -24,12 +26,6 @@ CK_ID = re.compile(r"^CK-[A-Z0-9-]+-\d{2,3}$")
 
 
 def pytest_configure(config):
-    config.addinivalue_line(
-        "markers",
-        "ledger(*ids): the ledger rows (ledger/ledger.json ids, e.g. 'DO-05', 'W7-60') this "
-        "test verifies; name the checklist line in the test name (test_ck_matc_07_...). "
-        "scripts/ledger-coverage.py joins them",
-    )
     config.addinivalue_line(
         "markers",
         "console_errors_ok(reason): the page may log console errors in this test",
@@ -243,10 +239,8 @@ def host_page(page, context, live_server, smoke):
 def sign_in(context, live_server, user):
     """Give the browser ``context`` ``user``'s session cookie (no e-mail round trip)."""
     from django.conf import settings
-    from django.test import Client
 
-    client = Client()
-    client.force_login(user)
+    client = signed_in(user)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
     context.add_cookies(
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]

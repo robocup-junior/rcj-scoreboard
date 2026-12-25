@@ -1,4 +1,4 @@
-<section class="ical-personal mt-3" aria-label="{{ heading }}">
+{% load ui %}<section class="ical-personal mt-3" aria-label="{{ heading }}">
   <h3 class="h6 mb-1">{{ heading }}</h3>
   {% if cal %}
     <p class="text-muted small mb-1">Anyone with this link can see {{ who }} times, so don't post it. It is never sent by e-mail. If it gets out, make a new one.</p>
@@ -16,6 +16,6 @@
     {% if host_only and not is_host %}<p class="text-muted small mt-2 mb-0">This link is shared with everyone who subscribed, so only the organizers can replace it or turn it off. Ask them if it has leaked.</p>{% endif %}
   {% elif not archived %}
     <p class="text-muted small mb-1">Get {{ who }} times in your phone or desktop calendar, kept up to date.</p>
-    <form method="post" action="{{ action_url }}">{% csrf_token %}<input type="hidden" name="action" value="create"><button type="submit" class="btn btn-sm btn-outline-secondary">Create calendar link</button></form>
+    {% post_button "Create calendar link" action="create" url=action_url form_css="" %}
   {% endif %}
 </section>

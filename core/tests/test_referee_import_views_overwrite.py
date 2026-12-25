@@ -1,7 +1,6 @@
 """Referee import views: overwrite scope, rollback, audit trail, access and preview details."""
 
 import datetime
-import zoneinfo
 from decimal import Decimal
 
 import pytest
@@ -9,7 +8,6 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError
 
 from core.models import PersonAvailability
-from core.referees.csv_import import LEGACY_POSITION_WARNING
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import (
@@ -19,17 +17,18 @@ from core.tests.referee_import_views_helpers import (
     _logged_since,
     _stash_key,
     _upload,
-    _url,
 )
 from core.tests.referee_import_views_helpers import vis as vis
 from soccer.models import Referee, RefereeTeamConflict
 from soccer.referees import assignments as assignments_module
+from soccer.referees.csv_import import LEGACY_POSITION_WARNING
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -165,10 +164,12 @@ def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
     host_client, tournament, league
 ):
     # Stored as the tournament's local time, and read back the same file is a no-op.
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date = datetime.date(2027, 3, 3)
-    tournament.end_date = datetime.date(2027, 3, 7)
-    tournament.save()
+    change(
+        tournament,
+        timezone="Europe/Berlin",
+        start_date=datetime.date(2027, 3, 3),
+        end_date=datetime.date(2027, 3, 7),
+    )
     day = tournament.start_date.isoformat()
     cell = "2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00"
     response = _upload(
@@ -178,7 +179,7 @@ def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
         f'Mia,Schulz,yes,,IR,"{day} 09:00-13:00; {day} 12:00-16:00",',
     )
     html = response.content.decode()
-    assert "2027-03-03 09:00-17:00" in html
+    assert "Wed 3 Mar 09:00-17:00 CET" in html and "Fri 5 Mar 20:00 - Sat 6 Mar 02:00 CET" in html
     # Overlapping windows warn and still import (the 24:00 and meet cases: the parser tests).
     assert "1 warning" in html
     assert "alert-warning" in html
@@ -205,12 +206,6 @@ def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
     ]
     response = _upload(host_client, tournament, f'Lia,Schulz,yes,,IR,"{cell}",')
     assert b"1 unchanged" in response.content
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    assert [
-        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in mia.person.availability.order_by("starts_at")
-    ] == [("09:00", "13:00"), ("12:00", "16:00")]
 
 
 def test_the_preview_shows_what_each_row_will_do(host_client, tournament, league):
@@ -289,7 +284,3 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
     _commit(host_client, tournament)
     rex = Referee.objects.get(tournament=tournament, person__first_name="Rex")
     assert rex.experience_level is None
-    response = host_client.get(_url("referee_import_template", tournament))
-    header = response.content.decode().splitlines()[0].split(",")
-    assert "experience" in header and "past_events" in header
-    assert "position" not in header

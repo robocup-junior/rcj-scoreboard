@@ -2,7 +2,7 @@
 tournament's one role list, past events, and the roles people were assigned.
 
 Roles belong to the tournament's own ``core.League`` rows (or to none: general roles). Every
-tournament has the built-in roles (``core.people.builtin_roles.ensure_builtin_roles``): one carrying each
+tournament has the built-in roles (``core.people.default_roles.ensure_builtin_roles``): one carrying each
 permission set of ``core.roles.ROLES`` and the soccer "Referee" role; hosts add their own. A
 role whose ``permission`` names a permission set gives its approved holders that set
 (``core.people.service``); the assignments are the only place permissions come from.
@@ -21,21 +21,17 @@ from django.core.validators import (
 )
 from django.db import models
 from django.db.models.functions import Lower
-from django.db.models.signals import m2m_changed
-from django.dispatch import receiver
-from django.utils import timezone
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
+from core.models.guards import foreign_errors, keep_in_tournament
 from core.people.approval_models import Side
 from core.roles import ROLES, Sport
 
 
 def league_type_choices():
-    """``League.Type``, read lazily: ``core.models`` imports this module."""
-    from core.models import League
-
-    return League.Type.ordered_choices()
+    """The choices of ``Person.league_type``; a function because migration 0001 names it."""
+    return Sport.ordered_choices()
 
 
 class EnglishLevel(models.TextChoices):
@@ -69,7 +65,7 @@ class Role(models.Model):
     )
     sport = models.CharField(
         max_length=10,
-        choices=[(s.value, s.label) for s in Sport],
+        choices=Sport.choices,
         blank=True,
         help_text="Empty for a role of no sport. A league role takes its league's sport.",
     )
@@ -117,8 +113,7 @@ class Role(models.Model):
     )
 
     class Meta:
-        # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
-        # roles (no league) sort ahead of league-bound ones.
+        # nulls_first: general roles (no league) sort ahead of league-bound ones.
         ordering = [
             models.F("league__order").asc(nulls_first=True),
             "league__name",
@@ -157,12 +152,9 @@ class Role(models.Model):
 
     def clean(self):
         super().clean()
-        errors = {}
-        if self.league_id is not None and self.tournament_id is not None:
-            if self.league.tournament_id != self.tournament_id:
-                errors["league"] = "League must belong to the same tournament."
-            elif self.sport != self.league.league_type:
-                errors["sport"] = "A league role takes its league's sport."
+        errors = foreign_errors(self, league="League must belong to the same tournament.")
+        if not errors and self.league_id is not None and self.sport != self.league.league_type:
+            errors["sport"] = "A league role takes its league's sport."
         if self.permission:
             permission = ROLES.get(self.permission)
             if permission is None:
@@ -205,7 +197,20 @@ class VolunteerEvent(models.Model):
 REFEREE_WISH = "Referee"
 #: The ``role_name`` of a league an applicant picked without offering to referee.
 VOLUNTEER_WISH = "Volunteer"
-_LEAGUE_PICKS = (REFEREE_WISH, VOLUNTEER_WISH)
+LEAGUE_PICKS = (REFEREE_WISH, VOLUNTEER_WISH)
+
+
+def league_picks(leagues, *, offer: bool = True) -> list[dict]:
+    """The wishes, best first and without ranks, of someone who picked ``leagues`` in that order:
+    Referee wishes when they ``offer`` to referee (one without a league when they name none),
+    else Volunteer wishes."""
+    role_name = REFEREE_WISH if offer else VOLUNTEER_WISH
+    picks = [{"role_name": role_name, "league": league.name} for league in dict.fromkeys(leagues)]
+    return picks or ([{"role_name": REFEREE_WISH, "league": None}] if offer else [])
+
+
+def _by_rank(wishes) -> list[dict]:
+    return sorted(wishes or [], key=lambda wish: wish["rank"])
 
 
 def validate_preferred_roles(value):
@@ -238,6 +243,20 @@ class Person(models.Model):
     deciding volunteers a short excerpt of the note (docs/data-protection.md, 2026-11-21).
     ``notes`` and ``preferences`` are free text and must not collect anything more sensitive.
     """
+
+    #: The application fields a volunteer fills in besides names and wishes, stored as sent.
+    DETAILS = (
+        "gender",
+        "age",
+        "english_proficiency",
+        "tshirt_size",
+        "languages",
+        "dietary",
+        "dietary_note",
+        "registration_support",
+        "symposium_attending",
+        "application_note",
+    )
 
     class Status(models.TextChoices):
         APPLIED = "applied", "Waiting"
@@ -604,22 +623,27 @@ class Person(models.Model):
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
+    @property
+    def wishes(self) -> list[dict]:
+        """Their wishes (``preferred_roles``), best ranked first."""
+        return _by_rank(self.preferred_roles)
+
+    def wished_league(self, wish):
+        """The league ``wish`` names; None when it names none, or one that no longer exists."""
+        return (
+            self.leagues_by_name.get(wish["league"].strip().casefold()) if wish["league"] else None
+        )
+
     def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
         ``role_name`` if given). A league name that no longer exists is skipped. ``wishes``
         reads that list instead of their current wishes (the copy taken when they were accepted,
         ``application_decided["wishes"]``)."""
-        if wishes is None:
-            wishes = self.preferred_roles
-        wishes = sorted(wishes or [], key=lambda wish: wish["rank"])
-        names = [
-            wish["league"].strip().casefold()
-            for wish in wishes
-            if wish["league"] and (role_name is None or wish["role_name"] == role_name)
-        ]
-        if not names:
-            return []
-        found = (self.leagues_by_name.get(name) for name in names)
+        found = (
+            self.wished_league(wish)
+            for wish in (self.wishes if wishes is None else _by_rank(wishes))
+            if role_name is None or wish["role_name"] == role_name
+        )
         return list(dict.fromkeys(league for league in found if league is not None))
 
     @cached_property
@@ -638,7 +662,7 @@ class Person(models.Model):
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
-        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
+        no wishes, the organizers alone if it wishes only for roles of no sport.
         ``wishes`` as in :meth:`wish_leagues`."""
         if wishes is None:
             wishes = self.preferred_roles
@@ -658,71 +682,33 @@ class Person(models.Model):
         application also makes them a referee."""
         return any(wish["role_name"] == REFEREE_WISH for wish in self.preferred_roles or [])
 
-    def set_referee_wishes(self, leagues, *, offer: bool = True) -> None:
-        """Make their league picks ``leagues``, ranked in that order after their other wishes:
-        Referee wishes when they ``offer`` to referee (one without a league when they name
-        none), else Volunteer wishes. The caller saves."""
-        others = [
-            wish
-            for wish in sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
-            if wish["role_name"] not in _LEAGUE_PICKS
-        ]
-        role_name = REFEREE_WISH if offer else VOLUNTEER_WISH
-        picks = [
-            {"role_name": role_name, "league": league.name} for league in dict.fromkeys(leagues)
-        ]
-        if offer and not picks:
-            picks = [{"role_name": REFEREE_WISH, "league": None}]
-        self.preferred_roles = [
-            {**wish, "rank": rank} for rank, wish in enumerate([*others, *picks], start=1)
-        ]
-
-    def add_referee_wishes(self, leagues, *, offer: bool = True) -> None:
-        """Add league picks for the ``leagues`` not picked yet, ranked after every wish they
-        have: Referee wishes when they ``offer`` to referee (one without a league if they have
-        no Referee wish and name none), else Volunteer wishes (a league they would referee
-        already counts as picked). The caller saves."""
-        role_name = REFEREE_WISH if offer else VOLUNTEER_WISH
-        counted = (REFEREE_WISH,) if offer else _LEAGUE_PICKS
-        wishes = list(self.preferred_roles or [])
-        wished = {
-            wish["league"].strip().casefold()
-            for wish in wishes
-            if wish["role_name"] in counted and wish["league"]
-        }
-        rank = max((wish["rank"] for wish in wishes), default=0)
-        for league in dict.fromkeys(leagues):
-            if league.name.strip().casefold() not in wished:
-                rank += 1
-                wishes.append({"rank": rank, "role_name": role_name, "league": league.name})
-        if offer and not any(wish["role_name"] == REFEREE_WISH for wish in wishes):
-            wishes.append({"rank": rank + 1, "role_name": REFEREE_WISH, "league": None})
-        self.preferred_roles = wishes
+    def set_wishes(self, picks) -> None:
+        """Make their wishes ``picks`` (``{"role_name", "league"}``, best first). The caller
+        saves."""
+        self.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
 
     def add_wishes(self, picks) -> None:
-        """Add the ``picks`` (``{"role_name", "league"}``, best first) they do not wish for yet,
-        ranked after every wish they have. The caller saves."""
-        wishes = list(self.preferred_roles or [])
+        """Add the ``picks`` (as in :meth:`set_wishes`) they do not wish for yet, ranked after
+        every wish they have. A Referee pick without a league adds nothing to someone who offers
+        to referee already, nor a Volunteer pick for a league they would referee. The caller
+        saves."""
 
         def key(wish):
-            return (wish["role_name"].strip().casefold(), (wish["league"] or "").casefold())
+            return wish["role_name"].strip().casefold(), (wish["league"] or "").strip().casefold()
 
-        wished = {key(wish) for wish in wishes}
-        rank = max((wish["rank"] for wish in wishes), default=0)
+        self.preferred_roles = list(self.preferred_roles or [])
+        rank = max((wish["rank"] for wish in self.preferred_roles), default=0)
         for pick in picks:
-            # A Referee pick without a league adds nothing when they already offer to referee
-            # (as add_referee_wishes): a re-send would else grow a league-less wish.
-            if (
-                pick["role_name"] == REFEREE_WISH
-                and not pick["league"]
-                and any(wish["role_name"] == REFEREE_WISH for wish in wishes)
-            ):
-                continue
-            if key(pick) not in wished:
-                wished.add(key(pick))
+            wished = {key(wish) for wish in self.preferred_roles}
+            if pick["role_name"] == REFEREE_WISH and not pick["league"]:
+                known = self.offers_to_referee
+            elif pick["role_name"] == VOLUNTEER_WISH:
+                known = key({**pick, "role_name": REFEREE_WISH}) in wished
+            else:
+                known = False
+            if not known and key(pick) not in wished:
                 rank += 1
-                wishes.append({**pick, "rank": rank})
-        self.preferred_roles = wishes
+                self.preferred_roles.append({**pick, "rank": rank})
 
 
 def _role_sports(tournament) -> dict:
@@ -754,7 +740,7 @@ def next_external_id(tournament) -> str:
     """
     highest = 0
     for value in tournament.people.exclude(external_id="").values_list("external_id", flat=True):
-        if value.isdigit():
+        if value.isdecimal():
             highest = max(highest, int(value))
     return str(highest + 1)
 
@@ -784,18 +770,11 @@ class RoleAssignment(models.Model):
     def __str__(self):
         return f"{self.person} -> {self.role}"
 
-    def clean(self):
-        super().clean()
-        if self.person_id is None or self.role_id is None:
-            return
-        if self.role.tournament_id != self.person.tournament_id:
-            raise ValidationError({"role": "Role must belong to the person's tournament."})
-
 
 class PersonAvailability(models.Model):
-    """A window in which a person can help (aware datetimes; it must overlap the tournament's
-    dates, partial overlap is fine). One list for every volunteer: the application fills it,
-    referee planning and the referee calendar read it (``core.people.availability``)."""
+    """A window in which a person can help (aware datetimes that overlap the tournament's days:
+    ``core.people.availability.check_window_in_tournament``). One list for every volunteer: the
+    application fills it, referee planning and the referee calendar read it."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="availability")
     starts_at = models.DateTimeField()
@@ -813,30 +792,15 @@ class PersonAvailability(models.Model):
 
     def __str__(self):
         # The person alone: the activity log names a row by this, and when someone can help
-        # is masked there (#692).
+        # is masked there.
         return str(self.person)
-
-    def clean(self):
-        super().clean()
-        if self.person_id is None or self.starts_at is None or self.ends_at is None:
-            return
-        from core.people.availability import check_window_in_tournament
-
-        naive = {
-            f: f"{f} must be a timezone-aware datetime."
-            for f in ("starts_at", "ends_at")
-            if timezone.is_naive(getattr(self, f))
-        }
-        if naive:
-            raise ValidationError(naive)
-        check_window_in_tournament(self.person.tournament, self.starts_at, self.ends_at)
 
 
 class ApplicationMarker(models.Model):
     """What stays of an application the organizers deleted because the volunteer retracted it
     or did not show up (``core.people.retract.delete_application``): the name, the e-mail
     (lowercased), the kind, the reason and when. Organizers of the same tournament see it on a
-    later application with the same e-mail. Kept until deleted by hand (#601)."""
+    later application with the same e-mail. Kept until deleted by hand."""
 
     class Kind(models.TextChoices):
         RETRACTED = "retracted", "Retracted"
@@ -875,21 +839,7 @@ class ApplicationMarker(models.Model):
         return "Retracted an application"
 
 
-@receiver(m2m_changed, sender=Person.experience.through)
-def _validate_person_experience_invariant(sender, instance, action, pk_set, reverse, **kwargs):
-    """``person.experience.add`` bypasses ``clean()``; keep events in-tournament."""
-    if action != "pre_add" or not pk_set:
-        return
-    if reverse:
-        people = Person.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
-        names = ", ".join(str(p) for p in people.order_by("last_name", "first_name"))
-    else:
-        events = VolunteerEvent.objects.filter(pk__in=pk_set).exclude(
-            tournament_id=instance.tournament_id
-        )
-        names = ", ".join(str(e) for e in events.order_by("-year", "name"))
-    if names:
-        raise ValueError(f"Cannot link experience across tournaments: {names}")
+keep_in_tournament(Person.experience)
 
 
 def in_discipline(queryset, sport: str):

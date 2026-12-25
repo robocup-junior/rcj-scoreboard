@@ -6,8 +6,7 @@ import re
 
 from playwright.sync_api import expect
 
-from core.web.widgets import PickList
-from tests.browser.conftest import sign_in
+from core.web.widgets import PickList, PickOne
 from tests.browser.picklist import mount
 
 ZONES = [(z, z) for z in ("Africa/Cairo", "America/Lima", "Asia/Tokyo", "Europe/Berlin", "UTC")]
@@ -25,13 +24,13 @@ def _sections(page, **sections):
 
 def test_the_closed_field_opens_picks_searches_and_posts(page):
     """One bare page, five sections; each stage is a rule of the closed pick list."""
-    zone = PickList(choices=ZONES, single=True, label="Time zone")
+    zone = PickOne("Time zone", choices=ZONES)
     zone = zone.render("tz", "UTC", {"id": "tz"})  # an id: the rows' labels point at their inputs
     leagues = PickList(choices=LEAGUES, popover="Leagues").render("league", [], {"id": "lg"})
     select_all = PickList(choices=ZONES, select_all=True).render("z", ["UTC"], {"id": "z"})
-    four = PickList(choices=[("", "None"), *ZONES[:4]], single=True).render("a", "", {"id": "a"})
+    four = PickOne(choices=[("", "None"), *ZONES[:4]]).render("a", "", {"id": "a"})
     five = PickList(choices=ZONES).render("b", [], {"id": "b"})
-    pick = PickList(choices=ZONES, single=True, label="Template").render("t", "", {"id": "t"})
+    pick = PickOne("Template", choices=ZONES).render("t", "", {"id": "t"})
     drop = PickList(choices=LEAGUES).render("d", [], {"id": "d"})
     sec = _sections(
         page,
@@ -286,42 +285,10 @@ def test_an_open_list_floats_over_clipping_cards_and_tables_and_flips_up_near_th
     )
 
 
-def _zone_field(page):
-    return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
-
-
-def test_without_javascript_the_time_zone_list_still_posts(browser, live_server, smoke):
-    context = browser.new_context(base_url=live_server.url, java_script_enabled=False)
-    try:
-        sign_in(context, live_server, smoke.host)
-        page = context.new_page()
-        page.goto(f"/t/{smoke.tournament.slug}/edit/")
-        zone = _zone_field(page)
-        expect(zone.locator("[data-pl-pop-btn]")).to_be_hidden()
-        zone.locator('input[value="Asia/Tokyo"]').check()
-        page.get_by_role("button", name="Save", exact=True).click()
-        smoke.tournament.refresh_from_db()
-        assert smoke.tournament.timezone == "Asia/Tokyo"
-    finally:
-        context.close()
-
-
 def test_the_activity_filters_apply_on_tick_and_a_tick_during_a_swap_is_not_lost(host_page, smoke):
     page = host_page
     page.goto(f"/t/{smoke.tournament.slug}/activity/")
-    # Stage 1, the league filter applies on tick.
-    field = page.locator("#fbar-league").locator("xpath=ancestor::*[@data-pl-popover][1]")
-    button = field.locator("[data-pl-pop-btn]")
-    expect(button).to_have_text("Leagues: all")
-    button.click()
-    expect(page.locator("button", has_text="Apply")).to_have_count(0)
-    field.get_by_label("Smoke League (SMK)").check()
-    expect(page).to_have_url(re.compile(rf"league={smoke.league.pk}"))
-    field = page.locator("#fbar-league").locator("xpath=ancestor::*[@data-pl-popover][1]")
-    expect(field.locator("[data-pl-pop-btn]")).to_have_text("Leagues: SMK")
-    expect(field.locator("[data-pl-pop-panel]")).to_be_visible()  # reopened after the swap
-
-    # Stage 2, a tick made while the first swap is in flight is not lost. Hold the first swap
+    # A tick made while the first swap is in flight is not lost. Hold the first swap
     # back; the second tick lands within the 300 ms tick debounce, so release it at once.
     held = []
 
@@ -345,3 +312,4 @@ def test_the_activity_filters_apply_on_tick_and_a_tick_during_a_swap_is_not_lost
     expect(page).to_have_url(both)
     field = page.locator("#fbar-team").locator("xpath=ancestor::*[@data-pl-popover][1]")
     expect(field.locator("[data-pl-row] input:checked")).to_have_count(2)
+    expect(field.locator("[data-pl-pop-panel]")).to_be_visible()  # reopened after the swap

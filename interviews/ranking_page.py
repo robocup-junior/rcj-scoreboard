@@ -6,13 +6,13 @@ from decimal import Decimal
 
 from documents.graphs import overall
 from documents.graphs.rubric import scores_for_interview
-from documents.ranking_page import RankingPageMixin
+from documents.ranking_page import RankingPage
 from documents.scoring import document_max_points
-from interviews.models import Interview, InterviewAssignment
-from interviews.scoring import counting_scores_qs
+from interviews.models import Interview
+from interviews.scoring import assignments_qs, counting_scores_qs
 
 
-class InterviewsTabMixin(RankingPageMixin):
+class InterviewsRankingView(RankingPage):
     template_name = "ranking/interviews.html"
     active_tab = "interviews"
 
@@ -31,9 +31,9 @@ class InterviewsTabMixin(RankingPageMixin):
     @staticmethod
     def card(league, interview, evaluation) -> dict:
         expected = Counter(
-            InterviewAssignment.objects.filter(interview=interview).values_list(
-                "team_id", flat=True
-            )
+            assignments_qs([interview])
+            .filter(conflict_declared=False)
+            .values_list("team_id", flat=True)
         )
         scored = Counter(counting_scores_qs(interview).values_list("team_id", flat=True))
         results = scores_for_interview(interview, evaluation)

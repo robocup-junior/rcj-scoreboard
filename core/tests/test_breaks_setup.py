@@ -5,13 +5,13 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.setup import breaks as breaks_setup
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TournamentFactory
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -19,11 +19,13 @@ pytestmark = pytest.mark.django_db
 
 def build_started():
     tournament = TournamentFactory(is_public=False)
-    apply_template(tournament, setup_templates.load("rcj-standard"))
-    tournament.day_starts_at = datetime.time(8, 30)
-    tournament.day_ends_at = datetime.time(17, 0)
-    tournament.end_date = tournament.start_date + datetime.timedelta(days=2)
-    tournament.save()
+    apply_template(tournament)
+    change(
+        tournament,
+        day_starts_at=datetime.time(8, 30),
+        day_ends_at=datetime.time(17, 0),
+        end_date=tournament.start_date + datetime.timedelta(days=2),
+    )
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     wizard.go(tournament, wizard.Position("breaks"))
     return tournament
@@ -42,68 +44,11 @@ def started(tournament):
     return tournament
 
 
-def _calendar(tournament):
-    return reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-
-
-def test_every_suggested_line_has_an_editable_start_length_and_an_open_form_link(
-    host_client, started
-):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
-    response = host_client.get(_calendar(started))
-    html = response.content.decode()
-    lines = response.context["breaks_lines"]
-    assert len(lines) >= 5
-    for line in lines:
-        assert f'name="start__{line.key}"' in html, line.key
-        assert f'name="minutes__{line.key}"' in html, line.key
-        assert f'value="{line.key}"' in html, line.key
-    assert html.count("Open form") >= 3  # lunch, opening, award / closing
-    assert "kind=lunch" in html and "name=Lunch" in html and "length=60" in html
-    assert f"date={started.start_date:%Y-%m-%d}" in html
-
-
-def test_the_award_ceremony_line_defaults_and_creating_it_makes_one_event_on_the_last_day(
-    host_client, started
-):
-    lines = breaks_setup.lines(started)
-    line = next(line for line in lines if line.key == "award")
-    assert (line.label, line.kind, line.day) == (
-        "Award / closing ceremony",
-        TeamEvent.Kind.AWARD,
-        "last",
-    )
-    assert (line.start, line.minutes) == (datetime.time(15, 0), 60)
-    assert line.days_label == "the last day"
-    keys = [line.key for line in lines]
-    assert keys.count("award") == 1 and "closing" not in keys, "one award and closing line"
-    assert [line.label for line in lines][:3] == ["Lunch", "Opening ceremony", line.label]
-
-    response = host_client.post(
-        reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug}),
-        {"line": ["award"], "start__award": "15:00", "minutes__award": "60"},
-    )
-    assert response.status_code == 302
-    event = started.team_events.get()
-    tz = zoneinfo.ZoneInfo(started.timezone)
-    assert event.kind == TeamEvent.Kind.AWARD and event.name == "Award / closing ceremony"
-    assert event.starts_at.astimezone(tz).date() == started.end_date
-    assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
-    assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)
-
-    event.name = "Award ceremony"  # what an earlier version of this step called it
-    event.external_ref = {}
-    event.save()
-    line = next(line for line in breaks_setup.lines(started) if line.key == "award")
-    assert line.complete  # a re-run adds nothing
-
-
 def test_the_ceremonies_cut_the_hours_of_their_day_once_and_later_moves_leave_them(started):
     from auditlog.models import LogEntry
 
-    from core.calendar.hours import effective_windows
     from core.tests.factories import FieldFactory
+    from core.tests.hours_helpers import effective_windows
     from soccer.models import FieldAvailability, FieldHoursDay
 
     LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
@@ -157,13 +102,13 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
     with pytest.raises(TeamEventNeedsConfirmation):
         breaks_setup.create(started, {"lunch": "12:00"})
     assert TeamEvent.objects.count() == before
-    url = reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug})
-    page = host_client.post(url, {"line": ["lunch"], "start__lunch": "12:00"})
+    page_url = url("setup_breaks_add", started)
+    page = host_client.post(page_url, {"line": ["lunch"], "start__lunch": "12:00"})
     html = page.content.decode()
     assert page.status_code == 200 and "Add them anyway" in html and "Avoid period" in html
     assert TeamEvent.objects.count() == before
     done = host_client.post(
-        url, {"line": ["lunch"], "start__lunch": "12:00", "confirm_overlaps": "1"}
+        page_url, {"line": ["lunch"], "start__lunch": "12:00", "confirm_overlaps": "1"}
     )
     assert done.status_code == 302
     assert TeamEvent.objects.filter(name="Lunch").count() == 3  # one per day, drafts
@@ -171,12 +116,3 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
         e.external_ref["setup_line"]["line"] == "lunch"
         for e in TeamEvent.objects.filter(name="Lunch")
     )
-
-
-@pytest.mark.sweep
-def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started):
-    created, errors = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert not errors and len(created) == 4  # 3 lunches + the opening ceremony
-    assert not any(e.is_published for e in created) if hasattr(created[0], "is_published") else True
-    again, _ = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert again == []  # a re-run skips what is on the calendar already

@@ -79,17 +79,17 @@ def wished_league_ids(person, reviewer_sports=None) -> set[int]:
     :func:`reviewer_role_sports` answers, when a caller asks for many people."""
     if reviewer_sports is None:
         reviewer_sports = reviewer_role_sports(person.tournament)
-    leagues = person.leagues_by_name
     found = set()
     for wish in person.preferred_roles or []:
         name = wish["role_name"].strip().casefold()
         if wish["league"]:
-            league = leagues.get(wish["league"].strip().casefold())
+            league = person.wished_league(wish)
             if league is not None and REVIEWER_WISH in name:
                 found.add(league.pk)
         elif name in reviewer_sports:
             sport = reviewer_sports[name]
-            found |= {league.pk for league in leagues.values() if league.league_type == sport}
+            leagues = person.leagues_by_name.values()
+            found |= {league.pk for league in leagues if league.league_type == sport}
     return found
 
 

@@ -2,7 +2,7 @@
 {% load ui %}
 {# The organizer team page (interviews.team_views.TeamView): every interviewer's scores and comments for one team, with Reopen (a submitted score) and Clear conflict (a declared one). Comments are for organizers only. #}
 {% block page_title %}{{ team.name }} · Interviews · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs team.name %}{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ interview.league.abbrev }}</span> {{ team.name }}{% endblock %}
 
 {% block tournament_content %}
@@ -13,18 +13,12 @@
   {% card_pills %}<span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}{% if not e.assigned %} <span class="pill mute">No longer assigned: does not count</span>{% endif %}{% if e.score.reopen_requested_at %} <span class="pill warn">Asks to reopen</span>{% endif %}{% endcard_pills %}
   {% if not tournament.is_archived %}
     {% if e.state == "submitted" %}{% card_actions %}
-      <form method="post" action="{{ reopen_url }}" class="d-inline" data-confirm="Reopen {{ name }}'s score? It no longer counts until they submit it again." data-confirm-label="Reopen">{% csrf_token %}
-        <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
-      </form>
-    {% endcard_actions %}{% elif e.state == "conflict" %}{% card_actions %}
-      <form method="post" action="{{ clear_url }}" class="d-inline">{% csrf_token %}
-        <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary">Clear conflict</button>
-      </form>
+      {% post_button "Reopen" interviewer=e.interviewer.pk url=reopen_url confirm="Reopen {{ name }}'s score? It no longer counts until they submit it again." %}
+    {% endcard_actions %}{% elif e.state == "conflict_declared" %}{% card_actions %}
+      {% post_button "Clear conflict" interviewer=e.interviewer.pk url=clear_url %}
     {% endcard_actions %}{% endif %}
   {% endif %}
-  {% if e.state == "conflict" %}<p>Declared a conflict of interest{% if e.score.conflict_reason %}: {{ e.score.conflict_reason }}{% endif %}</p>{% endif %}
+  {% if e.state == "conflict_declared" %}<p>Declared a conflict of interest{% if e.score.conflict_reason %}: {{ e.score.conflict_reason }}{% endif %}</p>{% endif %}
   {% if e.score %}
     {% for b in e.blocks %}
       <h3 class="h6 mt-2">{{ b.block.title }}</h3>

@@ -6,13 +6,13 @@ import datetime
 import pytest
 
 from core.tests.factories import StageFactory
-from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
-from soccer.schedule.occupancy import _earliest_valid_start as _earliest_valid_start_fn
+from soccer.schedule.occupancy import _build_preload, _earliest_valid_start, _ref_eligible_for_slot
 from soccer.schedule.timing import MatchTiming, effective_match_timing
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.sweep
 
@@ -21,7 +21,17 @@ def _dt(h, m=0, s=0):
     return datetime.datetime(2026, 5, 1, h, m, s, tzinfo=datetime.UTC)
 
 
-def _effective_match_timing(override_seconds, expected_seconds):
+@pytest.mark.parametrize(
+    "override_seconds, expected_seconds",
+    [
+        (None, (2400, 600, 300)),
+        (1020, (1020, 510, 0)),
+        (1021, (1021, 510, 0)),
+        (0, (0, 600, 300)),
+        (1, (1, 1, 0)),
+    ],
+)
+def facet_effective_match_timing(override_seconds, expected_seconds):
     match = MatchFactory(
         duration=None if override_seconds is None else datetime.timedelta(seconds=override_seconds)
     )
@@ -33,7 +43,7 @@ def _effective_match_timing(override_seconds, expected_seconds):
 
 
 # Window 09:00-12:00, 25-minute match, 5-minute field break unless the row overrides.
-def _earliest_valid_start():
+def facet_earliest_valid_start():
     for window_start, field_busy, expected in [
         (_dt(9, 0, 13), [], _dt(9, 1)),  # rounds up to the whole minute
         (_dt(9, 40), [(_dt(10), _dt(10, 25))], _dt(10, 25)),  # the end hits the blocker
@@ -41,23 +51,12 @@ def _earliest_valid_start():
         (_dt(10, 29), [(_dt(10), _dt(10, 25))], _dt(10, 29)),  # after it
     ]:
         for busy in (field_busy, list(reversed(field_busy))):
-            got = _earliest_valid_start_of(window_start, busy)
+            got = _earliest_valid_start(window_start, _dt(12), MIN25, busy)
             assert got == expected, (window_start, busy)
 
 
-def _earliest_valid_start_of(window_start, busy):
-    return _earliest_valid_start_fn(
-        window_start=window_start,
-        window_end=_dt(12),
-        duration=MIN25,
-        field_occupancy_in_window=busy,
-        team_occupancy_combined=[],
-    )
-
-
 def _inactive(ref, match):
-    ref.active = False
-    ref.save()
+    change(ref, active=False)
 
 
 def _no_league(ref, match):
@@ -88,7 +87,19 @@ def _double_booked(ref, match):
     MatchRefereeFactory(match=other, referee=ref)
 
 
-def _ref_eligible_for_slot_variant(stage, breakage, eligible):
+@pytest.mark.parametrize(
+    "breakage, eligible",
+    [
+        (_inactive, False),
+        (_no_league, False),
+        (_no_availability, False),
+        (_short_availability, False),
+        (_home_conflict, False),
+        (_away_conflict, False),
+        (_double_booked, False),
+    ],
+)
+def facet_ref_eligible_for_slot_variant(stage, breakage, eligible):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     if breakage:
@@ -99,38 +110,4 @@ def _ref_eligible_for_slot_variant(stage, breakage, eligible):
     assert got is eligible
 
 
-@pytest.mark.django_db
-def test_scheduling_building_blocks(stage):
-    """Timing and eligibility units; the cases needing rows are variants rolled back afterwards."""
-    run_variants(
-        [
-            (
-                _effective_match_timing,
-                {"override_seconds": None, "expected_seconds": (2400, 600, 300)},
-            ),
-            (
-                _effective_match_timing,
-                {"override_seconds": 1020, "expected_seconds": (1020, 510, 0)},
-            ),
-            (
-                _effective_match_timing,
-                {"override_seconds": 1021, "expected_seconds": (1021, 510, 0)},
-            ),
-            (_effective_match_timing, {"override_seconds": 0, "expected_seconds": (0, 600, 300)}),
-            (_effective_match_timing, {"override_seconds": 1, "expected_seconds": (1, 1, 0)}),
-            _earliest_valid_start,
-            *[
-                (_ref_eligible_for_slot_variant, {"breakage": breakage, "eligible": False})
-                for breakage in (
-                    _inactive,
-                    _no_league,
-                    _no_availability,
-                    _short_availability,
-                    _home_conflict,
-                    _away_conflict,
-                    _double_booked,
-                )
-            ],
-        ],
-        stage=stage,
-    )
+test_scheduling_building_blocks = pytest.mark.django_db(scenario("stage"))

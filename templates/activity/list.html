@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz artwork_tags %}
+{% load tz form_extras ui %}
 {% block page_title %}Activity · {% endblock %}
 {% block tournament_heading %}Activity{% endblock %}
 
@@ -22,46 +22,32 @@
 {% include "_saved_filter_bar.html" with controls="activity/_filter_controls.html" %}
 
 {% if rows %}
-  <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
+  {% table "When" "Who" "What" "Change" "Before" "After" css="align-middle stack" %}
+    {% timezone tournament.timezone %}
+    {% for row in rows %}
       <tr>
-        <th scope="col">When</th>
-        <th scope="col">Who</th>
-        <th scope="col">What</th>
-        <th scope="col">Change</th>
-        <th scope="col">Before</th>
-        <th scope="col">After</th>
+        <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i T" }}</td>
+        <td data-label="Who">{{ row.who }}</td>
+        <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
+        <td data-label="Change"><span class="activity-change">
+          {% if row.digests|length > 1 %}
+            <details class="row-disclosure" data-digest-run><summary>{{ digest_label }}, {{ row.digests|length }} times</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:"D j M H:i T" }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
+          {% elif row.digests %}
+            {{ digest_label }}
+          {% elif row.entry.action == 1 and row.changes %}
+            {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old|artwork_link:artwork_tournament }}</span> → <span class="diff-new">{{ new|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+          {% elif row.summary %}
+            {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
+          {% else %}
+            <span class="text-muted">&mdash;</span>
+          {% endif %}
+        </span></td>
+        {% include "activity/_record_cell.html" with record=row.before title="Before" %}
+        {% include "activity/_record_cell.html" with record=row.after title="After" %}
       </tr>
-    </thead>
-    <tbody>
-      {% timezone tournament.timezone %}
-      {% for row in rows %}
-        <tr>
-          <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i T" }}</td>
-          <td data-label="Who">{{ row.who }}</td>
-          <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
-          <td data-label="Change"><span class="activity-change">
-            {% if row.digests|length > 1 %}
-              <details class="row-disclosure" data-digest-run><summary>{{ digest_label }}, {{ row.digests|length }} times</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:"D j M H:i T" }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
-            {% elif row.digests %}
-              {{ digest_label }}
-            {% elif row.entry.action == 1 and row.changes %}
-              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old|artwork_link:artwork_tournament }}</span> → <span class="diff-new">{{ new|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
-            {% elif row.summary %}
-              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
-            {% else %}
-              <span class="text-muted">&mdash;</span>
-            {% endif %}
-          </span></td>
-          {% include "activity/_record_cell.html" with record=row.before title="Before" %}
-          {% include "activity/_record_cell.html" with record=row.after title="After" %}
-        </tr>
-      {% endfor %}
-      {% endtimezone %}
-    </tbody>
-  </table>
-  </div>
+    {% endfor %}
+    {% endtimezone %}
+  {% endtable %}
   <p class="small text-muted">
     Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ paginator.count }}
     {% if page_obj.has_previous %}

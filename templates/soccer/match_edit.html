@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static ui %}
 
 {% block title %}Edit {{ match.label }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -25,39 +25,30 @@
   {% endif %}
 
   {% if referee_notes %}
-    <section class="panel mb-3">
-      <div class="panel-head"><h2 class="panel-title">Team notes for referees</h2></div>
-      <div class="panel-body">
-        {% for review in referee_notes %}
-          <div class="text-break">
-            <strong>{{ review.team.name }}</strong>
-            {% if "results.correct" in caps %}
-              <a class="ms-2 small" href="{% url 'soccer:match_note_review' slug=tournament.slug number=review.match.number %}">Edit note from {{ review.match.label }}</a>
-            {% endif %}
-            <p class="mb-2">{{ review.note|linebreaksbr }}</p>
-          </div>
-        {% endfor %}
-      </div>
-    </section>
+    {% card title="Team notes for referees" heading=2 %}
+      {% for review in referee_notes %}
+        <div class="text-break">
+          <strong>{{ review.team.name }}</strong>
+          {% if "results.correct" in caps %}
+            <a class="ms-2 small" href="{% url 'soccer:match_note_review' slug=tournament.slug number=review.match.number %}">Edit note from {{ review.match.label }}</a>
+          {% endif %}
+          <p class="mb-2">{{ review.note|linebreaksbr }}</p>
+        </div>
+      {% endfor %}
+    {% endcard %}
   {% endif %}
 
   {% if match.status == "scheduled" %}{% include "inspection/_gate_panel.html" %}{% endif %}
 
   {% if inspection_notices %}
-    <div class="panel mb-3" id="inspection-notices">
-      <div class="panel-head"><div class="panel-title">Inspection notices</div></div>
-      <div class="panel-body">
-        <p class="muted mb-2">Added by the organizers for this league.</p>
-        <ul class="mb-0">{% for notice in inspection_notices %}<li>{{ notice }}</li>{% endfor %}</ul>
-      </div>
-    </div>
+    {% card title="Inspection notices" id="inspection-notices" %}
+      <p class="muted mb-2">Added by the organizers for this league.</p>
+      <ul class="mb-0">{% for notice in inspection_notices %}<li>{{ notice }}</li>{% endfor %}</ul>
+    {% endcard %}
   {% endif %}
 
   {% if match.status == "scheduled" %}
-    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug number=match.number %}">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-outline-primary">Open in referee app <span aria-hidden="true">↗</span></button>
-    </form>
+    {% post_button 'Open in referee app <span aria-hidden="true">↗</span>' "soccer:match_referee_app" tournament.slug match.number css="btn btn-outline-primary" form_css="mb-3" %}
   {% endif %}
 
   {% if has_revocable_app_tokens %}
@@ -94,5 +85,4 @@
 </div>
 
 <script src="{% static 'js/match_stepper.js' %}" defer></script>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

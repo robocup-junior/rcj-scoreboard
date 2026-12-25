@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% block page_title %}Notifications · Why Wasn't I Notified? · {% endblock %}
 {% block tournament_heading %}Notifications &middot; why wasn't I notified?{% endblock %}
 {% block tournament_content %}
@@ -14,7 +15,7 @@
       {% for t in teams %}contact of {{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
       {% for r in referees %}referee {{ r.person.full_name }}{% endfor %}
       {% for f in follows %}follower of {{ f.team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
-      {% if not teams and not referees and not follows %}none found{% endif %}</p>
+      {% if staff_account %}{% if teams or referees or follows %}, {% endif %}staff or volunteer account{% elif not teams and not referees and not follows %}none found{% endif %}</p>
     <p class="mb-1"><strong>Consent:</strong>
       {% if not can_view_consent %}outside your scope{% elif optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"j M Y H:i T" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% elif follows %}confirmed public team follow{% else %}no record{% endif %}</p>
     {% if follows %}<p class="mb-1"><strong>Public follow consent:</strong> {% for f in follows %}confirmed public team follow of {{ f.team.name }} ({{ f.confirmed_at|date:"j M Y H:i T" }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
@@ -23,18 +24,19 @@
   {% for reason in reasons %}<div class="alert alert-warning">{{ reason }}</div>{% endfor %}
   {% if held %}<div class="alert alert-info">Pending changes are held: {{ held }}.</div>{% endif %}
   {% if rows %}
-  <div class="panel mb-3"><div class="table-wrap"><table class="table table-sm stack" aria-label="Tracked items">
-    <thead><tr><th>Item</th><th>Last told</th><th>Now</th><th>Pending since</th><th>Next</th></tr></thead>
-    <tbody>{% for r in rows %}<tr>
-      <td class="stack-title">{{ r.title }}</td>
-      <td>{% if r.told %}{{ r.told.start|default:"no time" }}, {{ r.told.field|default:"no field" }}{% else %}nothing yet{% endif %}</td>
-      <td>{% if r.now %}{{ r.now.start|default:"no time" }}, {{ r.now.field|default:"no field" }}{% else %}gone{% endif %}</td>
-      <td>{{ r.pending|date:"j M Y H:i T"|default:"" }}</td>
-      <td>{{ r.note }}</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="panel mb-3">{% table "Item" "Last told" "Now" "Pending since" "Next" label="Tracked items" css="stack" %}
+  {% for r in rows %}<tr>
+        <td class="stack-title">{{ r.title }}</td>
+        <td>{% if r.told %}{{ r.told.start|default:"no time" }}, {{ r.told.field|default:"no field" }}{% else %}nothing yet{% endif %}</td>
+        <td>{% if r.now %}{{ r.now.start|default:"no time" }}, {{ r.now.field|default:"no field" }}{% else %}gone{% endif %}</td>
+        <td>{{ r.pending|date:"j M Y H:i T"|default:"" }}</td>
+        <td>{{ r.note }}</td></tr>{% endfor %}
+{% endtable %}</div>
   {% endif %}
-  <div class="panel"><div class="panel-head"><div class="panel-title">Last notifications</div></div>
+  {% card title="Last notifications" flush=True %}
     {% if deliveries %}<ul class="list-unstyled p-3 mb-0">{% for d in deliveries %}
       <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
-    {% else %}<div class="panel-empty">None.</div>{% endif %}</div>
+    {% else %}<div class="panel-empty">None.</div>{% endif %}
+  {% endcard %}
 {% endif %}
 {% endblock %}

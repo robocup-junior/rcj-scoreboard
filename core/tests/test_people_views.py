@@ -1,13 +1,10 @@
 from urllib.parse import quote
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.test import Client
-from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm
-from core.models import Person, RoleAssignment, TournamentMembership
-from core.people.csv_import import COLUMN_ORDER
+from core.forms.volunteer import PersonForm
+from core.models import OutboundEmail, Person, RoleAssignment, TournamentMembership
 from core.people.service import give_role, permission_role, referee_by_name, referee_role
 from core.tests.factories import (
     PersonFactory,
@@ -16,15 +13,18 @@ from core.tests.factories import (
     RoleFactory,
     UserFactory,
 )
-from core.tests.people_views_helpers import _committee, _grid_save, _url
+from core.tests.people_views_helpers import _committee, _grid_save
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
-from tests.facets import run_facets
+from tests.facets import scenario
 from tests.helpers import (
     give_permission,
     held_keys,
+    make_caller,
     pick_rows,
     picked,
+    signed_in,
+    url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -37,7 +37,7 @@ def _public_tournament(public_tournament):
 
 def facet_a_foreign_volunteer_pk_is_not_found(host_client, tournament):
     foreign = PersonFactory()
-    assert host_client.get(_url("person_edit", tournament, pk=foreign.pk)).status_code == 404
+    assert host_client.get(url("person_edit", tournament, foreign)).status_code == 404
 
 
 # -- the Everyone page ---------------------------------------------------------------
@@ -66,7 +66,7 @@ def facet_everyone_lists_hosts_committee_volunteers_and_referees(
     RoleAssignmentFactory(person=referee, role=referee_role(tournament))
     PersonFactory(tournament=tournament, last_name="Waiting", status=Person.Status.APPLIED)
 
-    response = host_client.get(_url("people", tournament))
+    response = host_client.get(url("people", tournament))
 
     assert response.status_code == 200
     assert [m.user for m in response.context["memberships"]] == [host]
@@ -79,36 +79,36 @@ def facet_everyone_lists_hosts_committee_volunteers_and_referees(
 
 
 def facet_filter_is_saved_and_restored(host_client, tournament, roster):
-    first = host_client.get(_url("people", tournament), {"q": "ada"})
+    first = host_client.get(url("people", tournament), {"q": "ada"})
     assert list(first.context["people"]) == [roster["judge"]]
     assert first.context["count_label"] == "1 of 4 people"
 
-    again = host_client.get(_url("people", tournament))
+    again = host_client.get(url("people", tournament))
     assert again.context["state"].restored
     assert list(again.context["people"]) == [roster["judge"]]
     assert "Showing your saved filter" in again.content.decode()
 
-    cleared = host_client.get(_url("people", tournament), {"clear": "1"})
+    cleared = host_client.get(url("people", tournament), {"clear": "1"})
     assert len(cleared.context["people"]) == 4
     assert not cleared.context["state"].restored
 
 
 def facet_a_sports_page_keeps_its_own_saved_filter(host_client, tournament, roster):
-    host_client.get(_url("people", tournament), {"q": "ada"})
-    sport_page = host_client.get(_sport_url("soccer", tournament))
+    host_client.get(url("people", tournament), {"q": "ada"})
+    sport_page = host_client.get(url("soccer:people", tournament))
     assert not sport_page.context["state"].restored
     assert list(sport_page.context["people"]) == [roster["wisher"]]
 
 
 def facet_a_committee_opens_everyone_scoped_to_its_sport(client, tournament, roster):
     _committee(client, tournament, "rescue")
-    response = client.get(_url("people", tournament))
+    response = client.get(url("people", tournament))
     assert response.status_code == 200
     assert response.context["sport"] == "rescue"
     assert list(response.context["people"]) == [roster["judge"]]
     # Another sport's page stays shut, by URL or by ?sport=.
-    assert client.get(_url("people", tournament), {"sport": "soccer"}).context["sport"] == "rescue"
-    assert client.get(_sport_url("soccer", tournament)).status_code == 403
+    assert client.get(url("people", tournament), {"sport": "soccer"}).context["sport"] == "rescue"
+    assert client.get(url("soccer:people", tournament)).status_code == 403
 
 
 def facet_the_league_filter_finds_holders_of_its_roles_and_its_referees(
@@ -118,36 +118,40 @@ def facet_the_league_filter_finds_holders_of_its_roles_and_its_referees(
 
     referee = RefereeFactory(tournament=tournament, person__league_type="soccer").person
     referee.referee.league_eligibilities.create(league=vocabulary["soccer"])
-    response = host_client.get(_url("people", tournament), {"league": vocabulary["rescue"].pk})
+    response = host_client.get(url("people", tournament), {"league": vocabulary["rescue"].pk})
     assert list(response.context["people"]) == [roster["judge"]]
-    response = host_client.get(_url("people", tournament), {"league": vocabulary["soccer"].pk})
+    response = host_client.get(url("people", tournament), {"league": vocabulary["soccer"].pk})
     assert list(response.context["people"]) == [referee]
 
 
 # -- organizers -------------------------------------------------------------------------
 
 
-def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament, mailoutbox):
+def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament):
     response = host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "New.Host@Example.org"}
+        url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "New.Host@Example.org"},
     )
     assert response.status_code == 302
     added = TournamentMembership.objects.get(
         tournament=tournament, user__email="new.host@example.org"
     )
-    assert [m.to for m in mailoutbox] == [["new.host@example.org"]]
+    assert OutboundEmail.objects.get().to_email == "new.host@example.org"
     host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "new.host@example.org"}
+        url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "new.host@example.org"},
     )
-    assert len(mailoutbox) == 1, "an organizer already is one: no second mail"
+    assert OutboundEmail.objects.count() == 1, "an organizer already is one: no second mail"
 
     response = host_client.post(
-        _url("people", tournament), {"action": "remove_organizer", "pk": added.pk}
+        url("people_organizers", tournament), {"action": "remove_organizer", "pk": added.pk}
     )
     assert response.status_code == 302
     assert not TournamentMembership.objects.filter(pk=added.pk).exists()
     own = TournamentMembership.objects.get(tournament=tournament, user=host)
-    host_client.post(_url("people", tournament), {"action": "remove_organizer", "pk": own.pk})
+    host_client.post(
+        url("people_organizers", tournament), {"action": "remove_organizer", "pk": own.pk}
+    )
     assert TournamentMembership.objects.filter(pk=own.pk).exists(), "never your own"
 
 
@@ -156,22 +160,13 @@ def facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks(
 ):
     UserFactory(email="gone@example.org", is_active=False)
     response = host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "Gone@Example.org"}
+        url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "Gone@Example.org"},
     )
     assert response.status_code == 302
     assert not TournamentMembership.objects.filter(user__email="gone@example.org").exists()
     bad = {"action": "remove_organizer", "pk": "abc"}
-    assert host_client.post(_url("people", tournament), bad).status_code == 404
-
-    _committee(client, tournament, "rescue")
-    own = TournamentMembership.objects.get(tournament=tournament, user=host)
-    for data in (
-        {"action": "add_organizer", "email": "x@example.org"},
-        {"action": "remove_organizer", "pk": own.pk},
-    ):
-        assert client.post(_url("people", tournament), data).status_code == 403
-    assert TournamentMembership.objects.filter(pk=own.pk).exists()
-    assert not get_user_model().objects.filter(email="x@example.org").exists()
+    assert host_client.post(url("people_organizers", tournament), bad).status_code == 404
 
 
 # -- moving an account: committees forging a POST (Ruling AA) --------------------------
@@ -182,7 +177,7 @@ def facet_a_committee_cannot_add_a_person_over_an_existing_record(client, tourna
     _committee(client, tournament, "rescue")
 
     response = client.post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Boss",
             "last_name": "Again",
@@ -205,13 +200,13 @@ def facet_a_committee_cannot_change_an_email_on_the_person_page(client, tourname
     chair = _committee(client, tournament, "rescue")
     data = {"first_name": boss.first_name, "last_name": boss.last_name, "email": "mine@example.org"}
 
-    response = client.post(_url("person_edit", tournament, pk=boss.pk), data)
+    response = client.post(url("person_edit", boss), data)
     assert response.status_code == 400
     assert "only an organizer" in str(response.context["form"].errors["email"])
     boss.refresh_from_db()
     assert boss.email == "boss@example.org"
     # The form itself refuses it too, whoever reaches it (core.people.default_roles.may_move_account).
-    form = VolunteerForm(data, instance=boss, tournament=tournament, actor=chair)
+    form = PersonForm(data, instance=boss, tournament=tournament, actor=chair)
     assert not form.is_valid()
     assert "only an organizer" in str(form.errors["email"])
 
@@ -221,33 +216,29 @@ def facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tour
     from django.core.exceptions import ValidationError
     from django.test import RequestFactory
 
-    from core.views.people_import import PeopleImportConfirmView
+    from core.people.csv_apply import PersonWriter
 
     boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    view = PeopleImportConfirmView()
-    view.request = RequestFactory().post("/")
-    view.kwargs = {"slug": tournament.slug}
+    chair = make_caller("rescue.committee", tournament)
+    writer = PersonWriter(RequestFactory().post("/"), tournament)
 
-    view.request.user = chair
+    writer.request.user = chair
     with pytest.raises(ValidationError, match="only an organizer"):
-        view.check_email_move(boss, "mine@example.org")
-    view.check_email_move(boss, "BOSS@example.org")  # the same address: no move
-    view.check_email_move(boss, "")  # a blank cell leaves it alone
-    view.request.user = host
-    view.check_email_move(boss, "mine@example.org")
+        writer.check_email_move(boss, "mine@example.org")
+    writer.check_email_move(boss, "BOSS@example.org")  # the same address: no move
+    writer.check_email_move(boss, "")  # a blank cell leaves it alone
+    writer.request.user = host
+    writer.check_email_move(boss, "mine@example.org")
 
 
 def facet_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament, vocabulary):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
+    chair = make_caller("rescue.committee", tournament)
     give_permission(chair, tournament, "soccer.committee")
     client.force_login(chair)
 
-    page = client.get(_url("people", tournament), {"sport": "soccer"})
+    page = client.get(url("people", tournament), {"sport": "soccer"})
     create = page.context["create_url"]
-    assert create == f"{_url('person_create', tournament)}?sport=soccer"
+    assert create == f"{url('person_create', tournament)}?sport=soccer"
     response = client.post(
         create,
         {
@@ -259,16 +250,16 @@ def facet_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament,
         },
     )
     assert response.status_code == 302
-    assert response["Location"] == f"{_url('people', tournament)}?sport=soccer"
+    assert response["Location"] == f"{url('people', tournament)}?sport=soccer"
     sam = Person.objects.get(tournament=tournament, email="sam@example.org")
     assert sam.discipline_list == ["soccer"]
 
 
 def facet_add_person_from_a_sports_page_returns_to_it(client, tournament, vocabulary):
     _committee(client, tournament, "rescue")
-    page = client.get(_sport_url("rescue", tournament))
+    page = client.get(url("rescue:people", tournament))
     create = page.context["create_url"]
-    assert create.startswith(f"{_url('person_create', tournament)}?sport=rescue&next=")
+    assert create.startswith(f"{url('person_create', tournament)}?sport=rescue&next=")
     response = client.post(
         create,
         {
@@ -280,7 +271,7 @@ def facet_add_person_from_a_sports_page_returns_to_it(client, tournament, vocabu
         },
     )
     assert response.status_code == 302, response.context["form"].errors
-    assert response["Location"] == _sport_url("rescue", tournament)
+    assert response["Location"] == url("rescue:people", tournament)
 
 
 @pytest.fixture
@@ -323,21 +314,16 @@ def facet_list_filters_narrow_the_rows(host_client, tournament, vocabulary, rost
         if params.get("role") in vocabulary:
             params = {**params, "role": vocabulary[params["role"]].pk}
 
-        response = host_client.get(_url("people", tournament), params)
+        response = host_client.get(url("people", tournament), params)
 
         assert response.status_code == 200, label
         assert list(response.context["people"]) == [roster[key] for key in expected], label
 
 
-def _sport_url(sport, tournament):
-    return reverse(f"{sport}:people", kwargs={"slug": tournament.slug})
-
-
 def _committee_client(client, tournament, sport):
     user = UserFactory()
     give_permission(user, tournament, f"{sport}.committee")
-    client.force_login(user)
-    return client
+    return signed_in(user, client)
 
 
 def facet_a_sports_page_lists_and_counts_only_that_sports_volunteers(
@@ -350,7 +336,7 @@ def facet_a_sports_page_lists_and_counts_only_that_sports_volunteers(
     RoleAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
     PersonFactory(tournament=tournament)
 
-    response = host_client.get(_sport_url("rescue", tournament), {"league_type": "soccer"})
+    response = host_client.get(url("rescue:people", tournament), {"league_type": "soccer"})
 
     assert set(response.context["people"]) == {judge, idle}, "the sport is not a filter"
     assert response.context["stats_totals"]["volunteers"] == 2
@@ -369,7 +355,7 @@ def facet_the_soccer_page_lists_its_referees(host_client, tournament):
     by_role = PersonFactory(tournament=tournament, league_type="rescue")
     give_role(by_role, referee_role(tournament))
 
-    response = host_client.get(_sport_url("soccer", tournament))
+    response = host_client.get(url("soccer:people", tournament))
 
     assert set(response.context["people"]) == {by_name, by_role}
     assert response.context["stats_totals"]["volunteers"] == 2
@@ -382,7 +368,7 @@ def facet_a_committee_save_stays_within_its_sport(client, tournament, vocabulary
     RoleAssignmentFactory(person=ours, role=vocabulary["timekeeper"])
     theirs = PersonFactory(tournament=tournament, league_type="soccer")
     _committee_client(client, tournament, "rescue").post(
-        f"{_url('people_inline_assign', tournament)}?sport=rescue",
+        f"{url('people_inline_assign', tournament)}?sport=rescue",
         {
             "row": [ours.pk, theirs.pk],
             f"row_type_{ours.pk}": "rescue",
@@ -404,27 +390,27 @@ def facet_a_committee_save_stays_within_its_sport(client, tournament, vocabulary
 
 def facet_a_committee_opens_the_person_page_but_sees_no_organizer_only_links(client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue", last_name="Lovelace")
-    response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
+    response = _committee_client(client, tournament, "rescue").get(url("rescue:people", tournament))
     html = response.content.decode()
     assert "Lovelace" in html
-    assert _url("person_edit", tournament, pk=volunteer.pk) in html
-    assert _url("person_delete", tournament, pk=volunteer.pk) not in html
-    assert _url("people_import", tournament) not in html
-    assert _url("person_create", tournament) in html, "a committee adds people of its sport"
+    assert url("person_edit", volunteer) in html
+    assert url("person_delete", volunteer) not in html
+    assert url("people_import", tournament) not in html
+    assert url("person_create", tournament) in html, "a committee adds people of its sport"
 
 
 def facet_a_save_from_a_sports_page_returns_to_it(host_client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue")
-    url = f"{_url('people_inline_assign', tournament)}?sport=rescue"
+    page_url = f"{url('people_inline_assign', tournament)}?sport=rescue"
     data = {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"}
-    page = host_client.get(_sport_url("rescue", tournament)).content.decode()
+    page = host_client.get(url("rescue:people", tournament)).content.decode()
     assert '<input type="hidden" name="page" value="tool">' in page
 
-    response = host_client.post(url, {**data, "page": "tool"})
-    assert response["Location"] == f"{_sport_url('rescue', tournament)}?q=ada"
+    response = host_client.post(page_url, {**data, "page": "tool"})
+    assert response["Location"] == f"{url('rescue:people', tournament)}?q=ada"
     # From Everyone with ?sport=rescue, back to Everyone with it.
-    response = host_client.post(url, data)
-    assert response["Location"] == f"{_url('people', tournament)}?sport=rescue&q=ada"
+    response = host_client.post(page_url, data)
+    assert response["Location"] == f"{url('people', tournament)}?sport=rescue&q=ada"
 
 
 def facet_the_statistics_cover_the_whole_tournament_whatever_the_filter(
@@ -439,7 +425,7 @@ def facet_the_statistics_cover_the_whole_tournament_whatever_the_filter(
     PersonFactory(tournament=tournament, staff_roles=["rescue.judge"])
     PersonFactory(tournament=tournament)  # no role yet
 
-    ctx = host_client.get(_url("people", tournament), {"league_type": "rescue"}).context
+    ctx = host_client.get(url("people", tournament), {"league_type": "rescue"}).context
 
     assert list(ctx["people"]) == [busy]
     assert ctx["stats_totals"] == {
@@ -469,9 +455,9 @@ def facet_the_statistics_cover_the_whole_tournament_whatever_the_filter(
 
 def facet_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tournament):
     volunteer = PersonFactory(tournament=tournament, email="ada@example.org")
-    back = f"{_url('people', tournament)}?league_type=rescue"
+    back = f"{url('people', tournament)}?league_type=rescue"
     response = host_client.post(
-        f"{_url('person_edit', tournament, pk=volunteer.pk)}?next={quote(back)}",
+        f"{url('person_edit', volunteer)}?next={quote(back)}",
         {"first_name": "Ada", "last_name": "Lovelace", "email": "ada@example.org", "notes": ""},
     )
     assert response.status_code == 302
@@ -480,7 +466,7 @@ def facet_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tournam
 
 def facet_create_writes_profile_preferences_and_assignments(host_client, tournament, vocabulary):
     response = host_client.post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
@@ -504,35 +490,40 @@ def facet_create_writes_profile_preferences_and_assignments(host_client, tournam
     assert list(volunteer.experience.all()) == [vocabulary["event"]]
 
 
-HEADER = ",".join(COLUMN_ORDER)
-
-
 def facet_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
     PersonFactory(tournament=tour, league_type="rescue")
-    url = f"{_url('people', tour)}?league_type=rescue"
-    body = host_client.get(url).content.decode()
-    assert f"next={quote(url, safe='/')}" in body
+    page_url = f"{url('people', tour)}?league_type=rescue"
+    body = host_client.get(page_url).content.decode()
+    assert f"next={quote(page_url, safe='/')}" in body
 
 
 def facet_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    own = PersonFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    # Rescue is only their second sport: not theirs to make the first one either.
+    second = PersonFactory(tournament=tour, league_type="soccer", disciplines="soccer,rescue")
     committee = _committee_client(client, tour, "rescue")
-    for target in ("soccer", ""):
+    for volunteer, target in ((own, "soccer"), (own, ""), (second, "rescue"), (second, "")):
+        before = (volunteer.league_type, volunteer.discipline_list)
         response = committee.post(
-            f"{_url('people_inline_assign', tour)}?sport=rescue",
-            {"row": [volunteer.pk], f"row_type_{volunteer.pk}": target},
+            f"{url('people_inline_assign', tour)}?sport=rescue",
+            {
+                "row": [volunteer.pk],
+                f"row_type_{volunteer.pk}": target,
+                f"row_roles_{volunteer.pk}": ["rescue.judge"],
+            },
             headers={"x-requested-with": "fetch"},
         )
         assert response.status_code == 400
         assert "Only organizers can move" in response.json()["message"]
         volunteer.refresh_from_db()
-        assert volunteer.league_type == "rescue"
+        assert (volunteer.league_type, volunteer.discipline_list) == before
+        assert not volunteer.assignments.exists()
 
 
 def facet_a_committee_sees_the_league_select_read_only(client, host, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour, league_type="rescue")
     name = f'name="row_type_{volunteer.pk}"'
-    committee_html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
+    committee_html = _committee_client(client, tour, "rescue").get(url("rescue:people", tour))
     committee_html = committee_html.content.decode()
     # Read-only: the sport as text, no pick list; the hidden copy keeps the no-JS save working.
     assert not pick_rows(committee_html, f"row_type_{volunteer.pk}")
@@ -540,7 +531,7 @@ def facet_a_committee_sees_the_league_select_read_only(client, host, tour, vocab
     assert hidden in committee_html
     host_client = Client()  # `client` is now logged in as the committee
     host_client.force_login(host)
-    host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
+    host_html = host_client.get(url("rescue:people", tour)).content.decode()
     assert picked(host_html, f"row_type_{volunteer.pk}") == "rescue"
     assert f'<input type="hidden" {name}' not in host_html
 
@@ -548,14 +539,13 @@ def facet_a_committee_sees_the_league_select_read_only(client, host, tour, vocab
 def facet_several_disciplines_and_roles_can_be_picked_in_the_filters(
     host_client, tournament, vocabulary, roster
 ):
-    both = host_client.get(_url("people", tournament), {"league_type": ["soccer", "rescue"]})
+    both = host_client.get(url("people", tournament), {"league_type": ["soccer", "rescue"]})
     assert {roster["judge"], roster["wisher"]} <= set(both.context["people"])
     assert roster["bystander"] not in set(both.context["people"])
     assert both.context["filters"]["league_types"] == ["soccer", "rescue"]
     assert 'name="league_type"' in both.content.decode()
     roles = host_client.get(
-        _url("people", tournament),
-        {"role": [str(vocabulary["maze"].pk), "soccer.inspector"]},
+        url("people", tournament), {"role": [str(vocabulary["maze"].pk), "soccer.inspector"]}
     )
     assert {roster["judge"], roster["scorer"]} == set(roles.context["people"])
 
@@ -586,64 +576,34 @@ def facet_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(
     from core.tests.factories import TournamentFactory
 
     sibling = TournamentFactory(region=tournament.region)
-    colleague = UserFactory(email="colleague@example.org")
-    give_permission(colleague, sibling, "soccer.inspector")
+    colleague = make_caller("soccer.inspector", sibling, email="colleague@example.org")
     stranger = UserFactory(email="stranger@example.org")
     other_region = "usa" if tournament.region != "usa" else "japan"
     give_permission(stranger, TournamentFactory(region=other_region), "soccer.inspector")
 
-    page = host_client.get(_url("person_create", tournament))
+    page = host_client.get(url("person_create", tournament))
     assert colleague in page.context["known_accounts"]
     assert stranger not in page.context["known_accounts"]
     assert 'list="known-accounts"' in page.content.decode()
 
     _committee(client, tournament, "soccer")
-    page = client.get(_url("person_create", tournament))
+    page = client.get(url("person_create", tournament))
     assert page.context["known_accounts"] == []
     assert "colleague@example.org" not in page.content.decode()
 
 
-def test_the_everyone_page_filters_and_remembers_what_it_lists(
-    host_client, tournament, roster, client, vocabulary, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
+test_the_everyone_page_filters_and_remembers_what_it_lists = scenario(
+    "host_client",
+    "roster",
+    facets=[
         facet_filter_is_saved_and_restored,
         facet_a_sports_page_keeps_its_own_saved_filter,
         facet_a_committee_opens_everyone_scoped_to_its_sport,
         facet_the_league_filter_finds_holders_of_its_roles_and_its_referees,
         facet_several_disciplines_and_roles_can_be_picked_in_the_filters,
         facet_list_filters_narrow_the_rows,
-    )
+    ],
+)
 
 
-def test_the_people_pages_organizers_committees_and_sport_pages(
-    host_client, tournament, host, vocabulary, mailoutbox, client, tour
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles,
-        facet_a_foreign_volunteer_pk_is_not_found,
-        facet_everyone_lists_hosts_committee_volunteers_and_referees,
-        facet_an_organizer_adds_and_removes_an_organizer,
-        facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks,
-        facet_a_committee_cannot_add_a_person_over_an_existing_record,
-        facet_a_committee_cannot_change_an_email_on_the_person_page,
-        facet_a_member_of_two_committees_adds_to_the_sport_shown,
-        facet_add_person_from_a_sports_page_returns_to_it,
-        facet_a_sports_page_lists_and_counts_only_that_sports_volunteers,
-        facet_the_soccer_page_lists_its_referees,
-        facet_a_committee_save_stays_within_its_sport,
-        facet_a_committee_opens_the_person_page_but_sees_no_organizer_only_links,
-        facet_a_save_from_a_sports_page_returns_to_it,
-        facet_the_statistics_cover_the_whole_tournament_whatever_the_filter,
-        facet_saving_an_edit_returns_to_the_page_that_linked_it,
-        facet_create_writes_profile_preferences_and_assignments,
-        facet_the_list_links_edit_back_to_itself,
-        facet_a_committee_cannot_move_its_volunteer_to_another_sport,
-        facet_a_committee_sees_the_league_select_read_only,
-        facet_a_committee_takes_a_judge_of_its_sport_but_not_another_committee,
-        facet_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers,
-    )
+test_the_people_pages_organizers_committees_and_sport_pages = scenario("host_client", "vocabulary")

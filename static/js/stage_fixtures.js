@@ -16,7 +16,7 @@
   const $$ = (s, r = app) => [...r.querySelectorAll(s)];
   const STAGE = +app.dataset.stage;
   const EDITABLE = !!app.dataset.editable;
-  const E = JSON.parse(document.getElementById('fx-edits').textContent || '{}');
+  const E = rcj.data('fx-edits');
   const cal = () => window.RCJCalendar;
   let drag = null; // {team, fromSeat} while a team is dragged
 
@@ -100,11 +100,10 @@
 
   /* ---- fixture cards and the embedded calendar ---- */
   const cardKey = (el) => el.closest('[data-key]').dataset.key;
-  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   function whereText(D, m) {
     const day = D.days.find((d) => d.date === m.day);
     const table = D.tables.find((t) => t.id === m.table);
-    return (day ? day.short.slice(0, 3) : '') + ' ' + hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
+    return (day ? day.short.slice(0, 3) : '') + ' ' + RCJLocalTime.hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
   }
   function syncCards() {
     const c = cal();
@@ -164,35 +163,29 @@
   const btn = $('#fx-continue-btn'), dlg = $('#fx-continue-dialog');
   const notices = $('[data-clash-host]'); // {% clash_notices stage %}: only for who may schedule
   async function fetchChecks(withNotices = false) {
-    const url = new URL(app.dataset.checksUrl, location.href);
-    if (withNotices) url.searchParams.set('notices', '1');
-    const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    if (!r.ok) throw new Error('checks ' + r.status);
-    return r.json();
+    const answer = await rcj.api.get(app.dataset.checksUrl, withNotices ? { notices: 1 } : null);
+    return answer.ok ? answer.body : null;
   }
   let refreshes = 0; // after quick writes, only the newest answer is shown
   async function refreshNote() {
     const mine = ++refreshes;
-    try {
-      const j = await fetchChecks(!!notices);
-      if (mine !== refreshes) return;
-      $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
-      const step = $('.fx2-step:nth-child(4)');
-      if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }
-      if (notices && typeof j.notices_html === 'string') notices.innerHTML = j.notices_html;
-    } catch (e) { /* the click asks again */ }
+    const j = await fetchChecks(!!notices);
+    if (!j || mine !== refreshes) return; // without an answer the click asks again
+    $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
+    const step = $('.fx2-step:nth-child(4)');
+    if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }
+    if (notices && typeof j.notices_html === 'string') notices.innerHTML = j.notices_html;
   }
   btn.addEventListener('click', async (ev) => {
     ev.preventDefault();
-    let j;
-    try { j = await fetchChecks(); } catch (e) { location.href = btn.href; return; }
+    const j = await fetchChecks();
+    if (!j) { location.href = btn.href; return; }
     if (!j.checks.length) { location.href = j.next.url; return; }
-    $('[data-continue-list]').replaceChildren(...j.checks.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+    $('[data-continue-list]').replaceChildren(...j.checks.map((t) => rcj.el('li', null, t)));
     $('[data-continue-go]').href = j.next.url;
     $('[data-continue-go]').textContent = 'Continue anyway';
     dlg.showModal();
   });
-  $('[data-continue-stay]').addEventListener('click', () => dlg.close());
 
   /* ---- Withdraw: the stage's withdrawal confirmation (tournament:entry_withdraw) as a pop-up.
    * The link's GET answers with the question (JSON); Withdraw posts to the same URL, which
@@ -201,22 +194,16 @@
    * Groups and seeds table below the app. ---- */
   document.addEventListener('click', async (ev) => {
     const link = ev.target.closest && ev.target.closest('a[data-withdraw-popup]');
-    if (!link || !window.rcj || !window.rcj.dialog) return;
+    if (!link) return;
     if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; // a new tab gets the page
     ev.preventDefault();
-    const answer = await window.rcj.api.get(link.href);
+    const answer = await rcj.api.get(link.href);
     const q = answer.ok && answer.body.action ? answer.body : null;
     if (!q) { location.assign(link.href); return; }
-    const yes = await window.rcj.dialog.confirm({ title: q.title, body: q.body, lines: q.lines, action: q.action, tone: 'amber', anchor: link });
+    const yes = await rcj.dialog.confirm({ title: q.title, body: q.body, lines: q.lines, action: q.action, tone: 'amber', anchor: link });
     if (!yes) return;
-    const form = document.createElement('form');
-    form.method = 'post';
-    form.action = link.href;
-    const token = document.createElement('input');
-    token.type = 'hidden';
-    token.name = 'csrfmiddlewaretoken';
-    token.value = window.rcj.csrf();
-    form.append(token);
+    const form = rcj.el('form', { method: 'post', action: link.href },
+      rcj.el('input', { type: 'hidden', name: 'csrfmiddlewaretoken', value: rcj.csrf() }));
     document.body.append(form);
     form.submit();
   });

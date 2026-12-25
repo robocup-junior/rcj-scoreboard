@@ -1,12 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static team_tags ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{{ settings_url }}">{{ config.name }}</a>
-  <span class="sep">/</span>
-  <span class="cur">Team access</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs config.name settings_url "Team access" %}{% endblock %}
 
 {% block tournament_heading %}Team access &middot; {{ config.name }} &middot; {{ league.abbrev }}{% endblock %}
 
@@ -39,47 +34,33 @@
 
 {% card title="Teams" count=rows|length flush=True id="team-access" %}
   {% if rows %}
-    <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Team access to {{ config.name }}">
-        <thead>
+    {% table "Team" "Enabled" "Public" "Deadline ({{ tournament.timezone }})" "Penalty %" end:"Save" label="Team access to {{ config.name }}" css="table-borderless stack" %}
+      {% for row in rows %}
+        <tr data-team-row data-search="{{ row.team.name|lower }}">
+          <td class="stack-title">{{ row.team.name }}</td>
+          <td>{{ row.form.enabled }}</td>
+          <td>{{ row.form.public }}</td>
+          <td>{{ row.form.deadline }}</td>
+          <td>{{ row.form.penalty_percent }}</td>
+          <td class="stack-actions text-end">
+            <span class="row-actions">
+              <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
+              {% team_portal_actions row.team %}
+            </span>
+          </td>
+        </tr>
+        {% if row.form.errors %}
           <tr>
-            <th>Team</th>
-            <th>Enabled</th>
-            <th>Public</th>
-            <th>Deadline ({{ tournament.timezone }})</th>
-            <th>Penalty %</th>
-            <th class="text-end">Save</th>
+            <td colspan="6" class="text-danger">
+              {% for field, errs in row.form.errors.items %}{{ field }}: {{ errs|join:", " }} {% endfor %}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-            <tr data-team-row data-search="{{ row.team.name|lower }}">
-              <td class="stack-title">{{ row.team.name }}</td>
-              <td>{{ row.form.enabled }}</td>
-              <td>{{ row.form.public }}</td>
-              <td>{{ row.form.deadline }}</td>
-              <td>{{ row.form.penalty_percent }}</td>
-              <td class="stack-actions text-end">
-                <span class="row-actions">
-                  <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
-                  {% team_portal_actions row.team %}
-                </span>
-              </td>
-            </tr>
-            {% if row.form.errors %}
-              <tr>
-                <td colspan="6" class="text-danger">
-                  {% for field, errs in row.form.errors.items %}{{ field }}: {{ errs|join:", " }} {% endfor %}
-                </td>
-              </tr>
-            {% endif %}
-          {% endfor %}
-          <tr id="team-filter-empty" hidden>
-            <td colspan="6" class="text-center muted">No teams match this search.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+        {% endif %}
+      {% endfor %}
+      <tr id="team-filter-empty" hidden>
+        <td colspan="6" class="text-center muted">No teams match this search.</td>
+      </tr>
+    {% endtable %}
   {% else %}
     {% card_empty "No teams in this league yet." %}
   {% endif %}

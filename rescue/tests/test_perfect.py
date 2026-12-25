@@ -170,16 +170,11 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
     }
     assert {k: v for k, v in log["inputs"].items() if k in by_hand} == by_hand
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, by_hand)
-
-
-@pytest.mark.sweep
-def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
-    rules = rule_set("Rescue Maze 2026")
-    doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
-    kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
-    assert kits == {"smiley@0,0,0#north": 2, "smiley@1,0,0#north": 1}
-    assert maximum_score(rules, doc)["score"] > 0
+    by_hand["in_victims"]["phi@0,0,0#north"] = {"scored": False, "kits": 0}
+    assert score_of(rules, doc, by_hand) < maximum_score(rules, doc)["score"]
+    smileys = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
+    log = perfect_inputs(rules.effective_layout(), rules.definition, smileys)
+    assert [v["kits"] for v in log["inputs"]["in_victims"].values()] == [2, 1]
 
 
 @pytest.mark.sweep
@@ -239,17 +234,6 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     )
     extra = maximum_score(with_cone, doc)["score"] - maximum_score(plain, doc)["score"]
     assert extra == 10  # 7 points, times the 1.4 of the evacuated live victim
-
-
-@pytest.mark.sweep
-def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_number():
-    """Lack of progress 0; the same Maze map earns less when a victim is left unidentified."""
-    rules = rule_set("Rescue Maze 2026")
-    doc = maze_map(("phi", {}))
-    perfect = maximum_score(rules, doc)["score"]
-    inputs = perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"]
-    inputs["in_victims"]["phi@0,0,0#north"] = {"scored": False, "kits": 0}
-    assert score_of(rules, doc, inputs) < perfect
 
 
 def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():

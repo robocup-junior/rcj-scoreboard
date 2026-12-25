@@ -1,20 +1,16 @@
 /* The tournament calendar, part 4 of 4 (see calendar_core.js): the unplaced tray, the filters and
  * the list view, the toolbar's wiring, window.RCJCalendar, the Publish button, the match panel
  * and the first render.
- *
- * Step 8 hook: publishing actions register with window.RCJCalendar.addBulkAction({id, label,
- * enabled(selection), run(selection)}); selection is a list of {key, kind, id, item}. They show
- * in [data-bulk-actions] and run on the current selection, matches and events alike.
  */
 (() => {
   'use strict';
   const C = window.RCJCalendarParts;
   if (!C) return; // no calendar on this page
   const {
-    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, CSRF, S, REVIEW, bulk, hhmm, h, index, realMatches, realEvents,
+    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, S, REVIEW, hhmm, h, index, realMatches, realEvents,
     fieldName, mkey, hue, worst, chip, matchState, eventState, itemState, BY_KEYS, syncUrl, toast, ask, post,
-    ARCHIVED, write, reload, pickOf, pickSet, syncDaySelect, winDays, SLICE, sliceKey, sliceTables, applySlice,
-    teamsText, host, PROP, renderGrid, wireItem, openInfo, selection, REM, remBox, remSetRows, remRender, remPreview,
+    refused, write, reload, pickOf, pickSet, syncDaySelect, winDays, SLICE_KEY, sliceTables, applySlice,
+    teamsText, host, PROP, renderGrid, wireItem, openInfo, selection, REM, remBox, remFill, remRender, remPreview,
     remDo, remToggle, selectable, allSelected, refreshSel, startDrag, endDrag, setZoom, selectColumn, showFromList,
     showSummary, setPaint, setArea, openShift, pullColliding, endShiftPreview, applyShift,
   } = C;
@@ -235,11 +231,7 @@
     const url = root.dataset.gridSizeUrl, el = host();
     if (!url || !window.ResizeObserver) return;
     let last = el.style.width + '|' + el.style.height, timer;
-    const save = (size) => fetch(url, {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
-      body: JSON.stringify(size),
-    }).catch(() => { /* the size just is not remembered */ });
+    const save = (size) => rcj.api.post(url, size); // refused, the size just is not remembered
     // The grid follows a change of the host's width since its last render (the corner dragged, the
     // window resized), never its first report (the page load) nor a mere height change, and never
     // during a drag. Showing the grid from the List view already rendered it at its width.
@@ -385,7 +377,7 @@
       $('[data-rem]').addEventListener('close', () => { REM.open = false; }); // Escape closes it too
       remBox().addEventListener('click', (e) => { if (e.target.closest('[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]')) setTimeout(remPreview, 0); });
       remBox().addEventListener('input', remPreview); remBox().addEventListener('change', remPreview);
-      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : [], l ? l.at || [] : []); remRender(); });
+      $('[data-rem-inherit]').addEventListener('click', () => { remFill(); remRender(); });
       $$('[data-rem-do]').forEach((b) => b.addEventListener('click', () => remDo(b.dataset.remDo)));
     }
     root.addEventListener('change', (e) => {
@@ -407,25 +399,17 @@
     renderTray, setLevel, renderAll, clearFilters, unplaceable,
   });
 
-  /* ---- the step 8 hook ---- */
+  /* ---- what the pages around the calendar use ---- */
   window.RCJCalendar = {
-    addBulkAction(def) {
-      bulk.push(def);
-      const btn = h('button', { type: 'button', class: 'btn btn-sm', 'data-bulk': def.id, disabled: true }, def.label);
-      btn.addEventListener('click', () => def.run(selection()));
-      $('[data-bulk-actions]').append(' ', btn);
-      refreshSel();
-    },
-    selection, reload, data: () => C.D, stage: STAGE, unplace,
+    reload, data: () => C.D, unplace,
     // Snapshot the same filters and columns as the grid when Print / Export opens.
     exportView: () => ({
       data: C.D, day: S.day, view: S.view, tables: sliceTables(), hhmm, itemState,
       leagues: C.D.leagues.filter((l) => chip('d:' + l.discipline) === 'show' && chip('l:' + l.id) === 'show'),
     }),
-    /* The Add events screen's proposed layer (P-C16). */
+    /* The Add events screen's proposed layer. */
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
-    showDay(date) { if (S.day !== 'tour' && date && C.D.days.some((d) => d.date === date)) { S.day = date; syncDaySelect(); renderAll(); } },
     /* The small calendar (mini_calendar.js): show {day, days?, from, to, tables, lane} (``days``:
        several days side by side); other days' data comes from the data endpoint first. */
     setWindow(w) {
@@ -445,11 +429,10 @@
     setSelected(key, on) { on ? S.sel.add(key) : S.sel.delete(key); refreshSel(); },
     isSelected: (key) => S.sel.has(key),
     state: (key) => (C.MATCH[key] ? matchState(C.MATCH[key]) : null),
-    /* The Fields & rooms page's panel: open a column (null: none) without the column event, and lay the grid out again after the panel changed its width. */
+    /* The Fields & rooms page's panel: open a column (null: none) without the column event. */
     selectColumn: (id) => selectColumn(id, true),
     /* The add page (locations/add.html): draw new columns ({id, name, ...}) after the existing ones of their group; null: none. */
     setProposedColumns(group, tables) { S.newCols = group ? { group, tables } : null; index(); renderAll(); },
-    relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
   /* ---- the Publish button (step 8): publish, unpublish or the placeholders of the selection ---- */
@@ -485,7 +468,7 @@
         : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items[next].focus();
     });
-    // D-V1-15: publishing changes or taking matches back says which matches it replaces.
+    // Publishing changes or taking matches back says which matches it replaces.
     const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code || s.item.name).join(', ') + ` and ${list.length - 8} more`
       : list.map((s) => s.item.code || s.item.name).join(', '));
     const warning = (action) => {
@@ -495,34 +478,29 @@
       }
       return '';
     };
-    $$('[data-pub-verb]', menu).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-pub-verb]', menu).forEach((b) => b.addEventListener('click', async () => {
       const selected = picked(), action = b.dataset.pubVerb;
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
       const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
+      if (!ask || await rcj.dialog.confirm({ body: ask, action: label, anchor: go })) run(action, selected);
     }));
-    /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
+    /* The pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
     async function openPublishPopup(sel) {
       if (!sel.length) return;
-      let info;
-      try {
-        const q = await fetch(C.D.urls.publishPreview + '?items=' + sel.map((x) => x.key).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-        const r = { status: q.status, json: await q.json().catch(() => ({})) };
-        if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; }
-        info = r.json;
-      } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
+      const answer = await rcj.api.get(C.D.urls.publishPreview, { items: sel.map((x) => x.key).join(',') }), info = answer.body;
+      if (!answer.ok) { await refused(answer); return; }
       if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
-      // PB-01: an item without a location is a warning, never a refusal.
+      // An item without a location is a warning, never a refusal.
       const noPlace = info.items.map((i) => i.no_location).filter(Boolean);
       if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return;
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
       $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
       $('[data-pub-warning]').hidden = !urgent.length;
-      // A match is named with its matchup as the public will see it once published (PB-018).
+      // A match is named with its matchup as the public will see it once published.
       const named = (i) => i.code + (i.public ? ' (' + i.public + ')' : '');
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
         named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
@@ -565,20 +543,15 @@
       const items = selected.map((s) => ({ kind: s.kind, id: s.id }));
       if (!items.length) return;
       go.disabled = true;
-      try {
-        const r = await post(C.D.urls.publish, Object.assign({ verb: action, items, tokens: Object.fromEntries(selected.map((s) => [s.key, s.item.token])) }, notice ? { notice } : {}));
-        if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
-        else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
-      } catch (err) {
-        // A dropped connection must not leave the button dead.
-        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
-      } finally {
-        go.disabled = false; // sync() never enables it: it only sets the label and the menu
-        sync();
-      }
+      // The tokens of the items as they were picked: the calendar may have loaded newer ones since.
+      const tokens = Object.fromEntries(selected.map((s) => [s.key, s.item.token]));
+      const answer = await post(C.D.urls.publish, Object.assign({ verb: action, items, tokens }, notice ? { notice } : {}));
+      if (answer.ok) { toast(answer.body.message || 'Saved', 'ok'); await reload(); } else await refused(answer);
+      go.disabled = false; // sync() never enables it: it only sets the label and the menu
+      sync();
     };
     sync();
-    // calendar/?publish=event:3,match:7 (the old publish page, the event form's status line)
+    // calendar/?publish=event:3,match:7 (team-events/publish/, the event form's status line)
     // opens the pop-up with those items selected.
     const want = (new URLSearchParams(location.search).get('publish') || '').split(',').filter((k) => /^(match|event):\d+$/.test(k));
     if (want.length) {
@@ -588,7 +561,7 @@
     }
   })();
 
-  /* ---- the match panel (SSC-065, CA-057; calendar/_match_panel.html): one selected match's
+  /* ---- the match panel (calendar/_match_panel.html): one selected match's
      Important value and Schedule automatically. Its time and field change by moving it. The
      conflicts of Schedule automatically show in the panel's notice, "Schedule it anyway" inside. ---- */
   (function wireMatchPanel() {
@@ -645,27 +618,20 @@
       if (!shown) return;
       const asked = { id: shown.id, version: shown.version };
       hideNotice(); auto.disabled = true;
-      try {
-        const r = await post(C.D.urls.resolve, { match: asked.id, version: asked.version, confirm: confirm ? { kinds: confirm.kinds, strong: confirm.strong } : {} });
-        const j = r.json;
-        if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; }
-        if (r.status === 409 && j.needs_confirm) {
-          // The selection moved on while it asked: the question no longer fits what the panel shows.
-          if (!shown || shown.id !== asked.id || shown.version !== asked.version) return;
-          pending = { ...asked, kinds: j.kinds || [], strong: !!j.strong };
-          notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
-          anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
-          $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
-          $('[data-mp-lines]', box).replaceChildren(...(j.warnings || []).map((t) => h('li', {}, t)));
-          notice.hidden = false; anyway.focus();
-          return;
-        }
-        if (r.status === 423 || j.reason === 'archived') { toast(ARCHIVED, 'bad'); await reload(); return; }
-        toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-        if (j.stale) await reload();
-      } catch (err) {
-        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
-      } finally { auto.disabled = false; }
+      const answer = await post(C.D.urls.resolve, { match: asked.id, version: asked.version, confirm: confirm ? { kinds: confirm.kinds, strong: confirm.strong } : {} });
+      if (answer.kind === 'needsConfirm') offer(asked, answer.body);
+      else if (answer.ok) { toast(answer.body.message || 'Saved', 'ok'); await reload(); } else await refused(answer);
+      auto.disabled = false;
+    }
+    // The server's question in the notice, unless the selection moved on while it asked.
+    function offer(asked, j) {
+      if (!shown || shown.id !== asked.id || shown.version !== asked.version) return;
+      pending = { ...asked, kinds: j.kinds || [], strong: !!j.strong };
+      notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
+      anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
+      $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
+      $('[data-mp-lines]', box).replaceChildren(...(j.warnings || []).map((t) => h('li', {}, t)));
+      notice.hidden = false; anyway.focus();
     }
     auto.addEventListener('click', () => schedule());
     anyway.addEventListener('click', () => { if (pending && shown && pending.id === shown.id && pending.version === shown.version) schedule(pending); });
@@ -692,11 +658,10 @@
     if (sliceBtn) {
       sliceBtn.addEventListener('click', () => {
         S.full = !S.full;
-        try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
+        rcj.local.set(SLICE_KEY, S.full ? '1' : '0');
         applySlice(); renderAll();
       });
     }
-    if (SLICE.paint && C.D.canPaint && $('[data-paint-btn]')) setPaint(true);
   }
   if (RO) {
     if (matchMedia('(max-width: 600px)').matches) S.view = 'list'; // a phone: the day as a list

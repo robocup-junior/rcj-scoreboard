@@ -44,54 +44,41 @@
   {% card_pills %}{% if waiting %}<span class="pill warn">{{ waiting }} to confirm</span>{% endif %}{% endcard_pills %}
   {% if rows %}
   {% timezone tournament.timezone %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle stack mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Block</th>
-          <th scope="col">Nights</th>
-          <th scope="col">Proof</th>
-          <th scope="col">State</th>
-          <th scope="col" class="text-end">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}{% with bed=row.request %}
-        <tr id="accommodation-{{ bed.person.pk }}">
-          <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
-          <td data-label="Block">{{ row.block|default:"—" }}</td>
-          <td data-label="Nights">{{ row.nights|default:"—" }}{% if row.confirmed_now %}<div><small class="text-muted">confirmed now: {{ row.confirmed_now }}</small></div>{% endif %}{% if row.asked %}<div><small class="text-muted">asked {{ row.asked }}</small></div>{% endif %}{% if bed.arrival_at or bed.departure_at %}<div><small class="text-muted">{% if bed.arrival_at %}arrives {{ bed.arrival_at|date:"D j M, H:i T" }}{% endif %}{% if bed.arrival_at and bed.departure_at %}, {% endif %}{% if bed.departure_at %}leaves {{ bed.departure_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
-          <td data-label="Proof">
-            {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
-            {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">link</a>{% if bed.proof_note %} <small class="text-muted">({{ bed.proof_note }})</small>{% endif %}</div>{% endif %}
-            {% if not row.proof %}<span class="pill danger">missing</span>{% endif %}
-          </td>
-          <td data-label="State">
-            <span class="pill {{ row.tone }}">{{ row.label }}</span>
-            {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>{% endif %}
-            {% if row.waits %}<div><small class="text-muted">waits for {{ row.waits }}{% if row.final_at %}; final on its own on {{ row.final_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}
-            {% if row.by and row.at %}<div><small class="text-muted">{{ row.by.get_full_name|default:row.by.email }}, {{ row.at|date:"j M" }}</small></div>{% endif %}
-          </td>
-          <td class="text-end stack-actions" data-label="">
-            {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
-            {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Change</a>{% endif %}
-            {% if row.can_decline or row.can_undo or row.can_confirm_change %}
-            <form method="post" class="d-inline">
-              {% csrf_token %}
-              <input type="hidden" name="request" value="{{ bed.pk }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
-              {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
-              {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endwith %}{% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table "Name" "Block" "Nights" "Proof" "State" end:"Actions" css="align-middle stack mb-0" %}
+    {% for row in rows %}{% with bed=row.request %}
+    <tr id="accommodation-{{ bed.person.pk }}">
+      <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
+      <td data-label="Block">{{ row.block|default:"—" }}</td>
+      <td data-label="Nights">{{ row.nights|default:"—" }}{% if row.confirmed_now %}<div><small class="text-muted">confirmed now: {{ row.confirmed_now }}</small></div>{% endif %}{% if row.asked %}<div><small class="text-muted">asked {{ row.asked }}</small></div>{% endif %}{% if bed.arrival_at or bed.departure_at %}<div><small class="text-muted">{% if bed.arrival_at %}arrives {{ bed.arrival_at|date:"D j M, H:i T" }}{% endif %}{% if bed.arrival_at and bed.departure_at %}, {% endif %}{% if bed.departure_at %}leaves {{ bed.departure_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
+      <td data-label="Proof">
+        {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
+        {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">link</a>{% if bed.proof_note %} <small class="text-muted">({{ bed.proof_note }})</small>{% endif %}</div>{% endif %}
+        {% if not row.proof %}<span class="pill danger">missing</span>{% endif %}
+      </td>
+      <td data-label="State">
+        <span class="pill {{ row.tone }}">{{ row.label }}</span>
+        {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>{% endif %}
+        {% if row.waits %}<div><small class="text-muted">waits for {{ row.waits }}{% if row.final_at %}; final on its own on {{ row.final_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}
+        {% if row.by and row.at %}<div><small class="text-muted">{{ row.by.get_full_name|default:row.by.email }}, {{ row.at|date:"j M" }}</small></div>{% endif %}
+      </td>
+      <td class="text-end stack-actions" data-label="">
+        {% if "confirm" in row.moves %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
+        {% if "change" in row.moves %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Change</a>{% endif %}
+        {% if "decline" in row.moves or "undo" in row.moves or "confirm_change" in row.moves %}
+        <form method="post" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="request" value="{{ bed.pk }}">
+          <input type="hidden" name="token" value="{{ row.token }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          {% if "confirm_change" in row.moves %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
+          {% if "decline" in row.moves %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
+          {% if "undo" in row.moves %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endwith %}{% endfor %}
+  {% endtable %}
   {% endtimezone %}
   {% else %}
   {% card_empty "Nobody asked for a bed yet." %}

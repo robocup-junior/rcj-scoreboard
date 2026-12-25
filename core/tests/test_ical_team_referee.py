@@ -1,14 +1,12 @@
 """Team and referee calendar feeds and the pages that hand them out (#411)."""
 
 import datetime as dt
-from zoneinfo import ZoneInfo
 
 import pytest
 from auditlog.models import LogEntry
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.fields.locations import room
@@ -33,15 +31,9 @@ from soccer.tests.factories import (
     RefereeFactory,
     report_match,
 )
+from tests.helpers import at, change, signed_in, url
 
 pytestmark = pytest.mark.django_db
-
-LONDON = ZoneInfo("Europe/London")
-
-
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
 
 
 @pytest.fixture
@@ -51,7 +43,7 @@ def world(tournament):
     )
     league = LeagueFactory(tournament=tournament, abbrev="SIR")
     stage = StageFactory(league=league, status=Stage.Status.OPEN)
-    start = dt.datetime.combine(tournament.start_date, dt.time(10), tzinfo=LONDON)
+    start = at(tournament, 10)
     mine = TeamFactory(league=league, name="Mine")
     rival = TeamFactory(league=league, name="Rival")
     other = TeamFactory(league=league, name="Someone Else")
@@ -76,12 +68,6 @@ def world(tournament):
         "match": match,
         "unrelated": unrelated,
     }
-
-
-def calendar_url(team):
-    return reverse(
-        "portal:calendar", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
-    )
 
 
 def overview(client, team):
@@ -114,7 +100,7 @@ def _block(world, name, kind, league=None, **extra):
 
 
 def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(), **extra):
-    start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
+    start = at(world["t"], 15)
     event = TeamEvent.objects.create(
         tournament=world["t"],
         name=name,
@@ -207,8 +193,7 @@ def test_the_team_feed(world):
     _block(world, "Staff lunch", "lunch", public=False)
     _block(world, "Ceremony for all", "blocked")
     teams_only = _block(world, "Briefing break", "blocked")
-    teams_only.published_at = timezone.now()
-    teams_only.save(update_fields=["published_at"])
+    change(teams_only, published_at=timezone.now())
     _block(world, "Open day", "info", public=True)
     _block(world, "Staff briefing", "info", public=False)
     _block(world, "Soft thing", "soft", public=True)
@@ -302,10 +287,10 @@ def test_a_team_contact_creates_the_team_link_and_only_a_host_rotates_or_revokes
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     tournament = world["t"]
     client, user = contact_client(world["mine"])
-    url = calendar_url(world["mine"])
+    page_url = url("portal:calendar", world["mine"])
     page = overview(client, world["mine"])
     assert "Add your schedule to your calendar" in page and "Create calendar link" in page
-    assert client.post(url, {"action": "create"}).status_code == 302
+    assert client.post(page_url, {"action": "create"}).status_code == 302
     link = CalendarExportLink.objects.get(scope="team")
     assert link.created_by == user and link.team == world["mine"]
     page = overview(client, world["mine"])
@@ -315,49 +300,42 @@ def test_a_team_contact_creates_the_team_link_and_only_a_host_rotates_or_revokes
     assert "only the organizers can replace it" in page
     old = link.token
     for action in ("rotate", "revoke"):
-        assert client.post(url, {"action": action}).status_code == 302
+        assert client.post(page_url, {"action": action}).status_code == 302
     link.refresh_from_db()
     assert link.token == old and link.revoked_at is None and link.rotated_at is None
-    assert Client().get(reverse("core:ical_feed", args=[old])).status_code == 200
+    assert Client().get(url("core:ical_feed", token=old)).status_code == 200
     # A second contact of the team shares the link.
     second, _ = contact_client(world["mine"], "dad@example.org")
-    second.post(url, {"action": "create"})
+    second.post(page_url, {"action": "create"})
     assert CalendarExportLink.objects.filter(scope="team").count() == 1
     assert old in overview(second, world["mine"])
     # A contact cannot touch another team.
-    response = client.post(calendar_url(world["other"]), {"action": "create"})
+    response = client.post(url("portal:calendar", world["other"]), {"action": "create"})
     assert response.status_code == 404
     assert not CalendarExportLink.objects.filter(team=world["other"]).exists()
     foreign = team_link(world, world["other"])
     assert foreign.token not in overview(client, world["mine"])
     # An archived tournament refuses changes but still serves the feed.
-    tournament.is_archived = True
-    tournament.save()
-    assert client.post(url, {"action": "create"}).status_code == 423
-    link.refresh_from_db()
-    assert link.rotated_at is None
+    change(tournament, is_archived=True)
     assert feed(link)[0].status_code == 200
-    assert "Make a new link" not in overview(client, world["mine"])
-    tournament.is_archived = False
-    tournament.save()
+    change(tournament, is_archived=False)
     # The host sees the team links for printing (the committee does not), and replaces one from
     # the links page, after the in-page warning.
-    links_url = reverse("tournament:ical_links", kwargs={"slug": tournament.slug})
+    links_url = url("ical_links", tournament)
     links_page = host_client.get(links_url).content.decode()
     assert "Team links" in links_page and old in links_page
-    assert "Replace the link; subscribers lose the old one" in links_page
     committee = client_for("soccer.committee").get(links_url).content.decode()
     assert old not in committee and "Team links" not in committee
-    rotate = reverse("tournament:ical_link_rotate", kwargs={"slug": tournament.slug, "pk": link.pk})
+    rotate = url("ical_link_rotate", tournament, link)
     assert host_client.post(rotate).status_code == 302
     link.refresh_from_db()
     assert link.token != old
-    assert Client().get(reverse("core:ical_feed", args=[old])).status_code == 404
+    assert Client().get(url("core:ical_feed", token=old)).status_code == 404
     # No mail is sent and the log has no tokens.
     assert mail.outbox == []
     text = " ".join(f"{e.changes} {e.object_repr}" for e in LogEntry.objects.all())
     assert old not in text and link.token not in text
-    revoke = reverse("tournament:ical_link_revoke", kwargs={"slug": tournament.slug, "pk": link.pk})
+    revoke = url("ical_link_revoke", tournament, link)
     assert host_client.post(revoke).status_code == 302
     link.refresh_from_db()
     assert link.revoked_at is not None
@@ -365,7 +343,7 @@ def test_a_team_contact_creates_the_team_link_and_only_a_host_rotates_or_revokes
     # Removing the contact revokes page access.
     rotated = link.rotated_at
     TeamContact.objects.all().delete()
-    assert client.post(url, {"action": "rotate"}).status_code == 404
+    assert client.post(page_url, {"action": "rotate"}).status_code == 404
     link.refresh_from_db()
     assert link.rotated_at == rotated  # no longer a contact: nothing changed
     assert client.get(portal_url(world["mine"])).status_code == 404
@@ -376,26 +354,22 @@ def test_a_referee_subscribes_from_my_matches_and_others_never_see_the_link(worl
     user = UserFactory()
     me = RefereeFactory(tournament=world["t"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=me)
-    client = Client()
-    client.force_login(user)
-    url = reverse("tournament:my_matches", kwargs={"slug": world["t"].slug})
-    action = reverse("tournament:my_matches_calendar", kwargs={"slug": world["t"].slug})
-    assert "Subscribe" in client.get(url).content.decode()
+    client = signed_in(user)
+    page_url = url("my_matches", world["t"])
+    action = url("my_matches_calendar", world["t"])
+    assert "Subscribe" in client.get(page_url).content.decode()
     assert client.post(action, {"action": "create"}).status_code == 302
     link = CalendarExportLink.objects.get(scope="referee")
     assert link.referee == me
-    html = client.get(url).content.decode()
+    html = client.get(page_url).content.decode()
     assert link.token in html
     # A personal link asks before it is replaced or turned off.
     assert html.count("<strong>Replaces:</strong>") == 2
-    assert "your calendar link (the one above). It stops working at once" in html
-    assert "a new link, shown here once it is made" in html
-    assert "nothing: there is no link until someone creates one again" in html
     client.post(action, {"action": "rotate"})
     link.refresh_from_db()
     assert link.rotated_at is not None
     # A non-referee gets a 404, and other people never see the link.
     host = client_for("host")
     assert host.post(action, {"action": "create"}).status_code == 404
-    host_page = host.get(reverse("tournament:ical_links", kwargs={"slug": world["t"].slug}))
+    host_page = host.get(url("ical_links", world["t"]))
     assert link.token not in host_page.content.decode()

@@ -1,0 +1,15 @@
+{# The bar under a score form (documents.sheet_views.SheetFormView, review_form.js): the teams before and after, the progress and Submit. #}
+<div class="review-bar" data-review-bar>
+  <span class="review-nav">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}" rel="prev">Previous team</a>{% else %}<button type="button" class="btn" disabled>Previous team</button>{% endif %}
+    {% if next_url %}<a class="btn" href="{{ next_url }}" rel="next">Next team</a>{% else %}<button type="button" class="btn" disabled>Next team</button>{% endif %}
+  </span>
+  <span class="review-progress" data-review-progress>{{ scored }} of {{ total_questions }} scored</span>
+  {% if not review.submitted_at and not tournament.is_archived %}
+  <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
+  <span class="review-submit">
+    <button type="button" class="btn{% if not next_unfinished_url %} btn-primary{% endif %}" data-review-submit>Submit</button>
+    {% if next_unfinished_url %}<button type="button" class="btn btn-primary" data-review-submit data-and-next>Submit and next team</button>{% endif %}
+  </span>
+  {% endif %}
+</div>

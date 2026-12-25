@@ -4,12 +4,11 @@ import html
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.texts import ensure_mail_texts
+from core.mail.texts import DEFAULTS, ensure_texts
 from core.tests.factories import MailTemplateFactory, TeamFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -22,7 +21,7 @@ def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
     team.contacts.create(email="mentor@example.test", kind="mentor")
     for purpose in ("handin_reminder", ""):
         template = (
-            ensure_mail_texts(tournament)[purpose]
+            ensure_texts(tournament, DEFAULTS)[purpose]
             if purpose
             else MailTemplateFactory(
                 tournament=tournament,
@@ -31,9 +30,7 @@ def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
                 html_body="<p>Ordinary note</p>",
             )
         )
-        listing = client.get(
-            reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
-        )
+        listing = client.get(url("mail_template_list", tournament))
         link = re.search(
             r'href="([^"]*\?template=' + str(template.pk) + r')">Use</a>',
             listing.content.decode(),
@@ -44,12 +41,13 @@ def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
         assert initial.get("purpose", "") == purpose
         assert initial["subject"] == template.subject
         data = {
+            "audience": [f"t:{team.pk}"],
             "teams": [team.pk],
             "subject": initial["subject"],
             "html_body": initial["html_body"],
             "purpose": initial.get("purpose", ""),
         }
-        compose = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+        compose = url("mail_compose", tournament)
         assert client.post(compose, data).status_code == 302
         row = OutboundEmail.objects.filter(team=team).order_by("pk").last()
         assert row.kind == (purpose or OutboundEmail.Kind.COMPOSE)

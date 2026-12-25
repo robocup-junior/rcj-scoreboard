@@ -6,7 +6,6 @@ Cancel leaves everything and Apply moves the matches."""
 
 import datetime as dt
 import re
-import zoneinfo
 
 import pytest
 from playwright.sync_api import expect
@@ -15,15 +14,9 @@ from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.tests.factories import MatchFactory
 from tests.browser.picklist import pick
+from tests.helpers import at, change
 
 SELECTED = re.compile(r"\bsel\b")
-
-
-def at(tournament, day, hour, minute=0):
-    date = tournament.start_date + dt.timedelta(days=day)
-    return dt.datetime.combine(
-        date, dt.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
 
 
 @pytest.fixture
@@ -35,7 +28,7 @@ def place(smoke, table, day, hour, minute=0):
     return MatchFactory(
         stage=smoke.stage,
         field=table,
-        scheduled_start=at(smoke.tournament, day, hour, minute),
+        scheduled_start=at(smoke.tournament, hour, minute, day=day),
         duration=dt.timedelta(minutes=30),
     )
 
@@ -76,12 +69,11 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     # Show by Team draws only the first 12 teams by name: keep a's and b's among them, whatever
     # number the factory sequence is at.
     for n, team in enumerate((a.home_team, a.away_team, b.home_team, b.away_team)):
-        team.name = f"Aces {n}"
-        team.save()
+        change(team, name=f"Aces {n}")
     late = place(smoke, tables["C"], 0, 11, 30)  # starts as the rectangle ends
     early = place(smoke, tables["B"], 0, 8)  # ends before it starts
     lane = TeamEvent.objects.create(  # the Calendar items lane, left of Table A
-        tournament=t, name="Coffee", starts_at=at(t, 0, 10), ends_at=at(t, 0, 10, 30)
+        tournament=t, name="Coffee", starts_at=at(t, 10), ends_at=at(t, 10, 30)
     )
     lane.leagues.set([smoke.league])
     other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
@@ -190,7 +182,7 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     expect(page.locator("[data-shift-bar]")).to_be_hidden()
     for match in (a, b):
         match.refresh_from_db()
-        assert match.scheduled_start == at(t, 0, 9 if match is a else 10)
+        assert match.scheduled_start == at(t, 9 if match is a else 10)
 
     # Stage: Apply sends the same request as a drag of the selection and moves the matches.
     _select_and_preview(page, a, b, 30)
@@ -202,9 +194,7 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
         dialog.locator('[data-rcj="action"]').click()
     for match in (a, b):
         match.refresh_from_db()
-        assert match.scheduled_start == at(t, 0, 9, 30) + dt.timedelta(
-            minutes=0 if match is a else 60
-        )
+        assert match.scheduled_start == at(t, 9, 30) + dt.timedelta(minutes=0 if match is a else 60)
     # The calendar re-reads after Apply. A shift previewed on the old data is stale (409, no bar).
     page.wait_for_function(
         "(ids) => ids.every((id) => RCJCalendar.data().matches.some("

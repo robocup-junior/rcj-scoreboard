@@ -1,6 +1,6 @@
-"""People running events: a host records an account's consent to schedule emails (#435, #184).
+"""People running events: a host records an account's consent to schedule emails.
 
-Volunteer and staff accounts are a #184 audience. They can switch their own emails on from
+Volunteers and staff with an account can switch their own emails on from
 the tournament page; here a host records that one agreed (who, when, how are on the audited
 opt-in) and the person gets the one welcome mail with the unsubscribe link.
 """
@@ -11,6 +11,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
+from core.notifications.models import NotificationOptIn
 from core.roles import Cap
 
 
@@ -19,11 +20,16 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def rows(self):
-        from core.notifications import optin
         from core.team_events.notify import notifiable_users
 
+        on = {
+            email.lower()
+            for email in NotificationOptIn.objects.filter(
+                tournament=self.tournament, opted_out_at__isnull=True
+            ).values_list("email", flat=True)
+        }
         return [
-            {"user": user, "on": optin.has_active_optin(self.tournament, user.email)}
+            {"user": user, "on": user.email.strip().lower() in on}
             for user in notifiable_users(self.tournament).order_by("email")
         ]
 
@@ -32,7 +38,7 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
         ctx.update(rows=self.rows(), errors=kwargs.get("errors", []))
         return ctx
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         from core.notifications import optin
 
         errors, done = [], 0

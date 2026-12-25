@@ -1,5 +1,5 @@
 """Rest-clash resolution (``schedule.edit``): ranked slots for a match that only fits by
-breaking a team's rest, plus the schedule problems the scan finds (#388 B4b).
+breaking a team's rest, plus the schedule problems the scan finds.
 
 Nothing is placed until the host confirms one option; the confirmation goes through
 ``change_schedule`` with only that match's rest warning accepted, and is logged on the match.
@@ -12,6 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.roles import Cap
@@ -22,20 +23,9 @@ from soccer.schedule.autoplace import _pick_referees
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
 from soccer.schedule.rest_resolution import rest_clashes
-from soccer.schedule.timing import effective_match_duration, referees_per_match_for
+from soccer.schedule.timing import effective_match_duration, referees_needed
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
-
-
-def rest_clashes_url(stage):
-    return reverse(
-        "soccer:stage_rest_clashes",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
 
 
 class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
@@ -59,9 +49,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         clashes = []
         try:
             clashes = rest_clashes(self.stage)
-        except (
-            ValueError
-        ) as exc:  # no schedule template, bad timezone: the same refusals as auto-place
+        except ValueError as exc:  # no schedule template: the same refusal as auto-place
             error = str(exc)
         template = getattr(self.tournament, "schedule_template", None)
         return render(
@@ -102,7 +90,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             )
         match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament__schedule_template"),
-            pk=request.POST.get("match") or 0,
+            pk=parse_pk(request.POST.get("match")),
             stage=self.stage,
         )
         version = parse_version(request.POST)
@@ -111,7 +99,9 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError:
             start = None
         pitch = Field.objects.filter(
-            pk=request.POST.get("field") or 0, tournament=self.tournament, group=Field.Group.SOCCER
+            pk=parse_pk(request.POST.get("field")),
+            tournament=self.tournament,
+            group=Field.Group.SOCCER,
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)
@@ -124,7 +114,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                     status=409,
                 )
             state = _build_preload(self.stage, exclude_match_ids=[match.pk])
-            count = referees_per_match_for(self.stage)[0]
+            count = referees_needed(self.stage)
             # Referees already on the match stay; a machine pick only fills what is missing,
             # and it is not pinned, so "Re-plan unpinned" can still move it.
             kept = [row.referee for row in match.match_referees.select_related("referee__person")]
@@ -165,4 +155,4 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             request,
             f"{match.code} scheduled, dangerously close to another match for the teams named.",
         )
-        return redirect(rest_clashes_url(self.stage))
+        return redirect(self.url("soccer:stage_rest_clashes"))

@@ -1,6 +1,7 @@
-"""Approved volunteers (VOL-1 b, CONCEPT3-2 a, VOL-9 a): who may give or take back roles.
+"""Approved volunteers: who may give or take back roles.
 
-Under "Waiting for approval", a volunteer who may decide requests also sees every approved
+Under "Waiting for approval", a volunteer who may decide requests
+(``core.people.approvers.Approver.manages_peers``) also sees every approved
 volunteer of the tournament (everyone holding a staff role) with tick boxes for **only the roles
 the viewer holds themselves**. A role may be given to anyone; it may be taken back only by the
 volunteer who granted it, or by its holder for themselves. Hosts have the full grid on People
@@ -11,11 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.people.applications import peer_roles
 from core.people.default_roles import assignable_keys
 from core.people.role_tokens import role_names
 from core.people.service import held_permissions
-from core.roles import ROLES, Cap, Sport
+from core.roles import ROLES
 
 
 @dataclass(frozen=True)
@@ -24,18 +24,6 @@ class PeerColumn:
 
     key: str
     label: str
-
-
-def may_manage_peers(user, tournament, staff) -> bool:
-    """Committees, and (as the host allows) other volunteers holding a role of a sport: the same
-    people who may decide a volunteer application (``core.people.applications.decider_kind``)."""
-    if not user.is_authenticated:
-        return False
-    if Cap.TOURNAMENT_SETTINGS in staff.caps():
-        return True
-    if any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport):
-        return True
-    return peer_roles(user, tournament).exists()
 
 
 def viewer_columns(user, tournament) -> list[PeerColumn]:
@@ -47,7 +35,7 @@ def viewer_columns(user, tournament) -> list[PeerColumn]:
 
 
 def can_take_back(actor, person, grant) -> bool:
-    """VOL-9 a: only the volunteer who granted a role, or its holder for themselves."""
+    """Only the volunteer who granted a role, or its holder for themselves."""
     return person.pk == actor.pk or (
         grant.granted_by_id is not None and grant.granted_by_id == actor.pk
     )

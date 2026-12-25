@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 from contextlib import suppress
 from itertools import groupby
-from operator import attrgetter
 from urllib.parse import urlencode
 
 from django.http import Http404, JsonResponse
@@ -31,11 +30,8 @@ from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
 from soccer.results.scoring import result_rule, result_text, result_warnings, unconfirmed
-from soccer.services.match_writes import (
-    SCHEDULED_WITH_TEAMS,
-    commit_match_result_cas,
-    completion_payload,
-    confirmation_audit,
+from soccer.services.match_writes import InvalidResult, completion_payload, save_result
+from soccer.services.result_requests import (
     current_state,
     invalid_response,
     parse_confirmed,
@@ -43,17 +39,14 @@ from soccer.services.match_writes import (
     parse_json_body,
     parse_optional_points,
     parse_score_fields,
-    resolve_downstream_placeholders_best_effort,
     result_body,
-    shadow_validate_match_payload,
 )
-from soccer.services.swiss_auto_pair import auto_pair_next_round
-from soccer.views.match_edit import MatchMixin
+from soccer.views.match_edit import MatchCapabilityMixin
 from soccer.views.progress import SCORE_SEPARATOR
 
 
 def annotate_entry_rows(tournament, rows, tz):
-    """Per-row ``row_state``, ``is_submittable``, ``time_label``, result text and soft
+    """Per-row ``row_state``, ``is_submittable``, ``local_start``, result text and soft
     inspection flags.
 
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
@@ -73,8 +66,7 @@ def annotate_entry_rows(tournament, rows, tz):
         m.result_label = result_text(m, cap, separator=SCORE_SEPARATOR) if has_result else ""
         m.result_rule = result_rule(m, cap)
         m.status_display = m.get_status_display()
-        local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
-        m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
+        m.local_start = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
     submittable = [m for m in rows if m.is_submittable]
     clearances = KIND.clearances(submittable, today=today)
     # The pre-kick-off gate, per robot: the marker links to the match page's panel.
@@ -93,8 +85,7 @@ def annotate_entry_rows(tournament, rows, tz):
 def parse_match_filters(params, tz):
     """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
 
-    ``league`` and ``field`` may repeat (pick lists). ``league`` / ``field_id`` hold the one
-    chosen value, or nothing when several or none are chosen.
+    ``league`` and ``field`` may repeat (pick lists).
 
     The first and last calendar days (``0001-01-01``, ``9999-12-31``) count as junk: in
     some timezones their day window, or its UTC conversion in the database layer,
@@ -115,9 +106,7 @@ def parse_match_filters(params, tz):
     if field_ids:
         lookups["field_id__in"] = field_ids
     values = {
-        "league": leagues[0] if len(leagues) == 1 else "",
         "leagues": leagues,
-        "field_id": field_ids[0] if len(field_ids) == 1 else None,
         "field_ids": field_ids,
         "date": date,
     }
@@ -172,10 +161,6 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             time_groups=self._time_groups(rows),
             total_count=total_count,
             remaining_count=remaining_count,
-            leagues=entry_leagues.order_by("order", "name"),
-            fields=sorted(tournament.fields.filter(group="soccer"), key=natural_name_key),
-            filter_league=filters["league"],
-            filter_field=filters["field_id"],
             filter_leagues=filters["leagues"],
             filter_field_ids=filters["field_ids"],
             filter_query=urlencode(
@@ -197,7 +182,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             next_match_day=next_match_day,
             display_tz=tz,
             # The bar follows the League filter: a host looking at one league is never
-            # offered another league's next round (W-1).
+            # offered another league's next round.
             todo_next=self._todo_next(
                 entry_leagues.filter(abbrev__in=filters["leagues"])
                 if filters["leagues"]
@@ -207,7 +192,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         return render(request, "soccer/match_results_entry.html", context)
 
     def _todo_next(self, entry_leagues):
-        """What comes after scoring (next round, Advance), from the to-do engine (#386).
+        """What comes after scoring (next round, Advance), from the to-do engine.
 
         Only the stage steps of the soccer leagues this user can schedule: no setup rows, no
         other leagues, nothing at all for a scorekeeper.
@@ -235,21 +220,22 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
 
     @staticmethod
     def _time_groups(rows):
-        """Consecutive rows sharing a ``time_label`` (rows arrive ordered by start)."""
-        return [
-            {"label": label, "matches": list(group)}
-            for label, group in groupby(rows, key=attrgetter("time_label"))
-        ]
+        """Consecutive rows starting at the same time (rows arrive ordered by start); the label
+        names the day when the list has matches of several days."""
+        days = {m.local_start.date() for m in rows if m.local_start}
+        layout = "%a %-d %b %H:%M %Z" if len(days) > 1 else "%H:%M %Z"
+
+        def label(m):
+            return m.local_start.strftime(layout) if m.local_start else "Unscheduled"
+
+        return [{"label": text, "matches": list(group)} for text, group in groupby(rows, key=label)]
 
 
-class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
+class MatchResultJSONView(MatchCapabilityMixin, View):
     """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
 
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
-
-    def capability_league(self):
-        return self.get_match().stage.league
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -271,7 +257,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         if not token_matches(token_for(match), version):
             return self._conflict(match, edit_url)
 
-        # Soft checks (#433): the client shows the messages and resends with ``confirm``.
+        # Soft checks: the client shows the messages and resends with ``confirm``.
         warnings = result_warnings(
             match.stage.league.scoring(), home, away, home_points, away_points
         )
@@ -292,27 +278,20 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             away_points=away_points,
             device_submitted_at=parse_device_time(body.get("device_submitted_at")),
         )
-        model_errors = shadow_validate_match_payload(match, payload)
-        if model_errors:
-            return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})
-        # The WHERE clause repeats the pre-checks so a row that changed under us
-        # cannot be silently overwritten.
-        if not commit_match_result_cas(
-            match=match,
-            payload=payload,
-            submitted_version=version,
-            actor=request.user,
-            extra_filters=SCHEDULED_WITH_TEAMS,
-            audit_extra=confirmation_audit([w["code"] for w in warnings]),
-        ):
+        try:
+            saved = save_result(
+                match,
+                payload,
+                version=version,
+                actor=request.user,
+                confirmed=[w["code"] for w in warnings],
+            )
+        except InvalidResult as exc:
+            return invalid_response(exc.errors)
+        if saved is None:
             return self._conflict(Match.objects.get(pk=match.pk), edit_url)
-        unlocked = []
-        propagation_failed = not resolve_downstream_placeholders_best_effort(
-            match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
-        )
-        auto_pair_next_round(match, actor=request.user)
-        body = result_body(match, propagation_failed)
-        body["unlocked"] = self._enterable_codes(request.user, unlocked)
+        body = result_body(match, saved)
+        body["unlocked"] = self._enterable_codes(request.user, saved.unlocked)
         if blocks:
             body["inspection_warning"] = block_message(blocks)
         return JsonResponse(body)
@@ -344,7 +323,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         return [c for c in codes if c in allowed]
 
 
-class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
+class MatchEntryRowView(MatchCapabilityMixin, View):
     """GET: one match as the results-entry row, for the Ctrl+K popup.
 
     The row is enterable, scored or waiting, as on the results page. An archived
@@ -355,21 +334,12 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
     capability_sport = Sport.SOCCER
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
 
-    def get_match(self):
+    def find_match(self, matches):
         """The match for whatever was typed: a number, or an old stage-local code."""
-        if not hasattr(self, "_match_cache"):
-            match = find_match(
-                self.tournament,
-                self.kwargs["ref"],
-                Match.objects.select_related(*self.match_select_related),
-            )
-            if match is None or match.number is None:
-                raise Http404("No such match.")
-            self._match_cache = match
-        return self._match_cache
-
-    def capability_league(self):
-        return self.get_match().stage.league
+        match = find_match(self.tournament, self.kwargs["ref"], matches)
+        if match is None or match.number is None:
+            raise Http404("No such match.")
+        return match
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()

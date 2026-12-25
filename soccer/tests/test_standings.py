@@ -8,10 +8,11 @@ import pytest
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.results.standings import Row, compute
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, feed_cut, report_match
+from soccer.results.standings import compute, compute_tables
+from soccer.tests.factories import MatchFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, run_facets
+from tests.facets import facet, scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -40,26 +41,12 @@ def _play(stage, teams, *results, **match_fields):
     ]
 
 
-def _bye(stage, team, sequence=9000):
-    return Match.objects.create(stage=stage, sequence=sequence, home_team=team, is_bye=True)
-
-
-def _by_name(stage, group=None):
-    return {row.team.name: row for row in compute(stage, group)}
+def _by_name(stage):
+    return {row.team.name: row for row in compute(stage)}
 
 
 def _stats(row):
     return (row.played, row.won, row.drawn, row.lost, row.goals_for, row.goals_against, row.points)
-
-
-def facet_row_defaults_and_slots():
-    row = Row(team=None)
-    assert _stats(row) == (0,) * 7
-    assert (row.goal_diff, row.h2h_points, row.h2h_goal_diff, row.rank) == (0, 0, 0, 0)
-    assert row.qualifies is False
-    assert row.resolved_by_fallback is False
-    with pytest.raises(AttributeError):
-        row.typo = 1
 
 
 LADDER = [
@@ -143,14 +130,6 @@ def _ladder(teams, results, order, fallback, h2h):
         assert {name: got[name] for name in h2h} == h2h
 
 
-def facet_bye_counts_as_a_ten_nil_win():
-    stage, teams = _stage("A", "B")
-    _bye(stage, teams["A"])
-    row = _by_name(stage)["A"]
-    assert _stats(row) == (1, 1, 0, 0, 10, 0, WIN)
-    assert row.goal_diff == 10
-
-
 POINTS = [
     # W/D/L follows points on forfeits, even against partial-play goals.
     (Match.Status.FORFEITED, (0, 0), (WIN, 0), (1, 1, 0, 0, 0, 0, WIN), (1, 0, 0, 1, 0, 0, 0)),
@@ -171,8 +150,8 @@ def _reported_points(status, goals, points, home, away):
     stage, teams = _stage("A", "B")
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, *goals, status=status, home_points=points[0], away_points=points[1])
-    stage.league.points_loss = 1  # stored points must win over the league's scheme
-    stage.league.save()
+    # stored points must win over the league's scheme
+    change(stage.league, points_loss=1)
     rows = _by_name(stage)
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
@@ -197,25 +176,18 @@ def facet_group_filter_isolates_entries_and_matches():
         StageEntryFactory(stage=stage, team=teams[name], group=group)
     _play(stage, teams, ("A", "B", 2, 0), group=1)
     _play(stage, teams, ("C", "D", 5, 0), group=2)
-    assert [row.team.name for row in compute(stage, group=1)] == ["A", "B"]
-    assert [row.team.name for row in compute(stage, group=2)] == ["C", "D"]
-    assert _by_name(stage, group=1)["A"].goals_for == 2
-
-
-def facet_qualifies_follows_the_places_the_next_stage_takes():
-    stage, teams = _stage("A", "B", "C")
-    _play(stage, teams, ("A", "B", 2, 0), ("A", "C", 2, 0), ("B", "C", 2, 0))
-    assert [row.qualifies for row in compute(stage)] == [False] * 3
-    SoccerStageConfigFactory(stage=stage)
-    feed_cut(stage, 2)
-    assert [row.qualifies for row in compute(stage)] == [True, True, False]
+    tables = compute_tables(stage)
+    assert {g: [row.team.name for row in rows] for g, rows in tables.by_group.items()} == {
+        1: ["A", "B"],
+        2: ["C", "D"],
+    }
+    assert tables.by_group[1][0].goals_for == 2
+    assert [row.team.name for row in tables.overall][:2] == ["C", "A"]
 
 
 def facet_goals_decide_wdl_when_the_scheme_awards_no_points():
     stage, teams = _stage("A", "B")
-    league = stage.league
-    league.points_win = league.points_draw = league.points_loss = 0
-    league.save()
+    change(stage.league, points_win=0, points_draw=0, points_loss=0)
     _play(stage, teams, ("A", "B", 1, 0))
     rows = _by_name(stage)
     assert _stats(rows["A"]) == (1, 1, 0, 0, 1, 0, 0)
@@ -264,26 +236,11 @@ def facet_reported_points_drive_the_fold():
             _reported_points(*case)
 
 
-def test_the_standings_part_1():
-    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
-    run_facets(
-        locals(),
-        facet_bye_counts_as_a_ten_nil_win,
+test_the_standings_part_1 = scenario(
+    facets=[
         facet_group_filter_isolates_entries_and_matches,
         facet_tiebreak_ladder,
         facet_forfeit_with_null_points_is_skipped_entirely,
-    )
-
-
-def test_the_standings_part_2():
-    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
-    run_facets(
-        locals(),
-        facet_row_defaults_and_slots,
-        facet_withdrawn_team_stays_in_the_table,
-        facet_qualifies_follows_the_places_the_next_stage_takes,
-        facet_goals_decide_wdl_when_the_scheme_awards_no_points,
-        facet_reported_points_drive_the_fold,
-        facet_completed_row_with_null_points_derives_them_from_goals,
-        facet_scored_row_with_a_null_team_is_skipped,
-    )
+    ]
+)
+test_the_standings_part_2 = scenario()

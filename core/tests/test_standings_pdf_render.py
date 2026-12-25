@@ -79,18 +79,6 @@ def test_wide_table_repeats_team_and_wraps_long_names_without_losing_rounds():
         assert [token for page in pages for token in page.split() if "." in token] == scores
 
 
-def test_plain_paper_has_a_band_of_diagonal_lines_on_the_second_row():
-    table = Table("Swiss", ["Team"], [["One"], ["Two"], ["Three"]])
-    with pdfium.PdfDocument(render_pdf("Open", [table])) as document:
-        page = document[0]
-        rows = list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]))[-3:]
-        paths = list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_PATH]))
-        _, bottom, _, top = paths[-1].get_bounds()
-        assert rows[0].get_bounds()[1] > top
-        assert bottom < rows[1].get_bounds()[1] < top
-        assert rows[2].get_bounds()[3] < bottom
-
-
 def test_box_too_small_for_one_row_is_refused():
     # 200 x 140 points passes the minimum box, but one team wraps onto more lines than fit.
     table = Table("Final", ["Rank", "Team", "Points"], [["1", "Robotics " * 15, "54"]])

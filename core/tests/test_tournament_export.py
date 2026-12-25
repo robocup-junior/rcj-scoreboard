@@ -2,17 +2,15 @@
 
 import csv
 import json
-from datetime import datetime, time
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
 import pytest
 from django.apps import apps
 from django.core.files.base import ContentFile
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import PlaceOverride, TeamFollow, Tournament, tournament_tz
+from core.models import PlaceOverride, TeamFollow, Tournament
 from core.setup.tournament_export import catalog, write_export
 from core.tests.factories import (
     FieldFactory,
@@ -31,6 +29,7 @@ from rescue.models import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, report_match
 from soccer.tests.ranking_helpers import knockout
+from tests.helpers import at, change, url
 
 
 def unzip(data):
@@ -39,7 +38,7 @@ def unzip(data):
 
 
 def download(client, tournament):
-    response = client.get(reverse("tournament:export", args=[tournament.slug]))
+    response = client.get(url("export", tournament))
     assert response.status_code == 200
     assert "no-store" in response["Cache-Control"]
     return unzip(b"".join(response.streaming_content))
@@ -62,7 +61,7 @@ def records(files, model):
 def test_archived_handoff_links_assignments_results_and_audit(
     host_client, host, tournament, stage, league
 ):
-    kickoff = datetime.combine(tournament.start_date, time(10), tzinfo=tournament_tz(tournament))
+    kickoff = at(tournament, 10)
     match = MatchFactory(
         stage=stage,
         scheduled_start=kickoff,
@@ -83,8 +82,7 @@ def test_archived_handoff_links_assignments_results_and_audit(
     follower = TeamFollow.objects.create(tournament=tournament, team=team, email="fan@example.test")
     contact = _contact(team, discord_handle="private_handle")
     other = TeamFactory(name="Another tournament")
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     files = download(host_client, tournament)
     table = f"standings/IR-stage-{stage.pk}.html"
     assert set(files) == {
@@ -151,11 +149,13 @@ def test_standings_and_run_records_without_private_notes(tournament):
     run = RescueRunFactory(stage=line, team=team, score=37, status="scored")
     sneaky = LeagueFactory(tournament=tournament, abbrev="../IR")
     # The award override reasons stay out too.
-    tournament.award_scoring = {
-        "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
-        "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
-    }
-    tournament.save()
+    change(
+        tournament,
+        award_scoring={
+            "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
+            "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
+        },
+    )
     files = export(tournament)
     table = files[f"standings/RL-stage-{challenge.pk}.html"]
     assert "<td>Missing</td><td>—</td>" in table
@@ -178,29 +178,26 @@ def test_standings_and_run_records_without_private_notes(tournament):
     }
 
 
-def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, settings, tmp_path):
+def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, media_root):
     """Each Submit's answers, its files and the inline images its text shows are in; the live
     draft and a hand-in never submitted are not. A file missing from storage is skipped and
     listed. One export holds the whole world, which is why it is slow."""
-    settings.MEDIA_ROOT = tmp_path
     submission = SubmissionFactory(team=TeamFactory(league=league))
     handed_in = SubmissionFileFactory(submission=submission, file__data=b"handed-in file")
     shown = SubmissionImage.objects.create(
         submission=submission, question_id="q1", file=ContentFile(b"shown image", name="a.png")
     )
-    url = reverse("documents:answer_image", args=[tournament.slug, shown.access_key])
-    submission.answers = {"q1": f'<img src="{url}">'}
-    submission.submitted_at = timezone.now()
-    submission.save()
+    page_url = url("documents:answer_image", tournament, key=shown.access_key)
+    change(submission, answers={"q1": f'<img src="{page_url}">'}, submitted_at=timezone.now())
     version = submission.record_version()
     draft_file = SubmissionFileFactory(submission=submission, file__data=b"draft file")
     draft_image = SubmissionImage.objects.create(
         submission=submission, question_id="q1", file=ContentFile(b"draft image", name="b.png")
     )
-    submission.answers = {
-        "q1": f'Draft text <img src="/t/documents/images/{draft_image.access_key}/">'
-    }
-    submission.save()
+    change(
+        submission,
+        answers={"q1": f'Draft text <img src="/t/documents/images/{draft_image.access_key}/">'},
+    )
     SubmissionFactory(
         team=TeamFactory(league=league),
         document=submission.document,
@@ -208,8 +205,7 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
     )
     lost = SubmissionFactory(team=TeamFactory(league=league))
     gone = SubmissionFileFactory(submission=lost)
-    lost.submitted_at = timezone.now()
-    lost.save()
+    change(lost, submitted_at=timezone.now())
     lost.record_version()
     name = gone.file.name
     gone.file.delete(save=False)

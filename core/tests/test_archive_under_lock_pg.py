@@ -8,12 +8,11 @@ The default run races one writer per kind of refusal; the sweeps (``@pytest.mark
 other writers, which take the same lock the same way.
 """
 
-import json
-
 import pytest
-from django.db import connection
 from django.urls import reverse
 
+from core.archive import TournamentArchived
+from core.concurrency import token_for
 from core.models import Field, League, StageEntry
 from core.tests.factories import (
     FieldFactory,
@@ -24,29 +23,27 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.services import AutoSeedError, auto_seed_from_source
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.services.auto_seed import auto_seed_from_source
+from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
-from tests.helpers import race
+from tests.helpers import post_json, race, url
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
 
 def test_tournament_edit_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    page_url = url("edit", tournament)
     payload = {
         "name": "Renamed",
         "slug": tournament.slug,
@@ -55,7 +52,7 @@ def test_tournament_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
         "timezone": tournament.timezone,
         "description": tournament.description,
     }
-    response = race(tournament, lambda: host_client.post(url, payload))
+    response = race(tournament, lambda: host_client.post(page_url, payload))
     assert response.status_code == 423
     tournament.refresh_from_db()
     assert tournament.is_archived
@@ -88,12 +85,34 @@ def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, to
     assert list(field.leagues.all()) == [other]
 
 
+@pytest.mark.parametrize("bulk", [False, True], ids=["delete page", "bulk action"])
+def test_admin_deletes_wait_for_the_tournament_lock(admin_client, tournament, stage, bulk):
+    entry = StageEntryFactory(stage=stage)
+    if bulk:
+        url = reverse("admin:core_stageentry_changelist")
+        data = {"action": "delete_selected", "_selected_action": [entry.pk], "post": "yes"}
+    else:
+        url, data = reverse("admin:core_stageentry_delete", args=[entry.pk]), {"post": "yes"}
+
+    def still_there():
+        assert StageEntry.objects.filter(pk=entry.pk).exists()
+
+    response = race(
+        tournament,
+        lambda: admin_client.post(url, data),
+        archive=False,
+        while_blocked=still_there,
+    )
+    assert response.status_code == 302
+    assert not StageEntry.objects.filter(pk=entry.pk).exists()
+
+
 @pytest.mark.sweep
 def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
-    url = reverse("tournament:locations", kwargs={"slug": league.tournament.slug})
+    page_url = url("locations", league.tournament)
     data = {"action": "save", "pk": field.pk, "name": "Renamed 1", "table_type": "other"}
-    response = race(league.tournament, lambda: host_client.post(url, data))
+    response = race(league.tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     field.refresh_from_db()
     assert field.name == "Main Pitch"
@@ -114,21 +133,21 @@ def _raised(call):
 def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     exc = race(stage.league.tournament, lambda: _raised(lambda: generate_fixtures(stage)))
-    assert isinstance(exc, FixtureGenerationError) and "archived" in str(exc)
+    assert isinstance(exc, TournamentArchived)
     assert not Match.objects.filter(stage=stage).exists()
 
 
 @pytest.mark.sweep
 def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
-    assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
+    assert isinstance(exc, TournamentArchived)
 
 
 @pytest.mark.sweep
 def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    page_url = url("locations_add", tournament)
     data = {"group": "room", "prefix": "Late", "count": "1"}
-    response = race(tournament, lambda: host_client.post(url, data))
+    response = race(tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     assert not Field.objects.filter(tournament=tournament).exists()
 
@@ -139,33 +158,23 @@ def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_clien
 @pytest.mark.sweep
 def test_stage_entry_withdraw_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
-    kwargs = {
-        "slug": stage.league.tournament.slug,
-        "abbrev": stage.league.abbrev,
-        "pk": stage.pk,
-        "eid": entry.pk,
-    }
-    url = reverse("tournament:entry_withdraw", kwargs=kwargs)
-    response = race(stage.league.tournament, lambda: host_client.post(url))
+    page_url = url("entry_withdraw", stage, entry)
+    response = race(stage.league.tournament, lambda: host_client.post(page_url))
     assert response.status_code == 423
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.ACTIVE
 
 
 def _soccer_url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
-    return reverse(f"soccer:{name}", kwargs=kwargs)
+    return url(f"soccer:{name}", match)
 
 
 @pytest.mark.sweep
 def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     match = MatchFactory(stage=stage)
-    body = json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version})
-    url = _soccer_url("match_result_json", match)
-    response = race(
-        stage.league.tournament,
-        lambda: host_client.post(url, data=body, content_type="application/json"),
-    )
+    body = {"home_goals": 2, "away_goals": 1, "version": match.version}
+    address = _soccer_url("match_result_json", match)
+    response = race(stage.league.tournament, lambda: post_json(host_client, address, body))
     assert response.status_code == 423
     assert response.json() == {"ok": False, "reason": "archived"}
     match.refresh_from_db()
@@ -186,15 +195,10 @@ def test_match_reopen_refuses_an_archive_that_commits_while_it_waits(host_client
 
 def test_result_propagation_skips_an_archive_that_commits_while_it_waits():
     stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
-    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_fixtures(stage)}
     final, sf1 = bracket["F"], report_match(bracket["SF1"], 3, 1)
-    propagated = race(
-        stage.league.tournament,
-        lambda: resolve_downstream_placeholders_best_effort(
-            sf1, actor=None, expected_feeder_version=sf1.version
-        ),
-    )
-    assert propagated is False
+    propagated = race(stage.league.tournament, lambda: propagate_result(sf1, actor=None))
+    assert not propagated.complete
     final.refresh_from_db()
     assert final.home_team_id is None
 
@@ -206,12 +210,9 @@ def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
     )
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=42)
-    url = reverse(
-        "rescue:stage_run_edit",
-        kwargs={"slug": tournament.slug, "abbrev": "RSC", "pk": stage.pk, "run_pk": run.pk},
-    )
-    data = {"action": "reset", "version": run_version(run)}
-    response = race(tournament, lambda: host_client.post(url, data))
+    page_url = url("rescue:stage_run_edit", tournament, stage, run, abbrev="RSC")
+    data = {"action": "reset", "version": token_for(run)}
+    response = race(tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)
@@ -228,7 +229,6 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     contact = TeamContact.objects.create(
         team=team, email="a@example.test", discord_handle="wolf", consent_at=now()
     )
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
     data = {
         "name": "Wolves",
         "contacts-TOTAL_FORMS": "1",
@@ -241,7 +241,7 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     }
     response = race(
         league.tournament,
-        lambda: host_client.post(reverse("tournament:team_edit", kwargs=kwargs), data),
+        lambda: host_client.post(url("team_edit", team), data),
         while_blocked=lambda: purge_unconsented_messaging(league.tournament),
     )
     assert response.status_code == 423

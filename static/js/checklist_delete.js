@@ -1,6 +1,6 @@
 // The red box for deleting a checklist in use: the "This will disable" lines only apply while
 // "No inspections" is picked in the replacement pick list, and the page arrives at the box (after
-// scroll-keep.js has put the page back where Delete was pressed). Without JavaScript the lines
+// page_behaviours.js has put the page back where Delete was pressed). Without JavaScript the lines
 // stay and the anchor scrolls.
 document.querySelectorAll('[data-delete-dialog]').forEach(function (box) {
   const lines = box.querySelector('[data-disable-lines]');

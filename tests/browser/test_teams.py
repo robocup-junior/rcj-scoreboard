@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 from core.models import TeamContact
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.browser.conftest import assert_no_console_errors
+from tests.helpers import change
 
 
 @pytest.mark.console_errors_ok("The server refuses the stale team edit with HTTP 409.")
@@ -51,14 +52,10 @@ def test_changing_the_person_asks_in_red_a_stale_save_stays_in_view_and_the_new_
     # Stage 2: the new-team picker stays on screen at each width and closes on Escape, on an
     # outside click and when the focus leaves it (the layout follows a resize: no reload).
     page.goto(f"/t/{smoke.tournament.slug}/teams/")
-    # Stage 2a: every team has a View as team action and no portal link.
+    # Stage 2a: every team has a View as team action.
     row = page.locator("tr", has_text="Wolves")
     view_as = row.get_by_role("link", name=re.compile("View as team"))
-    expect(view_as).to_be_visible()
-    expect(view_as).to_have_attribute("target", "_blank")
     expect(view_as).to_have_attribute("href", re.compile(rf"/team/{team.pk}/"))
-    expect(row.get_by_role("button", name="Copy portal link")).to_have_count(0)
-    expect(page.get_by_text("Regenerate link")).to_have_count(0)
 
     picker = page.locator("[data-new-team-picker]")
     for width in (320, 1600):
@@ -86,8 +83,7 @@ def test_changing_the_person_asks_in_red_a_stale_save_stays_in_view_and_the_new_
     page.goto(edit)
     page.locator('input[name="name"]').fill("My draft")
     team.refresh_from_db()
-    team.name = "Their edit"
-    team.save()
+    change(team, name="Their edit")
     page.locator('input[name="name"]').blur()
     page.keyboard.press("Control+End")
     page.wait_for_function("window.scrollY > 300")

@@ -1,7 +1,7 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 {% load tz %}
 
-{% block title %}Backups · RCJ Scoreboard{% endblock %}
+{% block page_title %}Backups · {% endblock %}
 
 {% block topbar_crumbs %}
   <a href="{% url 'core:home' %}">Home</a>
@@ -9,96 +9,92 @@
   <span class="cur">Backups</span>
 {% endblock %}
 
-{% block content %}
+{% block tournament_heading %}Backups{% endblock %}
+{% block sub %}<p class="text-muted">
+  The database is saved every night at 02:00 on the server's clock, and during a tournament
+  every hour and every five minutes. Restoring one is described in
+  <code>docs/runbook-restore.md</code>.
+</p>{% endblock %}
+{% block site_actions %}
+<div class="main-head-actions">
+  <form method="post" action="{% url 'core:backup_start' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary"{% if manual_running %} disabled title="A manual backup is running."{% endif %}>Back up now</button>
+  </form>
+</div>
+{% endblock %}
+
+{% block tournament_content %}
 {% timezone "UTC" %}
-<div class="page">
-  <div class="main-head">
-    <div>
-      <h1>Backups</h1>
-      <p class="text-muted">
-        The database is saved every night at 02:00 on the server's clock, and during a tournament
-        every hour and every five minutes. Restoring one is described in
-        <code>docs/runbook-restore.md</code>.
-      </p>
-    </div>
-    <div class="main-head-actions">
-      <form method="post" action="{% url 'core:backup_start' %}">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-primary"{% if manual_running %} disabled title="A manual backup is running."{% endif %}>Back up now</button>
-      </form>
-    </div>
-  </div>
-
-  <div class="panel mb-3" id="backup-health">
-    <div class="panel-body">
-      {% if health.level == "ok" %}
-        <span class="pill ok">Up to date</span>
-        The scheduled backups are on time{% if in_window %}, including the tournament snapshots{% endif %}.
-      {% elif health.level == "warn" %}
-        <span class="pill warn">No backups yet</span>
-        No backup has run yet. Install the schedule in <code>scripts/backup.cron</code> on the server.
-      {% else %}
-        <span class="pill danger">Behind</span>
-        <ul class="mb-0">
-          {% for problem in health.problems %}<li>{{ problem }}</li>{% endfor %}
-        </ul>
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="panel mb-3">
-    <div class="panel-head">
-      <div class="panel-title">Last good backup</div>
-    </div>
-    <dl class="kv">
-      {% for label, started in last_good %}
-        <dt>{{ label }}</dt>
-        <dd>{% if started %}<span class="mono">{{ started|date:"D j M H:i T" }}</span>{% else %}<span class="muted">Never</span>{% endif %}</dd>
-      {% endfor %}
-      <dt>Tournament snapshots</dt>
-      <dd>{% if in_window %}On now{% else %}<span class="muted">Off: no tournament is running</span>{% endif %}</dd>
-    </dl>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Recent runs <span class="muted">&middot; {{ runs|length }}</span></div>
-    </div>
-    {% if runs %}
-      <div class="table-wrap">
-        <table class="table table-sm table-borderless stack" aria-label="Recent backup runs">
-          <thead>
-            <tr>
-              <th>Started</th>
-              <th>Kind</th>
-              <th>Status</th>
-              <th class="text-end">Took</th>
-              <th class="text-end">Size</th>
-              <th>S3 upload</th>
-              <th>Started by</th>
-              <th>Error</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for run in runs %}
-              <tr>
-                <td class="mono" data-label="Started">{{ run.started_at|date:"D j M H:i T" }}</td>
-                <td data-label="Kind">{{ run.get_kind_display }}</td>
-                <td data-label="Status"><span class="pill {% if run.status == 'ok' %}ok{% elif run.status == 'failed' %}danger{% else %}mute{% endif %}">{{ run.get_status_display }}</span></td>
-                <td class="mono text-end" data-label="Took">{% if run.duration %}{{ run.duration.total_seconds|floatformat:0 }} s{% endif %}</td>
-                <td class="mono text-end" data-label="Size">{% if run.size is not None %}{{ run.size|filesizeformat }}{% endif %}</td>
-                <td data-label="S3 upload">{% if run.uploaded %}Uploaded{% endif %}</td>
-                <td data-label="Started by">{% if run.started_by %}{{ run.started_by.get_full_name|default:run.started_by.email }}{% elif run.kind != "manual" %}<span class="muted">Schedule</span>{% endif %}</td>
-                <td class="small" data-label="Error" style="white-space: pre-wrap">{{ run.error }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+<div class="panel mb-3" id="backup-health">
+  <div class="panel-body">
+    {% if health.level == "ok" %}
+      <span class="pill ok">Up to date</span>
+      The scheduled backups are on time{% if in_window %}, including the tournament snapshots{% endif %}.
+    {% elif health.level == "warn" %}
+      <span class="pill warn">No backups yet</span>
+      No backup has run yet. Install the schedule in <code>scripts/backup.cron</code> on the server.
     {% else %}
-      <div class="panel-empty">No backup has run yet.</div>
+      <span class="pill danger">Behind</span>
+      <ul class="mb-0">
+        {% for problem in health.problems %}<li>{{ problem }}</li>{% endfor %}
+      </ul>
     {% endif %}
   </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Last good backup</div>
+  </div>
+  <dl class="kv">
+    {% for label, started in last_good %}
+      <dt>{{ label }}</dt>
+      <dd>{% if started %}<span class="mono">{{ started|date:"D j M H:i T" }}</span>{% else %}<span class="muted">Never</span>{% endif %}</dd>
+    {% endfor %}
+    <dt>Tournament snapshots</dt>
+    <dd>{% if in_window %}On now{% else %}<span class="muted">Off: no tournament is running</span>{% endif %}</dd>
+  </dl>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Recent runs <span class="muted">&middot; {{ runs|length }}</span></div>
+  </div>
+  {% if runs %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Recent backup runs">
+        <thead>
+          <tr>
+            <th>Started</th>
+            <th>Kind</th>
+            <th>Status</th>
+            <th class="text-end">Took</th>
+            <th class="text-end">Size</th>
+            <th>S3 upload</th>
+            <th>Started by</th>
+            <th>Error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in runs %}
+            <tr>
+              <td class="mono" data-label="Started">{{ run.started_at|date:"D j M H:i T" }}</td>
+              <td data-label="Kind">{{ run.get_kind_display }}</td>
+              <td data-label="Status"><span class="pill {% if run.status == 'ok' %}ok{% elif run.status == 'failed' %}danger{% else %}mute{% endif %}">{{ run.get_status_display }}</span></td>
+              <td class="mono text-end" data-label="Took">{% if run.duration %}{{ run.duration.total_seconds|floatformat:0 }} s{% endif %}</td>
+              <td class="mono text-end" data-label="Size">{% if run.size is not None %}{{ run.size|filesizeformat }}{% endif %}</td>
+              <td data-label="S3 upload">{% if run.uploaded %}Uploaded{% endif %}</td>
+              <td data-label="Started by">{% if run.started_by %}{{ run.started_by.get_full_name|default:run.started_by.email }}{% elif run.kind != "manual" %}<span class="muted">Schedule</span>{% endif %}</td>
+              <td class="small" data-label="Error" style="white-space: pre-wrap">{{ run.error }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No backup has run yet.</div>
+  {% endif %}
 </div>
 {% endtimezone %}
 {% endblock %}

@@ -9,11 +9,11 @@ import re
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.fields.locations import room
 from core.team_events.writes import save_team_event
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -34,7 +34,7 @@ def _item(tournament, name, *, day=0, hour=10, fields=()):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "audience": aud.from_values(["everyone"], tournament),
+            "audience": Audience.from_values(["everyone"], Directory(tournament)),
             "fields": list(fields),
         },
         confirm=True,
@@ -42,16 +42,14 @@ def _item(tournament, name, *, day=0, hour=10, fields=()):
 
 
 def _edit_page(client, tournament, event):
-    url = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    response = client.get(url)
+    response = client.get(url("team_event_edit", event))
     assert response.status_code == 200
     return response.content.decode()
 
 
 @pytest.fixture
 def two_days(tournament):
-    tournament.end_date = tournament.start_date + datetime.timedelta(days=1)
-    tournament.save()
+    change(tournament, end_date=tournament.start_date + datetime.timedelta(days=1))
     return tournament
 
 
@@ -93,9 +91,9 @@ def test_the_small_calendar_shows_one_day_around_the_item(host_client, two_days)
     }
 
     # The data endpoint gives the small calendar one day.
-    url = reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
+    page_url = url("calendar_data", tournament)
     second_day = (tournament.start_date + datetime.timedelta(days=1)).isoformat()
-    data = host_client.get(url, {"window": second_day}).json()
+    data = host_client.get(page_url, {"window": second_day}).json()
     assert data["window"] == second_day
     assert [e["id"] for e in data["events"]] == [next_day.pk]
     assert "list_html" not in data and len(data["days"]) == 2

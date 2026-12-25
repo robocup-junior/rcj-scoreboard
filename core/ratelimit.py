@@ -1,8 +1,9 @@
-"""Rate-limit key callables shared across apps."""
+"""Rate limits several pages share: who a client is, and the budgets."""
 
 import ipaddress
 
 from django.conf import settings
+from django_ratelimit.core import is_ratelimited
 
 _UNKNOWN = "unknown"
 
@@ -35,3 +36,14 @@ def client_ip(group, request):
     if len(entries) < hops:
         return _masked(remote_addr)
     return _masked(entries[-hops])
+
+
+def spent(request, group: str, rate: str, key) -> bool:
+    """Count this request against the budget ``group``; whether ``key`` has used it up."""
+    return is_ratelimited(request, group=group, key=key, rate=rate, increment=True)
+
+
+def submit_budget_spent(request) -> bool:
+    """:func:`spent` for what a signed-in person sends to a tournament: their application, their
+    questions and a request to retract share one budget."""
+    return spent(request, "core.volunteer.submit", "10/h", "user")

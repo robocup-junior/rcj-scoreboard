@@ -5,7 +5,7 @@ import pytest
 
 from core.rule_graph import model
 from core.rule_graph.check import check
-from core.rule_graph.evaluate import NodeError, evaluate, from_json, to_json
+from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores, from_json, to_json
 from core.rule_graph.fields import read_settings
 from core.rule_graph.nodes import NODE_FUNCS
 from core.rule_graph.units import INT_MAX
@@ -36,8 +36,12 @@ def binary(kind, a, c, **settings):
     return scored(b, "x")
 
 
-def score(b, run=None, **kw):
-    return evaluate(b.graph, run or {}, **kw).score
+def score(b, run=None):
+    return evaluate(b.graph, run or {}).score
+
+
+def strict_score(b, run):
+    return evaluate_scores(b.graph, {"run": run}, strict=True)
 
 
 def test_the_chain_stays_exact_until_rounded():
@@ -94,7 +98,7 @@ def test_divide_is_exact_and_zero_gives_zero_unless_strict():
     zero = binary("divide", "7", "0")
     assert score(zero) == 0
     with pytest.raises(NodeError) as caught:
-        score(zero, strict=True)
+        strict_score(zero, {})
     assert caught.value.node_id == "x" and "divides by 0" in str(caught.value)
 
 
@@ -111,7 +115,7 @@ def test_strict_refuses_a_zero_divisor_from_a_run_value_in_any_row():
     run = {"l": [{"q": 5}, {"q": 0}]}
     assert score(b, run) == 2
     with pytest.raises(NodeError):
-        score(b, run, strict=True)
+        strict_score(b, run)
 
 
 @pytest.mark.sweep

@@ -22,10 +22,9 @@ from core.activity.audit import site_entries
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications import outbox, sending_views
-from core.sending_switch import sends_mail
 from core.tests.factories import OutboundEmailFactory, TournamentFactory
 from core.tests.test_mailing import scheduled
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sending_switch]
 
@@ -87,7 +86,7 @@ def test_sending_waits_while_off_then_leaves_only_in_production_and_reports_prob
     def broken(mailing, now):
         raise RuntimeError("broken rule")
 
-    monkeypatch.setattr(outbox, "_expand", broken)
+    monkeypatch.setattr(outbox, "expand", broken)
     err = StringIO()
     call_command("send_due_notifications", stdout=StringIO(), stderr=err)
     assert f"Mailing(s) {mailing.pk} could not be expanded" in err.getvalue()
@@ -102,7 +101,7 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     scheduler_ran = timezone.now() - timedelta(hours=2)
     NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
     assert "for 3 minutes" in notice  # NOTIFIER_STALE_SECONDS, as on the host's page
@@ -110,45 +109,53 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
     assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
 
-    page = admin_client.get(reverse("core:mail_sending")).content.decode()
+    page = admin_client.get(url("core:mail_sending")).content.decode()
     assert 'id="scheduler-late"' not in page
 
     tournament = TournamentFactory()
     client.force_login(make_caller("host", tournament))
-    settings_page = client.get(
-        reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    ).content.decode()
+    settings_page = client.get(url("notification_settings", tournament)).content.decode()
     assert "The last pass was a manual Run now" in settings_page
 
     # with sending on, Run now sends what is due and records the run
     client.force_login(admin_user)  # (``client`` is ``admin_client``: the host login replaced it)
     SiteSettings(mail_sending_enabled=True).save()
     queued = OutboundEmailFactory(send_after=timezone.now())
-    admin_client.post(reverse("core:mail_sending"))
+    admin_client.post(url("core:mail_sending"))
     queued.refresh_from_db()
     assert queued.status == "sent"
     assert NotifierStatus.get().last_pass_at > scheduler_ran
 
 
 @pytest.mark.sweep
-def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
-    admin_client, admin_user
+@pytest.mark.parametrize(
+    ("field", "reader"),
+    [
+        ("mail_sending_enabled", SiteSettings.sends_mail),
+        ("archive_deletes_data", SiteSettings.deletes_data),
+    ],
+)
+def test_a_site_admin_switches_a_setting_in_django_admin_and_each_change_is_logged(
+    admin_client, admin_user, field, reader
 ):
-    assert not sends_mail()
+    add_url = reverse("admin:core_sitesettings_add")
+    assert not reader()
 
-    admin_client.post(reverse("admin:core_sitesettings_add"), {"mail_sending_enabled": "on"})
+    admin_client.post(add_url, {field: "on"})
 
-    assert sends_mail()
+    assert reader()
     (entry,) = site_entries().filter(content_type__model="sitesettings")
     assert entry.actor == admin_user
-    assert entry.changes_dict["mail_sending_enabled"][1] == "True"
+    assert entry.changes_dict[field][1] == "True"
+    # The one row is changed from now on, never added again.
+    assert admin_client.get(add_url).status_code == 403
 
     admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
 
-    assert not sends_mail()
+    assert not reader()
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
-    assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
+    assert latest.changes_dict[field] == ["True", "False"]
 
 
 @pytest.mark.sweep
@@ -164,7 +171,7 @@ def test_the_previous_release_still_saves_site_settings_without_the_switch_colum
         )
 
     assert SiteSettings.objects.get().mail_sending_enabled is False
-    assert not sends_mail()
+    assert not SiteSettings.sends_mail()
 
 
 def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
@@ -180,7 +187,7 @@ def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
 
     monkeypatch.setattr(sending_views, "call_command", fake_call_command)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     assert response.status_code == 302
     assert ran == ["generate_regular_notifications", "send_due_notifications"]
@@ -199,7 +206,7 @@ def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_c
 
     monkeypatch.setattr(sending_views, "call_command", fake_call_command)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     shown = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
     assert shown[:2] == [
@@ -226,7 +233,7 @@ def test_a_clean_run_now_does_not_hide_a_failed_scheduler_pass():
         last_pass_at=later,
         last_pass_manual=True,
     )
-    assert status.health_problem(later) == "The last pass failed: boom"
+    assert status.health_problem() == "The last pass failed: boom"
 
 
 @pytest.mark.parametrize(
@@ -288,7 +295,7 @@ def test_the_page_warns_when_the_scheduler_last_ran_longer_ago_than_the_stale_li
     if age is not None:
         NotifierStatus.objects.create(pk=1, last_pass_at=timezone.now() - age)
 
-    response = admin_client.get(reverse("core:mail_sending"))
+    response = admin_client.get(url("core:mail_sending"))
 
     assert response.status_code == 200
     assert (b'id="scheduler-late"' in response.content) is warned

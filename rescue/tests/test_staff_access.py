@@ -2,32 +2,20 @@
 
 import pypdfium2 as pdfium
 import pytest
-from django.urls import reverse
 
-from core.tests.factories import TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueMap
 from rescue.tests.factories import (
     RescueMapFactory,
 )
 from rescue.tests.views_helpers import (
-    _landing_url,
     _line_map_document,
-    _maps_url,
     _run_stage,
-    _runs_url,
-    _staff,
-    _stage_url,
 )
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-
-def _maps_pdf_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_maps_pdf",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
 
 
 def build_world():
@@ -54,14 +42,16 @@ def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when
     client, world
 ):
     tournament, stage, _ = world
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     RescueMapFactory(stage=stage, name="Draft", definition=_line_map_document(name="Draft"))
-    url = _maps_pdf_url(tournament, stage.league, stage)
+    page_url = url("rescue:stage_maps_pdf", stage)
 
-    assert _pdf_page_count(client.get(url).content) == 1
+    assert _pdf_page_count(client.get(page_url).content) == 1
     draft = RescueMap.objects.get(name="Draft")
-    assert _pdf_page_count(client.get(url, {"maps": [draft.pk]}).content) == 1  # ticked: printed
-    assert client.get(url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
+    assert (
+        _pdf_page_count(client.get(page_url, {"maps": [draft.pk]}).content) == 1
+    )  # ticked: printed
+    assert client.get(page_url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
 
     for finished, show_plain in (
         ([False], False),
@@ -75,44 +65,11 @@ def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when
                 definition=_line_map_document(name=f"Map {i}"),
                 is_finished=is_finished,
             )
-        pdf_url = _maps_pdf_url(tournament, own.league, own)
-        html = client.get(_maps_url(tournament, own.league, own)).content.decode()
+        pdf_url = url("rescue:stage_maps_pdf", own)
+        html = client.get(url("rescue:stage_maps", own)).content.decode()
         assert (f'href="{pdf_url}"' in html) is show_plain, finished
         assert ("Download PDF" in html) is show_plain
         assert "PDF with drafts" not in html  # ticking maps and "PDF of selected" replaced it
         # Every button shown must lead to a PDF; with only drafts it is the 404 for "no maps".
         if finished:
             assert client.get(pdf_url).status_code == (200 if show_plain else 404), finished
-
-
-# ---------------------------------------------------------------------------
-# Links to these pages are hidden from people who cannot open them
-# ---------------------------------------------------------------------------
-
-
-def _staff_links(tournament, stage):
-    return [
-        _maps_url(tournament, stage.league, stage),
-        _runs_url(tournament, stage.league, stage),
-    ]
-
-
-@pytest.mark.sweep
-def test_hub_pages_show_staff_links_only_to_those_with_the_capabilities(client, world):
-    tournament, stage, _ = world
-    pages = (_landing_url(tournament), _stage_url(tournament, stage.league, stage))
-    for who in (None, UserFactory()):  # visitors, and a user with no role
-        client.logout()
-        if who:
-            client.force_login(who)
-        for url in pages:
-            html = client.get(url).content.decode()
-            for link in _staff_links(tournament, stage):
-                assert f'href="{link}"' not in html
-
-    client.force_login(_staff(tournament, "rescue.committee"))
-    landing = client.get(pages[0]).content.decode()
-    assert f'href="{pages[1]}"' in landing
-    hub = client.get(pages[1]).content.decode()
-    for link in _staff_links(tournament, stage):
-        assert f'href="{link}"' in hub

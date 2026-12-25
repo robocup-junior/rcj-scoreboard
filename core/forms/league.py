@@ -10,10 +10,11 @@ from django.db import transaction
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.fields import types as field_types
 from core.forms.tournament import _DAY_WINDOW_LABELS, _DAY_WINDOW_WIDGETS
+from core.ids import parse_pk
 from core.models import (
     SOCCER_GOAL_DIFF_CAP_DEFAULT,
     SOCCER_POINTS_DRAW_DEFAULT,
@@ -24,7 +25,7 @@ from core.models import (
     League,
     validate_tiebreak_order,
 )
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 from rescue.models import RescueLeagueConfig
 from soccer.match_codes import rename_preview, renaming_matches
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
@@ -37,40 +38,37 @@ _SOCCER_SCORING_DEFAULTS = {
 }
 
 
-def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
+def clean_league_type_scoring(cleaned_data, *, instance, add_error):
     """League-type/scoring contract shared by ``LeagueForm`` and the admin.
 
-    Soccer needs every scoring field (``add_error`` reports a gap, else defaults fill
-    it); Rescue/OnStage clear the points. ``league_type`` is fixed once the league
-    exists: it decides which app owns the league's stages, so a change would leave
-    stages owned by the wrong app (and Soccer scoring on a non-Soccer league).
+    Soccer needs every scoring field; Rescue/OnStage clear the points. ``league_type`` is
+    fixed once the league exists: it decides which app owns the league's stages, so a change
+    would leave stages owned by the wrong app (and Soccer scoring on a non-Soccer league).
     On create, a Rescue league also needs ``rescue_subleague``.
     """
-    existing = instance is not None and instance.pk is not None
+    existing = instance.pk is not None
     if existing:
         submitted = cleaned_data.get("league_type")
-        if submitted is not None and submitted != instance.league_type and add_error is not None:
+        if submitted is not None and submitted != instance.league_type:
             add_error("league_type", "What a league plays cannot be changed after creation.")
         cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
-        for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+        for field_name in _SOCCER_SCORING_DEFAULTS:
             if cleaned_data.get(field_name) in (None, ""):
-                if add_error is not None:
-                    add_error(field_name, "This field is required for soccer leagues.")
-                else:
-                    cleaned_data[field_name] = default
+                add_error(field_name, "This field is required for soccer leagues.")
     elif league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
         cleaned_data["points_win"] = None
         cleaned_data["points_draw"] = None
         cleaned_data["points_loss"] = None
         if cleaned_data.get("bye_home_goals") in (None, ""):
-            current = getattr(instance, "bye_home_goals", None)
-            cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
+            cleaned_data["bye_home_goals"] = (
+                instance.bye_home_goals or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
+            )
 
     if existing or league_type != League.Type.RESCUE:
         cleaned_data.pop("rescue_subleague", None)
-    elif cleaned_data.get("rescue_subleague") in (None, "") and add_error is not None:
+    elif cleaned_data.get("rescue_subleague") in (None, ""):
         add_error("rescue_subleague", "Choose which Rescue league this competes in.")
     return cleaned_data
 
@@ -85,7 +83,7 @@ def rescue_subleague_field():
             "competition stage is created automatically. "
             "Cannot be changed later."
         ),
-        widget=PickList(single=True, label="Rescue subleague"),
+        widget=PickOne("Rescue subleague"),
     )
 
 
@@ -145,8 +143,8 @@ class TiebreakOrderWidget(forms.Widget):
         keys = list(TIEBREAK_CRITERIA)
 
         def position(key):
-            raw = str(data.get(f"{name}__pos_{key}", "")).strip()
-            return (int(raw) if raw.isdigit() else 10_000, keys.index(key) if key in keys else 0)
+            place = parse_pk(data.get(f"{name}__pos_{key}"))
+            return (10_000 if place is None else place, keys.index(key) if key in keys else 0)
 
         chosen = [_normalise_criterion(x) for x in _getlist(data, name)]
         return sorted(dict.fromkeys(chosen), key=position)
@@ -204,7 +202,7 @@ def _getlist(data, name):
 
 
 class TiebreakOrderField(forms.Field):
-    """The league's ordered tiebreak criteria; empty means points only (#432)."""
+    """The league's ordered tiebreak criteria; empty means points only."""
 
     widget = TiebreakOrderWidget
 
@@ -223,7 +221,7 @@ class TiebreakOrderField(forms.Field):
         validate_tiebreak_order(value)
 
 
-#: The answers to "What does this league play?": the sport and how it is ranked (LF-004).
+#: The answers to "What does this league play?": the sport and how it is ranked.
 _PLAYS_LABELS = {
     League.Type.RESCUE: "Rescue (score-based)",
     League.Type.ONSTAGE: "OnStage (score-based)",
@@ -256,7 +254,7 @@ class LeagueForm(ModelForm):
             "two teams play a match against each other. Cannot be changed after the league is "
             "created."
         ),
-        widget=PickList(single=True, start_empty=True, label="What does this league play?"),
+        widget=PickOne("What does this league play?", start_empty=True),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
@@ -356,9 +354,9 @@ class LeagueForm(ModelForm):
     ):
         """``sport``: a new league opened from that sport's overview plays it, no other.
 
-        ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
+        ``in_use``: why the league counts as in use (``core.setup.leagues.in_use``), blank when nothing
         hangs off it. A league in use keeps its code; one that is not renames its matches with
-        it (E-03), and ``renamed_matches`` / ``rename_example`` feed the warning about that.
+        it, and ``renamed_matches`` / ``rename_example`` feed the warning about that.
 
         ``may_set_tournament_grid``: whether the user may change the tournament's grid start
         (``Cap.TOURNAMENT_SETTINGS``, as on Schedule settings); without it the "every soccer
@@ -388,12 +386,11 @@ class LeagueForm(ModelForm):
         self.renamed_matches, self.rename_example = 0, None
         if self.instance.pk and not in_use:
             self.renamed_matches, self.rename_example = rename_preview(self.instance)
-        value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
-        self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
+        own = getattr(self.instance, "schedule_overrides", None)
         self.initial.setdefault(
-            "grid_anchor",
-            getattr(getattr(self.instance, "schedule_overrides", None), "grid_anchor", None),
+            "match_duration_minutes", self._override_minutes(own and own.match_duration)
         )
+        self.initial.setdefault("grid_anchor", own and own.grid_anchor)
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
@@ -409,7 +406,7 @@ class LeagueForm(ModelForm):
             # Rescue and OnStage types clear it again on save).
             for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                 self.initial.setdefault(field_name, default)
-        # The league's field type: one of the tournament's types (LF-01), or none.
+        # The league's field type: one of the tournament's types, or none.
         owner = tournament
         if owner is None and self.instance.tournament_id:
             owner = self.instance.tournament
@@ -419,7 +416,7 @@ class LeagueForm(ModelForm):
                 help_text=self.fields["table_type"].help_text,
                 required=False,
                 choices=[("", "None"), *field_types.choices(owner)],
-                widget=PickList(single=True, label=self.fields["table_type"].label),
+                widget=PickOne(self.fields["table_type"].label),
             )
         self.tournament_window = None
         self.suggested_window = None
@@ -445,7 +442,7 @@ class LeagueForm(ModelForm):
                     and self.instance.day_ends_at is None
                 ):
                     # The tournament has no hours: the one default is shown as a suggestion
-                    # that applies when the host leaves it alone (LF-03).
+                    # that applies when the host leaves it alone.
                     self.suggested_window = (DEFAULT_DAY_START, DEFAULT_DAY_END)
                     self.initial["day_starts_at"], self.initial["day_ends_at"] = (
                         self.suggested_window
@@ -503,7 +500,8 @@ class LeagueForm(ModelForm):
         if league.league_type != League.Type.SOCCER:
             return
         minutes = self.cleaned_data.get("match_duration_minutes")
-        stored = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
+        own = getattr(league, "schedule_overrides", None)
+        stored = own and own.match_duration
         if stored is not None and minutes == self._override_minutes(stored):
             duration = stored
         elif minutes == self.inherited_minutes:
@@ -524,12 +522,8 @@ class LeagueForm(ModelForm):
             for other in others:
                 set_league_overrides(other, grid_anchor=None)
             anchor = None
-        else:
-            stored_anchor = getattr(
-                getattr(league, "schedule_overrides", None), "grid_anchor", None
-            )
-            if anchor == self.inherited_anchor and anchor != stored_anchor:
-                anchor = None
+        elif anchor == self.inherited_anchor and anchor != (own and own.grid_anchor):
+            anchor = None
         set_league_overrides(league, match_duration=duration, grid_anchor=anchor)
 
     def clean_abbrev(self):

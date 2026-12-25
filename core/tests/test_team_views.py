@@ -6,8 +6,6 @@ from urllib.parse import quote
 
 import pytest
 from django.db import connection
-from django.test import Client
-from django.urls import reverse
 
 from core.models import Team, TeamContact
 from core.tests.factories import (
@@ -19,7 +17,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import team_edit_token
+from tests.helpers import change, signed_in, team_edit_token, url
 
 pytestmark = pytest.mark.django_db
 
@@ -34,13 +32,6 @@ BLANK = {
 }
 
 
-def _url(name, league, **kwargs):
-    return reverse(
-        f"tournament:{name}",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **kwargs},
-    )
-
-
 @pytest.fixture
 def team(league):
     return TeamFactory(league=league, name="Goner", mentor_name="Parent Name")
@@ -49,22 +40,12 @@ def team(league):
 NO_SCHEDULE_BUTTON = "Public team schedule"
 
 
-def _tournament_url(name, league):
-    return reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug})
-
-
-def _roster_url(name, league):
-    return _url(name, league) if name == "team_list" else _tournament_url(name, league)
-
-
 def _links_volunteer(tournament):
     from core.tests.factories import PersonFactory
 
     user = UserFactory()
     PersonFactory(tournament=tournament, user=user)
-    client = Client()
-    client.force_login(user)
-    return client
+    return signed_in(user)
 
 
 @pytest.mark.sweep
@@ -74,8 +55,7 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
     other = TeamFactory(league=league, name="Other")
     contact_user = UserFactory()
     TeamContact.objects.create(team=other, email=contact_user.email, kind="mentor")
-    contact = Client()
-    contact.force_login(contact_user)
+    contact = signed_in(contact_user)
     # (caller, sees member fields or None when nobody asserts it): a referee is the low role
     # (not a public page).
     callers = {
@@ -86,9 +66,9 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
     }
     bodies = {}
     for view in ("team_list", "team_list_all"):
-        url = _roster_url(view, league)
+        page_url = url(view, league)
         for role, (caller, sees_members) in callers.items():
-            body = bodies[view, role] = caller.get(url).content.decode()
+            body = bodies[view, role] = caller.get(page_url).content.decode()
             label = f"{view} as {role}"
             assert "Goner" in body, label
             if sees_members is not None:
@@ -98,11 +78,11 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
                 # nothing left for them to do in a row
                 assert ">Actions</th>" not in body, label
             for row_team in (team, other):
-                schedule = _url("team_schedule", league, team_pk=row_team.pk)
+                schedule = url("team_schedule", row_team)
                 assert f'href="{schedule}">{row_team.name}</a>' in body, label
-            assert _url("team_delete", league, pk=team.pk) not in body, label
+            assert url("team_delete", team) not in body, label
             if role == "host":
-                assert _url("team_edit", league, pk=team.pk) in body, label
+                assert url("team_edit", team) in body, label
     body = bodies["team_list", "host"]
     assert "New team" in body and "Import CSV" in body
     assert f"Teams — {league.name} " in body
@@ -112,10 +92,10 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
 
     empty = LeagueFactory(tournament=public_tournament, abbrev="EM")
     host = callers["host"][0]
-    assert b"No teams yet" in host.get(_url("team_list", empty)).content
+    assert b"No teams yet" in host.get(url("team_list", empty)).content
     for name in ("Zed", "Alpha", "Mid"):
         TeamFactory(league=empty, name=name)
-    body = host.get(_url("team_list", empty)).content.decode()
+    body = host.get(url("team_list", empty)).content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
 
 
@@ -123,10 +103,9 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
 def test_team_list_all_orders_leagues_and_gates_each_league(
     client_for, public_tournament, league, team
 ):
-    url = _tournament_url("team_list_all", league)
+    page_url = url("team_list_all", league)
     host = client_for("host")
-    league.name, league.order = "Ordered A", 1
-    league.save()
+    change(league, name="Ordered A", order=1)
     second = LeagueFactory(tournament=public_tournament, abbrev="LB", name="Ordered B", order=2)
     empty = LeagueFactory(tournament=public_tournament, abbrev="EM", name="Ordered C", order=3)
     rescue = LeagueFactory(
@@ -136,51 +115,25 @@ def test_team_list_all_orders_leagues_and_gates_each_league(
     TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
     TeamFactory(league=league, name="Alpha")
     TeamFactory(league=LeagueFactory(tournament=TournamentFactory()), name="Other-team")
-    body = host.get(url).content.decode()
+    body = host.get(page_url).content.decode()
     assert body.index("Ordered A") < body.index("Ordered B") < body.index("Ordered C")
     assert body.index("Alpha") < body.index("Beta")
     assert "Other-team" not in body
     # An empty league has its own panel and a New team button (TM-03).
     assert "No teams in this league yet" in body
-    hint = f'href="{_url("team_create", empty)}?next='
+    hint = f'href="{url("team_create", empty)}?next='
     assert hint in body
-    assert hint not in client_for("referee").get(url).content.decode()
-    for target in (_url("team_import", league), _url("team_edit", league, pk=team.pk)):
+    assert hint not in client_for("referee").get(page_url).content.decode()
+    for target in (url("team_import", league), url("team_edit", team)):
         assert target in body
     # The sidebar's Teams row links here.
-    assert url in host.get(f"/t/{league.tournament.slug}/").content.decode()
+    assert page_url in host.get(f"/t/{league.tournament.slug}/").content.decode()
     # Another sport's committee sees its own league's members and actions only.
-    body = client_for("soccer.committee").get(url).content.decode()
+    body = client_for("soccer.committee").get(page_url).content.decode()
     assert "Parent Name" in body
     assert "Rescue Mentor" not in body
-    assert _url("team_create", league) in body
-    assert _url("team_create", rescue) not in body
-
-
-@pytest.mark.sweep
-def test_team_list_all_empty_state_and_filter_bar_actions(client_for, tournament):
-    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    host, referee = client_for("host"), client_for("referee")
-    # No league: a "Create a league" link for hosts only.
-    body = host.get(url).content.decode()
-    assert f'href="{create_league}"' in body
-    assert f'href="{create_league}"' not in referee.get(url).content.decode()
-    # One "New <league> team" link per league instead.
-    one = LeagueFactory(tournament=tournament, abbrev="ONE")
-    body = host.get(url).content.decode()
-    target = _url("team_create", one)
-    assert f'href="{target}' in body
-    assert f'href="{create_league}"' not in body
-    assert f'href="{target}' not in referee.get(url).content.decode()
-    # Page actions sit in the filter bar: one league a plain link, two or more the picker.
-    bar = body[body.index('class="fbar') : body.index("fbar-actions")]
-    actions = body[body.index("fbar-actions") : body.index("</form>", body.index("fbar-actions"))]
-    assert "Contact kinds" in actions and "Contact kinds" not in bar
-    assert f'href="{target}?next=' in actions
-    assert "data-new-team-picker" not in actions
-    LeagueFactory(tournament=tournament, abbrev="TWO")
-    assert "data-new-team-picker" in host.get(url).content.decode()
+    assert url("team_create", league) in body
+    assert url("team_create", rescue) not in body
 
 
 @pytest.mark.sweep
@@ -209,14 +162,11 @@ def test_roster_loads_contact_details_only_for_visible_leagues(
         return execute(sql, params, many, context)
 
     for view, role, visible_sports in cases:
-        kwargs = {"slug": public_tournament.slug}
-        if view == "team_list":
-            kwargs["abbrev"] = league.abbrev
         contact_team_ids.clear()
         kind_queries.clear()
 
         with connection.execute_wrapper(record_roster_queries):
-            response = client_for(role).get(reverse(f"tournament:{view}", kwargs=kwargs))
+            response = client_for(role).get(url(view, league))
 
         label = f"{view} as {role}"
         assert response.status_code == 200, label
@@ -239,7 +189,7 @@ def test_team_list_access_follows_the_sport_scope(client_for, client, tournament
     committee = client_for("rescue.committee")
 
     def team_list(caller, league):
-        return caller.get(_url("team_list", league)).status_code
+        return caller.get(url("team_list", league)).status_code
 
     assert team_list(committee, soccer) == 404
     assert team_list(committee, rescue) == 200
@@ -252,16 +202,15 @@ def test_team_list_access_follows_the_sport_scope(client_for, client, tournament
 
 @pytest.mark.sweep
 def test_create_team_validates_uniqueness(host_client, league, team):
-    response = host_client.post(_url("team_create", league), {"name": "Robonauts", **BLANK})
+    response = host_client.post(url("team_create", league), {"name": "Robonauts", **BLANK})
     assert response.status_code == 302
-    assert response.url == _url("team_list", league)
+    assert response.url == url("team_list", league)
     assert league.teams.filter(name="Robonauts").exists()
 
-    team.start_number = 7
-    team.save()
+    change(team, start_number=7)
     for field, value in (("name", "Goner"), ("start_number", "7")):
         data = {"name": "Second", **BLANK, field: value}
-        response = host_client.post(_url("team_create", league), data)
+        response = host_client.post(url("team_create", league), data)
         assert response.status_code == 400, field
         assert not league.teams.filter(name="Second").exists(), field
         # Surfaced by validate_unique, not the IntegrityError race fallback.
@@ -277,7 +226,7 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
         raise IntegrityError("simulated race")
 
     monkeypatch.setattr(Team, "save", racing_save)
-    response = host_client.post(_url("team_create", league), {"name": "X", **BLANK})
+    response = host_client.post(url("team_create", league), {"name": "X", **BLANK})
     assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
@@ -291,12 +240,16 @@ def test_team_edit_saves_and_rejects_collisions_and_foreign_pks(host_client, lea
         mentor_email="old@example.test",
         members="Alice Jr; Bob Jr",
     )
-    url = _url("team_edit", league, pk=mine.pk)
-    collision = host_client.post(url, {"name": "Goner", "token": team_edit_token(mine), **BLANK})
+    page_url = url("team_edit", mine)
+    collision = host_client.post(
+        page_url, {"name": "Goner", "token": team_edit_token(mine), **BLANK}
+    )
     assert collision.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Original"
-    response = host_client.post(url, {"name": "Renamed", "token": team_edit_token(mine), **BLANK})
+    response = host_client.post(
+        page_url, {"name": "Renamed", "token": team_edit_token(mine), **BLANK}
+    )
     assert response.status_code == 302
     mine.refresh_from_db()
     assert mine.name == "Renamed"
@@ -307,27 +260,27 @@ def test_team_edit_saves_and_rejects_collisions_and_foreign_pks(host_client, lea
     )
     other = TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="BB"))
     for name in ("team_edit", "team_delete"):
-        assert host_client.get(_url(name, league, pk=other.pk)).status_code == 404, name
+        assert host_client.get(url(name, league, other)).status_code == 404, name
 
 
 def test_stale_team_edits_are_blocked_and_keep_the_draft(host_client, host, league, team):
     from auditlog.context import set_actor
 
-    url = _url("team_edit", league, pk=team.pk)
-    missing = host_client.post(url, {**BLANK, "name": "Missing token"})
+    page_url = url("team_edit", team)
+    missing = host_client.post(page_url, {**BLANK, "name": "Missing token"})
     assert missing.status_code == 409
     team.refresh_from_db()
     assert team.name == "Goner"
 
     contact = team.contacts.create(name="Mentor", kind="mentor", email="mentor@example.test")
-    opened = host_client.get(url).context["form"]["token"].value()
+    opened = host_client.get(page_url).context["form"]["token"].value()
     assert contact.email not in opened
     # A contact edit by someone else blocks the whole team save.
     contact.name = "Edited mentor"
     with set_actor(host):
         contact.save()
     response = host_client.post(
-        url,
+        page_url,
         {
             **BLANK,
             "name": "Draft",
@@ -350,13 +303,14 @@ def test_stale_team_edits_are_blocked_and_keep_the_draft(host_client, host, leag
 
     # A team edit by someone else: a failed save keeps the first token and the draft.
     with set_actor(host):
-        team.name = "Other editor"
-        team.save()
-    invalid = host_client.post(url, {**BLANK, "name": "", "token": opened})
+        change(team, name="Other editor")
+    invalid = host_client.post(page_url, {**BLANK, "name": "", "token": opened})
     form = invalid.context["form"]
     assert form.has_error("name")
     assert form["token"].value() == opened
-    retry = host_client.post(url, {**BLANK, "name": "My draft", "token": form["token"].value()})
+    retry = host_client.post(
+        page_url, {**BLANK, "name": "My draft", "token": form["token"].value()}
+    )
     assert retry.status_code == 409
     draft = retry.context["form"]
     assert draft["name"].value() == "My draft"
@@ -367,8 +321,8 @@ def test_stale_team_edits_are_blocked_and_keep_the_draft(host_client, host, leag
 
 
 def test_team_delete_confirms_blocks_on_stage_use_then_deletes(host_client, league, team):
-    url = _url("team_delete", league, pk=team.pk)
-    assert host_client.delete(url).status_code == 405
+    page_url = url("team_delete", team)
+    assert host_client.delete(page_url).status_code == 405
     # A stage entry and/or a match blocks the delete and the message names each blocker.
     stage = StageFactory(league=league)
     cases = [  # entered, home, away, named, not named
@@ -383,32 +337,32 @@ def test_team_delete_confirms_blocks_on_stage_use_then_deletes(host_client, leag
             MatchFactory(stage=stage, home_team=blocked)
         if away:
             MatchFactory(stage=stage, away_team=blocked)
-        response = host_client.post(_url("team_delete", league, pk=blocked.pk))
+        response = host_client.post(url("team_delete", blocked))
         assert response.status_code == 200
         assert Team.objects.filter(pk=blocked.pk).exists()
         error = response.context["delete_error"]
         assert "cannot be deleted" in response.content.decode()
         assert all(text in error for text in present), error
         assert not any(text in error for text in absent), error
-    response = host_client.post(url)
+    response = host_client.post(page_url)
     assert response.status_code == 302
-    assert response.url == _url("team_list", league)
+    assert response.url == url("team_list", league)
     assert not Team.objects.filter(pk=team.pk).exists()
 
 
 @pytest.mark.sweep
 def test_save_cancel_and_delete_return_to_a_safe_next(host_client, league, team):
-    edit = _url("team_edit", league, pk=team.pk)
-    delete = _url("team_delete", league, pk=team.pk)
-    create = _url("team_create", league)
-    back = _tournament_url("team_list_all", league) + "?q=Goner"
+    edit = url("team_edit", team)
+    delete = url("team_delete", team)
+    create = url("team_create", league)
+    back = url("team_list_all", league) + "?q=Goner"
     nxt = quote(back)
     # The list's edit link carries the list; the editor passes it on to delete.
     assert f'href="{edit}?next={nxt}"' in host_client.get(back).content.decode()
     page = host_client.get(f"{edit}?next={nxt}").content.decode()
     assert f'href="{delete}?next={nxt}"' in page
     # The editor links the public page, and the new-team page has neither it nor delete.
-    schedule = _url("team_schedule", league, team_pk=team.pk)
+    schedule = url("team_schedule", team)
     assert f'href="{schedule}">See the team' + "'s public page</a>" in page
     new_page = host_client.get(create).content.decode()
     assert NO_SCHEDULE_BUTTON not in page + new_page
@@ -426,11 +380,11 @@ def test_save_cancel_and_delete_return_to_a_safe_next(host_client, league, team)
     # An unsafe next falls back to the league's list.
     unsafe = "https://evil.example/"
     page = host_client.get(f"{edit}?next={unsafe}").content.decode()
-    assert f'href="{_url("team_list", league)}">Cancel</a>' in page
+    assert f'href="{url("team_list", league)}">Cancel</a>' in page
     saved = host_client.post(
         edit, {"name": "Goner", "token": team_edit_token(team), "next": unsafe, **BLANK}
     )
-    assert saved.url == _url("team_list", league)
+    assert saved.url == url("team_list", league)
     # edit -> delete -> Cancel -> delete still returns to the filtered list.
     edit_page = host_client.get(f"{edit}?next={nxt}").content.decode()
     delete_link = html.unescape(

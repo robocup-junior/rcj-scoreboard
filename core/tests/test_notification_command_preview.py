@@ -22,6 +22,7 @@ from core.notifications.passes import PLANNERS, register_planner, run_pass
 from core.tests.factories import TournamentFactory
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -70,11 +71,13 @@ def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(du
         ("exhausted", 0),
         ("sent", 0),
     ):
-        row.status = "sending" if status in ("stale", "sending", "exhausted") else status
-        row.claimed_at = at(13, 30) if status != "sending" else at(13, 55)
-        row.attempts = 4 if status == "exhausted" else 1
-        row.sent_at = at(13) if status == "sent" else None
-        row.save()
+        change(
+            row,
+            status="sending" if status in ("stale", "sending", "exhausted") else status,
+            claimed_at=at(13, 30) if status != "sending" else at(13, 55),
+            attempts=4 if status == "exhausted" else 1,
+            sent_at=at(13) if status == "sent" else None,
+        )
         output, _ = preview()
         assert f"Would send {expected} notification(s)." in output, status
     OutboundEmail.objects.all().delete()
@@ -100,16 +103,12 @@ def test_command_preview_respects_normal_planning_and_delivery_limits(due, setti
     settings.PUBLIC_BASE_URL = ""
     blocked("base_url")
     settings.PUBLIC_BASE_URL = "https://preview.example.test"
-    optin.opted_out_at = at(13)
-    optin.save()
+    change(optin, opted_out_at=at(13))
     blocked("optout")
-    optin.opted_out_at = None
-    optin.save()
-    conf.enabled = False
-    conf.save()
+    change(optin, opted_out_at=None)
+    change(conf, enabled=False)
     blocked("disabled")
-    conf.enabled = True
-    conf.save()
+    change(conf, enabled=True)
     output, _ = preview()
     assert "Would send 1 notification(s)." in output, "with every switch back on it forecasts"
 
@@ -153,46 +152,42 @@ def test_preview_reports_every_planner_and_keeps_the_healthy_ones(due, monkeypat
         output, error = preview()
     assert "Would send 1 notification(s)." in output and "planning failed for:" in error
 
-    def plan_broken(now):
-        return 0
-
-    def preview_broken(now):
+    def broken_planner(tournament, now):
         raise RuntimeError("preview broke")
 
-    register_planner(plan_broken, preview=preview_broken)
+    register_planner("extra", broken_planner)
     try:
         output, error = preview()
     finally:
-        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_broken]
+        del PLANNERS["extra"]
     assert "Would send 1 notification(s)." in output
-    assert "plan_broken: preview broke" in error
+    assert "extra failed for: " in error
 
     # The queue is checked against current consent.
     planner.plan_tournament(due.tournament, at(13, 55))
     optin = NotificationOptIn.objects.get(tournament=due.tournament)
-    optin.opted_out_at = at(13, 55)
-    optin.save()
+    change(optin, opted_out_at=at(13, 55))
     output, _ = preview()
     assert "Would send 0 notification(s)." in output
-    optin.opted_out_at = None
-    optin.save()
+    change(optin, opted_out_at=None)
 
-    def row():
-        return OutboundEmail(
-            tournament=due.tournament,
-            to_email="reviewer@example.test",
-            subject="Digest",
-            send_after=at(13, 55),
-            dedupe_key="extra:1",
-        )
+    def digest(tournament, now):
+        if tournament != due.tournament:
+            return []
+        return [
+            OutboundEmail(
+                tournament=tournament,
+                to_email="reviewer@example.test",
+                subject="Digest",
+                send_after=now,
+                dedupe_key="extra:1",
+            )
+        ]
 
-    def plan_extra(now):
-        row().save()
-
-    register_planner(plan_extra, preview=lambda now: ([row()], ""))
+    register_planner("extra", digest)
     try:
         output, _ = preview()
         assert "Would send 2 notification(s)." in output, "every registered planner is forecast"
         assert run_pass(at(13, 55)).drain.sent == 2
     finally:
-        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_extra]
+        del PLANNERS["extra"]

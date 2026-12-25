@@ -2,13 +2,8 @@
 
 import json
 
-from django.urls import reverse
-
 from core.tests.factories import PersonFactory, RoleAssignmentFactory, RoleFactory, UserFactory
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+from tests.helpers import url
 
 
 def _volunteer(tournament, first, last, role_name=None, **kwargs):
@@ -25,7 +20,7 @@ def _add(client, tournament, people, key="presentation", **extra):
     day = tournament.start_date.isoformat()
     item = {"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}
     return client.post(
-        _url("team_event_create", tournament),
+        url("team_event_create", tournament),
         {
             "name": "Talk",
             "categories": [key],

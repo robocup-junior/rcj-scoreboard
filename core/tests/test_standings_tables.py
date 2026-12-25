@@ -3,14 +3,14 @@
 import pytest
 
 from core.roles import Cap
-from core.standings_pdf.tables import standings_tables
+from core.standings_pdf.views import standings_tables
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
 from rescue.models import RescueRun, RescueTechnicalChallengeScore
 from rescue.publishing import save_published_rounds, set_overall_published
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import AwardScore
-from soccer.results.place_overrides import set_override
+from soccer.results.place_overrides import PLACE
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams
 
@@ -32,7 +32,7 @@ def test_soccer_tables_places_overrides_awards_and_interview_points(
     completed(stage, a, b, 1, 1, group=1)
     # The final table is not ready yet, but this override already differs from public places.
     MatchFactory(stage=stage, home_team=b, away_team=a, group=1)
-    set_override(stage, b, 1, "Private explanation", host)
+    PLACE.set(stage, b, 1, "Private explanation", host)
     group, merged = standings_tables(league, stage, HOST)
     assert [row[0] for row in group.rows] == ["1=", "1="]
     assert merged.rows[0] == ["1", "Beta", "1", "0", "1", "0", "1", "1", "0", "1"]
@@ -47,7 +47,7 @@ def test_soccer_tables_places_overrides_awards_and_interview_points(
     SoccerStageConfigFactory(stage=final, se_bracket_size=2)
     for seed, team in enumerate((a, b), 1):
         StageEntryFactory(stage=final, team=team, seed=seed)
-    (match,) = generate_single_elim(final)
+    (match,) = generate_fixtures(final)
     report_match(match, 1, 2)
     places, points = standings_tables(league, None, HOST)
     assert places.rows[0][:2] == ["1", "Beta"]

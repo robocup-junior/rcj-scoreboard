@@ -21,8 +21,8 @@
             <label>Dead victims {{ form.dead_victims }}</label>
           {% endif %}
           {# What the map is for: the league and the rule set the palette comes from. The league type of a map (standard or entry) changes its checks and, on a Line map, where its route ends, so it stays a choice. #}
-          <p class="med-for" data-map-for>
-            <span class="pill mute" data-map-league>Rescue {{ kind|title }}</span>
+          <p class="med-for">
+            <span class="pill mute">Rescue {{ kind|title }}</span>
             {{ form.league_type }}
             <span class="med-for-rules">{% if builder_environment.ruleSetName %}{{ builder_environment.ruleSetName }}{% else %}no rule set: the site's element types{% endif %}</span>
           </p>
@@ -41,20 +41,20 @@
           {% else %}
           <a class="btn btn-sm" data-png href="{% url 'rescue:stage_map_png' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="A picture of the saved map, floor by floor with ?floor=">PNG</a>
           {% if kind == "maze" %}
-            <a class="btn btn-sm" data-targets-pdf href="{% url 'rescue:stage_map_targets_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="The cognitive targets of the saved map, printed at size, each labelled with its state">Cognitive targets (PDF)</a>
+            <a class="btn btn-sm" href="{% url 'rescue:stage_map_targets_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="The cognitive targets of the saved map, printed at size, each labelled with its state">Cognitive targets (PDF)</a>
           {% endif %}
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-dialog="map-save-as">Save As</button>{% endif %}
           <button type="submit" class="btn btn-primary btn-sm" name="action" value="save"{% if locked %} disabled{% endif %}>Save map</button>
           {% endif %}
         </div>
       </div>
 
       {% if not public and not locked %}{% if map.is_finished or map.course_check %}
-        <p class="inspector-note" data-checked-note>This map was checked. Saving makes it Draft until it is checked again.</p>
+        <p class="inspector-note">This map was checked. Saving makes it Draft until it is checked again.</p>
       {% endif %}{% endif %}
       {% if public %}
-        <p class="inspector-note" data-public-note>This map lives in your browser only; nothing is stored on the server. Your last map comes back when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; <strong>Import JSON</strong> opens one.</p>
+        <p class="inspector-note">This map lives in your browser only; nothing is stored on the server. Your last map comes back when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; <strong>Import JSON</strong> opens one.</p>
       {% endif %}
       {% include "_error_summary.html" %}
       {% if locked %}
@@ -174,7 +174,6 @@
 {% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
 <script src="{% static 'js/rescue_map_history.js' %}"></script>
-<script src="{% static 'js/rescue_maze_linear.js' %}"></script>
 <script src="{% static 'js/rescue_editor_doc.js' %}"></script>
 <script src="{% static 'js/rescue_editor_place.js' %}"></script>
 <script src="{% static 'js/rescue_editor_line.js' %}"></script>

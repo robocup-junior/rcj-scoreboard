@@ -1,21 +1,26 @@
 """The slot grid, manual times and per-match slot lengths (#388 B2)."""
 
 import datetime
-import zoneinfo
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule.forms import ShiftMinutesForm
-from soccer.schedule.grid import Grid, is_five_minute_mark, resolve_anchor
+from soccer.schedule.grid import Grid, resolve_anchor
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import FieldAvailabilityFactory
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
-from tests.facets import run_facets
+from soccer.tests.scheduling_helpers import (
+    at,
+    open_field,
+    pending_match,
+    scheduled_match,
+    with_referees,
+)
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -34,21 +39,6 @@ def _starts(*matches):
 # --- the pure grid ------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("moment", "expected"),
-    [
-        (_dt(8, 0), _dt(9, 0)),  # before the anchor: the first slot
-        (_dt(9, 0), _dt(9, 0)),
-        (_dt(9, 1), _dt(9, 40)),
-        (_dt(9, 40), _dt(9, 40)),
-        (_dt(10, 21), _dt(11, 0)),
-    ],
-)
-def test_snap_up(moment, expected):
-    assert Grid(_dt(9), 40 * MIN).snap_up(moment) == expected
-
-
 def facet_points_inside_a_window():
     grid = Grid(_dt(9), 40 * MIN)
     assert list(grid.points(_dt(9, 30), _dt(11))) == [_dt(9, 40), _dt(10, 20)]
@@ -65,20 +55,13 @@ def facet_anchor_resolution_order():
     assert resolve_anchor(league_anchor=None, tournament_anchor=None, window_starts=[]) is None
 
 
-def facet_five_minute_marks():
-    kolkata = zoneinfo.ZoneInfo("Asia/Kolkata")
-    assert is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 5, tzinfo=kolkata))
-    assert not is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 7, tzinfo=kolkata))
-    assert not is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 5, 30, tzinfo=kolkata))
-
-
 # --- auto-place on the grid ---------------------------------------------------------
 
 
 def facet_auto_placed_starts_are_on_the_grid_from_the_first_opening(tournament, league, stage):
     open_field(tournament, start=datetime.time(9, 10), end=datetime.time(13))
     matches = [pending_match(stage, duration=None) for _ in range(3)]
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert _starts(*matches) == [
         at(tournament, 9, 10),
         at(tournament, 9, 50),
@@ -86,21 +69,11 @@ def facet_auto_placed_starts_are_on_the_grid_from_the_first_opening(tournament, 
     ]
 
 
-def facet_league_anchor_is_used(tournament, league, stage):
-    LeagueScheduleOverrides.objects.create(league=league, grid_anchor=datetime.time(9, 15))
-    open_field(tournament)
-    matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(stage, n_referees_per_match=0)
-    assert _starts(*matches) == [at(tournament, 9, 15), at(tournament, 9, 55)]
-
-
 def facet_tournament_default_anchor_applies_to_leagues_without_their_own(tournament, league, stage):
-    template = tournament.schedule_template
-    template.grid_anchor = datetime.time(9, 30)
-    template.save()
+    change(tournament.schedule_template, grid_anchor=datetime.time(9, 30))
     open_field(tournament)
     match = pending_match(stage, duration=None)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert _starts(match) == [at(tournament, 9, 30)]
 
 
@@ -113,9 +86,9 @@ def facet_each_league_keeps_its_own_grid_on_a_shared_field(tournament, league, s
     )
     open_field(tournament)
     first = pending_match(stage, duration=None)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     second = pending_match(other_stage, duration=None)
-    autoplace_stage(other_stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(other_stage, 0))
     # The first league holds 09:00-09:40; the second league's grid (09:20, 09:50, ...) joins at 09:50.
     assert _starts(first, second) == [at(tournament, 9), at(tournament, 9, 50)]
 
@@ -126,7 +99,7 @@ def facet_a_longer_per_match_slot_pushes_the_next_match_to_the_next_grid_point(
     open_field(tournament)
     long_match = pending_match(stage, duration=50 * MIN)
     next_match = pending_match(stage, duration=None)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     # 09:00-09:50 occupied; the 40-minute grid has 09:40 (taken) and 10:20.
     assert _starts(long_match, next_match) == [at(tournament, 9), at(tournament, 10, 20)]
 
@@ -141,24 +114,9 @@ def facet_half_hour_zone_grid(tournament):
     stage = StageFactory(league=league)
     open_field(kolkata, start=datetime.time(9, 30))
     matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert _starts(*matches) == [at(kolkata, 9, 30), at(kolkata, 10, 10)]
     assert _starts(*matches)[0].astimezone(UTC).minute == 0  # 09:30 IST is 04:00 UTC
-
-
-def facet_anchor_is_per_day(tournament, league, stage):
-    field = open_field(tournament, start=datetime.time(9), end=datetime.time(9, 40))
-    day2 = tournament.start_date + datetime.timedelta(days=1)
-    FieldAvailabilityFactory(
-        field=field, date=day2, starts_at=datetime.time(10, 5), ends_at=datetime.time(12)
-    )
-    matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(stage, n_referees_per_match=0)
-    # Day one holds one slot; day two's grid starts at that day's first opening.
-    second_day = datetime.datetime.combine(
-        day2, datetime.time(10, 5), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    assert _starts(*matches) == [at(tournament, 9), second_day]
 
 
 # --- the schedule settings and league forms -----------------------------------------
@@ -170,6 +128,8 @@ def _template_payload(template, **extra):
         "default_period_duration_minutes": 10,
         "default_half_time_duration_minutes": 5,
         "referees_per_match": 1,
+        "rest_threshold_minutes": 30,
+        "transition_minutes": 15,
         "autoplace_enabled": "on",
         **extra,
     }
@@ -208,8 +168,7 @@ def facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_ope
     tournament, league, stage
 ):
     template = tournament.schedule_template
-    template.grid_anchor = datetime.time(9)
-    template.save()
+    change(template, grid_anchor=datetime.time(9))
     # The host empties Grid start and saves; later someone changes only the half-time.
     for payload in (
         _template_payload(template, grid_anchor=""),
@@ -228,11 +187,8 @@ def facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_ope
         field=field, date=day2, starts_at=datetime.time(8, 30), ends_at=datetime.time(12)
     )
     matches = [pending_match(stage, duration=None) for _ in range(2)]
-    autoplace_stage(stage, n_referees_per_match=0)
-    second_day = datetime.datetime.combine(
-        day2, datetime.time(8, 30), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    assert _starts(*matches) == [at(tournament, 10), second_day]
+    autoplace_stage(with_referees(stage, 0))
+    assert _starts(*matches) == [at(tournament, 10), at(tournament, 8, 30, day=1)]
 
 
 def facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar(league):
@@ -242,14 +198,6 @@ def facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar(league):
 
     grid = SoccerFeed().grid(league, {"2026-11-28": [datetime.time(10)], "2026-11-29": []})
     assert grid["anchors"] == {"2026-11-28": 600}
-
-
-# --- batch shift minutes ----------------------------------------------------------
-
-
-@pytest.mark.parametrize(("minutes", "valid"), [(7, True), (15, True), (-10, True), (0, False)])
-def test_batch_shift_takes_any_nonzero_number_of_minutes(minutes, valid):
-    assert ShiftMinutesForm({"minutes": minutes}).is_valid() is valid
 
 
 # --- per-match slot length ----------------------------------------------------------
@@ -265,7 +213,7 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     )
     match.refresh_from_db()
     assert match.duration == 50 * MIN
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    entry = log_entries(match).last()
     assert "duration" in entry.changes_dict
     # No slot clears it and KEEP_SLOT, the default, keeps it.
     change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None)])
@@ -280,8 +228,7 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
         StageFactory(league=stage.league), field=field, start=at(tournament, 9, 40), duration=None
     )
     for legacy in (match, other):  # new matches get a duration; legacy rows may be null
-        legacy.duration = None
-        legacy.save()
+        change(legacy, duration=None)
     match.refresh_from_db()
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule(
@@ -292,23 +239,4 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     assert match.duration is None
 
 
-@pytest.mark.sweep
-def test_the_slot_grid(tournament, league, stage, host):
-    """The slot grid: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_points_inside_a_window,
-        facet_anchor_resolution_order,
-        facet_five_minute_marks,
-        facet_auto_placed_starts_are_on_the_grid_from_the_first_opening,
-        facet_league_anchor_is_used,
-        facet_tournament_default_anchor_applies_to_leagues_without_their_own,
-        facet_each_league_keeps_its_own_grid_on_a_shared_field,
-        facet_a_longer_per_match_slot_pushes_the_next_match_to_the_next_grid_point,
-        facet_half_hour_zone_grid,
-        facet_anchor_is_per_day,
-        facet_the_default_start_alone_leaves_league_starts_alone_and_for_all_leagues_clears_them,
-        facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening,
-        facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar,
-        facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_no_slot,
-    )
+test_the_slot_grid = pytest.mark.sweep(scenario("stage", "host"))

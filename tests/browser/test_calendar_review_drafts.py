@@ -8,12 +8,12 @@ import re
 import zoneinfo
 from urllib.parse import unquote
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
 from core.team_events.writes import publish_events
+from tests.helpers import change, url
 
 
 def item(smoke, name, day, hour, minute=0):
@@ -33,13 +33,12 @@ def changed_match(smoke, day, hour):
     start = dt.datetime.combine(
         day, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(smoke.tournament.timezone)
     )
-    m.scheduled_start, m.published_snapshot = start, {"start": None}
-    m.save()
+    change(m, scheduled_start=start, published_snapshot={"start": None})
     return m
 
 
 def calendar(smoke, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": smoke.tournament.slug})
+    base = url("calendar", smoke.tournament)
     return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
@@ -59,7 +58,7 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     photo = item(smoke, "Draft photo", first, 14)  # no location: a band across its league's
     photo.fields.set([])
 
-    page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
+    page.goto(url("dashboard", t))
     page.locator("[data-publish-bar]").get_by_role("link", name="Review on the calendar").click()
 
     expect(page).to_have_url(re.compile(r"/calendar/\?.*pub="))

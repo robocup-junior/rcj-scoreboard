@@ -6,11 +6,6 @@
 // catch-up POST is sent when it settles. Any failure reloads the page so the
 // DOM never drifts from the server state.
 (function () {
-  function getCSRFToken() {
-    const meta = document.querySelector('meta[name="csrf-token"]');
-    return meta ? meta.content : "";
-  }
-
   function readOrder(el) {
     return Array.from(el.querySelectorAll("[data-pk], [data-key]")).map((row) =>
       row.dataset.key !== undefined ? row.dataset.key : parseInt(row.dataset.pk, 10),
@@ -23,29 +18,14 @@
     return true;
   }
 
-  async function postOrder(url, orderedIds) {
-    return fetch(url, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": getCSRFToken() },
-      body: JSON.stringify({ ordered_ids: orderedIds }),
-    });
-  }
-
   async function flush(el) {
     const url = el.dataset.reorderUrl;
     try {
       while (el.__pendingOrder && !sameOrder(el.__pendingOrder, el.__lastSent)) {
         const toSend = el.__pendingOrder;
         el.__lastSent = toSend;
-        let response;
-        try {
-          response = await postOrder(url, toSend);
-        } catch {
-          window.location.reload();
-          return;
-        }
-        if (!response.ok) {
+        const answer = await rcj.api.post(url, { ordered_ids: toSend });
+        if (!answer.ok) {
           window.location.reload();
           return;
         }

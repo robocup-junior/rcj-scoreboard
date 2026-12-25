@@ -1,10 +1,10 @@
 """Helpers shared between tests, moved out of ``test_event_published_readers``."""
 
-from core import audience_readers
+from core.audience import effective
 from core.team_events.writes import save_team_event
 
 
-def change(event, **values):
+def replan(event, **values):
     data = {
         "name": event.name,
         "kind": event.kind,
@@ -14,7 +14,7 @@ def change(event, **values):
         "fields": list(event.fields.all()),
         "public": event.public,
         "status": event.status,
-        "audience": audience_readers.effective(event),
+        "audience": effective(event),
     }
     save_team_event(event.tournament, {**data, **values}, event=event, confirm=True)
     event.refresh_from_db()

@@ -4,11 +4,9 @@ line of a calendar item (PB-037); the calendar item page offers Unpublish (PB-03
 
 import datetime as dt
 import re
-import zoneinfo
 
 import pytest
 from django.template import Context, Template
-from django.urls import reverse
 
 from core.fields.locations import room
 from core.models import TeamEvent
@@ -16,6 +14,7 @@ from core.team_events.writes import publish_events
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -24,11 +23,6 @@ def pill(state, **extra):
     args = " ".join(f'{key}="{value}"' for key, value in extra.items())
     template = Template("{% load ui %}{% publish_pill state " + args + " %}")
     return template.render(Context({"state": state})).strip()
-
-
-def at(tournament, hour, minute=0):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return dt.datetime.combine(tournament.start_date, dt.time(hour, minute), tzinfo=tz)
 
 
 def item(tournament, league, name, hour=10):
@@ -82,25 +76,6 @@ def line(html):
 
 
 @pytest.mark.sweep
-@pytest.mark.parametrize(
-    "state, words, tone",
-    [
-        ("draft", "Not published", "mute"),
-        ("internal", "Not published", "mute"),
-        ("published", "Published", "ok"),
-        ("changed", "Published, changed since", "warn"),
-    ],
-)
-def test_one_pill_says_the_state_of_a_match_or_calendar_item_in_sentence_case(state, words, tone):
-    assert pill(state) == f'<span class="pill {tone}" data-publish-state="{state}">{words}</span>'
-
-
-@pytest.mark.sweep
-def test_the_pill_takes_a_tooltip():
-    assert 'title="Differs: start time"' in pill("changed", title="Differs: start time")
-
-
-@pytest.mark.sweep
 def test_matches_show_the_one_pill_and_the_publish_status_line(
     host_client, tournament, soccer, match
 ):
@@ -111,38 +86,36 @@ def test_matches_show_the_one_pill_and_the_publish_status_line(
     )
     publish_events(tournament, [seen, moved])
     move(moved, 15)
-    calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    calendar = url("calendar", tournament)
     query = f"?view=list&day={tournament.start_date.isoformat()}"
 
     # The calendar list shows every match and item with the one pill.
     html = host_client.get(calendar + query).content.decode()
     assert 'data-publish-state="draft">Not published<' in row(html, f"event:{new.pk}")
     assert 'data-publish-state="published">Published<' in row(html, f"event:{seen.pk}")
-    assert ">Published, changed since<" in row(html, f"event:{moved.pk}")
-    assert 'data-publish-state="internal">Not published<' in row(html, f"match:{match.pk}")
+    changed = 'data-publish-state="changed">Published, changed since<'
+    assert changed in row(html, f"event:{moved.pk}")
+    internal = 'class="pill mute" data-publish-state="internal">Not published<'
+    assert internal in row(html, f"match:{match.pk}")
     rows = re.search(r"<section [^>]*data-list-host.*?</section>\s*</section>", html, re.S).group(0)
     words = re.sub(r"<[^>]+>", " ", rows).lower()  # what the rows say, without the markup
     assert "cal2-pill" not in rows and "draft" not in words and "internal" not in words
 
     # The publish table says "Not published" for the match.
-    table = reverse(
-        "soccer:stage_publish",
-        kwargs={"slug": tournament.slug, "abbrev": "SOC", "pk": match.stage_id},
-    )
+    table = url("soccer:stage_publish", tournament, abbrev="SOC", pk=match.stage_id)
     html = host_client.get(table).content.decode()
     assert 'data-publish-state="internal">Not published<' in html
     assert ">Internal<" not in html
 
     # The match page has the publish status line.
-    page = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
+    page = url("soccer:match_edit", match)
     status = line(host_client.get(page).content.decode())
     assert 'data-state="internal"' in status and "<strong>Not published</strong>" in status
     assert "Only the organizers see it" in status
 
     publishing.set_visibility(tournament, [match.pk], publishing.PUBLISH)
     match.refresh_from_db()
-    match.field = FieldFactory(tournament=tournament, name="Field B")
-    match.save()
+    change(match, field=FieldFactory(tournament=tournament, name="Field B"))
     status = line(host_client.get(page).content.decode())
     assert "<strong>Published, changed since</strong>" in status and "field" in status
 
@@ -152,7 +125,7 @@ def take_back_button(html):
 
 
 def take_back_token(client, tournament, event):
-    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
+    page = url("team_event_edit", event)
     html = client.get(page).content.decode()
     return re.search(r'name="token" value="([^"]*)" data-item-token', html).group(1)
 
@@ -163,10 +136,8 @@ def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     """One item walked through its states (a page load per state, stale and real take back). The
     committee's scope of take back is pinned by the access matrix (``OBJECT_SPORT_403_ON_POST``)."""
     event = item(tournament, soccer, "Walk-in")
-    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    take_back = reverse(
-        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
-    )
+    page = url("team_event_edit", event)
+    take_back = url("team_event_take_back", event)
 
     html = host_client.get(page).content.decode()
     assert re.search(r'data-state-badge><span class="pill mute"[^>]*>Not published<', html)

@@ -1,4 +1,4 @@
-"""A set of Line tiles as a PDF to print (D92, Shape 48): every tile drawn from its shapes, in one of
+"""A set of Line tiles as a PDF to print: every tile drawn from its shapes, in one of
 three formats (:data:`FORMATS`), the tile being 30 cm across at full size.
 
 - ``sheet``, the overview on A4: tiles at a scale from 1:2 to 1:30 (1:5 unless asked), as many to a page as
@@ -13,8 +13,7 @@ three formats (:data:`FORMATS`), the tile being 30 cm across at full size.
   print is not scaled.
 
 A tile is a drawing (lines with round ends, filled areas, the green markers); a drawing without shapes is an
-empty square. The page and the objects are written by :func:`rescue.maps.targets_pdf.assemble` (the
-project has no PDF library).
+empty square. The page and the objects are written by :func:`rescue.maps.targets_pdf.assemble`.
 
 Page counts, file names and the page geometry the dialog draws come from the same :class:`Layout` that
 :func:`render` prints from, so what the dialog says is what the download holds.

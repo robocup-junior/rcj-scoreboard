@@ -1,9 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">{{ email.subject }}</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs email.subject %}{% endblock %}
 
 {% block page_title %}{{ email.subject }} · {% endblock %}
 {% block tournament_heading %}{{ email.subject }}{% endblock %}
@@ -28,33 +26,21 @@
   </div>
 </div>
 
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Events</div></div>
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Delivery events">
-      <thead><tr><th>Time</th><th>Event</th></tr></thead>
-      <tbody>
-        {% for event in email.events %}
-          <tr><td class="stack-title">{{ event.time }}</td><td>{{ event.event }}</td></tr>
-        {% empty %}
-          <tr><td colspan="2" class="muted">No events recorded.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+{% card title="Events" flush=True %}
+  {% table "Time" "Event" label="Delivery events" css="table-borderless stack" %}
+    {% for event in email.events %}
+      <tr><td class="stack-title">{{ event.time }}</td><td>{{ event.event }}</td></tr>
+    {% empty %}
+      <tr><td colspan="2" class="muted">No events recorded.</td></tr>
+    {% endfor %}
+  {% endtable %}
+{% endcard %}
 
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">HTML body</div></div>
-  <div class="panel-body">
-    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.html_body }}</pre>
-  </div>
-</div>
+{% card title="HTML body" %}
+  <pre class="mb-0" style="white-space: pre-wrap;">{{ email.html_body }}</pre>
+{% endcard %}
 
-<div class="panel">
-  <div class="panel-head"><div class="panel-title">Plain-text body</div></div>
-  <div class="panel-body">
-    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
-  </div>
-</div>
+{% card title="Plain-text body" %}
+  <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
+{% endcard %}
 {% endblock %}

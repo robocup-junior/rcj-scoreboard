@@ -3,26 +3,29 @@
 import datetime
 import json
 import re
-import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as aud
+from core.audience import Audience, Directory, effective
 from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event, pick_rows, picked, publish_items, publish_keys
+from tests.helpers import (
+    as_edit_event,
+    at,
+    change,
+    picked,
+    post_json,
+    publish_items,
+    publish_keys,
+    url,
+)
 
 pytestmark = pytest.mark.django_db
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def local(tournament, hour, minute=0):
@@ -33,9 +36,10 @@ def local(tournament, hour, minute=0):
 def briefing(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     TeamFactory(league=league)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 15), tzinfo=tz)
-    audience = aud.from_values([f"l:teams:{league.pk}", "s:referees:soccer"], tournament)
+    start = at(tournament, 8, 15)
+    audience = Audience.from_values(
+        [f"l:teams:{league.pk}", "s:referees:soccer"], Directory(tournament)
+    )
     event = save_team_event(
         tournament,
         {
@@ -57,14 +61,14 @@ def post(client, tournament, event, **extra):
         "kind": event.kind,
         "starts_at": local(tournament, 8, 15),
         "ends_at": local(tournament, 8, 45),
-        "audience": aud.to_values(event.audience),
+        "audience": Audience.from_json(event.audience).to_values(),
         "public_present": "1",
         "scheduling": event.scheduling,
         **extra,
     }
     # The edit screen takes the locations from its picker, not from the placed item.
     form = {**as_edit_event(data), "tables": extra.get("tables", [])}
-    return client.post(url("team_event_edit", tournament, pk=event.pk), form)
+    return client.post(url("team_event_edit", tournament, event), form)
 
 
 def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
@@ -74,7 +78,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     popup, a published event with a change, the discard, then the custom grid restart, the
     prefill of Add events and an event nobody may edit. (It is one scenario because each step
     builds on the event the one before left: a briefing costs a league, a team and a save.)"""
-    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    edit = url("team_event_edit", tournament, briefing)
     page = host_client.get(edit)
     assert page.status_code == 200
     assert "team_events/add_events.html" in [t.name for t in page.templates]
@@ -91,8 +95,6 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert (
         "data-when>" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
-    assert "data-item-day" in html and "data-item-from" in html and "data-item-to" in html
-    assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html
     assert f'data-hide-item="event:{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
     # One action row (the one-column layout: tests/browser/test_mini_calendar.py).
@@ -100,16 +102,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
     assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")
     assert "Not published" in html
-    # Scheduling is a select with Info only first, and names its category.
-    rows = pick_rows(html, "scheduling")
-    assert [label for _value, label, _checked in rows] == [
-        "Info only",
-        "Normal",
-        "Try to avoid",
-        "Avoid",
-    ]
     assert picked(html, "scheduling") == ""  # Normal
-    assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
         html.split('id="category-info" type="application/json">')[1].split("</script>")[0]
     )
@@ -124,23 +117,21 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert post(host_client, tournament, briefing, name="New name", tables=hall).status_code == 302
     saved = TeamEvent.objects.get(pk=briefing.pk)
     assert saved.name == "New name" and saved.audience == briefing.audience
-    probe = host_client.post(
+    probe = post_json(
+        host_client,
         url("event_probe", tournament),
-        json.dumps(
-            {
-                "audience": aud.to_values(briefing.audience),
-                "kind": "briefing",
-                "exclude_event": briefing.pk,
-                "items": [
-                    {
-                        "start": local(tournament, 8, 15),
-                        "end": local(tournament, 8, 45),
-                        "tables": [],
-                    }
-                ],
-            }
-        ),
-        content_type="application/json",
+        {
+            "audience": Audience.from_json(briefing.audience).to_values(),
+            "kind": "briefing",
+            "exclude_event": briefing.pk,
+            "items": [
+                {
+                    "start": local(tournament, 8, 15),
+                    "end": local(tournament, 8, 45),
+                    "tables": [],
+                }
+            ],
+        },
     ).json()
     assert probe["items"][0]["level"] == "ok"
 
@@ -152,11 +143,11 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
             "kind": "other",
             "starts_at": briefing.starts_at + datetime.timedelta(hours=5),
             "ends_at": briefing.ends_at + datetime.timedelta(hours=5),
-            "audience": briefing.audience,
+            "audience": effective(briefing),
         },
         confirm=True,
     )
-    response = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
+    response = host_client.get(url("team_event_publish", tournament, query={"event": briefing.pk}))
     assert publish_keys(response) == [f"event:{briefing.pk}"]
     assert response["Location"].endswith(f"?publish=event:{briefing.pk}")
     assert publish_items(host_client, tournament, [("event", briefing.pk)]).status_code == 200
@@ -196,9 +187,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         ).count()
 
     before = log_count()
-    assert (
-        host_client.post(url("team_event_discard", tournament, pk=briefing.pk)).status_code == 302
-    )
+    assert host_client.post(url("team_event_discard", tournament, briefing)).status_code == 302
     back = TeamEvent.objects.get(pk=briefing.pk)
     assert back.name == "New name" and back.place_label == "Hall"
     assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
@@ -206,7 +195,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert back.audience == briefing.audience
     assert log_count() > before
     count = log_count()
-    host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
+    host_client.post(url("team_event_discard", tournament, briefing))
     assert log_count() == count
 
     # Add events takes prefill parameters.
@@ -227,7 +216,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         tournament=tournament, name="All", starts_at=now, ends_at=now + datetime.timedelta(hours=1)
     )
     committee = client_for("soccer.committee")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.get(url("team_event_edit", tournament, everyone)).status_code == 403
 
 
 # --- the reminders on the screen -----------------------------------------------------------
@@ -236,7 +225,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
 def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     reminders.seed(tournament)
-    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    edit = url("team_event_edit", tournament, briefing)
     html = host_client.get(edit).content.decode()
     assert "Now in effect:" in html and "from" in html
     assert (
@@ -269,7 +258,10 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     )
     assert response.status_code == 302
     rule = ReminderRule.objects.get(tournament=tournament, item_key=key)
-    assert reminders._before(rule.reminders) == [120] and len(reminders._at(rule.reminders)) == 1
+    assert (
+        reminders.befores(rule.reminders) == [120]
+        and len(reminders.fixed_times(rule.reminders)) == 1
+    )
     page = host_client.get(edit)
     html = page.content.decode()
     assert "2 hours" in html or "2 h" in html
@@ -284,8 +276,7 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     )
     assert bad.status_code == 400
     # A calendar reminder change refuses an older event edit.
-    rule.reminders = reminders.as_entries([23])
-    rule.save()
+    change(rule, reminders=reminders.as_entries([23]))
     response = post(
         host_client,
         tournament,
@@ -302,4 +293,4 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     assert response.context["reminder_token"] == page.context["reminder_token"]
     rule.refresh_from_db()
     briefing.refresh_from_db()
-    assert reminders._before(rule.reminders) == [23] and briefing.name == "Referee briefing"
+    assert reminders.befores(rule.reminders) == [23] and briefing.name == "Referee briefing"

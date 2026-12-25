@@ -1,4 +1,4 @@
-"""The maximum score of a map: a perfect run (spec D59).
+"""The maximum score of a map: a perfect run.
 
 :func:`perfect_inputs` is the judge log (v2, :mod:`rescue.judge.log`) of a run in which everything
 the map holds succeeded: every element passage, victim and checkpoint is done, nothing lacks
@@ -12,7 +12,7 @@ Calls the number rests on:
 * **No time is counted** (no clock): a rule that pays for time left reads it as 0.
 * **Evacuation victims:** every live and dead victim the map lists is rescued, live ones first, each
   put where it earns most.
-* **No evacuation zone** (no entrance on a Line map, D80): the map's victim counts are ignored (no
+* **No evacuation zone** (no entrance on a Line map): the map's victim counts are ignored (no
   victim is rescued and the live count is 0, so no multiplier), and the exit bonus (the tick bound to
   ``line.exit``, leaving the zone) is not reached. Lack of progress is 0 as everywhere; the other
   ticks (a finish-square tick, showing up) are done.

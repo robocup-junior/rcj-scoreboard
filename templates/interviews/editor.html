@@ -3,7 +3,7 @@
 {% load static ui %}
 
 {% block page_title %}{{ obj.name }} · {% if kind == "interview" %}Interviews{% else %}Interview template{% endif %} · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ obj.name }}</span>{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs obj.name %}{% endblock %}
 {% block tournament_heading %}{% if kind == "interview" %}<span class="lg-code">{{ obj.league.abbrev }}</span> {% endif %}{{ obj.name }}{% endblock %}
 
 {% block tournament_content %}

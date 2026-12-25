@@ -37,31 +37,26 @@
     return STATUS[summary] || STATUS.saved;
   }
 
-  function isJson(res) {
-    var type = res && res.headers && res.headers.get("content-type");
-    return !!type && type.indexOf("application/json") === 0;
-  }
-
-  /** `send(key, value)` for createAutosave: POST one item as JSON, answer {status, data}. The
+  /** `send(key, value)` for createAutosave: POST one item and give its answer. The
    * newest version the page shows (`options.version()`, optional) goes along, so the server can
    * refuse the save that would record a version the reviewer never saw. `options.noLonger`
    * (optional, the page's data-no-longer) words the "not assigned any more" stop. */
   function buildSend(options) {
     return function (key, value, revision) {
       var kind = key.charAt(0) === "q" ? "score" : "comment";
-      return Autosave.postJson(options.url, {
+      return rcj.api.post(options.url, {
         kind: kind,
         key: key.slice(2),
         value: value,
         revision: options.revisions ? revision : undefined,
         version: options.version ? options.version() : undefined,
-      }, { fetch: options.fetch, csrf: options.csrf, keepalive: options.keepalive ? options.keepalive() : false })
+      }, { keepalive: !!options.keepalive && options.keepalive() })
         .then(function (res) {
           // Not about the value, and trying again cannot help: stop saving (createAutosave
           // stops on 409) and say why. Only the server's own JSON 403 means "not assigned";
           // a CSRF failure is an HTML 403 and is retried like an expired session.
-          if (res.status === 403 && isJson(res.response)) return { status: 409, data: { error: options.noLonger || NO_LONGER } };
-          if (res.status === 423) return { status: 409, data: { error: ARCHIVED } };
+          if (res.status === 403 && res.body.error) return { status: 409, body: { error: options.noLonger || NO_LONGER } };
+          if (res.status === 423) return { status: 409, body: { error: ARCHIVED } };
           return res;
         });
     };
@@ -101,6 +96,32 @@
     return scale.indexOf(n) !== -1 ? n : null;
   }
 
+  /** The score a digit key selected whose save waits for a second digit (KEY_WAIT_MS). When
+   * another score was picked or the score was reset meanwhile, nothing is saved for it.
+   * o: {setTimer, clearTimer, save(radio)} */
+  function createHold(o) {
+    var held = null; // {radio, timer}
+    function drop() {
+      if (held) o.clearTimer(held.timer);
+      held = null;
+    }
+    function release() {
+      if (!held) return;
+      var radio = held.radio;
+      drop();
+      if (radio.checked) o.save(radio);
+    }
+    return {
+      radio: function () { return held && held.radio; },
+      hold: function (radio) {
+        drop();
+        held = { radio: radio, timer: o.setTimer(release, KEY_WAIT_MS) };
+      },
+      release: release,
+      drop: drop,
+    };
+  }
+
   /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total},
    * title (optional, the page's data-submit-title)} -> {title, body, lines, action, cancel, blocked} */
   function submitDialog(o) {
@@ -133,6 +154,7 @@
     statusText: statusText,
     rangeFor: rangeFor,
     keyToScore: keyToScore,
+    createHold: createHold,
     submitDialog: submitDialog,
     showRangesDefault: showRangesDefault,
   };
@@ -146,16 +168,15 @@
   function wireShowRanges() {
     var box = document.querySelector("[data-show-ranges]");
     if (!box) return;
-    box.checked = showRangesDefault(root.rcj.local.get(RANGES_KEY));
+    box.checked = showRangesDefault(rcj.local.get(RANGES_KEY));
     box.addEventListener("change", function () {
-      root.rcj.local.set(RANGES_KEY, box.checked ? "1" : "0");
+      rcj.local.set(RANGES_KEY, box.checked ? "1" : "0");
     });
   }
 
   function init(form) {
     // The status line and Submit live in the page's bottom bar, outside the form.
     var status = document.querySelector("[data-autosave-status]");
-    var leaving = false;
     var closed = false;
 
     function say(text, bad) {
@@ -178,11 +199,7 @@
       clearRejected(bar);
       bar.classList.add("is-invalid");
       bar.setAttribute("aria-invalid", "true");
-      var note = document.createElement("div");
-      note.className = "text-danger small";
-      note.setAttribute("data-score-error", "");
-      note.textContent = message;
-      bar.parentNode.insertBefore(note, bar.nextSibling);
+      bar.after(rcj.el("div", { class: "text-danger small", "data-score-error": true }, message));
     }
 
     function clearRejected(bar) {
@@ -192,7 +209,7 @@
       if (note && note.hasAttribute("data-score-error")) note.remove();
     }
 
-    var revisions = JSON.parse(document.getElementById("review-revisions").textContent);
+    var revisions = rcj.data("review-revisions");
     function showConflict(message) {
       closed = true;
       say(message, true);
@@ -205,12 +222,10 @@
 
     var saver = Autosave.createAutosave({
       send: buildSend({
-        fetch: function (url, init) { return fetch(url, init); },
         url: form.dataset.saveUrl,
         revisions: revisions,
-        csrf: function () { return root.rcj.csrf(); },
         version: function () { return form.dataset.version || null; },
-        keepalive: function () { return leaving; },
+        keepalive: function () { return leaving(); },
         noLonger: form.dataset.noLonger,
       }),
       getDelay: function () { return 1; },
@@ -293,14 +308,11 @@
     // The digit typed last, per question. A digit that can start a larger score (1 of 10) selects
     // at once but is saved only after KEY_WAIT_MS, so a second digit can still make it 10.
     var typed = { question: null, key: "", at: 0 };
-    var held = null; // {radio, timer}: a selected score whose save waits for a second digit
-    function releaseHeld() {
-      if (!held) return;
-      clearTimeout(held.timer);
-      var radio = held.radio;
-      held = null;
-      radio.dispatchEvent(new Event("change", { bubbles: true }));
-    }
+    var held = createHold({
+      setTimer: function (fn, ms) { return setTimeout(fn, ms); },
+      clearTimer: function (id) { clearTimeout(id); },
+      save: function (radio) { radio.dispatchEvent(new Event("change", { bubbles: true })); },
+    });
     form.addEventListener("keydown", function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       var t = e.target;
@@ -314,9 +326,9 @@
       if (points === null && same) points = keyToScore(e.key, scale, "");
       if (points === null) return;
       e.preventDefault();
-      var again = held && held.radio.closest(".review-question") === question;
-      if (held && !again) releaseHeld(); // another question: save the held score now
-      if (again) { clearTimeout(held.timer); held = null; }
+      var again = held.radio() && questionOf(held.radio()) === question;
+      if (again) held.drop();
+      else held.release(); // another question: save the held score now
       typed = { question: question, key: e.key, at: Date.now() };
       var radio = radios[scale.indexOf(points)];
       if (radio.checked && !again) return;
@@ -325,7 +337,7 @@
       var more = scale.some(function (n) { return n > 9 && String(n).charAt(0) === e.key; });
       if (more && !same) {
         showRange(question);
-        held = { radio: radio, timer: setTimeout(releaseHeld, KEY_WAIT_MS) };
+        held.hold(radio);
       } else {
         radio.dispatchEvent(new Event("change", { bubbles: true }));
       }
@@ -333,7 +345,7 @@
     form.addEventListener("focusin", function (e) {
       if (typed.question && e.target.closest && questionOf(e.target) !== typed.question) {
         typed = { question: null, key: "", at: 0 };
-        releaseHeld();
+        held.release();
       }
     });
 
@@ -346,24 +358,7 @@
       if (box) saver.flush("c:" + box.dataset.reviewComment);
     });
 
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden") {
-        leaving = true;
-        saver.flushAll();
-        leaving = false;
-      }
-    });
-    window.addEventListener("pagehide", function () {
-      releaseHeld();
-      leaving = true;
-      saver.flushAll();
-    });
-    window.addEventListener("beforeunload", function (e) {
-      if (saver.pending()) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    });
+    var leaving = Autosave.saveOnLeave(saver, { before: held.release });
 
     // The required questions without a score, as the page shows them.
     function missingQuestions() {
@@ -375,28 +370,17 @@
       });
     }
 
-    // Each missing question in the pop-up becomes a link that closes it and goes to the question.
-    function linkMissing(missing) {
-      var open = root.rcj.dialog.current;
-      if (!open) return;
-      open.node.querySelectorAll('[data-rcj="lines"] li').forEach(function (li, i) {
-        var link = document.createElement("a");
-        link.href = "#";
-        link.textContent = li.textContent;
-        link.addEventListener("click", function (e) {
-          e.preventDefault();
-          open.finish({ ok: false, ticks: {}, value: null, suppress: [] });
-          var tab = document.getElementById("review-tab-scores");
-          if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();
-          var question = form.querySelector('.review-question[data-question="' + missing[i].question_id + '"]');
-          if (!question) return;
-          question.scrollIntoView({ behavior: "smooth", block: "center" });
-          var first = question.querySelector("input[type=radio]");
-          if (first) first.focus({ preventScroll: true });
-        });
-        li.textContent = "";
-        li.appendChild(link);
-      });
+    // A missing question in the pop-up is a link to it.
+    function questionLine(text, missing) {
+      return { text: text, go: function () {
+        var tab = document.getElementById("review-tab-scores");
+        if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();
+        var question = form.querySelector('.review-question[data-question="' + missing.question_id + '"]');
+        if (!question) return;
+        question.scrollIntoView({ behavior: "smooth", block: "center" });
+        var first = question.querySelector("input[type=radio]");
+        if (first) first.focus({ preventScroll: true });
+      } };
     }
 
     function progress() {
@@ -407,20 +391,19 @@
     // Asks with the pop-up; resolves true when the reviewer confirms (never when blocked).
     function askSubmit(missing) {
       var ui = submitDialog({ missing: missing, progress: progress(), title: form.dataset.submitTitle });
-      var ask = root.rcj.dialog.ask({
-        title: ui.title, body: ui.body, lines: ui.lines, action: ui.action, cancel: ui.cancel,
+      return rcj.dialog.confirm({
+        title: ui.title, body: ui.body, action: ui.action, cancel: ui.cancel,
+        lines: ui.lines.map(function (line, i) { return questionLine(line, missing[i]); }),
         tone: ui.blocked ? "red" : undefined, modal: true, actionDisabled: ui.blocked,
       });
-      if (ui.blocked) linkMissing(missing);
-      return ask.then(function (answer) { return !!answer.ok; });
     }
 
     var busy = false;
     var navigating = false;
     function submitReview(button) {
-      if (busy || closed || !root.rcj || !root.rcj.dialog) return;
+      if (busy || closed) return;
       busy = true;
-      releaseHeld();
+      held.release();
       var andNext = button.hasAttribute("data-and-next");
       var buttons = document.querySelectorAll("[data-review-submit]");
       function off(disabled) { buttons.forEach(function (b) { b.disabled = disabled || closed; }); }
@@ -438,8 +421,8 @@
           off(true);
           // The newest version this page shows: the server refuses when the team has since
           // handed in a newer one, so the reviewer never submits over changes they did not see.
-          return Autosave.postJson(form.dataset.submitUrl, { version: form.dataset.version || null, revisions: revisions }).then(function (res) {
-            var data = res.data;
+          return rcj.api.post(form.dataset.submitUrl, { version: form.dataset.version || null, revisions: revisions }).then(function (res) {
+            var data = res.body;
             if (res.status === 200) {
               navigating = true;
               if (andNext && data.next_url) window.location.assign(data.next_url);
@@ -449,12 +432,11 @@
             off(false);
             if (res.status === 409) return showConflict(data.error);
             if (res.status === 400 && data.missing) return askSubmit(data.missing);
-            say(res.status === 401 ? "Not submitted: sign in again." : data.error || "Could not submit. Try again.", true);
+            say(!res.status ? "Could not submit: no connection. Try again."
+              : res.status === 401 ? "Not submitted: sign in again." : data.error || "Could not submit. Try again.", true);
             return null;
           });
         });
-      }).catch(function () {
-        say("Could not submit: no connection. Try again.", true);
       }).then(function () {
         if (navigating) return;
         busy = false;
@@ -467,11 +449,9 @@
     });
   }
 
-  function start() {
+  rcj.ready(function () {
     wireShowRanges();
     var form = document.querySelector("[data-review-form]");
-    if (form && Autosave) init(form);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-  else start();
+    if (form) init(form);
+  });
 })(typeof window !== "undefined" ? window : globalThis);

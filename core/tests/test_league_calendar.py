@@ -5,19 +5,14 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 
-from core.audience import empty
+from core.audience import Audience
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from soccer.tests.scheduling_helpers import at, scheduled_match
+from soccer.tests.scheduling_helpers import scheduled_match
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-def _league_url(league):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return reverse("tournament:league_detail", kwargs=kwargs)
 
 
 def _calendar_data(body):
@@ -66,7 +61,7 @@ def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
     item("OT photo", teams=[other_team])
     item("Rescue briefing", disciplines="rescue", leagues=[rescue])
 
-    body = host_client.get(_league_url(ours)).content.decode()
+    body = host_client.get(url("league_detail", ours)).content.decode()
     panel = body.split('id="league-calendar"')[1]
     assert f'data-league-page="{ours.pk}"' in panel
     data = _calendar_data(body)
@@ -92,11 +87,11 @@ def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
         name="OT referee briefing",
         starts_at=start,
         ends_at=start + datetime.timedelta(hours=1),
-        audience={**empty(), "sections": [referees]},
+        audience=Audience.from_json({"sections": [referees]}).to_json(),
     )
 
     def names(league):
-        data = _calendar_data(host_client.get(_league_url(league)).content.decode())
+        data = _calendar_data(host_client.get(url("league_detail", league)).content.decode())
         return [e["name"] for e in data["events"]]
 
     assert "OT referee briefing" not in names(ours)
@@ -106,6 +101,6 @@ def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
     # stays the league's calendar.
     # (The host sees the same as the committee: ``host_client`` loaded it above.)
     for role, shown in (("soccer.committee", True), ("rescue.committee", False)):
-        body = client_for(role).get(_league_url(ours)).content.decode()
+        body = client_for(role).get(url("league_detail", ours)).content.decode()
         assert ('id="league-calendar"' in body) == shown, role
         assert ('id="league-schedule"' in body) == (not shown), role

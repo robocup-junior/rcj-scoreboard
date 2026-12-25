@@ -1,5 +1,5 @@
 /* The setup wizard bar: asks before Continue / Back / a step pill leaves a page with unsaved
- * changes (S24). Only asks when something actually changed. "Save and continue" posts the
+ * changes. Only asks when something actually changed. "Save and continue" posts the
  * page's own form in the background, then makes the move; if the page refuses the save (errors,
  * a confirmation page) the answer replaces the page and the move is not made. */
 (function () {
@@ -36,10 +36,12 @@
     );
   }
 
-  document.addEventListener('rcj:form-saved', function (e) {
-    watched = watched.filter(function (w) { return w.form.isConnected; });
+  // A form saved in place: what it shows now is what is saved.
+  document.addEventListener('content:swapped', function (e) {
     var form = e.detail.root;
-    if (form.matches('form') && isEditable(form)) watched.push({ form: form, before: serialize(form) });
+    if (!form.matches('form')) return;
+    watched = watched.filter(function (w) { return w.form.isConnected; });
+    if (isEditable(form)) watched.push({ form: form, before: serialize(form) });
   });
 
   function dirty() {
@@ -56,14 +58,14 @@
   }
 
   // A page written in after a refused save runs this script when 'load' has already fired:
-  // take the snapshot at once then, or a second Continue would skip the dialog (V5-28).
+  // take the snapshot at once then, or a second Continue would skip the dialog.
   if (document.readyState === 'complete') {
     setTimeout(snapshot, 0);
   } else {
     window.addEventListener('load', function () { setTimeout(snapshot, 0); });
   }
 
-  // Save every changed form of the page in turn, then make the move (V5-20). A refused save
+  // Save every changed form of the page in turn, then make the move. A refused save
   // stops the chain and shows why.
   function saveAllThen(entries, move) {
     if (!entries.length) { move.submit(); return; }
@@ -114,7 +116,7 @@
     if (!changed.length || !dialog || typeof dialog.showModal !== 'function') return;
     event.preventDefault();
     pending = { entries: changed, move: move };
-    // The button names what will happen: Save and continue / go back / close (V5-21).
+    // The button names what will happen: Save and continue / go back / close.
     var label = move.getAttribute('data-wizard-label');
     var saveButton = dialog.querySelector('[data-wizard-save]');
     if (saveButton && label) saveButton.textContent = label;

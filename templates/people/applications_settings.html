@@ -42,29 +42,22 @@
   <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
     {% csrf_token %}{{ times_form.token }}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <div class="table-wrap">
-      <table class="table table-sm align-middle stack">
-        <thead>
-          <tr><th scope="col">To-do</th><th scope="col">Days after</th><th scope="col">Due by</th></tr>
-        </thead>
-        <tbody>
-          {% for kind, days, by in times_form.rows %}
-            <tr data-response-time="{{ kind.key }}">
-              <td class="stack-title">{{ kind.label }}</td>
-              <td data-label="Days after">
-                <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
-                <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
-                {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-              </td>
-              <td data-label="Due by">
-                <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
-                {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% table "To-do" "Days after" "Due by" css="align-middle stack" %}
+      {% for kind, days, by in times_form.rows %}
+        <tr data-response-time="{{ kind.key }}">
+          <td class="stack-title">{{ kind.label }}</td>
+          <td data-label="Days after">
+            <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
+            <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
+            {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </td>
+          <td data-label="Due by">
+            <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
+            {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
     <button class="btn btn-sm btn-primary" type="submit">Save</button>
   </form>
 {% endcard %}
@@ -73,6 +66,7 @@
   <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
   <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
     {% csrf_token %}
+    <input type="hidden" name="token" value="{{ notice_token }}">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <label class="form-label" for="notice-body">This tournament's own text</label>
     <textarea class="form-control" id="notice-body" name="body" rows="8" maxlength="10000" aria-describedby="notice-body-help">{{ notice_own }}</textarea>
@@ -82,19 +76,15 @@
   {% if not notice_own %}
     <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
     {% if notice_shown %}
-      <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>
+      <div class="border rounded p-2">{{ notice_shown.body|linebreaksbr }}</div>
     {% else %}
-      <p class="text-muted mb-0" data-site-notice>The site has no notice text, so volunteers are shown none and confirm none.</p>
+      <p class="text-muted mb-0">The site has no notice text, so volunteers are shown none and confirm none.</p>
     {% endif %}
   {% endif %}
-  <div class="border-top mt-3 pt-3" data-notice-mail>
+  <div class="border-top mt-3 pt-3">
     {% if notice_mail_count %}
       <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
-      <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
-      </form>
+      {% post_button "E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}" "tournament:applications_notice_mail" tournament.slug next=request.get_full_path css="btn btn-sm btn-outline-primary" form_css="" %}
     {% else %}
       <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
     {% endif %}
@@ -104,28 +94,16 @@
 {% card title="Approvers and junior execs" id="applications-groups" %}
   <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
   {% for group in approval_groups %}
-    <div class="mb-3" data-approval-group>
+    <div class="mb-3">
       <div class="d-flex justify-content-between align-items-center mb-1">
         <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
-        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="delete">
-          <input type="hidden" name="group" value="{{ group.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
-        </form>
+        {% post_button "Delete group" "tournament:applications_groups" tournament.slug action="delete" group=group.pk next=request.get_full_path form_css="" danger=True %}
       </div>
       <ul class="list-unstyled small mb-2">
         {% for member in group.members.all %}
           <li class="d-flex justify-content-between align-items-center">
             <span>{{ member.user.email }}</span>
-            <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="remove">
-              <input type="hidden" name="member" value="{{ member.pk }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
-            </form>
+            {% post_button "Remove" "tournament:applications_groups" tournament.slug action="remove" member=member.pk next=request.get_full_path css="btn btn-sm btn-link text-danger p-0" form_css="" %}
           </li>
         {% empty %}
           <li class="text-muted">No members yet.</li>
@@ -168,26 +146,19 @@
 {% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}
   {% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:past_event_create' slug=tournament.slug %}">Create past tournament</a>{% endcard_actions %}
   <p class="card-intro">Earlier tournaments a volunteer can say they worked at.</p>
-  {% if volunteer_events %}
-    <table class="table table-sm table-borderless mb-0 align-middle stack">
-      <thead><tr><th scope="col">Past tournament</th><th scope="col">Year</th><th scope="col" class="text-end">Actions</th></tr></thead>
-      <tbody>
-        {% for event in volunteer_events %}
-          <tr>
-            <td data-label="Past tournament">{{ event.name }}</td>
-            <td data-label="Year">{{ event.year }}</td>
-            <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
-              </span>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    {% card_empty "No past tournaments yet." %}
-  {% endif %}
+  {% table "Past tournament" "Year" end:"Actions" css="table-borderless mb-0 align-middle stack" empty="No past tournaments yet." wrap="" %}
+    {% for event in volunteer_events %}
+      <tr>
+        <td data-label="Past tournament">{{ event.name }}</td>
+        <td data-label="Year">{{ event.year }}</td>
+        <td class="text-end stack-actions" data-label="">
+          <span class="row-actions">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
+            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
+          </span>
+        </td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
 {% endcard %}
 {% endblock %}

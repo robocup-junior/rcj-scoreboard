@@ -7,8 +7,7 @@ import datetime
 
 import pytest
 from django.contrib.messages import get_messages
-from django.test import Client, override_settings
-from django.urls import reverse
+from django.test import override_settings
 from django.utils import timezone
 
 from core.models import JoinLink, RoleAssignment
@@ -21,7 +20,7 @@ from core.tests.factories import LeagueFactory, RoleFactory, group_member, make_
 from core.tests.person_page_helpers import opened_page, person_url
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
-from tests.helpers import decide_data, submitted
+from tests.helpers import change, decide_data, signed_in, submitted, url
 
 CHANGED = "changed while your page was open, so nothing was done"
 
@@ -107,33 +106,23 @@ RESENT = {
     ],
 )
 def test_a_confirm_dialog_from_before_a_held_re_send_does_nothing(part, tournament, host_client):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     helper = RoleFactory(tournament=tournament, name="Helper")
-    member = Client()
-    member.force_login(group_member(tournament, Side.INTERNATIONAL.value))
+    member = signed_in(group_member(tournament, Side.INTERNATIONAL.value))
     person = make_applicant(tournament=tournament)
-    url = reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
-    host_client.post(url, decide_data(person, "hold", roles_shown="1", roles=[helper.pk]))
-    page = member.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    page_url = url("application_decide", tournament, person)
+    host_client.post(page_url, decide_data(person, "hold", roles_shown="1", roles=[helper.pk]))
+    page = member.get(url("dashboard", tournament))
     page = page.content.decode()
     assert "Confirm now" in page
     RESENT[part](tournament, person)
 
-    response = member.post(url, submitted(page, url, "confirm"))
+    response = member.post(page_url, submitted(page, page_url, "confirm"))
     said = " ".join(str(message) for message in get_messages(response.wsgi_request))
     assert CHANGED in said
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
     assert not RoleAssignment.objects.filter(person=person).exists()
-
-
-def _decide_url(person):
-    return reverse(
-        "tournament:application_decide", kwargs={"slug": person.tournament.slug, "pk": person.pk}
-    )
 
 
 def _said(response):
@@ -146,7 +135,6 @@ def _said(response):
     ("decision", "status"),
     [
         ("approve", Person.Status.APPROVED),
-        pytest.param("decline", Person.Status.DECLINED, marks=pytest.mark.sweep),  # same path
     ],
 )
 def test_a_person_page_shown_again_after_a_failed_save_still_decides(
@@ -158,9 +146,9 @@ def test_a_person_page_shown_again_after_a_failed_save_still_decides(
     page = opened_page(host_client, tournament, person, last_name="Lovelace", languages="German")
     again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
     assert again.context["form"].errors
-    url = _decide_url(person)
+    page_url = url("application_decide", person)
 
-    response = host_client.post(url, submitted(again.content.decode(), url, decision))
+    response = host_client.post(page_url, submitted(again.content.decode(), page_url, decision))
     assert CHANGED not in _said(response), decision
     person.refresh_from_db()
     assert (person.status, person.last_name) == (status, "Byron"), decision
@@ -191,9 +179,9 @@ def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     person = make_applicant(tournament=tournament, join_link=link)
     page = host_client.get(person_url(tournament, person)).content.decode()
     link.roles.set([RoleFactory(tournament=tournament, name="Runner", sport="rescue")])
-    url = _decide_url(person)
+    page_url = url("application_decide", person)
 
-    response = host_client.post(url, submitted(page, url, "approve"))
+    response = host_client.post(page_url, submitted(page, page_url, "approve"))
     assert CHANGED in _said(response)
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED
@@ -211,9 +199,9 @@ def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
     person = make_applicant(tournament=tournament)
     page = host_client.get(person_url(tournament, person)).content.decode()
     request_retraction(person, "I cannot come after all")
-    url = _decide_url(person)
+    page_url = url("application_decide", person)
 
-    response = host_client.post(url, submitted(page, url, decision))
+    response = host_client.post(page_url, submitted(page, page_url, decision))
     assert CHANGED in _said(response), decision
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED

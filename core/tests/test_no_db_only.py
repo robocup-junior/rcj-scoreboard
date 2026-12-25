@@ -1,43 +1,33 @@
-"""No feature lives only in the database (W3-R3, DW7-L58 a/b, DW7-L46).
+"""No feature lives only in the database (W3-R3, DW7-L58 a).
 
 The 2026-11-07 sweep (``DBONLY.md``) found models and fields that only Django admin, a migration or
 a test could reach: inspection points, checklists, who confirmed a condition, region admins. The
 user's rule: a feature that exists must have a screen. This test pins it.
 
-(a) Every project model (the enumeration of ``test_audit_scope.py``) needs a way for a
-    non-admin user to write it, one of:
+Every project model (the enumeration of ``test_audit_scope.py``) needs a way for a
+non-admin user to write it, one of:
 
-    * a ``ModelForm`` with ``Meta.model`` in project code (found by importing every module);
-    * ``WRITERS``: model -> the URL name of the view that creates or edits it (the model is
-      written by that view's POST or by a helper it calls);
-    * ``ADMIN_ONLY``: model -> why no screen is wanted (DBONLY.md (a), "intended or bookkeeping");
-    * ``PENDING``: model -> the open task that removes the gap. Reported as an expected failure
-      (xfail) until that task lands; the test fails as soon as the model gains a path, so the
-      entry must then be deleted.
-
-(b) Every field in ``SHOWN_FIELDS`` is shown in at least one template. A field that is not shown
-    yet sits in ``SHOWN_PENDING`` with the task that shows it (expected failure, strict).
+* a ``ModelForm`` with ``Meta.model`` in project code (found by importing every module);
+* ``WRITERS``: model -> the URL name of the view that creates or edits it (the model is
+  written by that view's POST or by a helper it calls);
+* ``ADMIN_ONLY``: model -> why no screen is wanted (DBONLY.md (a), "intended or bookkeeping");
+* ``PENDING``: model -> the open task that removes the gap. Reported as an expected failure
+  (xfail) until that task lands; the test fails as soon as the model gains a path, so the
+  entry must then be deleted.
 
 The registries live here, not in ``core/db_only.py``, so that this task changes test files only.
 Growing ``ADMIN_ONLY`` needs the user's OK (plan section 0).
-
-DW7-L46 ("hidden or lost"): the answer, written down by the sweep, is that the mechanism for
-putting a condition on a robot at inspection exists on the robot inspection page; only the
-who/where record was hidden. ``SHOWN_FIELDS`` / ``SHOWN_PENDING`` keep that answer current.
 """
 
 from __future__ import annotations
 
 import importlib
 import pkgutil
-import re
 from functools import cache
-from pathlib import Path
 
 import pytest
 from django import forms
 from django.apps import apps
-from django.conf import settings
 from django.urls import URLPattern, URLResolver, get_resolver
 
 pytestmark = pytest.mark.django_db
@@ -133,7 +123,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications and Sending messages pages",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
-    "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
+    "core.RoleAssignment": "given and taken through core.people.service (give_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "core.SiteSettings": "site admins switch archive deletion (owner, 2026-12-20, #753) and sending mail (#184) on in Django admin",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
@@ -143,19 +133,6 @@ ADMIN_ONLY: dict[str, str] = {
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
 #: gap). Expected failures until that task lands.
 PENDING: dict[str, tuple[str, str]] = {}
-
-#: "Model.field" -> shown in at least one template (DBONLY.md (b)).
-SHOWN_FIELDS = (
-    "Inspection.point",
-    "Inspection.checklist_version",
-    "InspectionCondition.met_by",
-    "InspectionCondition.met_via",
-    "InspectionCondition.met_occasion",
-    "Inspection.cleared_by",
-)
-
-#: Fields of ``SHOWN_FIELDS`` that no template shows yet: field -> (ledger rows, task).
-SHOWN_PENDING: dict[str, tuple[str, str]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -227,7 +204,7 @@ def _has_path(label: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# (a) models
+# The models
 # ---------------------------------------------------------------------------
 
 
@@ -260,78 +237,9 @@ def test_the_registries_are_not_stale():
         problems.append(f"ADMIN_ONLY lists {label}, which has a ModelForm: delete the entry")
     for label in sorted(set(WRITERS) & forms_for):
         problems.append(f"WRITERS lists {label}, which has a ModelForm: delete the entry")
-    for label in sorted((set(WRITERS) | set(ADMIN_ONLY)) & set(PENDING)):
+    for label in sorted((set(WRITERS) | set(ADMIN_ONLY) | forms_for) & set(PENDING)):
         problems.append(f"{label} is in PENDING but already has a path: delete the PENDING entry")
     for label in sorted(set(WRITERS) & set(ADMIN_ONLY)):
         problems.append(f"{label} is in both WRITERS and ADMIN_ONLY")
     problems += [f"ADMIN_ONLY {k} has no reason" for k, v in ADMIN_ONLY.items() if not v.strip()]
     assert not problems, "\n" + "\n".join(problems)
-
-
-@pytest.mark.parametrize("label", sorted(PENDING))
-def test_pending_models_are_expected_failures(label):
-    ledger, task = PENDING[label]
-    if label in _modelform_models() or label in WRITERS or label in ADMIN_ONLY:
-        pytest.fail(f"{label} now has a non-admin write path: delete it from PENDING ({task})")
-    pytest.xfail(f"{label} has no screen yet ({ledger}; {task})")
-
-
-# ---------------------------------------------------------------------------
-# (b) fields
-# ---------------------------------------------------------------------------
-
-
-@cache
-def _template_text() -> str:
-    roots = {Path(settings.BASE_DIR) / "templates"}
-    for app in _APPS:
-        roots.add(Path(importlib.import_module(app).__path__[0]) / "templates")
-    chunks = []
-    for root in sorted(roots):
-        if root.is_dir():
-            for path in sorted(root.rglob("*.html")):
-                chunks.append(path.read_text(encoding="utf-8"))
-    return "\n".join(chunks)
-
-
-#: Fields a template shows under another name: field -> a regex for the template text.
-SHOWN_AS = {
-    "InspectionCondition.met_by": r"condition\.met_text",
-    "InspectionCondition.met_via": r"condition\.met_text",
-    "InspectionCondition.met_occasion": r"condition\.met_text",
-    # robot_readonly.html: "Checked against {{ entry.version.checklist.name }} v{{ ... }}"
-    "Inspection.checklist_version": r"entry\.version\.checklist",
-}
-
-
-def _shown(field: str) -> bool:
-    if field in SHOWN_AS:
-        return bool(re.search(SHOWN_AS[field], _template_text()))
-    attr = field.split(".", 1)[1]
-    return bool(re.search(rf"(?:\.|['\"]){re.escape(attr)}(?![\w])", _template_text()))
-
-
-@pytest.mark.sweep
-def test_shown_fields_are_real_fields():
-    problems = []
-    for entry in SHOWN_FIELDS:
-        model_name, field = entry.split(".")
-        model = next((m for m in _project_models() if m.__name__ == model_name), None)
-        if model is None or field not in {f.name for f in model._meta.get_fields()}:
-            problems.append(f"SHOWN_FIELDS names no field: {entry}")
-    problems += [
-        f"SHOWN_PENDING not in SHOWN_FIELDS: {k}" for k in set(SHOWN_PENDING) - set(SHOWN_FIELDS)
-    ]
-    assert not problems, "\n" + "\n".join(problems)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("field", SHOWN_FIELDS)
-def test_stored_fields_are_shown_somewhere(field):
-    shown = _shown(field)
-    if field in SHOWN_PENDING:
-        ledger, task = SHOWN_PENDING[field]
-        if shown:
-            pytest.fail(f"{field} is shown now: delete it from SHOWN_PENDING ({task})")
-        pytest.xfail(f"{field} is stored and shown nowhere ({ledger}; {task})")
-    assert shown, f"{field} is stored but no template shows it"

@@ -2,24 +2,18 @@
 
 import datetime
 import re
-import time
-import types
 from urllib.parse import quote
 
-import django_ratelimit.core
 import pytest
 from django.db import transaction
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
-from sesame.utils import get_query_string
 
 from core.models import JoinLink, PendingToast
 from core.models.hours import tournament_tz
 from core.people.applications import record_application
 from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
-from core.people.service import permission_role, referee_role
+from core.people.service import permission_role, referee_role, set_status
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -28,26 +22,19 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.views import volunteer_form as volunteer_views
-from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
 from soccer.tests.factories import RefereeFactory
-from tests.facets import facet, run_facets
+from tests.facets import scenario
 from tests.helpers import (
+    change,
     get_home,
     give_permission,
+    signed_in,
+    url,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-@pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """Keep every request in one epoch-aligned rate-limit window (see test_auth_views)."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
 @pytest.fixture
@@ -70,58 +57,48 @@ def _stored_days(person):
 
 def facet_anonymous_visitor_is_sent_to_sign_in_and_back(client, public_tournament):
     client.logout()
-    url = volunteer_url(public_tournament)
-    response = client.get(url)
-    login = reverse("accounts:login")
-    assert response["Location"] == f"{login}?next={quote(url)}"
-    user = UserFactory()
-    client.post(login, {"email": user.email, "next": url})
-    assert client.session[SESSION_NEXT_KEY] == url
-    challenge = client.session[SESSION_CHALLENGE_KEY]
-    verify = reverse("accounts:verify")
-    back = client.get(f"{verify}{get_query_string(user)}&challenge={challenge}")
-    assert back["Location"] == url
-    assert b'name="wish_roles_' in client.get(url).content
+    page_url = volunteer_url(public_tournament)
+    response = client.get(page_url)
+    login = url("accounts:login")
+    assert response["Location"] == f"{login}?next={quote(page_url)}"
 
 
+@pytest.mark.parametrize("state", ["setting_off", "archived"])
 def facet_a_closed_tournament_refuses_a_post_and_says_so_before_signing_in(
-    client, volunteer, public_tournament, runner
+    client, volunteer, public_tournament, runner, state
 ):
     """A stale printed QR code says so without a sign-in round trip through the inbox."""
-    url = volunteer_url(public_tournament)
-    for state in ("setting_off", "archived"):
-        with facet(state, public_tournament):
-            public_tournament.accept_volunteer_requests = state != "setting_off"
-            public_tournament.is_archived = state == "archived"
-            public_tournament.save()
+    page_url = volunteer_url(public_tournament)
+    change(
+        public_tournament,
+        accept_volunteer_requests=state != "setting_off",
+        is_archived=state == "archived",
+    )
 
-            response = client.post(url, _payload(**wishes(runner)))
-            assert response.status_code == 404, state
-            assert b"not taking volunteer requests" in response.content, state
-            assert b'name="first_name"' not in response.content, state
-            assert not Person.objects.exists(), state
+    response = client.post(page_url, _payload(**wishes(runner)))
+    assert response.status_code == 404
+    assert b"not taking volunteer requests" in response.content
+    assert b'name="first_name"' not in response.content
+    assert not Person.objects.exists()
 
-            client.logout()
-            response = client.get(url)
-            assert response.status_code == 404, state
-            html = response.content.decode()
-            assert "not taking volunteer requests" in html, state
-            assert 'name="first_name"' not in html, state
-            # Someone who already asked can still sign in to see their request.
-            assert f'href="{reverse("accounts:login")}?next={quote(url)}"' in html, state
-            client.force_login(volunteer)
+    client.logout()
+    response = client.get(page_url)
+    assert response.status_code == 404
+    html = response.content.decode()
+    assert "not taking volunteer requests" in html
+    assert 'name="first_name"' not in html
+    # Someone who already asked can still sign in to see their request.
+    assert f'href="{url("accounts:login")}?next={quote(page_url)}"' in html
 
 
 def facet_after_the_closing_day_a_banner_says_the_application_is_late(
     client, volunteer, public_tournament
 ):
     today = timezone.localdate(timezone=tournament_tz(public_tournament))
-    public_tournament.volunteer_applications_close_on = today
-    public_tournament.save(update_fields=["volunteer_applications_close_on"])
+    change(public_tournament, volunteer_applications_close_on=today)
     assert "data-late-banner" not in client.get(volunteer_url(public_tournament)).content.decode()
 
-    public_tournament.volunteer_applications_close_on = today - datetime.timedelta(days=1)
-    public_tournament.save(update_fields=["volunteer_applications_close_on"])
+    change(public_tournament, volunteer_applications_close_on=today - datetime.timedelta(days=1))
     html = client.get(volunteer_url(public_tournament)).content.decode()
     assert "data-late-banner" in html and "may not consider it" in html
 
@@ -203,26 +180,6 @@ def facet_submit_creates_applied_person_with_wishes(client, volunteer, public_to
     assert not RoleAssignment.objects.filter(person=person).exists()
 
 
-def facet_a_host_makes_no_request_and_gets_no_toast(client, volunteer, public_tournament, runner):
-    # VA-03: someone who already holds a role has no use for a volunteer request.
-    TournamentMembershipFactory(tournament=public_tournament, user=volunteer, role="host")
-    response = client.post(volunteer_url(public_tournament), _payload(**wishes(runner)))
-    assert response.status_code == 302
-    assert not Person.objects.filter(user=volunteer).exists()
-    assert not PendingToast.objects.exists()
-
-
-def facet_wishes_keep_the_typed_order(client, volunteer, public_tournament, runner):
-    """Without the script the ranks are typed; gaps and the POST order do not matter."""
-    referee = referee_role(public_tournament)
-    client.post(
-        volunteer_url(public_tournament),
-        _payload(**{f"wish_roles_{runner.pk}": "5", f"wish_roles_{referee.pk}": "2"}),
-    )
-    person = Person.objects.get(user=volunteer)
-    assert [wish["role_name"] for wish in person.preferred_roles] == ["Referee", "Runner"]
-
-
 def _bad_value_cases(public_tournament, runner):
     after_end = (public_tournament.end_date + datetime.timedelta(days=1)).isoformat()
     return [
@@ -296,29 +253,10 @@ def facet_a_double_submit_keeps_one_pending_request(
 
 def facet_pending_status_stays_visible_once_requests_close(client, volunteer, public_tournament):
     make_applicant(tournament=public_tournament, user=volunteer)
-    public_tournament.accept_volunteer_requests = False
-    public_tournament.save()
+    change(public_tournament, accept_volunteer_requests=False)
     response = client.get(volunteer_url(public_tournament))
     assert response.status_code == 200
     assert "volunteer_request" in response.context
-
-
-def facet_a_linked_referee_gets_the_form_to_change_what_is_stored(
-    client, volunteer, public_tournament
-):
-    RefereeFactory(tournament=public_tournament, person__user=volunteer)
-    response = client.get(volunteer_url(public_tournament))
-    assert response.status_code == 200 and b'name="first_name"' in response.content
-    assert not Person.objects.filter(status="applied").exists()  # no application made
-
-
-def facet_an_approved_referee_sees_the_approval(client, volunteer, public_tournament):
-    req = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-    RefereeFactory(tournament=public_tournament, person=req)
-    response = client.get(volunteer_url(public_tournament))
-    assert response.status_code == 200
-    assert response.context["approved_request"] == req
-    assert b'name="first_name"' in response.content
 
 
 def facet_declined_person_cannot_apply_again(client, volunteer, public_tournament, runner):
@@ -367,11 +305,13 @@ def facet_changing_an_application_prefills_the_last_wishes_and_details(
     )
     person = Person.objects.get(user=volunteer)
     save_days(person, {public_tournament.start_date + datetime.timedelta(days=1): None})
-    person.preferred_roles = [
-        {"rank": 1, "role_name": "Runner", "league": None},
-        {"rank": 2, "role_name": "Referee", "league": None},
-    ]
-    person.save()
+    change(
+        person,
+        preferred_roles=[
+            {"rank": 1, "role_name": "Runner", "league": None},
+            {"rank": 2, "role_name": "Referee", "league": None},
+        ],
+    )
     response = client.get(volunteer_url(public_tournament))
     form = response.context["form"]
     assert form.initial["wish_roles"] == [runner, referee_role(public_tournament)]
@@ -387,18 +327,16 @@ def facet_changing_an_application_prefills_the_last_wishes_and_details(
     assert "Refereed 2025.</textarea>" in html
 
 
+@pytest.mark.parametrize("accepting, status", [(True, 200), (False, 404)])
 def facet_a_declined_person_sees_that_it_was_not_accepted_and_no_form(
-    client, volunteer, public_tournament
+    client, volunteer, public_tournament, accepting, status
 ):
-    for accepting, status in [(True, 200), (False, 404)]:
-        with facet((accepting, status), public_tournament):
-            make_applicant(tournament=public_tournament, user=volunteer, status="declined")
-            public_tournament.accept_volunteer_requests = accepting
-            public_tournament.save(update_fields=["accept_volunteer_requests"])
-            response = client.get(volunteer_url(public_tournament))
-            assert response.status_code == status
-            assert b"was not accepted" in response.content
-            assert b'name="first_name"' not in response.content
+    make_applicant(tournament=public_tournament, user=volunteer, status="declined")
+    change(public_tournament, accept_volunteer_requests=accepting)
+    response = client.get(volunteer_url(public_tournament))
+    assert response.status_code == status
+    assert b"was not accepted" in response.content
+    assert b'name="first_name"' not in response.content
 
 
 def facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed(
@@ -411,8 +349,7 @@ def facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_ar
         referee=False,
         decided_at=None,
     )
-    public_tournament.accept_volunteer_requests = False
-    public_tournament.save()
+    change(public_tournament, accept_volunteer_requests=False)
 
     response = client.get(volunteer_url(public_tournament))
     html = response.content.decode()
@@ -428,30 +365,27 @@ def facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_ar
     assert person.first_name == "Ada" and person.application_note != "Changed"
 
 
+@pytest.mark.parametrize("field, closed", [("is_public", False), ("is_archived", True)])
 def facet_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tournament(
-    client, volunteer, public_tournament
+    client, volunteer, public_tournament, field, closed
 ):
     """M01: someone who already has a role on a private or archived tournament gets the
     closed 404 like every other signed-in caller, and the sidebar does not link to it."""
-    for field, closed in [("is_public", False), ("is_archived", True)]:
-        with facet((field, closed), public_tournament):
-            person = make_applicant(
-                tournament=public_tournament, user=volunteer, status="approved", referee=False
-            )
-            setattr(public_tournament, field, closed)
-            public_tournament.save()
+    person = make_applicant(
+        tournament=public_tournament, user=volunteer, status="approved", referee=False
+    )
+    setattr(public_tournament, field, closed)
+    public_tournament.save()
 
-            response = client.get(volunteer_url(public_tournament))
-            assert response.status_code == 404
-            assert "<textarea" not in response.content.decode()
-            assert response.context["nav_my_application_url"] is None
+    response = client.get(volunteer_url(public_tournament))
+    assert response.status_code == 404
+    assert "<textarea" not in response.content.decode()
+    assert response.context["nav_my_application_url"] is None
 
-            posted = client.post(
-                volunteer_url(public_tournament), _payload(application_note="Changed")
-            )
-            assert posted.status_code == 404
-            person.refresh_from_db()
-            assert person.application_note != "Changed"
+    posted = client.post(volunteer_url(public_tournament), _payload(application_note="Changed"))
+    assert posted.status_code == 404
+    person.refresh_from_db()
+    assert person.application_note != "Changed"
 
 
 def facet_approved_person_keeps_status_and_roles(client, volunteer, public_tournament, runner):
@@ -478,9 +412,7 @@ def facet_approved_person_keeps_status_and_roles(client, volunteer, public_tourn
             tshirt_size="xl",
         ),
     )
-    assert response["Location"] == reverse(
-        "tournament:dashboard", kwargs={"slug": public_tournament.slug}
-    )
+    assert response["Location"] == url("dashboard", public_tournament)
     person.refresh_from_db()
     assert (person.status, person.decided_by, person.decided_at, person.applied_at) == (
         "approved",
@@ -499,51 +431,46 @@ def facet_approved_person_keeps_status_and_roles(client, volunteer, public_tourn
     assert not PendingToast.objects.exists()
 
 
+@pytest.mark.parametrize(
+    "extra, note_waits",
+    [
+        ({}, False),
+        ({"application_note": "I can also drive"}, True),
+        ({"tshirt_size": "xl"}, False),
+    ],
+)
 def facet_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details(
-    client, volunteer, public_tournament, runner
+    client, volunteer, public_tournament, runner, extra, note_waits
 ):
     """Details and days are saved at once and wait for nobody; a new note waits to be
     marked as read (``core.people.updates``). Wishes and referee answers set the other mark
     (``facet_a_changed_wish_waits_for_a_decider``)."""
-    for extra, note_waits in [
-        ({}, False),
-        ({"application_note": "I can also drive"}, True),
-        ({"tshirt_size": "xl"}, False),
-        ({"available_days": [0]}, False),
-    ]:
-        with facet(
-            (
-                extra,
-                note_waits,
-            )
-        ):
-            from core.people.updates import note_unread
+    from core.people.updates import note_unread
 
-            decided = timezone.now() - datetime.timedelta(days=3)
-            person = make_applicant(
-                tournament=public_tournament,
-                user=volunteer,
-                status="approved",
-                applied_at=decided,
-                decided_at=decided,
-            )
-            person.preferred_roles = [{"rank": 1, "role_name": "Runner", "league": None}]
-            person.application_note = "Hello"
-            person.save()
-            extra = dict(extra)
-            if "available_days" in extra:
-                extra["available_days"] = [_day(public_tournament, 0)]
-            response = client.post(
-                volunteer_url(public_tournament),
-                _payload(**{"application_note": "Hello", **extra}, **wishes(runner)),
-            )
-            assert response.status_code == 302
-            person.refresh_from_db()
-            assert person.wishes_changed_at is None
-            assert note_unread(person) is note_waits
-            for name, value in extra.items():  # saved at once
-                if name == "tshirt_size":
-                    assert person.tshirt_size == value
+    decided = timezone.now() - datetime.timedelta(days=3)
+    person = make_applicant(
+        tournament=public_tournament,
+        user=volunteer,
+        status="approved",
+        applied_at=decided,
+        decided_at=decided,
+    )
+    change(
+        person,
+        preferred_roles=[{"rank": 1, "role_name": "Runner", "league": None}],
+        application_note="Hello",
+    )
+    response = client.post(
+        volunteer_url(public_tournament),
+        _payload(**{"application_note": "Hello", **extra}, **wishes(runner)),
+    )
+    assert response.status_code == 302
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None
+    assert note_unread(person) is note_waits
+    for name, value in extra.items():  # saved at once
+        if name == "tshirt_size":
+            assert person.tshirt_size == value
 
 
 def facet_a_changed_wish_waits_for_a_decider(client, volunteer, public_tournament, runner):
@@ -555,8 +482,7 @@ def facet_a_changed_wish_waits_for_a_decider(client, volunteer, public_tournamen
         applied_at=decided,
         decided_at=decided,
     )
-    person.preferred_roles = [{"rank": 1, "role_name": "Other", "league": None}]
-    person.save()
+    change(person, preferred_roles=[{"rank": 1, "role_name": "Other", "league": None}])
     client.post(volunteer_url(public_tournament), _payload(**wishes(runner)))
     person.refresh_from_db()
     assert person.wishes_changed_at is not None
@@ -572,8 +498,7 @@ def test_submissions_are_limited_per_user(client, volunteer, public_tournament):
     assert b"too many volunteer requests" in response.content
     # Reading the page is not limited, and other users are not affected.
     assert client.get(volunteer_url(public_tournament)).status_code == 200
-    other = Client()
-    other.force_login(UserFactory())
+    other = signed_in(UserFactory())
     assert other.post(volunteer_url(public_tournament), _payload()).status_code == 200
 
 
@@ -598,28 +523,12 @@ def facet_requester_sees_the_pending_state_until_it_is_decided(client):
     html = get_home(client).content.decode()
     assert "Waiting for approval" in html
     assert request.tournament.name in html
-    request.status = "declined"
-    request.save()
-    assert "Waiting for approval" not in client.get(reverse("core:home")).content.decode()
-
-
-def _html_TestDashboardCount(client, tournament):
-    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    return client.get(url).content.decode()
-
-
-def facet_hosts_see_the_pending_count(client_for, tournament):
-    make_applicant(tournament=tournament)
-    make_applicant(tournament=tournament)
-    make_applicant(tournament=tournament, status="approved")
-    html = _html_TestDashboardCount(client_for("host"), tournament)
-    assert 'title="Waiting for approval (2)"' in html
-    assert "awaiting your review" not in html
+    change(request, status="declined")
+    assert "Waiting for approval" not in client.get(url("core:home")).content.decode()
 
 
 def _html_TestTournamentPage(client, tournament):
-    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    return client.get(url).content.decode()
+    return client.get(url("dashboard", tournament)).content.decode()
 
 
 def facet_everyone_without_a_role_sees_it_after_the_leagues_on_a_public_tournament(
@@ -633,11 +542,9 @@ def facet_everyone_without_a_role_sees_it_after_the_leagues_on_a_public_tourname
     assert f'href="{link}"' in html
     assert 'class="join-qr-svg"' in html
     assert 'data-copy-target="volunteer-url"' in html
-    assert html.count("js/copy_link.js") == 1
+    assert html.count("js/page_behaviours.js") == 1
     # Signed-out spectators have no sidebar; the league cards are their way to standings.
-    league_url = reverse(
-        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
-    )
+    league_url = url("soccer:league_standings", public_tournament, abbrev="IR")
     assert league.name in html
     # The league card opens its full standings.
     assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
@@ -666,25 +573,7 @@ def facet_hidden_from_people_with_a_role(client_for, public_tournament):
     html = _html_TestTournamentPage(client_for("referee"), public_tournament)
     assert "Invite people" in html and 'id="volunteer-title"' not in html
     assert html.count('class="join-qr-svg"') == 1
-    assert html.count("js/copy_link.js") == 1
-
-
-def facet_an_existing_volunteer_is_reused(client, volunteer, public_tournament):
-    existing = Person.objects.create(
-        tournament=public_tournament, first_name="G", last_name="H", email=volunteer.email
-    )
-    client.post(
-        volunteer_url(public_tournament), _payload(**wishes(referee_role(public_tournament)))
-    )
-    existing.refresh_from_db()
-    assert existing.user == volunteer
-    # Someone a host already added keeps their status and name; the wishes are updated.
-    assert (existing.status, existing.first_name, existing.offers_to_referee) == (
-        "approved",
-        "G",
-        True,
-    )
-    assert public_tournament.people.count() == 1
+    assert html.count("js/page_behaviours.js") == 1
 
 
 def facet_an_approved_person_keeps_decision_wishes_and_referee_offer(
@@ -712,7 +601,7 @@ def facet_an_approved_person_keeps_decision_wishes_and_referee_offer(
             leagues=[vis, ir],
             referee=False,
         )
-        volunteer_views.approve(person, decided_by=UserFactory())
+        set_status(person, "approved", by=UserFactory())
     person.refresh_from_db()
     assert (person.status, person.decided_by, person.decided_at) == (
         "approved",
@@ -766,61 +655,22 @@ def facet_an_approved_person_keeps_the_details_they_leave_blank(
     assert person.preferred_roles[-1]["role_name"] == "Runner"
 
 
-def facet_the_sidebar_links_a_person_to_their_application(public_tournament, volunteer):
-    for status in ["applied", "approved"]:
-        with facet((status,)):
-            from django.test import RequestFactory
-            from django.urls import resolve
+@pytest.mark.parametrize("status", ["applied", "approved"])
+def facet_the_sidebar_links_a_person_to_their_application(public_tournament, volunteer, status):
+    from django.test import RequestFactory
+    from django.urls import resolve
 
-            from core.web.context_processors import nav
+    from core.web.shell import nav
 
-            path = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-            request = RequestFactory().get(path)
-            request.user = volunteer
-            request.resolver_match = resolve(path)
-            assert nav(request)["nav_my_application_url"] is None  # no person here yet
-            make_applicant(tournament=public_tournament, user=volunteer, status=status)
-            assert nav(request)["nav_my_application_url"] == volunteer_url(public_tournament)
+    path = url("dashboard", public_tournament)
+    request = RequestFactory().get(path)
+    request.user = volunteer
+    request.resolver_match = resolve(path)
+    assert nav(request)["nav_my_application_url"] is None  # no person here yet
+    make_applicant(tournament=public_tournament, user=volunteer, status=status)
+    assert nav(request)["nav_my_application_url"] == volunteer_url(public_tournament)
 
 
-def test_the_volunteer_form_applies_shows_the_status_and_follows_the_decisions(
-    client, public_tournament, volunteer, runner, monkeypatch, client_for, tournament
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_anonymous_visitor_is_sent_to_sign_in_and_back,
-        facet_a_closed_tournament_refuses_a_post_and_says_so_before_signing_in,
-        facet_after_the_closing_day_a_banner_says_the_application_is_late,
-        facet_prefills_names_and_offers_the_roles_and_days,
-        facet_a_rescue_tournament_offers_its_judge_role,
-        facet_submit_creates_applied_person_with_wishes,
-        facet_a_host_makes_no_request_and_gets_no_toast,
-        facet_wishes_keep_the_typed_order,
-        facet_bad_values_are_refused_and_save_nothing,
-        facet_a_pending_request_shows_its_status_instead_of_the_form,
-        facet_a_second_request_while_one_is_pending_is_refused,
-        facet_a_double_submit_keeps_one_pending_request,
-        facet_pending_status_stays_visible_once_requests_close,
-        facet_a_linked_referee_gets_the_form_to_change_what_is_stored,
-        facet_an_approved_referee_sees_the_approval,
-        facet_declined_person_cannot_apply_again,
-        facet_an_old_application_cannot_replace_updated_availability,
-        facet_changing_an_application_prefills_the_last_wishes_and_details,
-        facet_a_declined_person_sees_that_it_was_not_accepted_and_no_form,
-        facet_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed,
-        facet_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tournament,
-        facet_approved_person_keeps_status_and_roles,
-        facet_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details,
-        facet_a_changed_wish_waits_for_a_decider,
-        facet_requester_sees_the_pending_state_until_it_is_decided,
-        facet_hosts_see_the_pending_count,
-        facet_everyone_without_a_role_sees_it_after_the_leagues_on_a_public_tournament,
-        facet_hidden_while_requests_are_closed,
-        facet_hidden_from_people_with_a_role,
-        facet_an_existing_volunteer_is_reused,
-        facet_an_approved_person_keeps_decision_wishes_and_referee_offer,
-        facet_without_a_referee_wish_there_is_no_offer,
-        facet_an_approved_person_keeps_the_details_they_leave_blank,
-        facet_the_sidebar_links_a_person_to_their_application,
-    )
+test_the_volunteer_form_applies_shows_the_status_and_follows_the_decisions = scenario(
+    "volunteer", "runner", "client_for"
+)

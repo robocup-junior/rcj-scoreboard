@@ -6,7 +6,7 @@
  * two JSON scripts, `#map-document` and `#map-environment`, and knows nothing about where they come
  * from or where a save goes: here the page's form carries the document in `definition_json`.
  *
- * Needs, in this order: rescue_cognitive_rings.js, rescue_map_history.js, rescue_maze_linear.js and
+ * Needs, in this order: rescue_cognitive_rings.js, rescue_map_history.js and
  * rescue_editor_{doc,place,line,route,draw,core,selection}.js, rescue_maze_overlay.js,
  * rescue_editor_{view,tools,keys,inspector,cards,palette,checks,draft}.js (and, for the public builder,
  * rescue_editor_newtype.js and rescue_editor_public.js).
@@ -20,14 +20,9 @@
   const D = E.doc;
   const P = E.place;
 
-  function json(id) {
-    const node = document.getElementById(id);
-    return node ? JSON.parse(node.textContent) : null;
-  }
-
   function init(page) {
-    const doc = json("map-document");
-    const env = json("map-environment");
+    const doc = rcj.data("map-document");
+    const env = rcj.data("map-environment");
     const form = page.querySelector("[data-builder-form]");
     const ed = E.create(env, doc);
     const status = page.querySelector("[data-builder-status]");
@@ -86,26 +81,20 @@
     function renderFloors() {
       floors.replaceChildren();
       const make = (parent, text, attrs, onClick, className) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "btn btn-sm " + className;
-        b.textContent = text;
-        Object.keys(attrs).forEach((k) => { if (attrs[k] !== null) b.setAttribute(k, attrs[k]); });
-        b.addEventListener("click", onClick);
+        const b = rcj.el("button", { type: "button", class: "btn btn-sm " + className, ...attrs, onclick: onClick }, text);
         parent.appendChild(b);
         return b;
       };
-      const row = document.createElement("div");
-      row.className = "med-floor-tabs";
+      const row = rcj.el("div", { class: "med-floor-tabs" });
       floors.appendChild(row);
       for (let z = 0; z < ed.doc.size.floors; z += 1) {
         make(row, String(z + 1), { "data-floor": String(z), "aria-label": "Floor " + (z + 1), title: "Floor " + (z + 1), "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z), "med-floor");
       }
-      make(row, "+ floor", { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.addFloor(m)), "med-floor-add");
+      make(row, "+ floor", { "data-floors-add": "", disabled: ed.locked }, () => ed.edit("floors", (m) => P.addFloor(m)), "med-floor-add");
       if (ed.doc.size.floors < 2) return;
       const remove = () => ed.edit("remove floor", (m) => P.removeFloor(m, ed.floor));
       if (!asking) {
-        make(floors, "Remove floor " + (ed.floor + 1), { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => {
+        make(floors, "Remove floor " + (ed.floor + 1), { "data-floors-remove": "", disabled: ed.locked }, () => {
           if (!loss().length) { remove(); return; }
           asking = true;
           renderFloors();
@@ -113,13 +102,8 @@
         }, "med-floor-remove");
         return;
       }
-      const box = document.createElement("div");
-      box.className = "med-floor-confirm";
-      box.setAttribute("role", "alert");
-      box.dataset.floorsAsk = "";
-      const say = document.createElement("p");
-      say.textContent = "Floor " + (ed.floor + 1) + " goes with " + loss().join(", ") + ". Undo brings it back.";
-      box.appendChild(say);
+      const box = rcj.el("div", { class: "med-floor-confirm", role: "alert", "data-floors-ask": true },
+        rcj.el("p", null, "Floor " + (ed.floor + 1) + " goes with " + loss().join(", ") + ". Undo brings it back."));
       make(box, "Remove floor " + (ed.floor + 1), { "data-floors-confirm": "" }, remove, "btn-danger");
       make(box, "Keep it", { "data-floors-keep": "" }, () => { asking = false; renderFloors(); }, "");
       box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { asking = false; renderFloors(); } });
@@ -153,22 +137,13 @@
       route.replaceChildren();
       const dirs = E.route.directions(r.passages);
       r.passages.forEach((p, i) => {
-        const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "line-passage";
-        const n = document.createElement("span");
-        n.className = "line-passage-n";
-        n.textContent = String(p.n + 1);
-        const text = document.createElement("span");
-        text.textContent = "(" + (p.tile[0] + 1) + ", " + (p.tile[1] + 1) + ") " + (p.enter || "start") + " → " + (p.exit || "end") + (p.checkpoint ? " · checkpoint" : "") + (dirs[i] ? " · direction " + (dirs[i] + 1) : "");
-        b.append(n, text);
-        b.addEventListener("click", () => {
+        const text = "(" + (p.tile[0] + 1) + ", " + (p.tile[1] + 1) + ") " + (p.enter || "start") + " → " + (p.exit || "end") + (p.checkpoint ? " · checkpoint" : "") + (dirs[i] ? " · direction " + (dirs[i] + 1) : "");
+        const show = () => {
           ed.setFloor(p.tile[2]);
           ed.select({ kind: "region", z: p.tile[2], x0: p.tile[0], y0: p.tile[1], x1: p.tile[0], y1: p.tile[1] });
-        });
-        li.appendChild(b);
-        route.appendChild(li);
+        };
+        route.appendChild(rcj.el("li", null, rcj.el("button", { type: "button", class: "line-passage", onclick: show },
+          rcj.el("span", { class: "line-passage-n" }, p.n + 1), rcj.el("span", null, text))));
       });
     }
     ["change", "live"].forEach((n) => ed.on(n, renderRoute));

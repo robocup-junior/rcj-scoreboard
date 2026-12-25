@@ -1,10 +1,27 @@
+import re
+
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Upper
 
 from core.models import Team, Tournament
-from soccer.modules import MAC_PATTERN, normalize_mac
+from core.models.guards import foreign_errors
+
+_MAC_SEPARATOR_RE = re.compile(r"[:\-.\s]")
+MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
+
+
+def normalize_mac(raw: str) -> str:
+    """``AA:BB:..`` for 12 hex digits with common separators; else stripped/upper for the validator.
+
+    Hex is never harvested out of surrounding junk.
+    """
+    stripped = raw.strip().upper()
+    candidate = _MAC_SEPARATOR_RE.sub("", stripped)
+    if re.fullmatch(r"[0-9A-F]{12}", candidate):
+        return ":".join(candidate[i : i + 2] for i in range(0, 12, 2))
+    return stripped
 
 
 class Module(models.Model):
@@ -49,19 +66,9 @@ class Module(models.Model):
         super().save(*args, **kwargs)
 
     def clean(self):
-        if (
-            self.robot is not None
-            and self.tournament_id is not None
-            and self.robot.team.league.tournament_id != self.tournament_id
+        if errors := foreign_errors(
+            self,
+            robot="Robot belongs to a different tournament than this module.",
+            team="Team belongs to a different tournament than this module.",
         ):
-            raise ValidationError(
-                {"robot": "Robot belongs to a different tournament than this module."}
-            )
-        if (
-            self.team is not None
-            and self.tournament_id is not None
-            and self.team.league.tournament_id != self.tournament_id
-        ):
-            raise ValidationError(
-                {"team": "Team belongs to a different tournament than this module."}
-            )
+            raise ValidationError(errors)

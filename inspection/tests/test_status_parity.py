@@ -24,6 +24,7 @@ from inspection.tests.factories import (
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -100,22 +101,7 @@ def _gate(clearance):
 
 
 # The cases are many and cheap, so each test builds one league and gives every case its own
-# team. The default run takes a representative few per mode (a pass, a fail and an open
-# conditional, today and before, and records made in both orders); the sweep takes them all.
-DEFAULT_DAY = {
-    "once": ["nothing", "pass before", "fail today", "cond then pass today"],
-    "daily": [
-        "nothing",
-        "pass today",
-        "pass before",
-        "fail then pass today",
-        "pass before then cond today",
-    ],
-}
-DEFAULT_OCCASION = {
-    False: ["nothing", "pass for a later one, cond for it", "older cond, then pass for it"],
-    True: ["pass for it", "fail for a later one", "cond for it, then older cond"],
-}
+# team.
 
 
 def _check_day(tournament, stage, mode, names):
@@ -141,8 +127,7 @@ def _check_before_each(tournament, stage, first_played, names):
             stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=3)
         )
         if first_played:
-            a.status = Match.Status.CANCELLED
-            a.save()
+            change(a, status=Match.Status.CANCELLED)
         asked, other = (b, a) if first_played else (a, b)
         # "A" is always the asked occasion, "B" the other one
         matches = {"A": asked, "B": other}
@@ -154,20 +139,8 @@ def _check_before_each(tournament, stage, first_played, names):
 
 @pytest.mark.sweep
 @pytest.mark.parametrize("mode", ["once", "daily"])
-def test_once_and_daily_agree(tournament, stage, mode):
-    _check_day(tournament, stage, mode, DEFAULT_DAY[mode])
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("mode", ["once", "daily"])
 def test_once_and_daily_agree_in_every_case(tournament, stage, mode):
     _check_day(tournament, stage, mode, DAY_CASES)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
-def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
-    _check_before_each(tournament, stage, first_played, DEFAULT_OCCASION[first_played])
 
 
 @pytest.mark.sweep

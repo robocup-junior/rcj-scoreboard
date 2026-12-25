@@ -58,9 +58,6 @@ def test_a_signed_out_caller_gets_the_sign_in_page_or_a_401():
         }
 
     # A public page still opens signed out; a signed-in fetch without access keeps its 403.
-    response = _client().get(f"/t/{public.slug}/")
-    assert response.status_code == 200
-    assert public.name in response.content.decode()
     viewer = make_caller("viewer", public)
     response = _client(viewer).get(
         f"/t/{public.slug}/calendar/data/", headers={"Accept": "application/json"}

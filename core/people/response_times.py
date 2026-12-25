@@ -27,8 +27,6 @@ class Kind:
     label: str
     #: What starts the wait, after "days after": "the application".
     after: str
-    #: The days the migration gave every tournament (``Tournament.todo_<key>_days``).
-    default_days: int
 
     @property
     def days_field(self) -> str:
@@ -40,11 +38,11 @@ class Kind:
 
 
 KINDS = (
-    Kind("applications", "Applications waiting for a decision", "it was sent", 3),
-    Kind("notices", "Rejection notices not sent", "the veto", 2),
-    Kind("enquiries", "Questions waiting for a reply", "the asker's last message", 2),
-    Kind("retractions", "Requests to retract an application", "the request", 7),
-    Kind("changes", "Accepted volunteers who changed their application", "the change", 7),
+    Kind("applications", "Applications waiting for a decision", "it was sent"),
+    Kind("notices", "Rejection notices not sent", "the veto"),
+    Kind("enquiries", "Questions waiting for a reply", "the asker's last message"),
+    Kind("retractions", "Requests to retract an application", "the request"),
+    Kind("changes", "Accepted volunteers who changed their application", "the change"),
 )
 _BY_KEY = {kind.key: kind for kind in KINDS}
 

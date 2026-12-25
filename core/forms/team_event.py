@@ -1,4 +1,4 @@
-"""Forms for team events (#435). They validate and offer choices; every write is a service
+"""Forms for calendar items. They validate and offer choices; every write is a service
 call in ``core.team_events.writes`` (tournament lock, archive re-check, audit)."""
 
 import json
@@ -7,18 +7,16 @@ import zoneinfo
 from django import forms
 from django.urls import reverse
 
-from core import audience_readers
 from core.concurrency import Stale, TokenFormMixin
 from core.fields import locations
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
-from core.numbering import natural_name_key
-from core.people import audience as people_audience
 from core.people import seats as people
+from core.team_events import plan as event_plan
 from core.team_events.categories import categories_of, default_scheduling
-from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
-from core.web.widgets import PickList, team_league_group
+from core.team_events.models import AVOID, TeamEvent
+from core.web.widgets import PickList, PickOne, team_league_group
 
 
 def staff_users_for(tournament):
@@ -35,84 +33,6 @@ def staff_users_for(tournament):
     return User.objects.filter(pk__in=ids).order_by("email")
 
 
-class _EventFormBase(forms.Form):
-    """Shared choices: tables, referees and users of this tournament."""
-
-    def _setup_common(self, tournament, leagues):
-        self.tournament = tournament
-        self.tz = zoneinfo.ZoneInfo(tournament.timezone)
-        for name in ("starts_at", "ends_at", "start", "custom_start"):
-            if name in self.fields:
-                self.fields[name].tournament_timezone = self.tz
-                self.fields[name].help_text = f"Local time in {tournament.timezone}."
-        table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
-        table_field.queryset = Field.objects.filter(tournament=tournament)
-        if "tables" in self.fields:
-            table_field.queryset = locations.for_item_picker(tournament)
-            table_field.label_from_instance = lambda f: f.name
-        else:
-            table_field.choices = [
-                ("", "No location"),
-                *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
-            ]
-        if "audience" in self.fields:
-            self.fields["audience"].bind(
-                tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
-            )
-            self.fields["audience"].widget.live_label = "This will tell:"
-
-
-def _accept_legacy_kind(form):
-    """A post that names one ``kind`` (links, older callers) is read as one ticked category."""
-    if form.is_bound and "categories" not in form.data and form.data.get("kind"):
-        form.data = form.data.copy()
-        if hasattr(form.data, "setlist"):
-            form.data.setlist("categories", [form.data["kind"]])
-        else:
-            form.data["categories"] = [form.data["kind"]]
-
-
-def _set_categories(form, cleaned):
-    """``kind`` is the first category in the list's order (the edited event's own primary one
-    when it is still ticked); ``categories`` is the ticked keys in that order."""
-    ticked = list(cleaned.get("categories") or [])
-    order = [k for k, _ in form.fields["categories"].choices]
-    ticked.sort(key=lambda k: order.index(k) if k in order else len(order))
-    primary = getattr(form.event, "kind", None)
-    if primary in ticked:
-        ticked.remove(primary)
-        ticked.insert(0, primary)
-    cleaned["categories"] = ticked
-    cleaned["kind"] = ticked[0] if ticked else None
-    return cleaned["kind"]
-
-
-def _check_scope_for(form, cleaned):
-    """Only hosts may add an event for everyone. Anyone else must name a league, a discipline or
-    teams (the referee sections and people name no league)."""
-    a = cleaned.get("audience")
-    if form.can_global or a is None or "audience" in form.errors:
-        return
-    leagues = list(form.tournament.leagues.all())
-    named = audience_readers.league_ids_in(a, leagues)
-    if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
-        form.add_error(
-            "audience",
-            "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a calendar item for the "
-            "whole tournament.",
-        )
-
-
-def _category_choices(tournament, *, venue=True, keep=None):
-    """The tournament's event categories (P-C2); ``keep`` stays offered when an edited event
-    carries a key that is no longer a category."""
-    rows = categories_of(tournament, for_events=True)
-    choices = [(c.key, c.label) for c in rows if venue or c.key not in VENUE_KINDS]
-    if keep and keep not in {k for k, _ in choices}:
-        choices.append((keep, keep.replace("_", " ").capitalize()))
-    return choices
-
-
 def _values(data, name) -> list:
     """A posted list from a ``QueryDict`` or a plain dict (tests, callers in code)."""
     if hasattr(data, "getlist"):
@@ -122,7 +42,7 @@ def _values(data, name) -> list:
 
 
 class _PeopleRows:
-    """The People section (#553): one pick list per role, listing the people who hold it; the
+    """The People section: one pick list per role, listing the people who hold it; the
     roles a category needs come first. Posted as ``person`` = ``role|person key`` with
     ``people_present``; fewer people than a category needs is allowed and shows as missing. The
     people picked are named in the audience (they have the item on their schedule) and carry
@@ -158,8 +78,8 @@ class _PeopleRows:
             self.people_initial = [(role, person.key) for role, person in seated]
             if not self.is_bound and self.initial.get("audience") is not None:
                 # The seated people are edited in their rows, not in the audience tree.
-                self.initial["audience"] = people_audience.without_people(
-                    self.initial["audience"], [key for _role, key in self.people_initial]
+                self.initial["audience"] = self.initial["audience"].without_people(
+                    [key for _role, key in self.people_initial]
                 )
         self.people_role_choices = list(roles.items())
 
@@ -197,21 +117,13 @@ class _PeopleRows:
     def _with_people(self, data: dict) -> dict:
         if self.people is None:
             return data
-        data["audience"] = people_audience.with_people(
-            data["audience"], [p for _r, p in self.people]
-        )
+        data["audience"] = data["audience"].with_people([p.key for _r, p in self.people])
         data["staff_roles"] = {p.key: role for role, p in self.people}
         return data
 
     def _active_category(self) -> str:
         if self.is_bound:
-            ticked = _values(self.data, "categories")
-            order = [k for k, _ in self.fields["categories"].choices]
-            ticked.sort(key=lambda k: order.index(k) if k in order else len(order))
-            primary = getattr(self.event, "kind", None)
-            if primary in ticked:
-                return primary
-            return ticked[0] if ticked else ""
+            return next(iter(self._in_order(_values(self.data, "categories"))), "")
         initial = self.initial.get("categories") or self.fields["categories"].initial or []
         return initial[0] if initial else ""
 
@@ -255,12 +167,12 @@ class _PeopleRows:
         }
 
 
-class _EventFields(_PeopleRows, _EventFormBase):
+class _EventFields(_PeopleRows, forms.Form):
     """The fields of one event, shared by the Add events screen and the edit screen (the same
     screen with one item)."""
 
     name = forms.CharField(max_length=120)
-    # MV-1 / MV-2: an event may have several Event categories. The first one in the list decides
+    # An event may have several Event categories. The first one in the list decides
     # colour and defaults (``kind``); ``categories`` holds all of them.
     categories = forms.MultipleChoiceField(
         label="Calendar item category",
@@ -279,7 +191,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
             ("avoid", "Avoid"),
         ],
         required=False,
-        widget=PickList(single=True, label="Scheduling"),
+        widget=PickOne("Scheduling"),
         help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
         "only with a warning. Avoid: nothing is scheduled here.",
     )
@@ -304,7 +216,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
         required=False,
         initial=TeamEvent.GridAfter.RESTART,
         label="After an Avoid",
-        widget=PickList(single=True, label="After an Avoid"),
+        widget=PickOne("After an Avoid"),
         help_text="Avoid only: where the slot grid continues once it ends.",
     )
     custom_start = TournamentDateTimeField(required=False, label="Grid restarts at")
@@ -320,73 +232,112 @@ class _EventFields(_PeopleRows, _EventFormBase):
         help_text="And on the tournament page. The calendar item category gives the default; "
         "who it is told is set by publishing.",
     )
+    #: The placed items, written by the page's script (``core.team_events.plan.items_from_json``).
+    items_json = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, tournament, can_global, event=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+        self.can_global = can_global
+        self.event = event
+        self.tz = zoneinfo.ZoneInfo(tournament.timezone)
+        self.items = []
+        self.fields["tables"].queryset = locations.for_item_picker(tournament)
+        self.fields["tables"].label_from_instance = lambda f: f.name
+        self.fields["audience"].bind(
+            tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+        )
+        self.fields["audience"].widget.live_label = "This will tell:"
+        choices = [(c.key, c.label) for c in categories_of(tournament, for_events=True)]
+        kind = event.kind if event else None
+        if kind and kind not in dict(choices):  # its category is gone: it stays offered
+            choices.append((kind, kind.replace("_", " ").capitalize()))
+        self.fields["categories"].choices = choices
+        self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+            {c.key: c.default_scheduling for c in categories_of(tournament)}
+        )
+        self._setup_people(event)
+
+    def _clean_event(self, cleaned):
+        """The checks of both screens, once the form's own and the token check have passed."""
+        self._set_categories(cleaned)
+        self._check_scope(cleaned)
+        self._clean_people()
+        try:
+            posted = json.loads(cleaned.get("items_json") or "[]")
+        except ValueError:
+            posted = []
+        try:
+            self.items = event_plan.items_from_json(self.tournament, posted)
+        except event_plan.PlanError as exc:
+            self.add_error(None, str(exc))
+
+    def _set_categories(self, cleaned):
+        """``kind`` is the first category in the list's order (the edited event's own primary one
+        when it is still ticked); ``categories`` is the ticked keys in that order."""
+        cleaned["categories"] = self._in_order(cleaned.get("categories") or [])
+        cleaned["kind"] = next(iter(cleaned["categories"]), None)
+
+    def _check_scope(self, cleaned):
+        """Only hosts may add an event for everyone. Anyone else must name a league, a discipline or
+        teams (the referee sections and people name no league)."""
+        a = cleaned.get("audience")
+        if self.can_global or a is None or "audience" in self.errors:
+            return
+        named = a.league_ids(list(self.tournament.leagues.all()))
+        if named is None or not (named or a.teams):
+            self.add_error(
+                "audience",
+                "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a calendar item for the "
+                "whole tournament.",
+            )
+
+    def _in_order(self, ticked) -> list[str]:
+        """The ticked category keys, primary first: the edited event's own when it is ticked,
+        then the list's order."""
+        order = [k for k, _ in self.fields["categories"].choices]
+        primary = getattr(self.event, "kind", None)
+        return sorted(
+            ticked, key=lambda k: (k != primary, order.index(k) if k in order else len(order))
+        )
 
 
 class EditEventForm(TokenFormMixin, _EventFields):
-    """The calendar item page in edit mode: the Add page with one item (P-C16'). Its Day and
-    From-to are the page's own inputs (no form fields): they and a drag in the small calendar
-    write ``items_json``, which carries the one item back. The reminders rows are the shared ones
+    """The calendar item page in edit mode: the Add page with one item. Its Day and From-to are
+    the page's own inputs (no form fields): they and a drag in the small calendar write
+    ``items_json``, which carries the one item back. The reminders rows are the shared ones
     (``evrem__value`` / ``evrem__unit`` before the start, ``evrem_at`` fixed times)."""
-
-    items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
     token_required = False
 
     def version_conflict(self, current):
         return str(Stale(current))
 
-    def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
+    def __init__(self, *args, event, **kwargs):
         self.instance = event
-        super().__init__(*args, **kwargs)
-        _accept_legacy_kind(self)
-        self.can_global = can_global
-        self.event = event
-        self._setup_common(tournament, leagues)
+        super().__init__(*args, event=event, **kwargs)
         self.fields["custom_start"].tournament_timezone = self.tz
-        self.fields["custom_start"].help_text = f"Local time in {tournament.timezone}."
-        self.fields["categories"].choices = _category_choices(
-            tournament, keep=event.kind if event else None
-        )
-        self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
-            {c.key: c.default_scheduling for c in categories_of(tournament)}
-        )
-        self.item = None
+        self.fields["custom_start"].help_text = f"Local time in {self.tournament.timezone}."
         self.reminder_rows = None
-        self._setup_people(event)
 
     def clean(self):
         # Keep the draft rows even if the event version check refuses the whole edit.
         if "reminders_present" in self.data:
             self._read_reminders()
         cleaned = super().clean()
-        kind = _set_categories(self, cleaned)
-        _check_scope_for(self, cleaned)
-        self._clean_people()
-        from core.team_events import plan as event_plan
-
-        raw = cleaned.get("items_json") or ""
-        try:
-            parsed = json.loads(raw) if raw else []
-        except ValueError:
-            parsed = []
-        try:
-            items = event_plan.items_from_json(self.tournament, parsed)
-        except event_plan.PlanError as exc:
-            items = []
-            self.add_error(None, str(exc))
-        if len(items) != 1 and not self.errors:
+        self._clean_event(cleaned)
+        if len(self.items) != 1 and not self.errors:
             self.add_error(
                 None, "The calendar item is not scheduled: drag it on the calendar first."
             )
-        self.item = items[0] if len(items) == 1 else None
-        ends = self.item["end"] if self.item else None
+        ends = self.items[0]["end"] if len(self.items) == 1 else None
         if "public_present" not in self.data:
             cleaned.pop("public", None)  # not asked: the category's default or what it has
         if "scheduling" not in self.data:
             cleaned.pop("scheduling", None)
         scheduling = cleaned.get("scheduling", getattr(self.event, "scheduling", None))
         if scheduling is None:
-            scheduling = default_scheduling(self.tournament, kind)
+            scheduling = default_scheduling(self.tournament, cleaned["kind"])
             cleaned["scheduling"] = scheduling
         if scheduling != AVOID:
             cleaned["grid_after"] = ""
@@ -404,25 +355,24 @@ class EditEventForm(TokenFormMixin, _EventFields):
         from core.notifications import reminders, reminders_describe
 
         try:
-            befores = reminders.parse_rows(self.data, "evrem")
-            at = reminders_describe.parse_at(
-                [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
-            )
-        except (reminders.ReminderError, reminders_describe.PanelError) as exc:
+            rows = [
+                *reminders.parse_rows(self.data, "evrem"),
+                *({"at": value} for value in self.data.getlist("evrem_at")),
+            ]
+            self.reminder_rows = reminders_describe.parse_entries(rows, self.tz)
+        except reminders.ReminderError as exc:
             self.add_error(None, str(exc))
-        else:
-            self.reminder_rows = (befores, at)
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items() if k not in ("items_json", "tables")}
         tables = list(self.cleaned_data.get("tables") or [])
         data["fields"] = tables
-        data["starts_at"], data["ends_at"] = self.item["start"], self.item["end"]
+        data["starts_at"], data["ends_at"] = self.items[0]["start"], self.items[0]["end"]
         return self._with_people(data)
 
 
 class AddEventsForm(_EventFields):
-    """The Add calendar items page (P-C16): one form for one event, several instances or a slot
+    """The Add calendar items page: one form for one event, several instances or a slot
     per team. The "When" choice places the items (once: also the page's Day and From-to inputs),
     and they are dragged in the small calendar (``items_json`` carries them back)."""
 
@@ -441,7 +391,7 @@ class AddEventsForm(_EventFields):
         required=False,
         initial="restart",
         label="After an Avoid",
-        widget=PickList(single=True, label="After an Avoid"),
+        widget=PickOne("After an Avoid"),
         help_text="Avoid only: where the slot grid continues once it ends.",
     )
     when = forms.ChoiceField(label="When", choices=WHEN, initial="once", widget=forms.RadioSelect)
@@ -460,50 +410,26 @@ class AddEventsForm(_EventFields):
         ),
         help_text="Each team you pick gets its own slot.",
     )
-    items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, tournament, leagues, can_global, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        _accept_legacy_kind(self)
-        self.can_global = can_global
-        self.event = None
-        self._setup_common(tournament, leagues)
-        self.fields["categories"].choices = _category_choices(tournament)
-        self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
-            {c.key: c.default_scheduling for c in categories_of(tournament)}
-        )
         self.fields["slot_teams"].queryset = (
-            Team.objects.filter(league__tournament=tournament)
+            Team.objects.filter(league__tournament=self.tournament)
             .select_related("league")
             .order_by("league__order", "league__abbrev", "name", "pk")
         )
-        self.items = []
-        self._setup_people()
         if not self.is_bound:  # the Scheduling select starts on the category's default
             self.initial.setdefault(
-                "scheduling", default_scheduling(tournament, self._active_category())
+                "scheduling", default_scheduling(self.tournament, self._active_category())
             )
 
     def clean(self):
         cleaned = super().clean()
-        _set_categories(self, cleaned)
-        _check_scope_for(self, cleaned)
-        self._clean_people()
+        self._clean_event(cleaned)
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
             self.add_error("instances", "How many instances?")
         if cleaned.get("when") == "per_team" and not cleaned.get("slot_teams"):
             self.add_error("slot_teams", "Pick the teams that each get a slot.")
-        raw = cleaned.get("items_json") or ""
-        try:
-            parsed = json.loads(raw) if raw else []
-        except ValueError:
-            parsed = []
-        from core.team_events import plan as event_plan
-
-        try:
-            self.items = event_plan.items_from_json(self.tournament, parsed)
-        except event_plan.PlanError as exc:
-            self.add_error(None, str(exc))
         if not self.items and not self.errors:
             self.add_error(
                 None,

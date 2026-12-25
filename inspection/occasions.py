@@ -5,34 +5,39 @@ occasions here. One ``OccasionKind`` per sport (soccer: matches, ``match:<pk>``;
 ``run:<pk>``) says what it plays on (model, prefix, noun, start field, statuses) and which
 teams each row puts in front of the gate; the key build and parse, the local date, the
 clearance loop, the blocks, confirming conditions, the occasions of a day, the audit marker
-and the deletion of a row's inspections are written once, here. Registered in the sport's
-``AppConfig.ready()`` (``inspection.sports.register``); ``inspection`` never imports a sport.
+and the deletion of a row's inspections are written once, here. A sport's ``LeagueApp``
+names its kind (``inspection.sports``); ``inspection`` never imports a sport.
 """
 
 from __future__ import annotations
 
 import datetime
+from collections.abc import Collection
 
+from django.contrib import messages
 from django.db.models import F, Q
 from django.db.models.signals import pre_delete
+from django.utils import timezone
 
-from core.ids import parse_pk
+from core.ids import parse_pk, parse_pks
 from core.models import tournament_tz
 from inspection.models import Inspection, LeagueInspection
-from inspection.rules import Request, occasion_clearances
-from inspection.service import confirm_conditions_of, day_bounds, tournament_today
-from inspection.sports import DEFAULTS, Occasion, SportDefaults
+from inspection.rules import Need, Request, occasion_clearances
+from inspection.service import day_bounds, tournament_today
+from inspection.sports import Occasion, SportDefaults
 
 
 class OccasionKind:
     """What a sport plays on, and the gate on it. Subclass per sport; the class attributes and
-    the few methods marked "sport" are all it writes."""
+    the few methods marked "sport" are all it writes. The class itself stands for a sport
+    without inspection: no key names an occasion of it."""
 
     sport: str  # the ``League.league_type`` value
     model: type  # the row an occasion is (Match, RescueRun)
-    noun: str  # "match" / "run": the key prefix, the words in messages, the removal kind
+    noun: str = "occasion"  # "match" / "run": the key prefix, the words in messages
     start_field: str  # the model's start time ("scheduled_start", "start_time")
     open_statuses: tuple  # statuses that can still be played (and so be gated)
+    reported_statuses: Collection  # statuses of a result that stands
     cancelled_status: str | None = None  # a status that takes the row off the schedule, if any
     order_tail: tuple = ("pk",)  # tie-breakers after the start time
     select: tuple = ("stage__league__tournament",)
@@ -48,7 +53,7 @@ class OccasionKind:
 
     # --- the sport writes these ------------------------------------------------------------
 
-    defaults: SportDefaults = DEFAULTS  # what a league of the sport starts with
+    defaults = SportDefaults(2, "block")  # what a league of the sport starts with
 
     team_fields: tuple  # the row's team columns ("home_team", "away_team" / "team")
 
@@ -90,9 +95,24 @@ class OccasionKind:
         """The short code the activity log shows for ``obj``."""
         raise NotImplementedError
 
-    def error(self, robot, setup, obj, *, correcting: bool = False) -> str | None:
-        """Why a full inspection cannot be recorded for ``obj`` (None when it can)."""
-        raise NotImplementedError
+    def error(self, robot, setup, obj) -> str | None:
+        """Why a full inspection cannot be recorded for ``obj`` (None when it can): the league
+        inspects before every occasion and this is one still to be played by the robot's team, with
+        the robot fielded. Registering ahead of a later one is allowed (a deliberate choice); it is
+        never done by default."""
+        if setup.mode != setup.Mode.EVERY_GAME:
+            return f"This league does not inspect before every {self.noun}."
+        # Checked before anything that names the row: the key may be another tournament's.
+        if robot.team_id not in self.team_ids(obj):
+            return f"That is not a {self.noun} of this team."
+        if not self.is_open(obj):
+            return self.not_upcoming(obj)
+        if obj.stage.league_id != robot.team.league_id or robot.number > setup.robots_per_team:
+            return f"This robot does not play that {self.noun}."
+        return None
+
+    def not_upcoming(self, obj) -> str:
+        return f"That is not an upcoming {self.noun}."
 
     def before_each_warning(self, league) -> str | None:
         """What to tell the organizer who adds a "before each" point to ``league`` (how many of
@@ -232,15 +252,15 @@ class OccasionKind:
                     profiles.get(obj.stage.league_id),
                     self.date(obj, todays[tournament.pk]),
                     side,
-                    self.key(obj),
-                    self.start(obj),
-                    self.sport,
+                    Occasion(self.key(obj), self.start(obj)),
                     points,
+                    self.noun,
+                    self.names_single_robot,
                 )
             )
         return occasion_clearances(requests)
 
-    def blocks(self, objs, *, today=None, clearances=None) -> dict:
+    def blocks(self, objs, *, clearances=None) -> dict:
         """``{obj.pk: [TeamClearance, ...]}``: for each still playable row the teams with a robot
         that may not play (``TeamClearance.blocked`` says whether the whole team cannot).
 
@@ -251,7 +271,7 @@ class OccasionKind:
         out = {}
         playable = [obj for obj in objs if self.is_open(obj)]
         if clearances is None:
-            clearances = self.clearances(playable, today=today)
+            clearances = self.clearances(playable)
         open_ids = {obj.pk for obj in playable}
         for (obj_id, _side), clearance in clearances.items():
             if obj_id in open_ids and clearance.cant_play:
@@ -265,10 +285,45 @@ class OccasionKind:
     def confirm_conditions(self, obj, condition_ids, *, user, via) -> int:
         """Mark the row's open conditions in ``condition_ids`` as met; the count newly
         confirmed. Only conditions of this row's teams (their robots' open Conditionals) can be
-        confirmed; other ids are ignored. The caller holds ``lock_tournament``."""
-        return confirm_conditions_of(
-            self.block(obj), condition_ids, self.key(obj), user=user, via=via
-        )
+        confirmed; other ids are ignored. An inspection whose conditions are now all met is
+        cleared. The caller holds ``lock_tournament``, so a concurrent clear or inspection is
+        seen."""
+        wanted = {int(pk) for pk in condition_ids}
+        now = timezone.now()
+        confirmed, touched = 0, {}
+        for clearance in self.block(obj):
+            for robot in clearance.robots:
+                if Need.CONDITIONS not in robot.needs:
+                    continue
+                for condition in robot.open_conditions:
+                    if condition.pk in wanted and not condition.is_met:
+                        condition.met_at, condition.met_by = now, user
+                        condition.met_occasion, condition.met_via = self.key(obj), via
+                        condition.save(
+                            update_fields=["met_at", "met_by", "met_occasion", "met_via"]
+                        )
+                        confirmed += 1
+                        touched[robot.inspection.pk] = robot.inspection
+        for inspection in touched.values():
+            if not inspection.current_conditions().filter(met_at__isnull=True).exists():
+                inspection.clear(Inspection.ClearedHow.CONDITIONS_MET, user=user)
+        return confirmed
+
+    def confirm_posted(self, request, obj) -> None:
+        """Confirm the ticked ``condition`` ids of the panel's form for ``obj`` and tell the
+        user. Only before the occasion is played; the caller has checked who may, holds
+        ``lock_tournament`` and redirects afterwards."""
+        ids = parse_pks(request.POST.getlist("condition"))
+        if not self.is_open(obj):
+            messages.error(
+                request, f"Conditions can only be confirmed before the {self.noun} is played."
+            )
+        elif not ids:
+            messages.error(request, "Tick the conditions that have been met.")
+        else:
+            confirmed = self.confirm_conditions(obj, ids, user=request.user, via="web")
+            noun = "condition" if confirmed == 1 else "conditions"
+            messages.success(request, f"Confirmed {confirmed} {noun}.")
 
     def panel(self, obj, caps, *, next_url: str) -> dict:
         """Template context of the gate panel of ``obj`` (``inspection/_gate_panel.html``).
@@ -304,7 +359,6 @@ class OccasionKind:
                 }
             )
         return {
-            "inspection_blocks": blocks,
             "inspection_blocked": any(b.blocked for b in blocks),
             "gate": {
                 "id": self.panel_id,
@@ -348,7 +402,7 @@ class OccasionKind:
             if start is not None:
                 tz = tournament_tz(obj.stage.league.tournament)
                 label += f" at {start.astimezone(tz):%H:%M %Z}"
-            out[obj.pk] = Occasion(self.key(obj), label, start)
+            out[obj.pk] = Occasion(self.key(obj), start, label)
         return out
 
     def _occasions_of(self, first) -> dict[int, Occasion]:
@@ -368,8 +422,6 @@ class OccasionKind:
     def next_occasions(self, teams, now: datetime.datetime | None = None) -> dict[int, Occasion]:
         """``{team id: its soonest occasion still to come}`` for ``teams``, in one query for
         the rows (and one for the labels, where a sport needs it). Teams with none are absent."""
-        from django.utils import timezone
-
         team_ids = {team.pk for team in teams}
         if not team_ids:
             return {}
@@ -400,10 +452,6 @@ class OccasionKind:
         team_ids = {team.pk for team in teams}
         rows = self._rows_on(team_ids, day, teams[0].league.tournament)
         return self._occasions_of(self._first_per_team(rows, team_ids))
-
-    def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
-        """The team's occasions on the tournament-local ``day``, in time order."""
-        return self.occasions_on([team], day)
 
     def occasions_on(self, teams, day: datetime.date) -> list[Occasion]:
         """The occasions any of ``teams`` (all of one tournament) take part in on the
@@ -436,16 +484,18 @@ class OccasionKind:
             return ""
         return self.heading(obj)
 
-    def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
+    def occasion_error(self, robot, setup, key: str) -> str | None:
         """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""
         obj = self.get(key)
         if obj is None:
             return f"That {self.noun} does not exist."
-        return self.error(robot, setup, obj, correcting=correcting)
+        return self.error(robot, setup, obj)
 
     def occasion_starts(self, keys) -> dict[str, datetime.datetime | None]:
         """When each occasion in ``keys`` starts (absent or None: unscheduled)."""
         pks = {pk: key for key in keys if (pk := self.pk(key)) is not None}
+        if not pks:
+            return {}
         return {
             pks[pk]: start
             for pk, start in self.model.objects.filter(pk__in=pks).values_list(
@@ -467,9 +517,9 @@ class OccasionKind:
 
     def connect_signals(self) -> None:
         """Track deletions of the row for the audit entries and take its inspections with it."""
-        from inspection.removal import register_occasion_kind
+        from inspection.removal import track
 
-        register_occasion_kind(self.noun, self.model, self.pk)
+        track(self.model, self.noun)
         pre_delete.connect(
             self._takes_its_inspections,
             sender=self.model,

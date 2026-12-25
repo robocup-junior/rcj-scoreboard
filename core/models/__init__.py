@@ -6,6 +6,7 @@ for the audit log.
 """
 
 from core.activity.audit import audit_register, audit_register_site, audit_scope
+from core.activity.tags import ACCESS, GAMEPLAY, Tags
 from core.models.field import (
     OTHER_TABLE_TYPE,
     Field,
@@ -32,7 +33,7 @@ from core.models.league import (
     validate_tiebreak_order,
 )
 from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
-from core.models.site import SiteSettings
+from core.models.site import ShortLink, SiteSettings
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -49,129 +50,31 @@ from core.models.tournament import (
 from core.models.ui_state import PendingToast, TodoDismissal, UserPreference
 from core.models.users import RegionAdmin, User, UserManager
 
-__all__ = [
-    "JOIN_CODE_ALPHABET",
-    "OTHER_TABLE_TYPE",
-    "SOCCER_GOAL_DIFF_CAP_DEFAULT",
-    "SOCCER_POINTS_DRAW_DEFAULT",
-    "SOCCER_POINTS_LOSS_DEFAULT",
-    "SOCCER_POINTS_WIN_DEFAULT",
-    "TIEBREAK_CRITERIA",
-    "TIEBREAK_ORDER_DEFAULT",
-    "AccommodationBlock",
-    "AccommodationRequest",
-    "ApplicationMarker",
-    "BackupRun",
-    "BadgeKind",
-    "BadgeLayout",
-    "CalendarExportLink",
-    "Checkin",
-    "CheckinPoint",
-    "ContactKind",
-    "CustomBadge",
-    "Enquiry",
-    "EnquiryMailbox",
-    "EnquiryMessage",
-    "EventCategory",
-    "Field",
-    "FieldType",
-    "HiddenReadyDisplay",
-    "JoinLink",
-    "League",
-    "LeagueScoring",
-    "MailTemplate",
-    "Mailing",
-    "NotificationOptIn",
-    "NotificationRecipientState",
-    "NotificationSettings",
-    "NotifiedItemState",
-    "NotifierStatus",
-    "OrganizerRequest",
-    "OutboundEmail",
-    "PendingToast",
-    "Person",
-    "PersonAvailability",
-    "PersonQualification",
-    "PlaceOverride",
-    "PrivacyNotice",
-    "ProofFile",
-    "Qualification",
-    "QualifyOverride",
-    "RegionAdmin",
-    "RegistrationCase",
-    "ReminderRule",
-    "Role",
-    "RoleAssignment",
-    "RoleRequirement",
-    "Screen",
-    "ScreenConfig",
-    "ScreenGroup",
-    "ShortLink",
-    "SiteSettings",
-    "Stage",
-    "StageEntry",
-    "StageRound",
-    "StandingsTemplate",
-    "Team",
-    "TeamContact",
-    "TeamEvent",
-    "TeamEventReferee",
-    "TeamEventUser",
-    "TeamFollow",
-    "TimeWindow",
-    "TodoDismissal",
-    "Tournament",
-    "TournamentMembership",
-    "User",
-    "UserManager",
-    "UserPreference",
-    "VolunteerEvent",
-    "VoucherIssue",
-    "_leagues_error",
-    "default_tiebreak_order",
-    "generate_join_code",
-    "normalize_discord",
-    "normalize_join_code",
-    "normalize_phone",
-    "tournament_tz",
-    "validate_tiebreak_order",
-    "validate_timezone",
-]
-
-for _model, _path in (
-    (PlaceOverride, "stage__league__tournament"),
-    (QualifyOverride, "stage__league__tournament"),
-    (League, "tournament"),
-    (Stage, "league__tournament"),
-    (StageEntry, "stage__league__tournament"),
-    (StageRound, "stage__league__tournament"),
-    (TournamentMembership, "tournament"),
-    (TodoDismissal, "tournament"),
-):
-    audit_register(_model, tournament=_path)
-audit_register(Team, tournament="league__tournament")
-audit_register(ContactKind, tournament="tournament")
-# A contact's Discord handle and phone are masked: the trail says they were set, changed or
-# cleared, never what they were (#384). The email stays readable, for tracing.
 audit_register(
-    TeamContact,
-    tournament="team__league__tournament",
-    mask_fields=["discord_handle", "phone"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    PlaceOverride,
+    QualifyOverride,
+    StageRound,
+    tournament="stage__league__tournament",
+    tags=Tags(GAMEPLAY),
 )
-audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+audit_register(StageEntry, tournament="stage__league__tournament")
+audit_register(Stage, Team, tournament="league__tournament")
+audit_register(League, TodoDismissal, ContactKind, HiddenReadyDisplay)
+audit_register(TournamentMembership, tags=Tags(ACCESS))
+# A contact's Discord handle and phone are masked: the trail says they were set, changed or
+# cleared, never what they were. The email stays readable, for tracing.
+audit_register(TeamContact, tournament="team__league__tournament", mask=["discord_handle", "phone"])
+audit_register(Field, m2m=["leagues"], tags=Tags(leagues=("leagues__id",)))
 # Saved venue screens, like the other tournament settings. A screen's code is its public link.
-audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
-audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
-audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
-audit_register(HiddenReadyDisplay, tournament="tournament")
+audit_register(ScreenConfig, m2m=["leagues"])
+audit_register(ScreenGroup, Screen, m2m=["configs"])
 # The code is a credential, so it never reaches the log.
-audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
-audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
+audit_register(JoinLink, exclude=["code"], m2m=["roles"], tags=Tags(ACCESS))
+audit_register(Tournament, tournament="self", m2m=["default_roles"])
 # Above any tournament: their entries are site-scoped (core.activity.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
-audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
+audit_register_site(User, exclude=["password", "last_login", "nav_sport_order"])
 audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)
@@ -223,7 +126,6 @@ from core.people.qualifications import (  # noqa: E402
     RoleRequirement,
 )
 from core.people.registration_models import RegistrationCase  # noqa: E402
-from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
@@ -232,132 +134,116 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
-# The artwork fields hold file names; Activity links them for download (core.artwork_files).
-audit_register(StandingsTemplate, tournament="tournament")
-audit_register(NotificationSettings, tournament="tournament")
-# A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
-# ML-09 b). The click counter changes on every visit and is not a change by a person.
-audit_register_site(ShortLink, exclude_fields=["click_count"])
-# A backup run sits above any tournament (#769). Only a site admin's "Back up now" writes an
+# The artwork fields of StandingsTemplate hold file names; Activity links them for download
+# (core.artwork_files). A block of beds is tournament setup, unlike the requests for one.
+audit_register(
+    StandingsTemplate,
+    NotificationSettings,
+    Mailing,
+    ReminderRule,
+    EventCategory,
+    BadgeKind,
+    CustomBadge,
+    BadgeLayout,
+    FieldType,
+    Role,
+    Qualification,
+    VolunteerEvent,
+    AccommodationBlock,
+)
+# A short link sits above any tournament, so its entries are site-scoped. The click counter
+# changes on every visit and is not a change by a person.
+audit_register_site(ShortLink, exclude=["click_count"])
+# A backup run sits above any tournament. Only a site admin's "Back up now" writes an
 # entry: backup_nightly saves its runs with the audit log off, as the runs are the record.
 audit_register_site(BackupRun)
-# Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
-# without a tournament write no entry; W3-M2-fu copies them into every tournament.
-audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# Tournament rows are audited; the site's own rows (no tournament) write no entry: the built-in
+# message templates, the site's privacy notice texts and the default check-in points.
+audit_register(MailTemplate, PrivacyNotice, CheckinPoint, unscoped_rows=True)
 # An enquiry: who wrote and their subject are masked, like a volunteer's personal fields; the
 # messages' text is never logged. The mailbox's last-run fields are the fetch command's notes,
 # not a change anyone made.
 audit_register(
     Enquiry,
-    tournament="tournament",
-    mask_fields=["from_name", "from_email", "subject"],
-    mask_callable="core.activity.audit.redact_for_audit",
-    mask_label_on_delete=True,  # the label is the subject (#692)
+    mask=["from_name", "from_email", "subject"],
+    mask_label_on_delete=True,  # the label is the subject
 )
 audit_register(
     EnquiryMessage,
     tournament="enquiry__tournament",
-    exclude_fields=["body", "message_id"],
-    mask_fields=["from_email"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    exclude=["body", "message_id"],
+    mask=["from_email"],
 )
 audit_register(
     EnquiryMailbox,
-    tournament="tournament",
-    exclude_fields=[
-        "last_checked_at",
-        "last_fetched",
-        "last_error",
-        "set_aside",
-        "set_aside_reason",
-    ],
+    exclude=["last_checked_at", "last_fetched", "last_error", "set_aside", "set_aside_reason"],
 )
 # A visitor following a team: the address is masked, like a volunteer's personal fields; the
-# manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,
-# ML-09 b).
-audit_register(
-    TeamFollow,
-    tournament="tournament",
-    exclude_fields=["token", "events"],
-    mask_fields=["email"],
-    mask_callable="core.activity.audit.redact_for_audit",
-)
-audit_register(Mailing, tournament="tournament")
+# manage token is a bearer secret and ``events`` is the follow's own trail. Its entries, like a
+# mail's, name the team but not the league.
+audit_register(TeamFollow, exclude=["token", "events"], mask=["email"], tags=Tags(leagues=()))
 # The send log is its own record: no automatic entries for every status change, but the
 # host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).
-audit_scope(OutboundEmail, tournament="tournament")
-audit_register(ReminderRule, tournament="tournament")
+audit_scope(OutboundEmail, tags=Tags(leagues=()))
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
-audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
+audit_register(NotificationOptIn, exclude=["manage_token"])
 audit_register(
     TeamEvent,
-    tournament="tournament",
-    m2m_fields={"leagues", "teams", "fields"},
+    m2m=["leagues", "teams", "fields"],
+    tags=Tags(
+        leagues=("leagues__id",),
+        teams=("teams__id",),
+        referees=("staff_referees__id",),
+        fields=("fields__id",),
+    ),
 )
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.
-audit_register(
-    CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
-)
-audit_register(EventCategory, tournament="tournament")
-audit_register(BadgeKind, tournament="tournament")
-audit_register(CustomBadge, tournament="tournament")
-audit_register(BadgeLayout, tournament="tournament")
+audit_register(CalendarExportLink, exclude=["token", "last_used_at"], tags=Tags(referees=()))
 # The people of a calendar item: each seat row is the record (created, role changed, removed),
 # as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
-audit_register(TeamEventReferee, tournament="teamevent__tournament")
-audit_register(TeamEventUser, tournament="teamevent__tournament")
-audit_register(FieldType, tournament="tournament")
-audit_register(Role, tournament="tournament")
-audit_register(Qualification, tournament="tournament")
-audit_register(RoleRequirement, tournament="role__tournament")
-# A person's qualification is personal data, masked like their age.
 audit_register(
-    PersonQualification,
-    tournament="person__tournament",
-    mask_fields=["value"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    TeamEventReferee,
+    TeamEventUser,
+    tournament="teamevent__tournament",
+    tags=Tags(leagues=("teamevent__leagues__id",)),
 )
-audit_register(VolunteerEvent, tournament="tournament")
-audit_register(RoleAssignment, tournament="person__tournament")
-# When a volunteer can help is masked like the rest of their details (#692); its row reads as
+audit_register(
+    RoleRequirement, tournament="role__tournament", tags=Tags(leagues=("role__league_id",))
+)
+# Who may do what: the role a person holds may carry permissions.
+audit_register(RoleAssignment, tournament="person__tournament", tags=Tags(ACCESS))
+audit_register(ApprovalGroup, tags=Tags(ACCESS))
+audit_register(ApprovalGroupMember, tournament="group__tournament", tags=Tags(ACCESS))
+# A person's qualification is personal data, masked like their age.
+audit_register(PersonQualification, tournament="person__tournament", mask=["value"])
+# What is about a person who also referees shows under that referee.
+_PERSONS_REFEREE = Tags(referees=("person__referee__pk",))
+# When a volunteer can help is masked like the rest of their details; its row reads as
 # the person's name alone (``PersonAvailability.__str__``).
 audit_register(
     PersonAvailability,
     tournament="person__tournament",
-    mask_fields=["starts_at", "ends_at"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    mask=["starts_at", "ends_at"],
+    tags=_PERSONS_REFEREE,
 )
 # A decision's warnings quote the person's values (an age, a level), masked like the values.
 audit_register(
-    ApplicationDecision,
-    tournament="person__tournament",
-    exclude_fields=["skip_note"],
-    mask_fields=["warnings"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    ApplicationDecision, tournament="person__tournament", exclude=["skip_note"], mask=["warnings"]
 )
-audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
-audit_register(ApprovalGroup, tournament="tournament")
-audit_register(ApprovalGroupMember, tournament="group__tournament")
-audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
-# A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
-# tournament entry, like the built-in message templates.
-audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
-# On site: the site's default check-in points write no tournament entry; a check-in and a food
-# voucher are tournament records of the person (who checked them in, when).
-audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
-audit_register(Checkin, tournament="person__tournament")
+audit_register(PersonComment, tournament="person__tournament", exclude=["body"])
+audit_register(ApplicationDraft, exclude=["data"])
+# A check-in, a food voucher and a Cvent registration are tournament records of the person
+# (who checked them in, sent or registered them, and when).
+audit_register(Checkin, RegistrationCase, tournament="person__tournament", tags=_PERSONS_REFEREE)
 audit_register(VoucherIssue, tournament="person__tournament")
-# Cvent system registration: a tournament record of the person (who sent and registered them).
-audit_register(RegistrationCase, tournament="person__tournament")
-# Accommodation: a block is tournament setup. A request and its proof of travel are personal,
-# masked like a volunteer's other details: the entry says who decided and which nights were
-# asked and confirmed (the beds are counted by night), never the notes, times or ticket.
-audit_register(AccommodationBlock, tournament="tournament")
+# An accommodation request and its proof of travel are personal, masked like a volunteer's
+# other details: the entry says who decided and which nights were asked and confirmed (the
+# beds are counted by night), never the notes, times or ticket.
 audit_register(
     AccommodationRequest,
     tournament="person__tournament",
-    mask_fields=[
+    mask=[
         "note",
         "arrival_at",
         "departure_at",
@@ -366,33 +252,27 @@ audit_register(
         "decision_note",
         "change_note",
     ],
-    mask_callable="core.activity.audit.redact_for_audit",
+    tags=_PERSONS_REFEREE,
 )
 audit_register(
     ProofFile,
     tournament="request__person__tournament",
-    mask_fields=["file", "original_name"],
-    mask_callable="core.activity.audit.redact_for_audit",
+    mask=["file", "original_name"],
+    tags=Tags(referees=("request__person__referee__pk",)),
 )
 # The marker of a deleted application: its contact address and reason are masked like a
 # person's.
-audit_register(
-    ApplicationMarker,
-    tournament="tournament",
-    mask_fields=["email", "reason"],
-    mask_callable="core.activity.audit.redact_for_audit",
-)
+audit_register(ApplicationMarker, mask=["email", "reason"])
 # A person's personal data (contact address, gender, age, country, English level, languages,
 # T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
 # worked at) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
-# the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
+# the trail says it was set, changed or cleared, never what it says. So the log keeps
 # none of what archiving blanks (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
-    tournament="tournament",
-    m2m_fields={"experience"},
-    mask_fields=[
+    m2m=["experience"],
+    mask=[
         "email",
         "tshirt_size",
         "preferred_roles",
@@ -414,5 +294,4 @@ audit_register(
         "dietary_note",
         "symposium_attending",
     ],
-    mask_callable="core.activity.audit.redact_for_audit",
 )

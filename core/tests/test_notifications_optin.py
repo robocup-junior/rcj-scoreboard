@@ -2,9 +2,7 @@
 
 import pytest
 from auditlog.models import LogEntry
-from django.core.cache import cache
 from django.test import Client, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
@@ -20,7 +18,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from soccer.tests.factories import MatchFactory, RefereeFactory
-from tests.helpers import make_caller, team_edit_token
+from tests.helpers import change, make_caller, signed_in, team_edit_token, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -28,7 +26,6 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture(autouse=True)
 def _base_url():
-    cache.clear()
     with override_settings(PUBLIC_BASE_URL="https://x.example.test"):
         yield
 
@@ -52,7 +49,7 @@ def settings_on(tournament, **fields):
 
 
 def my_url(tournament):
-    return reverse("tournament:my_notifications", kwargs={"slug": tournament.slug})
+    return url("my_notifications", tournament)
 
 
 def test_the_audience_follows_the_optins_of_contacts_and_referees(world):
@@ -75,8 +72,7 @@ def test_the_audience_follows_the_optins_of_contacts_and_referees(world):
     assert set(reach) == {"m@example.test", "ref@example.test"}, "strangers are ignored"
     assert reach["m@example.test"].team_ids == {team.pk}
     assert reach["ref@example.test"].referee_ids == {referee.pk}
-    referee.active = False
-    referee.save()
+    change(referee, active=False)
     # Still an approved person with an account, but no longer a referee seat.
     assert audience(tournament)["ref@example.test"].referee_ids == set()
 
@@ -123,8 +119,7 @@ def test_a_signed_in_person_opts_in_through_the_my_notifications_page(world, cli
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 302
     assert NotificationOptIn.objects.filter(email=referee_user.email).exists(), "linked referee"
 
-    tournament.is_public = True  # the account has no link of its own here
-    tournament.save(update_fields=["is_public"])
+    change(tournament, is_public=True)  # the account has no link of its own here
     staff = UserFactory(email="staff@example.test")
     settings_on(tournament)
     source = lambda t: [("staff@example.test", ("user", staff.pk))]  # noqa: E731
@@ -147,14 +142,7 @@ def test_a_signed_in_person_opts_in_through_the_my_notifications_page(world, cli
 
 
 def team_post(host_client, team, notify=None, consent=None, email="kid@example.test"):
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={
-            "slug": team.league.tournament.slug,
-            "abbrev": team.league.abbrev,
-            "pk": team.pk,
-        },
-    )
+    page_url = url("team_edit", team)
     data = {
         "name": team.name,
         "token": team_edit_token(team),
@@ -168,13 +156,12 @@ def team_post(host_client, team, notify=None, consent=None, email="kid@example.t
         data["contacts-0-notify"] = "on"
     if consent:
         data["contacts-0-notify_consent"] = "on"
-    return host_client.post(url, data)
+    return host_client.post(page_url, data)
 
 
 @pytest.fixture
 def host_client(client, world):
-    client.force_login(make_caller("host", world[0]))
-    return client
+    return signed_in(make_caller("host", world[0]), client)
 
 
 @pytest.mark.sweep
@@ -222,12 +209,9 @@ def test_the_team_form_cannot_forge_or_restore_a_consent(host_client, world):
     opened = team_edit_token(team)
     optins.opt_out(NotificationOptIn.objects.get())
     contact = team.contacts.get()
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
+    page_url = url("team_edit", team)
     response = host_client.post(
-        url,
+        page_url,
         {
             "token": opened,
             "name": team.name,
@@ -258,10 +242,10 @@ def test_the_team_form_cannot_forge_or_restore_a_consent(host_client, world):
         "contacts-0-email": "other@example.test",
         "contacts-0-notify": "on",
     }
-    assert host_client.post(url, data).status_code == 400
+    assert host_client.post(page_url, data).status_code == 400
     assert not NotificationOptIn.objects.filter(email="other@example.test").exists()
     data["contacts-0-notify_consent"] = "on"
-    assert host_client.post(url, data).status_code == 302
+    assert host_client.post(page_url, data).status_code == 302
     assert NotificationOptIn.objects.get(email="other@example.test").source == "host"
 
 
@@ -325,20 +309,20 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
 def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client, world):
     tournament, _, team = world
     team_post(host_client, team, notify=True, consent=True)
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     form = {
         "enabled": "on",
         "reminders_enabled": "on",
         "batch_minutes": "10",
     }
-    first = host_client.post(url, form)
+    first = host_client.post(page_url, form)
     assert first.status_code == 200 and b"1 person has opted in" in first.content
     assert not NotificationSettings.objects.filter(enabled=True).exists()
     assert enable_counts(tournament)["welcomes"] == 1
-    stale = host_client.post(url, {**form, "confirm_enable": "5"})
+    stale = host_client.post(page_url, {**form, "confirm_enable": "5"})
     assert stale.status_code == 200, "a stale confirm count is shown again"
     assert not NotificationSettings.objects.filter(enabled=True).exists()
-    second = host_client.post(url, {**form, "confirm_enable": "1"})
+    second = host_client.post(page_url, {**form, "confirm_enable": "1"})
     assert second.status_code == 302
     assert NotificationSettings.objects.get().enabled
     assert OutboundEmail.objects.filter(kind="welcome").count() == 1
@@ -356,7 +340,7 @@ def optin(world):
 
 
 def manage_url(optin):
-    return reverse("core:notify_manage", args=[optin.manage_token])
+    return url("core:notify_manage", token=optin.manage_token)
 
 
 def test_the_manage_link_works_without_a_session(optin, client):
@@ -365,7 +349,7 @@ def test_the_manage_link_works_without_a_session(optin, client):
     html = client.get(manage_url(optin)).content.decode()
     assert "a@example.test" in html and "other@example.test" not in html, "only its own address"
     for method in (client.get, client.post):
-        response = method(reverse("core:notify_manage", args=["nope"]))
+        response = method(url("core:notify_manage", token="nope"))
         assert response.status_code == 200 and b"not valid any more" in response.content
 
     client.post(manage_url(optin), {"reminders": "on"})
@@ -399,9 +383,7 @@ def test_the_manage_link_works_without_a_session(optin, client):
     assert "manage_token" not in str(entry.changes)
 
     client.post(manage_url(optin), {"reminders": "on", "changes": "on"})
-    t = optin.tournament
-    t.is_archived = True
-    t.save()
+    change(optin.tournament, is_archived=True)
     assert client.post(manage_url(optin), {"action": "optout"}).status_code == 200
     optin.refresh_from_db()
     assert not optin.active, "opting out works on an archived tournament"
@@ -465,13 +447,13 @@ def test_archiving_drops_queued_deliveries_once_and_keeps_the_optins(world, opti
     assert NotificationOptIn.objects.filter(pk=optin.pk).exists()
 
     client.force_login(make_caller("host", tournament))
-    url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
+    page_url = url("archive", tournament)
     queued = queue()
-    client.post(url, {"archive": "1"})
+    client.post(page_url, {"archive": "1"})
     queued.refresh_from_db()
     assert queued.status == "dropped", "the archive view calls the purge"
     queued = queue()
-    client.post(url, {"archive": "1"})
+    client.post(page_url, {"archive": "1"})
     queued.refresh_from_db()
     assert queued.status != "dropped", "a repeated archive post does not purge again"
 
@@ -516,36 +498,24 @@ def _settings_form(**extra):
     }
 
 
-@pytest.mark.sweep
-def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
+@pytest.mark.parametrize("already_on", [True, False])
+def test_switching_notifications_on_counts_the_unactivated_referees_too(
+    host_client, world, already_on
+):
     tournament, _league, _team = world
-    settings_on(tournament)
+    if already_on:
+        settings_on(tournament)
     RefereeFactory(tournament=tournament, person__email="one@example.org")
-    RefereeFactory(tournament=tournament, person__email="two@example.org")
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     form = _settings_form(email_unactivated_referees="on")
-    first = host_client.post(url, form)
-    assert first.status_code == 200
-    assert b"2 referees without an account yet" in first.content
-    assert not NotificationSettings.objects.get().email_unactivated_referees
-    assert not NotificationOptIn.objects.exists()
-    stale = host_client.post(url, {**form, "confirm_enable": "5"})
+    first = host_client.post(page_url, form)
+    assert first.status_code == 200 and b"1 referee without an account yet" in first.content
+    stale = host_client.post(page_url, {**form, "confirm_enable": "5"})
     assert stale.status_code == 200
+    assert not NotificationSettings.objects.filter(email_unactivated_referees=True).exists()
     assert not NotificationOptIn.objects.exists()
-    done = host_client.post(url, {**form, "confirm_enable": "2"})
+    done = host_client.post(page_url, {**form, "confirm_enable": "1"})
     assert done.status_code == 302
     assert NotificationSettings.objects.get().email_unactivated_referees
-    assert NotificationOptIn.objects.count() == 2
-
-
-def test_switching_notifications_on_counts_the_unactivated_referees_too(host_client, world):
-    tournament, _league, _team = world
-    RefereeFactory(tournament=tournament, person__email="one@example.org")
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    form = _settings_form(email_unactivated_referees="on")
-    first = host_client.post(url, form)
-    assert first.status_code == 200 and b"1 referee without an account yet" in first.content
-    done = host_client.post(url, {**form, "confirm_enable": "1"})
-    assert done.status_code == 302
     assert NotificationOptIn.objects.get().email == "one@example.org"
     assert OutboundEmail.objects.filter(to_email="one@example.org").count() == 1

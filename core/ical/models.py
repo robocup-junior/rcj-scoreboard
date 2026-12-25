@@ -110,13 +110,3 @@ class CalendarExportLink(models.Model):
 
     def __str__(self):
         return f"{self.get_scope_display()} calendar link ({self.pk})"
-
-    @property
-    def active(self) -> bool:
-        return self.revoked_at is None
-
-    @property
-    def target(self):
-        return {"event": self.tournament, "league": self.league, "team": self.team}.get(
-            self.scope
-        ) or (self.referee if self.scope == "referee" else None)

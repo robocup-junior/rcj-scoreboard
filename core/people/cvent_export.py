@@ -7,12 +7,12 @@ sent (``core.people.registration.confirm_sent``)."""
 import csv
 import io
 import re
-from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
 from core.csv_safe import csv_safe
 from core.mail.volunteer_texts import address
+from core.models.hours import tournament_tz
 from core.people.registration import case_rows, leagues_and_sports
 from core.people.registration_models import RegistrationCase
 from core.roles import Sport
@@ -114,7 +114,7 @@ def file_name(now) -> str:
 def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
     """The file name, the bytes of ``tournament``'s Cvent file, dated in its time zone, and the
     ids of the people it lists."""
-    zone = ZoneInfo(tournament.timezone)
+    zone = tournament_tz(tournament)
     now = timezone.localtime(timezone=zone)
     name = file_name(now)
     out = io.StringIO()

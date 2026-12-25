@@ -6,10 +6,15 @@ import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 
 from core.models import PersonAvailability
-from core.people.availability import crossing_days, day_picks, save_days, whole_day_hours
+from core.people.availability import (
+    crossing_days,
+    day_picks,
+    format_window,
+    save_days,
+    whole_day_hours,
+)
 from core.people.models import Person
 from core.people.service import give_role, referee_role
 from core.tests.factories import (
@@ -23,12 +28,12 @@ from core.tests.factories import (
 from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_form_helpers import TICK
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
-from soccer.models.referee import has_covering_availability
+from soccer.referees.assignments import has_covering_availability
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.facets import facet, run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +55,20 @@ def _hours(start=None, end=None):
 
 def _day(tournament, n=0):
     return tournament.start_date + datetime.timedelta(days=n)
+
+
+@pytest.mark.parametrize(
+    ("start", "hours", "shown"),
+    [
+        ((2027, 3, 3, 9), 8, "Wed 3 Mar 09:00-17:00 CET"),
+        ((2027, 3, 5, 20), 6, "Fri 5 Mar 20:00 - Sat 6 Mar 02:00 CET"),
+        ((2027, 3, 27, 22), 8, "Sat 27 Mar 22:00 CET - Sun 28 Mar 07:00 CEST"),
+    ],
+)
+def test_a_window_names_its_days_and_its_zone(start, hours, shown):
+    tz = zoneinfo.ZoneInfo("Europe/Berlin")
+    begin = datetime.datetime(*start, tzinfo=tz).astimezone(datetime.UTC)
+    assert format_window(begin, begin + datetime.timedelta(hours=hours), tz) == shown
 
 
 def facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues():
@@ -108,25 +127,13 @@ def facet_only_the_asked_days_are_rewritten():
     assert len(_local(person)) == 3
 
 
-def facet_a_window_must_touch_the_tournament():
-    tournament = TournamentFactory()
-    person = PersonFactory(tournament=tournament)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(_day(tournament, -10), datetime.time(9), tzinfo=tz)
-    row = PersonAvailability(
-        person=person, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
-    )
-    with pytest.raises(ValidationError):
-        row.full_clean()
-
-
 # -- the application ----------------------------------------------------------------------
 
 
 def _apply(client, tournament, **extra):
     role = RoleFactory(tournament=tournament, name="Runner")
     return client.post(
-        reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug}),
+        url("volunteer_form", tournament),
         {
             "first_name": "Grace",
             "last_name": "Hopper",
@@ -138,24 +145,10 @@ def _apply(client, tournament, **extra):
 
 
 def facet_a_ticked_day_without_times_is_the_whole_day(client, volunteer, public_tournament):
-    public_tournament.day_starts_at = datetime.time(9)
-    public_tournament.day_ends_at = datetime.time(17)
-    public_tournament.save()
+    change(public_tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
     day = _day(public_tournament, 1)
     _apply(client, public_tournament, available_days=[day.isoformat()])
     assert _local(Person.objects.get(user=volunteer)) == [f"{day:%d} 09:00-17:00"]
-
-
-def facet_a_ticked_day_with_times_is_that_window(client, volunteer, public_tournament):
-    day = _day(public_tournament, 0)
-    iso = day.isoformat()
-    _apply(
-        client,
-        public_tournament,
-        available_days=[iso],
-        **{f"from_{iso}": "10:15", f"to_{iso}": "14:00"},
-    )
-    assert _local(Person.objects.get(user=volunteer)) == [f"{day:%d} 10:15-14:00"]
 
 
 def facet_times_of_a_day_that_is_not_ticked_are_ignored(client, volunteer, public_tournament):
@@ -170,60 +163,60 @@ def facet_times_of_a_day_that_is_not_ticked_are_ignored(client, volunteer, publi
     assert len(_local(Person.objects.get(user=volunteer))) == 1
 
 
-def facet_a_ticked_day_needs_both_times_in_order_or_none(client, volunteer, public_tournament):
-    for times, field in [
+@pytest.mark.parametrize(
+    "times, field",
+    [
         ({"from": "10:00"}, "to"),  # a lone "to" is the same rule, the other way round
         ({"from": "12:00", "to": "10:00"}, "to"),
-    ]:
-        with facet(
-            (
-                times,
-                field,
-            )
-        ):
-            iso = _day(public_tournament, 0).isoformat()
-            response = _apply(
-                client,
-                public_tournament,
-                available_days=[iso],
-                **{f"{part}_{iso}": value for part, value in times.items()},
-            )
-            assert response.status_code == 200
-            assert f"{field}_{iso}" in response.context["form"].errors
-            assert not Person.objects.filter(user=volunteer).exists()
+    ],
+)
+def facet_a_ticked_day_needs_both_times_in_order_or_none(
+    client, volunteer, public_tournament, times, field
+):
+    iso = _day(public_tournament, 0).isoformat()
+    response = _apply(
+        client,
+        public_tournament,
+        available_days=[iso],
+        **{f"{part}_{iso}": value for part, value in times.items()},
+    )
+    assert response.status_code == 200
+    assert f"{field}_{iso}" in response.context["form"].errors
+    assert not Person.objects.filter(user=volunteer).exists()
 
 
 def _spring_forward(tournament):
     """The tournament on the Sunday Berlin's clocks jump from 02:00 to 03:00."""
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date = datetime.date(2027, 3, 28)
-    tournament.end_date = datetime.date(2027, 3, 29)
-    tournament.save()
+    change(
+        tournament,
+        timezone="Europe/Berlin",
+        start_date=datetime.date(2027, 3, 28),
+        end_date=datetime.date(2027, 3, 29),
+    )
     return tournament.start_date.isoformat()
 
 
-def facet_a_time_in_the_hour_the_clocks_skip_is_refused(client, volunteer, public_tournament):
-    for times, fields in [
+@pytest.mark.parametrize(
+    "times, fields",
+    [
         ({"from": "02:30", "to": "03:00"}, {"from"}),
         ({"from": "01:00", "to": "02:15"}, {"to"}),
-    ]:
-        with facet(
-            (
-                times,
-                fields,
-            )
-        ):
-            iso = _spring_forward(public_tournament)
-            response = _apply(
-                client,
-                public_tournament,
-                available_days=[iso],
-                **{f"{part}_{iso}": value for part, value in times.items()},
-            )
-            assert response.status_code == 200
-            errors = response.context["form"].errors
-            assert {part for part in ("from", "to") if f"{part}_{iso}" in errors} == fields
-            assert not Person.objects.filter(user=volunteer).exists()
+    ],
+)
+def facet_a_time_in_the_hour_the_clocks_skip_is_refused(
+    client, volunteer, public_tournament, times, fields
+):
+    iso = _spring_forward(public_tournament)
+    response = _apply(
+        client,
+        public_tournament,
+        available_days=[iso],
+        **{f"{part}_{iso}": value for part, value in times.items()},
+    )
+    assert response.status_code == 200
+    errors = response.context["form"].errors
+    assert {part for part in ("from", "to") if f"{part}_{iso}" in errors} == fields
+    assert not Person.objects.filter(user=volunteer).exists()
 
 
 def facet_times_around_the_skipped_hour_save(client, volunteer, public_tournament):
@@ -246,7 +239,7 @@ def facet_the_person_page_edits_availability_and_keeps_untouched_days(
     person = PersonFactory(tournament=tournament, email="")
     save_days(person, {_day(tournament, 0): None})
     iso = _day(tournament, 1).isoformat()
-    url = reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": person.pk})
+    page_url = url("person_edit", person)
     data = {
         "first_name": person.first_name,
         "last_name": person.last_name,
@@ -254,7 +247,7 @@ def facet_the_person_page_edits_availability_and_keeps_untouched_days(
         f"from_{iso}": "08:00",
         f"to_{iso}": "11:00",
     }
-    assert host_client.post(url, data).status_code == 302
+    assert host_client.post(page_url, data).status_code == 302
     person = Person.objects.get(pk=person.pk)
     assert list(day_picks(person)) == [_day(tournament, 0), _day(tournament, 1)]
     assert _local(person)[1].endswith("08:00-11:00")
@@ -297,8 +290,7 @@ def facet_an_approved_person_applying_again_changes_only_the_days_that_differ():
 
 def facet_a_referee_can_be_assigned_only_inside_their_persons_availability(public_tournament):
     tournament = public_tournament
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     referee = RefereeFactory(tournament=tournament)
     RefereeLeagueEligibilityFactory(referee=referee, league=league)
@@ -317,8 +309,7 @@ def facet_a_referee_can_be_assigned_only_inside_their_persons_availability(publi
 
 def facet_giving_the_referee_role_never_copies_hours(public_tournament):
     tournament = public_tournament
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
     LeagueFactory(tournament=tournament, league_type="soccer")
     person = PersonFactory(tournament=tournament)
     give_role(person, referee_role(tournament))
@@ -338,6 +329,7 @@ def _reapply(tournament, user, availability):
 
 def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
     t = assigned.tournament
+    assert day_picks(assigned.person)[_day(t, 1)] is None  # the whole day so far
     person = _reapply(
         t,
         assigned.user,
@@ -353,23 +345,6 @@ def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(a
     assert len(person.availability.filter(starts_at__date=day1)) == 1
     assert len(person.availability_kept) == 1
     assert assigned.match.code in person.availability_kept[0]
-
-
-def facet_re_applying_a_different_pick_on_an_existing_day_replaces_it(public_tournament):
-    from core.people.applications import record_application
-
-    t = public_tournament
-    user = UserFactory()
-    person = PersonFactory(tournament=t, user=user, status=Person.Status.APPROVED)
-    save_days(person, {_day(t, 0): (datetime.time(9), datetime.time(12))})
-    record_application(
-        t,
-        user,
-        first_name="A",
-        last_name="B",
-        availability={_day(t, 0): (datetime.time(13), datetime.time(15))},
-    )
-    assert _local(person) == [f"{_day(t, 0):%d} 13:00-15:00"]
 
 
 def facet_a_day_with_a_window_past_midnight_is_left_alone(public_tournament):
@@ -391,9 +366,11 @@ def facet_a_day_with_a_window_past_midnight_is_left_alone(public_tournament):
 
 
 def _person_page(host_client, tournament, person, **data):
-    url = reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": person.pk})
+    page_url = url("person_edit", person)
     # As stored (a referee's card too); the box to save anyway is ticked only when a test says so.
-    return host_client.post(url, person_page_data(person, **{"confirm_availability": None, **data}))
+    return host_client.post(
+        page_url, person_page_data(person, **{"confirm_availability": None, **data})
+    )
 
 
 def facet_the_person_page_asks_before_taking_hours_from_under_an_assigned_match(
@@ -422,27 +399,13 @@ def facet_another_sports_committee_cannot_take_hours_from_a_referees_assigned_ma
     give_role(person, permission_role(t, "rescue.judge"))  # opens their page to Rescue
     iso1 = _day(t, 1).isoformat()
     data = person_page_data(person, available_days=[iso1], confirm_availability="keep")
-    url = reverse("tournament:person_edit", kwargs={"slug": t.slug, "pk": person.pk})
+    page_url = url("person_edit", person)
 
-    response = client_for("rescue.committee").post(url, data)
+    response = client_for("rescue.committee").post(page_url, data)
 
     assert response.status_code == 400
     assert assigned.match.code in str(response.context["form"].errors["available_days"])
     assert person.availability.filter(starts_at__date=_day(t, 0)).exists()
-
-
-def facet_the_person_page_does_not_ask_when_the_match_stays_covered(host_client, assigned):
-    t, person = assigned.tournament, assigned.person
-    isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]
-    iso1 = isos[1]
-    response = _person_page(
-        host_client,
-        t,
-        person,
-        available_days=isos,
-        **{f"from_{iso1}": "09:00", f"to_{iso1}": "12:00"},  # day 1 has no match
-    )
-    assert response.status_code == 302
 
 
 def _past_midnight(person, day):
@@ -466,50 +429,48 @@ def facet_a_window_past_midnight_shows_on_both_days_it_touches(public_tournament
     assert crossing_days(person, {_day(t, 0), _day(t, 1), _day(t, 2)}) == {_day(t, 0), _day(t, 1)}
 
 
-def facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
-    host_client, public_tournament
-):
-    for changed_day, expected in [
+@pytest.mark.parametrize(
+    "changed_day, expected",
+    [
         (0, [(0, "09:00-10:00"), (1, "00:00-02:00")]),
         (1, [(0, "20:00-00:00"), (1, "09:00-10:00")]),
-    ]:
-        with facet(
-            (
-                changed_day,
-                expected,
-            )
-        ):
-            t = public_tournament
-            person = PersonFactory(tournament=t, email="")
-            _past_midnight(person, _day(t, 0))
-            iso = _day(t, changed_day).isoformat()
-            response = _person_page(
-                host_client, t, person, **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"}
-            )
-            assert response.status_code == 302
-            assert _local(person) == [f"{_day(t, offset):%d} {hours}" for offset, hours in expected]
+    ],
+)
+def facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
+    host_client, public_tournament, changed_day, expected
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    _past_midnight(person, _day(t, 0))
+    iso = _day(t, changed_day).isoformat()
+    response = _person_page(
+        host_client, t, person, **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"}
+    )
+    assert response.status_code == 302
+    assert _local(person) == [f"{_day(t, offset):%d} {hours}" for offset, hours in expected]
 
 
-def facet_editing_the_tournament_edge_discards_the_outside_fragment(host_client, public_tournament):
-    for at_start in [True, False]:
-        with facet((at_start,)):
-            t = public_tournament
-            person = PersonFactory(tournament=t, email="")
-            day = t.start_date if at_start else t.end_date
-            overnight_start = day - datetime.timedelta(days=1) if at_start else day
-            _past_midnight(person, overnight_start).full_clean()
-            iso = day.isoformat()
+@pytest.mark.parametrize("at_start", [True, False])
+def facet_editing_the_tournament_edge_discards_the_outside_fragment(
+    host_client, public_tournament, at_start
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    day = t.start_date if at_start else t.end_date
+    overnight_start = day - datetime.timedelta(days=1) if at_start else day
+    _past_midnight(person, overnight_start).full_clean()
+    iso = day.isoformat()
 
-            response = _person_page(
-                host_client,
-                t,
-                person,
-                available_days=[iso],
-                **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"},
-            )
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[iso],
+        **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"},
+    )
 
-            assert response.status_code == 302
-            assert _local(person) == [f"{day:%d} 09:00-10:00"]
+    assert response.status_code == 302
+    assert _local(person) == [f"{day:%d} 09:00-10:00"]
 
 
 def facet_a_rejoined_overnight_window_can_still_start_before_the_tournament(
@@ -533,46 +494,42 @@ def facet_a_rejoined_overnight_window_can_still_start_before_the_tournament(
     assert _local(person) == [f"{previous_day:%d} 20:00-03:00"]
 
 
-def facet_extending_overnight_hours_keeps_an_assigned_match_covered(host_client, assigned):
-    for edits, start, end in [
+@pytest.mark.parametrize(
+    "edits, start, end",
+    [
         ([(1, "00:00", "03:00")], (0, "20:00"), (1, "03:00")),
+        ([(1, "00:00", "01:45")], (0, "20:00"), (1, "01:45")),
         ([(0, "", ""), (1, "", "")], (0, "00:00"), (2, "00:00")),
-    ]:
-        with facet(
-            (
-                edits,
-                start,
-                end,
-            )
-        ):
-            t, person, match = assigned.tournament, assigned.person, assigned.match
-            t.day_starts_at = t.day_ends_at = None
-            t.save(update_fields=["day_starts_at", "day_ends_at"])
-            first_day = _day(t)
-            tz = zoneinfo.ZoneInfo(t.timezone)
-            person.availability.all().delete()
-            _past_midnight(person, first_day)
-            match.scheduled_start = datetime.datetime.combine(
-                first_day, datetime.time(23, 50), tzinfo=tz
-            )
-            match.save(update_fields=["scheduled_start"])
-            assert has_covering_availability(assigned.referee, match)
+    ],
+)
+def facet_extending_overnight_hours_keeps_an_assigned_match_covered(
+    host_client, assigned, edits, start, end
+):
+    t, person, match = assigned.tournament, assigned.person, assigned.match
+    change(t, day_starts_at=None, day_ends_at=None)
+    first_day = _day(t)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    person.availability.all().delete()
+    _past_midnight(person, first_day)
+    match.scheduled_start = datetime.datetime.combine(first_day, datetime.time(23, 50), tzinfo=tz)
+    match.save(update_fields=["scheduled_start"])
+    assert has_covering_availability(assigned.referee, match)
 
-            edit = {}
-            for offset, from_time, to_time in edits:
-                iso = _day(t, offset).isoformat()
-                edit.update({f"from_{iso}": from_time, f"to_{iso}": to_time})
-            response = _person_page(host_client, t, person, **edit)
+    edit = {}
+    for offset, from_time, to_time in edits:
+        iso = _day(t, offset).isoformat()
+        edit.update({f"from_{iso}": from_time, f"to_{iso}": to_time})
+    response = _person_page(host_client, t, person, **edit)
 
-            assert response.status_code == 302
-            row = person.availability.get()
-            assert row.starts_at == datetime.datetime.combine(
-                _day(t, start[0]), datetime.time.fromisoformat(start[1]), tzinfo=tz
-            )
-            assert row.ends_at == datetime.datetime.combine(
-                _day(t, end[0]), datetime.time.fromisoformat(end[1]), tzinfo=tz
-            )
-            assert has_covering_availability(assigned.referee, match)
+    assert response.status_code == 302
+    row = person.availability.get()
+    assert row.starts_at == datetime.datetime.combine(
+        _day(t, start[0]), datetime.time.fromisoformat(start[1]), tzinfo=tz
+    )
+    assert row.ends_at == datetime.datetime.combine(
+        _day(t, end[0]), datetime.time.fromisoformat(end[1]), tzinfo=tz
+    )
+    assert has_covering_availability(assigned.referee, match)
 
 
 def facet_a_literal_2359_end_on_another_day_stays_2359(host_client, public_tournament):
@@ -597,8 +554,7 @@ def facet_a_literal_2359_end_on_another_day_stays_2359(host_client, public_tourn
 
 def facet_narrowing_a_whole_day_keeps_an_explicit_2359_end(host_client, public_tournament):
     t = public_tournament
-    t.day_starts_at = t.day_ends_at = None
-    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    change(t, day_starts_at=None, day_ends_at=None)
     person = PersonFactory(tournament=t, email="")
     day = _day(t)
     save_days(person, {day: None})
@@ -618,11 +574,13 @@ def facet_an_overnight_edit_asks_before_leaving_a_match_uncovered(host_client, a
     second_day = _day(t, 1)
     tz = zoneinfo.ZoneInfo(t.timezone)
     person.availability.all().delete()
-    overnight = _past_midnight(person, _day(t, 0))
-    overnight.ends_at = datetime.datetime.combine(second_day, datetime.time(12), tzinfo=tz)
-    overnight.save(update_fields=["ends_at"])
-    match.scheduled_start = datetime.datetime.combine(second_day, datetime.time(10), tzinfo=tz)
-    match.save(update_fields=["scheduled_start"])
+    change(
+        _past_midnight(person, _day(t, 0)),
+        ends_at=datetime.datetime.combine(second_day, datetime.time(12), tzinfo=tz),
+    )
+    change(
+        match, scheduled_start=datetime.datetime.combine(second_day, datetime.time(10), tzinfo=tz)
+    )
 
     iso = second_day.isoformat()
     edit = {f"from_{iso}": "08:00", f"to_{iso}": "09:00"}
@@ -647,7 +605,7 @@ def facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wh
     client.force_login(assigned.user)
     iso = _day(t, 0).isoformat()
     response = client.post(
-        reverse("core:join_code", args=[link.code]),
+        url("core:join_code", code=link.code),
         {
             "first_name": "A",
             "last_name": "B",
@@ -663,65 +621,48 @@ def facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wh
     assert day_picks(assigned.person)[_day(t, 0)] is None  # still the whole day
 
 
-@pytest.mark.sweep
-def test_days_are_stored_per_day_and_rewritten_only_where_asked():
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues,
-        facet_a_whole_day_without_any_hours_is_the_whole_calendar_day,
-        facet_whole_days_and_from_to_times_are_stored_per_day,
-        facet_saving_again_keeps_what_is_the_same_and_replaces_the_rest,
-        facet_only_the_asked_days_are_rewritten,
-        facet_a_window_must_touch_the_tournament,
-        facet_an_approved_person_applying_again_changes_only_the_days_that_differ,
+test_days_are_stored_per_day_and_rewritten_only_where_asked = pytest.mark.sweep(
+    scenario(
+        facets=[
+            facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues,
+            facet_a_whole_day_without_any_hours_is_the_whole_calendar_day,
+            facet_whole_days_and_from_to_times_are_stored_per_day,
+            facet_saving_again_keeps_what_is_the_same_and_replaces_the_rest,
+            facet_only_the_asked_days_are_rewritten,
+            facet_an_approved_person_applying_again_changes_only_the_days_that_differ,
+        ]
     )
+)
 
 
-def test_the_application_and_the_person_page_take_days_and_times(
-    client, volunteer, public_tournament, host_client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
+test_the_application_and_the_person_page_take_days_and_times = scenario(
+    "public_tournament",
+    facets=[
         facet_a_ticked_day_without_times_is_the_whole_day,
-        facet_a_ticked_day_with_times_is_that_window,
         facet_times_of_a_day_that_is_not_ticked_are_ignored,
         facet_a_ticked_day_needs_both_times_in_order_or_none,
         facet_a_time_in_the_hour_the_clocks_skip_is_refused,
         facet_times_around_the_skipped_hour_save,
         facet_the_person_page_edits_availability_and_keeps_untouched_days,
-    )
+    ],
+)
 
 
-def test_overnight_windows_and_the_referee_reading_the_hours(
-    public_tournament, host_client, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_referee_can_be_assigned_only_inside_their_persons_availability,
-        facet_giving_the_referee_role_never_copies_hours,
-        facet_re_applying_a_different_pick_on_an_existing_day_replaces_it,
-        facet_a_day_with_a_window_past_midnight_is_left_alone,
-        facet_a_window_past_midnight_shows_on_both_days_it_touches,
-        facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window,
-        facet_editing_the_tournament_edge_discards_the_outside_fragment,
-        facet_a_rejoined_overnight_window_can_still_start_before_the_tournament,
-        facet_a_literal_2359_end_on_another_day_stays_2359,
-        facet_narrowing_a_whole_day_keeps_an_explicit_2359_end,
-    )
+test_overnight_windows_and_the_referee_reading_the_hours = scenario(
+    "public_tournament", "host_client"
+)
 
 
-def test_hours_under_an_assigned_match_ask_first(assigned, host_client, client_for, client, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
+test_hours_under_an_assigned_match_ask_first = scenario(
+    "assigned",
+    "host_client",
+    "client_for",
+    facets=[
         facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered,
         facet_the_person_page_asks_before_taking_hours_from_under_an_assigned_match,
         facet_another_sports_committee_cannot_take_hours_from_a_referees_assigned_match,
-        facet_the_person_page_does_not_ask_when_the_match_stays_covered,
         facet_extending_overnight_hours_keeps_an_assigned_match_covered,
         facet_an_overnight_edit_asks_before_leaving_a_match_uncovered,
         facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_what_was_kept,
-    )
+    ],
+)

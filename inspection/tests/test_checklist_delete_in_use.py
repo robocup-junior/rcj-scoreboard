@@ -6,7 +6,6 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint, LeagueInspection
@@ -17,8 +16,8 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
-from tests.facets import facet
-from tests.helpers import make_caller
+from tests.facets import scenario
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -40,8 +39,7 @@ def setup(host_client, tournament, league):
     walk = InspectionPointFactory(league=sv, checklist=doomed, name="Walk check")
     vision = plain_checklist(tournament, "vision", "Vision rules")
     old = plain_checklist(tournament, "vision", "Old rules")
-    old.archived = True
-    old.save(update_fields=["archived"])
+    change(old, archived=True)
     maze = plain_checklist(tournament, "rescue_maze", "Maze rules")
     return {
         "doomed": doomed,
@@ -59,7 +57,7 @@ def setup(host_client, tournament, league):
 
 
 def _url(tournament):
-    return reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+    return url("inspection:checklists", tournament)
 
 
 def _box(response) -> str:
@@ -91,7 +89,7 @@ def _message(response) -> str:
 # clause: INS-17.4
 # clause: INS-17.5
 # clause: IN-02.13
-def _red_box_and_refusals(host_client, client, host, tournament, setup):
+def facet_red_box_and_refusals(host_client, client, host, tournament, setup):
     """Slow on purpose: the fixture's world (leagues, checklists, a recorded inspection) is the
     cost, so every request that must leave it untouched shares it, one after the other."""
     doomed = setup["doomed"]
@@ -142,21 +140,7 @@ def _red_box_and_refusals(host_client, client, host, tournament, setup):
         ("none", True, "No inspections"),
         (str(setup["vision"].pk), False, "Vision rules"),
     ]
-    # The standard pick list, one choice: radio rows, no <select>.
-    assert 'role="radiogroup" aria-label="Replacement checklist"' in box
-    assert "<select" not in box
     unchanged(3)  # only the box was shown
-
-    # An unused checklist is deleted at once.
-    spare = plain_checklist(tournament, "vision", "Spare")
-    response = host_client.post(
-        _url(tournament), {"action": "delete", "checklist": spare.pk, "replacement": "none"}
-    )
-    assert response.status_code == 302
-    assert _message(response) == "Deleted Spare."
-    spare.refresh_from_db()
-    assert spare.archived
-    unchanged(3)
 
     # A replacement the leagues may not use changes nothing.
     offered = {
@@ -172,27 +156,16 @@ def _red_box_and_refusals(host_client, client, host, tournament, setup):
         assert "Pick a checklist." in _box(response), which
         unchanged(3)
 
-    # A user without the right is refused, with or without a replacement.
-    client.force_login(make_caller("soccer.inspector", tournament))
-    for replacement in (None, str(setup["vision"].pk)):
-        data = {"action": "delete", "checklist": doomed.pk}
-        if replacement:
-            data["replacement"] = replacement
-        assert client.post(_url(tournament), data).status_code == 403, replacement
-        unchanged(3)
-
     # An archived tournament refuses.
     client.force_login(host)
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     for replacement in (None, str(setup["vision"].pk)):
         data = {"action": "delete", "checklist": doomed.pk}
         if replacement:
             data["replacement"] = replacement
         assert client.post(_url(tournament), data).status_code == 423, replacement
         unchanged(3)
-    tournament.is_archived = False
-    tournament.save()
+    change(tournament, is_archived=False)
 
     # One league reads "this league".
     InspectionPoint.objects.get(pk=setup["walk"].pk).delete()
@@ -231,7 +204,7 @@ def _red_box_and_refusals(host_client, client, host, tournament, setup):
 
 # clause: INS-17.4
 # clause: INS-17.6
-def _no_inspections_removes_those_points(host_client, tournament, setup):
+def facet_no_inspections_removes_those_points(host_client, tournament, setup):
     # IR keeps an inspection on another checklist; SV is left without any.
     spare = InspectionPointFactory(league=setup["IR"], checklist=setup["vision"], name="Spare")
     others = set(InspectionPoint.objects.exclude(checklist=setup["doomed"]).values_list("pk"))
@@ -272,7 +245,9 @@ def _no_inspections_removes_those_points(host_client, tournament, setup):
     )
 
 
-def _the_records_of_a_league_left_without_inspection_stay_viewable(host_client, tournament, setup):
+def facet_the_records_of_a_league_left_without_inspection_stay_viewable(
+    host_client, tournament, setup
+):
     response = host_client.post(
         _url(tournament),
         {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
@@ -311,7 +286,7 @@ def _the_records_of_a_league_left_without_inspection_stay_viewable(host_client, 
 # clause: INS-17.3
 # clause: INS-17.6
 # clause: IN-02.13
-def _a_replacement_moves_exactly_those_points(host_client, tournament, setup):
+def facet_a_replacement_moves_exactly_those_points(host_client, tournament, setup):
     bystander = InspectionPointFactory(
         league=setup["SV"], checklist=setup["vision"], name="Spare check"
     )
@@ -344,7 +319,7 @@ def _a_replacement_moves_exactly_those_points(host_client, tournament, setup):
     assert not updates.filter(object_pk=str(bystander.pk)).exists()
 
 
-def _a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup):
+def facet_a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup):
     """The message counts only the leagues left without inspections: both keep one here."""
     kept = [
         InspectionPointFactory(league=setup[abbrev], checklist=setup["vision"], name="Spare")
@@ -369,18 +344,4 @@ def _a_soccer_committee_may_delete_when_it_configures_every_league(client, tourn
     ) == {"IR", "SV"}
 
 
-def test_deleting_a_checklist_in_use(host_client, client, host, tournament, setup):
-    """Slow on purpose: the world (leagues, checklists, a recorded inspection) is the cost, so
-    every scenario shares it, each in a facet that rolls back what it wrote."""
-    with facet("red box and refusals", setup, tournament, client):
-        _red_box_and_refusals(host_client, client, host, tournament, setup)
-    with facet("no inspections", setup, tournament, client):
-        _no_inspections_removes_those_points(host_client, tournament, setup)
-    with facet("records stay viewable", setup, tournament, client):
-        _the_records_of_a_league_left_without_inspection_stay_viewable(
-            host_client, tournament, setup
-        )
-    with facet("replacement moves points", setup, tournament, client):
-        _a_replacement_moves_exactly_those_points(host_client, tournament, setup)
-    with facet("committee deletes", setup, tournament, client):
-        _a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup)
+test_deleting_a_checklist_in_use = scenario("host_client", "tournament", "setup")

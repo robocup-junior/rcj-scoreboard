@@ -29,22 +29,15 @@ def sees_all(staff) -> bool:
     return Cap.TOURNAMENT_SETTINGS in staff.caps()
 
 
-def managed_sports(staff) -> set[str]:
-    """The sports ``staff`` manages volunteers in."""
-    return {
-        sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport.value)
-    }
-
-
-def _league_sports(staff, source) -> set[str]:
+def _league_sports(staff, source) -> frozenset[str]:
     """The sports whose league enquiries ``staff`` (a volunteer manager) sees: all for
     organizers and for a volunteer's question, else those they manage."""
-    if sees_all(staff) or (managed_sports(staff) and source == Enquiry.Source.QUESTION):
-        return {sport.value for sport in Sport}
-    return managed_sports(staff)
+    if sees_all(staff) or (staff.managed_sports and source == Enquiry.Source.QUESTION):
+        return frozenset(sport.value for sport in Sport)
+    return staff.managed_sports
 
 
-def _hidden(sports: set[str]) -> Q:
+def _hidden(sports: frozenset[str]) -> Q:
     """The enquiries someone who manages volunteers in ``sports`` only does not see: those of
     another league that are not a volunteer's question."""
     return (
@@ -58,7 +51,7 @@ def _hidden(sports: set[str]) -> Q:
 def _seen(enquiries, staff):
     if sees_all(staff):
         return enquiries
-    sports = managed_sports(staff)
+    sports = staff.managed_sports
     if not sports:
         return enquiries.none()
     return enquiries.exclude(_hidden(sports))

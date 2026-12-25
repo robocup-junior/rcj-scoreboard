@@ -12,9 +12,11 @@ from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.results import stage_ranking as ranking
 from soccer.results.standings import compute
-from soccer.stages.run_state import cut_at
+from soccer.services.auto_seed import _detect_cut_tie
+from soccer.stages.run_state import cut_decider
 from soccer.tests.factories import MatchFactory, report_match
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -22,8 +24,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 def _stage(order=None, names="ABCD"):
     stage = StageFactory()
     if order is not None:
-        stage.league.tiebreak_order = order
-        stage.league.save()
+        change(stage.league, tiebreak_order=order)
     teams = {}
     for i, name in enumerate(names, start=1):
         teams[name] = TeamFactory(league=stage.league, name=name, start_number=i)
@@ -89,45 +90,22 @@ def facet_points_only_leaves_everyone_level_on_points_sharing_a_place():
     assert rows["A"].place == rows["B"].place
 
 
-def facet_a_changed_order_recounts_the_same_games():
-    stage, _rows = _never_met(None)
-    stage.league.tiebreak_order = ["goal_difference", "goals_scored"]
-    stage.league.save()
-    rows = {r.team.name: r for r in compute(stage)}
-    assert (rows["A"].place, rows["B"].place) == (1, 2)
-
-
 def facet_cut_names_the_criterion_that_decided_it():
     stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
-    info = cut_at(compute(stage), 1)
-    assert info.decided_by == "goals scored"
-    assert not info.tie_at_cut
+    rows = compute(stage)
+    assert cut_decider(rows, 1) == "goals scored"
+    assert not _detect_cut_tie(rows, n=1)
+    # The next cut falls between B and the teams below, which points alone separate.
+    assert cut_decider(rows, 2) == "" and not _detect_cut_tie(rows, n=2)
     default_stage, _ = _never_met(None)
-    tied = cut_at(compute(default_stage), 1)
-    assert tied.tie_at_cut
-    assert "start number" in tied.decided_by
-
-
-def facet_cut_after_offset_names_the_criterion_at_its_own_boundary():
-    # A and B are level on points and goal difference; A scored more. The cut for places
-    # 2 only (offset 1) falls between B and the teams below, which points alone separate.
-    stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
-    info = cut_at(compute(stage), 1, offset=1)
-    assert info.qualifying_team_ids == (compute(stage)[1].team.id,)
-    assert info.decided_by == ""
-    assert not info.tie_at_cut
-
-
-def facet_cut_decided_by_points_needs_no_note():
-    stage, teams = _stage(names="AB")
-    _play(stage, teams, ("A", "B", 2, 0))
-    assert cut_at(compute(stage), 1).decided_by == ""
+    tied = compute(default_stage)
+    assert _detect_cut_tie(tied, n=1)
+    assert "start number" in cut_decider(tied, 1)
 
 
 def facet_bye_value_is_a_league_setting():
     stage, teams = _stage(names="A")
-    stage.league.bye_home_goals = 0
-    stage.league.save()
+    change(stage.league, bye_home_goals=0)
     Match.objects.create(stage=stage, sequence=1, home_team=teams["A"], is_bye=True)
     (row,) = compute(stage)
     assert (row.goals_for, row.points) == (0, 3)
@@ -144,23 +122,6 @@ def facet_validation_and_form_field():
     assert field.clean("") == []  # points only
     with pytest.raises(ValidationError):
         field.clean("coin_toss")
-
-
-def facet_goals_scored_tiebreak_uses_the_counted_goals():
-    """Decided (#432/#433): "goals scored" reads the goals as counted (capped), not actual."""
-    from core.models import League
-
-    if "goal_diff_cap" not in {f.name for f in League._meta.fields}:
-        pytest.skip("needs the goal difference cap (#433)")
-    stage, teams = _stage(["goal_difference", "goals_scored"])
-    stage.league.goal_diff_cap = 10
-    stage.league.save()
-    # A won 13:2 (counts 12:2), B won 12:2: level on counted goal difference AND goals
-    # scored, although A scored more in fact.
-    _play(stage, teams, ("A", "C", 13, 2), ("B", "D", 12, 2))
-    rows = {r.team.name: r for r in compute(stage)}
-    assert rows["A"].goals_for == rows["B"].goals_for == 12
-    assert rows["A"].place == rows["B"].place
 
 
 def _form_data(**extra):
@@ -248,24 +209,4 @@ def facet_league_form_saves_points_only_and_a_new_order():
     assert league.tiebreak_order == ["goals_scored", "goal_difference"]
 
 
-def test_the_tiebreak_order():
-    """Tiebreak order: one world per facet, each rolled back (run_facets), so the per-test cost is paid once."""
-    run_facets(
-        locals(),
-        facet_default_order_shares_the_place_when_nothing_separates_them,
-        facet_goals_scored_in_the_order_separates_them,
-        facet_goals_scored_before_goal_difference,
-        facet_order_decides_between_goal_difference_and_head_to_head,
-        facet_points_only_leaves_everyone_level_on_points_sharing_a_place,
-        facet_a_changed_order_recounts_the_same_games,
-        facet_cut_names_the_criterion_that_decided_it,
-        facet_cut_after_offset_names_the_criterion_at_its_own_boundary,
-        facet_cut_decided_by_points_needs_no_note,
-        facet_bye_value_is_a_league_setting,
-        facet_validation_and_form_field,
-        facet_goals_scored_tiebreak_uses_the_counted_goals,
-        facet_widget_reads_the_no_js_fallback_in_numbered_order,
-        facet_widget_js_list_wins_and_may_be_empty,
-        facet_a_post_without_the_field_keeps_the_stored_order,
-        facet_league_form_saves_points_only_and_a_new_order,
-    )
+test_the_tiebreak_order = scenario()

@@ -20,7 +20,7 @@
 {% endcomment %}
 {% if inline %}
 <div class="alert alert-{{ kind|default:'danger' }} mb-2 text-start" role="alert" style="max-width:42rem">
-  <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
+  <p class="mb-1"><strong>Replaces:</strong> <span>{{ replaces }}</span></p>
   <p class="mb-0"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
   {% if detail %}<p class="mt-2 mb-0">{{ detail }}</p>{% endif %}
 </div>
@@ -28,7 +28,7 @@
 <details class="replace-confirm d-inline-block align-top">
   <summary{% if id %} id="{{ id }}"{% endif %} class="btn{% if small %} btn-sm{% endif %} btn-outline-{{ kind|default:'danger' }}" style="list-style:none">{{ label }}</summary>
   <div class="alert alert-{{ kind|default:'danger' }} mt-2 mb-2 text-start" role="alert" style="max-width:42rem">
-    <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
+    <p class="mb-1"><strong>Replaces:</strong> <span>{{ replaces }}</span></p>
     <p class="mb-2"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
     {% if detail %}<p class="mb-2">{{ detail }}</p>{% endif %}
     <button type="submit"{% if novalidate %} formnovalidate{% endif %}{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>

@@ -5,20 +5,16 @@ a second thread waits behind it, then sees the edit and leaves that event alone.
 """
 
 import pytest
-from django.db import connection
 
 from core.models import TeamEvent
 from core.tests.factories import UserFactory
-from soccer.catigoal.committer import commit_plan
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.planner import build_plan
-from soccer.catigoal.snapshot import load_snapshot
+from soccer.catigoal import service
+from soccer.catigoal.plan import ImportParams
 from soccer.tests.catigoal_fixtures import feed
-from tests.helpers import race
+from tests.helpers import change, race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -26,9 +22,8 @@ SLUG = "RCJI25"
 
 
 def _import(**edits):
-    params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    plan = build_plan(feed(SLUG, keep=(216,), **edits), params, load_snapshot(SLUG))
-    return commit_plan(plan, params, actor=UserFactory())
+    params = ImportParams(region_slug="germany", default_country="BR")
+    return service.run(feed(SLUG, keep=(216,), **edits), params, actor=UserFactory())
 
 
 def _republish(payload):
@@ -43,8 +38,8 @@ def test_reimport_waits_for_a_hand_edit_then_leaves_the_edited_event_alone():
     tournament = event.tournament
 
     def hand_edit():
-        event.name = "Hand edited"  # the editor's write, inside the lock the main thread holds
-        event.save()
+        # the editor's write, inside the lock the main thread holds
+        change(event, name="Hand edited")
 
     result = race(
         tournament, lambda: _import(edit_matches=_republish), archive=False, while_blocked=hand_edit

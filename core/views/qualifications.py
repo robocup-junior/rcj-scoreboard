@@ -1,38 +1,23 @@
 """Qualifications (#683): the organizers' page listing them, and its create / edit / delete
-forms. A role's form asks for them through ``core.views.role_requirements``.
+forms. A role's form asks for them through ``core.views.role_setup.RoleRequirementsMixin``.
 
 The built-ins (Age, English) are listed but never edited or deleted here: they are the person's
 own fields.
 """
 
 from django.contrib import messages
-from django.db import transaction
 from django.db.models import Count
-from django.views.generic import CreateView, TemplateView, UpdateView
+from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.qualifications import QualificationForm
 from core.models import Qualification
 from core.people.qualification_service import apply_level_changes, held_or_asked
-from core.views.role_gates import RoleEditGate
-from core.views.role_setup import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
-from core.views.role_tabs import RolesTabsMixin
-from core.web.crud import ConfirmDeleteView
+from core.views.people import _PeopleManagerMixin
+from core.views.role_setup import RoleEditGate, RolesTabsMixin
+from core.web.crud import RowDeleteView, RowEditView
 
 
-class _QualificationMixin(RoleEditGate, _SetupObjectMixin):
-    """Organizers only, like creating roles."""
-
-    model = Qualification
-    noun = "qualification"
-    #: Only custom qualifications are edited or deleted: a built-in is a 404 here.
-    lookup = {"person_field": ""}
-
-    def get_success_url(self):
-        return self.url("tournament:qualifications")
-
-
-class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
+class QualificationsView(RoleEditGate, _PeopleManagerMixin, RolesTabsMixin, TemplateView):
     template_name = "people/qualifications.html"
     active_tab = "qualifications"
 
@@ -45,17 +30,18 @@ class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
         return ctx
 
 
-class QualificationCreateView(
-    _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, CreateView
-):
-    form_class = QualificationForm
-    template_name = "people/qualification_form.html"
-    submit_label = "Create"
+class _QualificationRow(RoleEditGate, _PeopleManagerMixin):
+    """Organizers only, like creating roles. Only custom qualifications: a built-in is a 404."""
+
+    model = Qualification
+    noun = "qualification"
+    back = "tournament:qualifications"
+
+    def get_queryset(self):
+        return super().get_queryset().filter(person_field="")
 
 
-class QualificationUpdateView(
-    _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, UpdateView
-):
+class QualificationEditView(_QualificationRow, RowEditView):
     """A renamed level keeps the values and minimums naming it. Removing a level that someone
     holds or a role asks for is shown on the page first; only the confirming save clears them."""
 
@@ -76,18 +62,18 @@ class QualificationUpdateView(
                 return self.render_to_response(
                     self.get_context_data(form=form, replace_confirm=confirm)
                 )
-        with transaction.atomic():
-            response = super().form_valid(form)
-            cleared = apply_level_changes(self.object, form.renames, form.removed)
-        if cleared:
+        return super().form_valid(form)
+
+    def save_row(self, form):
+        super().save_row(form)
+        if cleared := apply_level_changes(self.object, form.renames, form.removed):
             messages.warning(
                 self.request,
                 f"{cleared} value(s) and role minimum(s) named a removed level, and were cleared.",
             )
-        return response
 
 
-class QualificationDeleteView(_QualificationMixin, _SetupDeleteMixin, ConfirmDeleteView):
+class QualificationDeleteView(_QualificationRow, RowDeleteView):
     def get_confirm_warning(self):
         return (
             f"This also deletes the values of {self.object.person_values.count()} person(s) and "

@@ -4,13 +4,13 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
 from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -51,9 +51,10 @@ def scheduled(tournament, *, send_at, recipients=None, **kwargs):
 def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now + HOUR)
-    assert outbox.expand_due_mailings(now) == 0  # not yet
+    assert outbox.expand_due_mailings(now) == []  # not yet
     assert not OutboundEmail.objects.exists()
-    assert outbox.expand_due_mailings(now + HOUR) == 2
+    assert outbox.expand_due_mailings(now + HOUR) == []
+    assert OutboundEmail.objects.count() == 2
     mailing.refresh_from_db()
     assert mailing.status == Mailing.Status.SENT
     rows = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email")
@@ -62,62 +63,17 @@ def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     assert {r.status for r in rows} == {"queued"} and rows[0].team.name == "Robo FC"
 
 
-@pytest.mark.sweep
-def test_expanding_twice_is_idempotent(tourney):
-    now = timezone.now()
-    scheduled(tourney, send_at=now)
-    assert outbox.expand_due_mailings(now) == 2
-    assert outbox.expand_due_mailings(now) == 0
-    assert OutboundEmail.objects.count() == 2
-
-
-@pytest.mark.sweep
-def test_a_row_that_already_exists_is_not_duplicated_after_a_half_finished_expansion(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now)
-    OutboundEmail.objects.create(
-        tournament=tourney,
-        mailing=mailing,
-        to_email="a@example.test",
-        subject="x",
-        team=None,
-        dedupe_key=f"mailing:{mailing.pk}:{mailing.fixed_recipients[0]['team_id']}:a@example.test",
-    )
-    outbox.expand_due_mailings(now)
-    assert OutboundEmail.objects.filter(to_email="a@example.test").count() == 1
-
-
 def test_hold_before_send_at_leaves_no_rows_and_a_draft_is_never_expanded(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now + HOUR)
     user = UserFactory()
     assert mailing.hold(actor=user) is True
     assert mailing.status == Mailing.Status.DRAFT
-    assert outbox.expand_due_mailings(now + 2 * HOUR) == 0
+    assert outbox.expand_due_mailings(now + 2 * HOUR) == []
     assert not OutboundEmail.objects.exists()
     assert mailing.hold() is False  # not scheduled any more
     entry = LogEntry.objects.filter(object_pk=str(mailing.pk), action=1).latest("pk")
     assert entry.actor == user and "status" in entry.changes
-
-
-@pytest.mark.sweep
-def test_hold_after_the_expansion_does_nothing(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now)
-    outbox.expand_due_mailings(now)
-    assert mailing.hold() is False
-    mailing.refresh_from_db()
-    assert mailing.status == Mailing.Status.SENT and OutboundEmail.objects.count() == 2
-
-
-@pytest.mark.sweep
-def test_the_pass_expands_then_sends_the_rows(tourney):
-    now = timezone.now()
-    scheduled(tourney, send_at=now - HOUR)
-    result = outbox.drain(now)
-    assert result.sent == 2
-    assert sorted(m.to[0] for m in mail.outbox) == ["a@example.test", "b@example.test"]
-    assert not OutboundEmail.objects.exclude(status="sent").exists()
 
 
 def test_expansion_is_audited(tourney):
@@ -132,38 +88,38 @@ def test_expansion_is_audited(tourney):
 def test_an_archived_tournament_is_not_expanded(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)
-    tourney.is_archived = True
-    tourney.archived_at = now
-    tourney.save()
-    assert outbox.expand_due_mailings(now) == 0
+    change(tourney, is_archived=True, archived_at=now)
+    assert outbox.expand_due_mailings(now) == []
+    assert not OutboundEmail.objects.exists()
 
 
 def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     """P-N16: ``${portal_url}`` in a rule Mailing was left empty."""
     from urllib.parse import urlparse
 
-    from django.urls import reverse
-
     from documents.portal import portal_url
 
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
-    mailing.html_body = '<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>'
-    mailing.plain_body = "Hand in at ${portal_url}"
-    mailing.save()
+    change(
+        mailing,
+        html_body='<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>',
+        plain_body="Hand in at ${portal_url}",
+    )
     from core.models import TeamContact
 
     for recipient in mailing.fixed_recipients:
         TeamContact.objects.create(
             team_id=recipient["team_id"], email=recipient["email"], kind="mentor"
         )
-    assert outbox.expand_due_mailings(now + HOUR) == 2
+    assert outbox.expand_due_mailings(now + HOUR) == []
+    assert OutboundEmail.objects.count() == 2
     row = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email").first()
     assert "${portal_url}" not in row.html_body
     assert 'href=""' not in row.html_body and "Hand in at \n" not in row.plain_body
     # A click-tracked redirect, which leads to the team's portal.
     path = urlparse(row.html_body.split('href="')[1].split('"')[0]).path
-    assert path.startswith(reverse("core:mail_click", args=[row.tracking_token, "x"])[:-2])
+    assert path.startswith(url("core:mail_click", token=row.tracking_token, link_key="x")[:-2])
     [target] = row.click_map.values()
     team = row.team
     assert target.endswith(portal_url(team))

@@ -1,4 +1,4 @@
-"""On site (Shape 6) for those who manage all of a tournament's volunteers: the On site layout of
+"""On site, for those who manage all of a tournament's volunteers: the On site layout of
 Everyone that checks volunteers in and hands out food vouchers, the tournament's check-in
 points, the caterer's counts, and the site's default points (site admins). The rules are in
 ``core.people.onsite``."""
@@ -14,7 +14,8 @@ from django.views.generic import TemplateView, View
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.hours import day_label, tournament_days
 from core.forms.onsite import CheckinPointForm
-from core.mixins import CapabilityRequiredMixin
+from core.ids import parse_pk
+from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin
 from core.people.models import Person, in_leagues
 from core.people.onsite import (
     OnsiteRefused,
@@ -35,7 +36,6 @@ from core.people.onsite import (
 )
 from core.people.onsite_models import CheckinPoint
 from core.roles import Cap
-from core.shorturl import SiteAdminRequiredMixin
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -57,13 +57,6 @@ SHOW = {
     "arrived": ("Arrived", lambda row: row.arrived),
     "no_voucher": ("No voucher of the day", lambda row: row.voucher is None),
 }
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _errors(form) -> str:
@@ -206,9 +199,9 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
         post = request.POST
         action = post.get("action")
         person = tournament.people.filter(
-            status=Person.Status.APPROVED, pk=_int(post.get("person"))
+            status=Person.Status.APPROVED, pk=parse_pk(post.get("person"))
         ).first()
-        point = tournament.checkin_points.filter(pk=_int(post.get("point"))).first()
+        point = tournament.checkin_points.filter(pk=parse_pk(post.get("point"))).first()
         day = pick_day(tournament, post.get("day"))
         back = redirect(safe_next_url(request) or onsite_url(tournament.slug))
         if person is None:
@@ -260,7 +253,7 @@ class _PointsEditor:
     def edit_points(self, request):
         points = self.point_list()
         action = request.POST.get("action")
-        point = points.filter(pk=_int(request.POST.get("point"))).first()
+        point = points.filter(pk=parse_pk(request.POST.get("point"))).first()
         options = {"points": points, "tournament": self.points_tournament}
         if action == "delete" and point is not None:
             try:

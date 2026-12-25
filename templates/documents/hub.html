@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags ui picklist_tags %}
+{% load static document_tags ui picklist_tags %}
 
 {% block page_title %}Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
@@ -7,7 +7,7 @@
 {% block tournament_content %}
 {% page_tabs tabs label="Documents" %}
 {% if league_groups %}
-  {% include "_saved_filter_bar.html" with controls="documents/_hub_controls.html" live=1 %}
+  {% include "_saved_filter_bar.html" with controls="_league_filter.html" filter_id="hub-league" live=1 %}
 {% endif %}
 {% if rows and not tournament.is_archived %}
 <form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set document deadlines and league defaults">{% csrf_token %}
@@ -45,13 +45,10 @@
       </div>
       {% if not tournament.is_archived %}
       <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+        <input type="hidden" name="token-default-{{ row.league.pk }}" value="{{ row.default_token }}" form="deadline-bar">
         <label><input type="checkbox" name="defaults" value="{{ row.league.pk }}" form="deadline-bar"> Use the deadline above for new documents in {{ row.league.abbrev }}</label>
         {% if row.default_label %}
-        <form method="post">{% csrf_token %}
-          <input type="hidden" name="action" value="clear_default">
-          <input type="hidden" name="league" value="{{ row.league.pk }}">
-          <button type="submit" class="btn btn-sm btn-outline-secondary">Clear default</button>
-        </form>
+        {% post_button "Clear default" action="clear_default" token=row.default_token league=row.league.pk form_css="" %}
         {% endif %}
       </div>
       {% endif %}
@@ -64,13 +61,14 @@
           <tbody>
           {% for cell in row.cells %}
             <tr>
-              <td data-label="Tick">{% if not tournament.is_archived %}<input type="checkbox" name="items" value="{{ cell.config.pk }}" form="deadline-bar" aria-label="Tick {{ cell.config.name }}">{% endif %}</td>
+              <td data-label="Tick">{% if not tournament.is_archived %}<input type="hidden" name="token-item-{{ cell.config.pk }}" value="{{ cell.deadline_token }}" form="deadline-bar"><input type="checkbox" name="items" value="{{ cell.config.pk }}" form="deadline-bar" aria-label="Tick {{ cell.config.name }}">{% endif %}</td>
               <th scope="row" data-label="Document">{{ cell.config.name }}</th>
               <td data-label="Requirement">
                 {% if tournament.is_archived %}<span class="pill {% if cell.config.requirement == 'required' %}accent{% elif cell.config.requirement == 'optional' %}ok{% else %}mute{% endif %}">{{ cell.config.get_requirement_display }}</span>
                 {% else %}
                 <form method="post" class="doc-inline" data-doc-inline>{% csrf_token %}
                   <input type="hidden" name="action" value="set_requirement">
+                  <input type="hidden" name="token" value="{{ cell.requirement_token }}">
                   <input type="hidden" name="item" value="{{ cell.config.pk }}">
                   {% with pk=cell.config.pk|stringformat:"s" %}{% picklist "requirement" requirements selected=cell.config.requirement single=True submit=False label="Requirement of "|add:cell.config.name id="req-"|add:pk %}{% endwith %}
                   <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
@@ -83,6 +81,7 @@
                 {% else %}
                 <form method="post" class="doc-inline" data-doc-inline>{% csrf_token %}
                   <input type="hidden" name="action" value="set_deadline">
+                  <input type="hidden" name="token" value="{{ cell.deadline_token }}">
                   <input type="hidden" name="item" value="{{ cell.config.pk }}">
                   <input class="form-control form-control-sm" type="date" name="date" value="{{ cell.deadline_date }}" aria-label="Deadline of {{ cell.config.name }}">
                   <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>

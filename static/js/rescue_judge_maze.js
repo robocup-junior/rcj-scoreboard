@@ -1,15 +1,10 @@
 /**
  * Interactive tile-by-tile judge scoring UI for Rescue Maze runs.
  *
- * Records raw scoring events (terrain items scored per tile, per-edge
- * victim rescues + kit counts, a per-tile "linear vs floating" judge
- * toggle, one run-wide LoP count, misidentification count, exit-bonus
- * flag) as the judge works through the maze, then serializes them into
- * the hidden `judge_log_json` field on submit. The server
- * (rescue.judging_maze) recomputes the authoritative score from this raw
- * log with the stage's rule set (rescue.rules) -- this file does NOT
- * reimplement the scoring formula (no live score preview, same accepted
- * v1 tradeoff as rescue_judge_line.js).
+ * It records what happened (terrain items per tile, victims and kits per edge, whether a tile counts
+ * as linear, LoPs, misidentifications, the exit bonus) and posts it as `judge_log_json`. The server
+ * (rescue.judge.views) works out the score from that log with the stage's rule set; nothing is
+ * scored here.
  *
  * Tile order mirrors rescue.rules.adapters.maze.ordered_scoring_tiles: every
  * `isTile` cell in the map definition, sorted by cell key.
@@ -20,8 +15,8 @@
   const root = document.querySelector("[data-maze-judge]");
   if (!root) return;
 
-  const mapDefinition = JSON.parse(document.getElementById("map-definition-data").textContent);
-  const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
+  const mapDefinition = rcj.data("map-definition-data");
+  const savedLog = rcj.data("judge-log-data") || {};
   const VICTIM_EDGES = ["top", "right", "bottom", "left"];
 
   // The rescue kits a victim of each state may take (rule 4.4.6): display only, the server
@@ -35,15 +30,7 @@
   // Every row is built from DOM nodes: text goes in with textContent and values with .value or
   // setAttribute, never through innerHTML, so a cell key, a type name or a number saved in the log
   // is never read as markup. el(tag, attrs, ...children): a child is a node or text.
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    for (const [name, value] of Object.entries(attrs || {})) {
-      if (value === false || value === null || value === undefined) continue;
-      node.setAttribute(name, value === true ? "" : String(value));
-    }
-    node.append(...children);
-    return node;
-  }
+  const el = rcj.el;
   // A saved count as a whole number of at least 0 (the log is judge input).
   const count = (value) => Math.max(0, parseInt(value, 10) || 0);
 
@@ -58,14 +45,16 @@
       box.checked = !!events[eventKey];
       parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));
     };
-    if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
-    if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
-    if (tile.ramp) toggle("Ramp", "scored_ramp");
-    if (tile.steps) toggle("Steps", "scored_steps");
+    // A number says how many elements of the tile the one mark counts for.
+    const times = (n) => (n > 1 ? ` (\u00d7${n})` : "");
+    if (tile.checkpoint) toggle("Checkpoint" + times(tile.checkpoint), "scored_checkpoint");
+    if (tile.speedbump) toggle("Speed bump" + times(tile.speedbump), "scored_speedbump");
+    if (tile.ramp) toggle("Ramp" + times(tile.ramp), "scored_ramp");
+    if (tile.steps) toggle("Steps" + times(tile.steps), "scored_steps");
     if (tile.blue) {
       const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
       input.value = count(events.blue_visits);
-      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits" + times(tile.blue), input));
     }
     return parts.length ? parts : [none()];
   }

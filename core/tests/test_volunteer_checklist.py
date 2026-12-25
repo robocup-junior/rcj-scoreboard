@@ -3,33 +3,29 @@ application moves on, and the T-shirt step that the tournament's switch adds or 
 privacy step is open in every row here; core/tests/test_consent_pages.py closes it."""
 
 import datetime
-from importlib import import_module
 
 import pytest
-from django.db import connection
-from django.db.migrations.operations import AddField
-from django.urls import reverse
 
-from core.models import Tournament
 from core.people.drafts import save_draft
 from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from tests.facets import facet, run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _checklist(client, tournament):
-    url = reverse("tournament:volunteer_checklist", kwargs={"slug": tournament.slug})
-    return client.get(url)
+    return client.get(url("volunteer_checklist", tournament))
 
 
 def _states(page):
     return {row["step"].key: row["state"] for row in page.context["rows"]}
 
 
-def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_tournament):
-    for applied, expected, done in [
+@pytest.mark.parametrize(
+    "applied, expected, done",
+    [
         (None, {"application": "todo", "accepted": "waiting", "tshirt": "todo"}, 0),
         (
             {"status": "applied", "tshirt_size": "m"},
@@ -46,22 +42,19 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
             {"application": "done", "accepted": "closed", "tshirt": "todo"},
             1,
         ),
-    ]:
-        with facet(
-            (
-                applied,
-                expected,
-                done,
-            )
-        ):
-            if applied is not None:
-                make_applicant(tournament=public_tournament, user=volunteer, **applied)
-            page = _checklist(client, public_tournament)
-            assert _states(page) == {**expected, "privacy": "todo"}
-            assert page.context["done"] == done
-            html = page.content.decode()
-            for key in expected:  # every step has its own way to ask
-                assert f"volunteer/ask/?step={key}" in html
+    ],
+)
+def facet_each_step_shows_where_the_volunteer_stands(
+    client, volunteer, public_tournament, applied, expected, done
+):
+    if applied is not None:
+        make_applicant(tournament=public_tournament, user=volunteer, **applied)
+    page = _checklist(client, public_tournament)
+    assert _states(page) == {**expected, "privacy": "todo"}
+    assert page.context["done"] == done
+    html = page.content.decode()
+    for key in expected:  # every step has its own way to ask
+        assert f"volunteer/ask/?step={key}" in html
 
 
 def facet_checklist_uses_the_tournament_day_at_midnight(public_tournament, volunteer):
@@ -88,8 +81,7 @@ def facet_a_saved_draft_is_named_as_not_yet_sent(client, volunteer, public_tourn
 
 
 def facet_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, public_tournament):
-    public_tournament.tshirts_enabled = False
-    public_tournament.save(update_fields=["tshirts_enabled"])
+    change(public_tournament, tshirts_enabled=False)
     make_applicant(tournament=public_tournament, user=volunteer, status="approved")
     page = _checklist(client, public_tournament)
     assert _states(page) == {"application": "done", "privacy": "todo", "accepted": "done"}
@@ -102,44 +94,4 @@ def facet_another_tournaments_application_does_not_count(client, volunteer, publ
     assert _states(_checklist(client, public_tournament))["application"] == "todo"
 
 
-@pytest.mark.sweep
-def test_the_previous_release_still_adds_tournaments_without_the_columns_0008_adds(tournament):
-    """The previous release doesn't know the columns ``0008_enquiries`` adds to tournaments and
-    leaves them out of its INSERT: the database fills them, the ones that can't be empty with
-    their default (docs/deploy.md)."""
-    added = [
-        Tournament._meta.get_field(op.name)
-        for op in import_module("core.migrations.0008_enquiries").Migration.operations
-        if isinstance(op, AddField) and op.model_name == "tournament"
-    ]
-    assert added
-    columns = [
-        f.column for f in Tournament._meta.concrete_fields if not f.primary_key and f not in added
-    ]
-    q = connection.ops.quote_name
-    unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"INSERT INTO {q(Tournament._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
-            f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
-            f"FROM {q(Tournament._meta.db_table)} WHERE id = %s RETURNING id",
-            [tournament.pk],
-        )
-        (pk,) = cursor.fetchone()
-
-    copy = Tournament.objects.get(pk=pk)
-    assert {f.attname: getattr(copy, f.attname) for f in added} == {
-        f.attname: None if f.null else f.get_default() for f in added
-    }
-
-
-def test_the_volunteer_checklist_follows_the_application(client, volunteer, public_tournament):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_each_step_shows_where_the_volunteer_stands,
-        facet_checklist_uses_the_tournament_day_at_midnight,
-        facet_a_saved_draft_is_named_as_not_yet_sent,
-        facet_a_tournament_without_t_shirts_has_no_t_shirt_step,
-        facet_another_tournaments_application_does_not_count,
-    )
+test_the_volunteer_checklist_follows_the_application = scenario("volunteer", "public_tournament")

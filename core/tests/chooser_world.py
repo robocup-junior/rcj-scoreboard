@@ -32,7 +32,7 @@ from core.tests.factories import (
 from rescue.tests.factories import RescueFieldFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission
 
 SOCCER, RESCUE = "soccer", "rescue"
 
@@ -64,8 +64,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     RoleFactory(tournament=world.tournament, name="Zq Role 23")
     arena = RescueFieldFactory(tournament=world.tournament, name="Zq Arena 33")
     for run in world.run.values():  # the Runs page lists the arenas its runs use
-        run.field = arena
-        run.save(update_fields=["field"])
+        change(run, field=arena)
     # A second approved volunteer with a login: the dashboard's "Approved volunteers" panel
     # lists every holder of a staff role.
     user = UserFactory(email="zq.peer24@example.test")

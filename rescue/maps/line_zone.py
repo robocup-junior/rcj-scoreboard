@@ -1,4 +1,4 @@
-"""The evacuation zone of a Line map (spec D80, D101): its walls plus an entrance and an exit, never tiles.
+"""The evacuation zone of a Line map: its walls plus an entrance and an exit, never tiles.
 
 The entrance and the exit are placements of element types with the ``zone_entrance`` and
 ``zone_exit`` effects (:mod:`rescue.elements.schema`; read by effect, never by name), both placed on a
@@ -24,19 +24,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from rescue.elements.schema import effect
+from rescue.maps import grid
 
 ENTRANCE, EXIT = "zone_entrance", "zone_exit"
-_STEP = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
-
-
-def canonical_edge(x: int, y: int, z: int, side: str) -> tuple[int, int, int, str]:
-    """The one name of a tile edge: ``north`` or ``west`` of the tile that owns it (as
-    :func:`rescue.maps.maze_placement.canonical_edge`, which this module may not import)."""
-    if side == "east":
-        return x + 1, y, z, "west"
-    if side == "south":
-        return x, y + 1, z, "north"
-    return x, y, z, side
 
 
 def marks(doc: dict, name: str) -> list[dict]:
@@ -54,26 +44,19 @@ def is_mark(element_type: dict) -> bool:
     return effect(element_type, ENTRANCE) or effect(element_type, EXIT)
 
 
-def has_zone(doc: dict) -> bool:
-    """Whether the map has an evacuation zone: an entrance is placed."""
-    return bool(marks(doc, ENTRANCE))
-
-
 def door(element: dict) -> tuple:
     """The canonical edge an entrance or exit sits on."""
-    return canonical_edge(*element["tile"], element["wall"])
+    return grid.edge(element["tile"], element["wall"])
 
 
 def beyond(element: dict) -> tuple[int, int, int]:
     """The tile across the edge a marker sits on: the first tile of the zone for the entrance."""
-    dx, dy = _STEP[element["wall"]]
-    x, y, z = element["tile"]
-    return x + dx, y + dy, z
+    return grid.step(element["tile"], element["wall"])
 
 
 def expects_exit(doc: dict) -> bool:
     """Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map
-    (D104: the Entry run ends at the zone, there is no exit)."""
+    (the Entry run ends at the zone, there is no exit)."""
     return doc.get("league_type") != "entry" and any(effect(t, EXIT) for t in doc["types"])
 
 
@@ -112,22 +95,17 @@ def _flood(doc: dict) -> frozenset:
     exits = marks(doc, EXIT)
     shut = {door(e) for e in (entrances[0], *exits[:1])}
     first = beyond(entrances[0])
-    blocked = {(w["x"], w["y"], w["z"], w["side"]) for w in doc["walls"]} | shut
-    width, length = doc["size"]["width"], doc["size"]["length"]
-    holes = {tuple(h) for h in doc["holes"]}
-    if not (0 <= first[0] < width and 0 <= first[1] < length) or first[:2] in holes:
+    if first not in grid.tiles(doc):
         return frozenset()
+    blocked = grid.walls(doc).keys() | shut
     seen, stack = {first}, [first]
     while stack:
-        x, y, z = stack.pop()
-        for side, (dx, dy) in _STEP.items():
-            nx, ny = x + dx, y + dy
-            if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
-                continue
-            if (nx, ny, z) in seen or canonical_edge(x, y, z, side) in blocked:
-                continue
-            seen.add((nx, ny, z))
-            stack.append((nx, ny, z))
+        here = stack.pop()
+        for side in grid.SIDES:
+            there = grid.step(here, side)
+            if there not in seen and grid.edge(here, side) not in blocked:
+                seen.add(there)
+                stack.append(there)
     return frozenset(seen)
 
 
@@ -151,8 +129,7 @@ def loose_walls(doc: dict, zone: frozenset) -> list[dict]:
     nothing."""
     loose = []
     for w in doc["walls"]:
-        x, y, z = w["x"], w["y"], w["z"]
-        beside = (x, y - 1, z) if w["side"] == "north" else (x - 1, y, z)
-        if (x, y, z) not in zone and beside not in zone:
+        spot = (w["x"], w["y"], w["z"])
+        if spot not in zone and grid.step(spot, w["side"]) not in zone:
             loose.append(w)
     return loose

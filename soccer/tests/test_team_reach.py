@@ -4,14 +4,13 @@ import pytest
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils.timezone import now
 
 from core.models import TeamContact
-from core.tests.factories import TeamFactory, UserFactory
-from soccer.tests.calendar_moves_helpers import Group, run_variants
+from core.tests.factories import TeamFactory
 from soccer.tests.factories import MatchFactory
-from tests.helpers import give_permission
+from tests.facets import scenario
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -19,6 +18,7 @@ PHONE = "+436601234567"
 HANDLE = "wolfpack.mentor"
 
 
+@pytest.fixture
 def match(tournament, league, stage):
     home = TeamFactory(league=league, name="Robo Wölfe")
     away = TeamFactory(league=league, name="Žilina Bots")
@@ -37,76 +37,58 @@ def match(tournament, league, stage):
     return MatchFactory(stage=stage, home_team=home, away_team=away, code="M1")
 
 
-def _client(client, tournament, role):
-    user = UserFactory()
-    if role:
-        give_permission(user, tournament, role)
-    client.force_login(user)
-    return client
-
-
 def _pages(tournament, stage, match):
-    kw = {"slug": tournament.slug}
     return {
-        "progress": reverse(
-            "soccer:stage_progress", kwargs={**kw, "abbrev": stage.league.abbrev, "pk": stage.pk}
-        ),
-        "edit": reverse("soccer:match_edit", kwargs={**kw, "number": match.number}),
-        "desk": reverse("soccer:results_entry", kwargs=kw),
+        "progress": url("soccer:stage_progress", stage),
+        "edit": url("soccer:match_edit", match),
+        "desk": url("soccer:results_entry", tournament),
     }
 
 
-def _committee_sees_reach_team(client, tournament, stage, match, role):
-    _client(client, tournament, role)
-    for name, url in _pages(tournament, stage, match).items():
-        body = client.get(url).content.decode()
+@pytest.mark.parametrize("role", ["soccer.committee"])
+def facet_committee_sees_reach_team(client, tournament, stage, match, role):
+    signed_in(make_caller(role, tournament), client)
+    for name, address in _pages(tournament, stage, match).items():
+        body = client.get(address).content.decode()
         assert "Reach team" in body, name
         assert PHONE in body and f"https://wa.me/{PHONE[1:]}" in body, name
         assert HANDLE in body, name
         assert "WhatsApp Robo Wölfe mentor" in body.replace("  ", " "), name
 
 
-def _other_signed_in_users_do_not(client, tournament, stage, match, role):
-    _client(client, tournament, role)
-    for url in _pages(tournament, stage, match).values():
-        response = client.get(url)
+@pytest.mark.parametrize("role", ["soccer.inspector"])
+def facet_other_signed_in_users_do_not(client, tournament, stage, match, role):
+    signed_in(make_caller(role, tournament), client)
+    for address in _pages(tournament, stage, match).values():
+        response = client.get(address)
         assert PHONE not in response.content.decode()
         assert HANDLE not in response.content.decode()
 
 
-def _anonymous_sees_nothing(tournament, stage, match):
-    client = Client()  # the fixture client is signed in as the host
-    for url in _pages(tournament, stage, match).values():
-        assert PHONE not in client.get(url, follow=True).content.decode()
+def facet_anonymous_sees_nothing(tournament, stage, match):
+    client = Client()
+    for address in _pages(tournament, stage, match).values():
+        assert PHONE not in client.get(address, follow=True).content.decode()
 
 
-def _assigned_referee_does_not_see_it(client, tournament, stage, match):
-    from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
-
-    match.scheduled_start = now()
-    match.save()
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, person__user=user)
-    MatchRefereeFactory(match=match, referee=referee)
-    client.force_login(user)
+def facet_assigned_referee_does_not_see_it(client, tournament, stage, match):
+    change(match, scheduled_start=now())
+    signed_in(make_caller("assigned_referee", tournament, match=match), client)
     response = client.get(_pages(tournament, stage, match)["edit"])
     assert PHONE not in response.content.decode()
 
 
-def _team_schedule_never_shows_it(host_client, tournament, league, match):
-    url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": match.home_team_id},
-    )
-    body = host_client.get(url).content.decode()
+def facet_team_schedule_never_shows_it(host_client, match):
+    body = host_client.get(url("team_schedule", match.home_team)).content.decode()
     assert PHONE not in body and "Reach team" not in body
 
 
-def _query_count_does_not_grow_with_matches(host_client, tournament, stage, match, page):
-    url = _pages(tournament, stage, match)[page]
-    host_client.get(url)
+@pytest.mark.parametrize("page", ["progress"])
+def facet_query_count_does_not_grow_with_matches(host_client, tournament, stage, match, page):
+    address = _pages(tournament, stage, match)[page]
+    host_client.get(address)
     with CaptureQueriesContext(connection) as few:
-        host_client.get(url)
+        host_client.get(address)
     for i in range(4):
         home = TeamFactory(league=stage.league, name=f"H{i}")
         away = TeamFactory(league=stage.league, name=f"A{i}")
@@ -115,33 +97,9 @@ def _query_count_does_not_grow_with_matches(host_client, tournament, stage, matc
         )
         MatchFactory(stage=stage, home_team=home, away_team=away, code=f"X{i}")
     with CaptureQueriesContext(connection) as many:
-        body = host_client.get(url).content.decode()
+        body = host_client.get(address).content.decode()
     assert "+436600000003" in body  # the new rows were on the page
     assert len(many) == len(few)
 
 
-def test_team_reach(client, tournament, stage, host_client, league, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            Group(
-                "match",
-                [
-                    (_committee_sees_reach_team, {"role": "soccer.committee"}),
-                    (_other_signed_in_users_do_not, {"role": "soccer.inspector"}),
-                    _anonymous_sees_nothing,
-                    _assigned_referee_does_not_see_it,
-                    _team_schedule_never_shows_it,
-                    (_query_count_does_not_grow_with_matches, {"page": "progress"}),
-                ],
-            ),
-        ],
-        client=client,
-        tournament=tournament,
-        stage=stage,
-        host_client=host_client,
-        host=host,
-        league=league,
-        lazy={"match": match},
-    )
+test_team_reach = scenario("client", "tournament", "stage", "match")

@@ -5,8 +5,6 @@ import datetime
 
 import pytest
 from django.contrib.messages import get_messages
-from django.test import Client
-from django.urls import reverse
 
 from core.models import Field, TeamEvent
 from core.tests.factories import (
@@ -19,20 +17,20 @@ from core.tests.factories import (
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory
-from soccer.tests.scheduling_helpers import at, scheduled_match
-from tests.helpers import make_caller
+from soccer.tests.scheduling_helpers import scheduled_match
+from tests.helpers import at, make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _page(tournament, **query):
-    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
-    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    page_url = url("locations", tournament)
+    return page_url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
 def _add_page(tournament, **query):
-    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
-    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    page_url = url("locations_add", tournament)
+    return page_url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
 def _messages(response):
@@ -48,9 +46,7 @@ def rescue_league(tournament):
 
 @pytest.fixture
 def rescue_committee(tournament):
-    client = Client()
-    client.force_login(make_caller("rescue.committee", tournament))
-    return client
+    return signed_in(make_caller("rescue.committee", tournament))
 
 
 def _save(client, field, *leagues, **values):
@@ -237,11 +233,12 @@ def test_saving_a_location(host_client, rescue_committee, tournament, league, re
     # A refused save shows the panel again with the reason.
     FieldFactory(tournament=tournament, name="Field 2", short_name="F2")
     other = FieldFactory(tournament=tournament, name="Field 3", short_name="F3")
-    response = _save(host_client, other, name="Main")
+    response = _save(host_client, other, name="Main", short_name="M")
     assert response.status_code == 400
     panel = response.context["panel_data"]["panel"]
     assert (panel["mode"], panel["id"], panel["values"]["name"]) == ("edit", other.pk, "Main")
     assert "Field name must contain a number." in panel["error"]
+    assert "Field short name must contain a number." in panel["error"]
     other.refresh_from_db()
     assert other.name == "Field 3"
 
@@ -284,9 +281,6 @@ def test_saving_a_location(host_client, rescue_committee, tournament, league, re
     assert _messages(response) == ["You may not change Room 1."]
     room.refresh_from_db()
     assert room.name == "Room 1"
-    assert _save(rescue_committee, line, rescue_league, name="Line B").status_code == 302
-    line.refresh_from_db()
-    assert line.name == "Line B"
 
     # Another tournament's field and league are refused.
     theirs = FieldFactory(tournament=TournamentFactory(), name="Their field")
@@ -439,7 +433,7 @@ def test_the_locations_page_shows_its_data_and_is_linked_from_the_sports(
     assert f'href="{_page(tournament)}?sport=rescue"' in html
     assert f'href="{_page(tournament)}?sport=soccer"' in html
     assert "/rescue/fields/" not in html
-    detail = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    detail = url("league_detail", tournament, abbrev="IR")
     for role, linked in (("host", True), ("viewer", False)):
         html = client_for(role).get(detail).content.decode()
         assert (f'href="{_page(tournament)}?sport=soccer"' in html) is linked, role

@@ -1,8 +1,8 @@
 """The stored judge-screen layout of a rule set: how each input is entered, controls, pages.
 
 The score-affecting part (:func:`scoring_part`: how each input is entered and the rules of controls)
-belongs to the rule-set version; the rest is cosmetic. Element types are not part of a layout (spec
-D60, D69): a type names the input it feeds (``link``) and lives in the map that uses it. A rule set
+belongs to the rule-set version; the rest is cosmetic. Element types are not part of a layout:
+a type names the input it feeds (``link``) and lives in the map that uses it. A rule set
 with no stored layout uses :func:`starter.starter` of its graph.
 """
 

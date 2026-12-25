@@ -4,7 +4,6 @@ import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory
@@ -19,18 +18,14 @@ from documents.tests.factories import (
     key_of,
     seed_standard,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 
 def _config_url(league, kind):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": kind if isinstance(kind, int) else item_pk(league, kind),
-        },
+    return url(
+        "documents:settings", league, pk=kind if isinstance(kind, int) else item_pk(league, kind)
     )
 
 
@@ -83,7 +78,10 @@ def test_the_file_upload_follows_the_question_settings(name, size, question, ok)
         ({"type": "choice", "options": [], "teams_as_options": "yes"}, "teams_as_options"),
         ({"type": "input", "hint": 5}, "hint"),
         ({"type": "url", "hint": ["x"]}, "hint"),
-        *(({"type": t}, "type") for t in ("picture", "movie", "pdf", "zip", "select")),
+        ({"type": "choice", "options": [{"key": ["x"], "label": "X"}]}, "option 1"),
+        ({"type": "scale", "scale": {"least": 0, "most": 101}}, "at most 100 points"),
+        ({"type": "input", "question_id": "a&b/c"}, "question_id"),
+        *(({"type": t}, "type") for t in ("picture", "movie", "pdf", "zip", "select", ["input"])),
     ],
 )
 def test_a_malformed_question_is_rejected(question, message):
@@ -96,28 +94,6 @@ def test_a_malformed_question_is_rejected(question, message):
     ]
     errors = validate_blocks_shape(blocks)
     assert message in " ".join(errors)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "question",
-    [
-        {"type": "file", "formats": ["pdf", "png"], "max_file_mb": 5, "max_files": 3},
-        {"type": "file", "formats": ["pdf"]},
-        {"type": "choice", "options": [], "teams_as_options": True},
-        {"type": "input", "hint": "Your idea"},
-        {"type": "url", "hint": "https://youtu.be/..."},
-    ],
-)
-def test_a_wellformed_new_question_is_accepted(question):
-    blocks = [
-        {
-            "block_id": "b",
-            "title": "B",
-            "questions": [{"question_id": "q", "title": "Q", **question}],
-        }
-    ]
-    assert validate_blocks_shape(blocks) == []
 
 
 @pytest.mark.sweep

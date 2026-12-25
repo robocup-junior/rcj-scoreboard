@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static ui %}
-{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
+{# A volunteer's request for a bed (core.views.volunteer_accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -14,7 +14,8 @@
 {% else %}
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
-  {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
+  {{ form.token }}
+  {% include "_error_summary.html" %}
 
   {% card title="Your bed" id="accommodation-bed" %}
     {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}

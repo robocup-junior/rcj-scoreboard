@@ -1,4 +1,4 @@
-"""Reminders as rules (C2 section 1.2): which reminders apply to a calendar item.
+"""Reminders as rules: which reminders apply to a calendar item.
 
 ``core.ReminderRule`` rows say what reminds whom, how long before. The selectors a rule
 sets are its *level*: ``item_key`` (one item), ``team``, ``league``, ``discipline`` or none
@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from django.utils.dateparse import parse_datetime
 
 from core.concurrency import snapshot_token
+from core.ids import parse_pk
 
 BRIEFING, SHIFT, MATCH = "briefing", "shift", "match"
 
@@ -34,8 +35,7 @@ ANY = ""
 
 #: The rows a tournament starts with (category -> (reminders, minimum), minutes before).
 #: A category with no row of its own (an interview, a jury walk) falls to the wildcard: one
-#: reminder 30 minutes before (INT-2 b). Lunch has an empty row, so it gets nothing: nobody
-#: needs a reminder for it by default.
+#: reminder 30 minutes before. Lunch has an empty row, so it gets nothing.
 SEED = {
     MATCH: ((15, 10, 5), (5,)),
     SHIFT: ((12,), ()),
@@ -48,7 +48,14 @@ MAX_MINUTES = 14 * 24 * 60
 MAX_REMINDERS_PER_RULE = 8
 UNITS = (("minutes", 1), ("hours", 60), ("days", 1440))
 
-LEVELS = ("item", "team", "league", "discipline", "tournament")
+#: Every level, the most specific first, and how a rule of it is named as the source.
+SOURCES = {
+    "item": "its own reminders",
+    "team": "the team",
+    "league": "the league",
+    "discipline": "the discipline",
+    "tournament": "the tournament",
+}
 
 
 # -- rules ----------------------------------------------------------------------------------
@@ -65,27 +72,30 @@ class Target:
     item_key: str = ""
 
 
+def suggested_rules(tournament) -> list:
+    """The rules of ``SEED``, unsaved."""
+    from core.notifications.models import ReminderRule
+
+    return [
+        ReminderRule(
+            tournament=tournament,
+            category=category,
+            reminders=as_entries(before),
+            minimum=as_entries(floor),
+        )
+        for category, (before, floor) in SEED.items()
+    ]
+
+
 def load_rules(tournament, *, include_seed=False) -> list:
-    """Every rule of the tournament, in one query."""
+    """Every rule of the tournament, in one query. ``include_seed``: and the suggested rule of
+    each category that has no tournament-level one, as ``seed`` would write it."""
     from core.notifications.models import ReminderRule
 
     rules = list(ReminderRule.objects.filter(tournament=tournament))
     if include_seed:
-        existing = {
-            rule.category
-            for rule in rules
-            if not (rule.discipline or rule.league_id or rule.team_id or rule.item_key)
-        }
-        for category, (befores, floor) in SEED.items():
-            if category not in existing:
-                rules.append(
-                    ReminderRule(
-                        tournament=tournament,
-                        category=category,
-                        reminders=as_entries(list(befores)),
-                        minimum=as_entries(list(floor)),
-                    )
-                )
+        existing = {rule.category for rule in rules if level(rule) == "tournament"}
+        rules += [rule for rule in suggested_rules(tournament) if rule.category not in existing]
     return rules
 
 
@@ -122,10 +132,8 @@ def specificity(rule) -> tuple[int, int, int, int, int]:
 
 def level(rule) -> str:
     """``item``, ``team``, ``league``, ``discipline`` or ``tournament``."""
-    for name, flag in zip(LEVELS, specificity(rule)[:4], strict=False):
-        if flag:
-            return name
-    return "tournament"
+    set_here = (*specificity(rule)[:4], True)
+    return next(name for name, flag in zip(SOURCES, set_here, strict=True) if flag)
 
 
 def matches(rule, target) -> bool:
@@ -152,11 +160,13 @@ def _minutes(values) -> list[int]:
     return sorted(out, reverse=True)
 
 
-def _before(entries) -> list[int]:
+def befores(entries) -> list[int]:
+    """The minutes before the start among stored ``entries``, the longest first."""
     return _minutes(e.get("before") for e in entries or () if isinstance(e, dict) and "before" in e)
 
 
-def _at(entries) -> list[datetime.datetime]:
+def fixed_times(entries) -> list[datetime.datetime]:
+    """The fixed times among stored ``entries``, in order."""
     found = set()
     for e in entries or ():
         raw = e.get("at") if isinstance(e, dict) else None
@@ -166,10 +176,10 @@ def _at(entries) -> list[datetime.datetime]:
     return sorted(found)
 
 
-def as_entries(before: list[int], at: list | None = None) -> list[dict]:
+def as_entries(before, at=()) -> list[dict]:
     """The stored shape: ``[{"before": 15}, {"at": "2026-11-08T18:00:00+01:00"}]``."""
     entries = [{"before": m} for m in _minutes(before)]
-    entries += [{"at": a.isoformat() if hasattr(a, "isoformat") else a} for a in at or ()]
+    entries += [{"at": a.isoformat()} for a in at]
     return entries
 
 
@@ -186,12 +196,17 @@ class Effective:
         return level(self.rule) if self.rule is not None else ""
 
     @property
+    def source(self) -> str:
+        """Where the reminders come from, in words."""
+        return "no rule" if self.rule is None else SOURCES[self.level]
+
+    @property
     def befores(self) -> list[int]:
-        return _before(self.reminders)
+        return befores(self.reminders)
 
     @property
     def fixed_times(self) -> list[datetime.datetime]:
-        return _at(self.reminders)
+        return fixed_times(self.reminders)
 
 
 def minimum_above(
@@ -205,7 +220,7 @@ def minimum_above(
             continue
         spec = specificity(rule)
         if below is None or spec < below or (inclusive and spec == below):
-            out |= set(_minutes(_before(rule.minimum)))
+            out |= set(_minutes(befores(rule.minimum)))
     return sorted(out, reverse=True)
 
 
@@ -216,8 +231,8 @@ def effective_with_source(rules, target) -> Effective:
         return Effective([], None, [])
     winner = max(found, key=_order)
     floor = minimum_above(found, target, below=specificity(winner), inclusive=True)
-    before = sorted(set(_before(winner.reminders)) | set(floor), reverse=True)
-    return Effective(as_entries(before, _at(winner.reminders)), winner, floor)
+    before = sorted(set(befores(winner.reminders)) | set(floor), reverse=True)
+    return Effective(as_entries(before, fixed_times(winner.reminders)), winner, floor)
 
 
 def resolve(rules, target) -> list[dict]:
@@ -230,41 +245,27 @@ def points(reminders: list[dict], start: datetime.datetime) -> list[tuple[str, d
 
     Keys are stable (``m15``, ``a<epoch>``) so a point is only ever sent once.
     """
-    out = [(f"m{m}", start - datetime.timedelta(minutes=m)) for m in _before(reminders)]
-    out += [(f"a{int(at.timestamp())}", at) for at in _at(reminders) if at < start]
+    out = [(f"m{m}", start - datetime.timedelta(minutes=m)) for m in befores(reminders)]
+    out += [(f"a{int(at.timestamp())}", at) for at in fixed_times(reminders) if at < start]
     return out
 
 
-def seed(tournament) -> None:
-    """Insert the tournament-level rows of ``SEED`` that are not there yet."""
+def seed(tournament, *, overwrite=False) -> None:
+    """Insert the tournament-level rows of ``SEED`` that are not there yet; with ``overwrite``
+    also write the others back to their suggested values."""
     from core.notifications.models import ReminderRule
 
-    for category, (befores, floor) in SEED.items():
-        ReminderRule.objects.get_or_create(
+    objects = ReminderRule.objects
+    write = objects.update_or_create if overwrite else objects.get_or_create
+    for rule in suggested_rules(tournament):
+        write(
             tournament=tournament,
-            category=category,
+            category=rule.category,
             discipline="",
             league=None,
             team=None,
             item_key="",
-            defaults={"reminders": as_entries(list(befores)), "minimum": as_entries(list(floor))},
-        )
-
-
-def restore_suggested(tournament) -> None:
-    """ "Back to the suggested reminders": every tournament-level row of ``SEED`` is written
-    back to its suggested value (the editor says which rows change before it calls this)."""
-    from core.notifications.models import ReminderRule
-
-    for category, (befores, floor) in SEED.items():
-        ReminderRule.objects.update_or_create(
-            tournament=tournament,
-            category=category,
-            discipline="",
-            league=None,
-            team=None,
-            item_key="",
-            defaults={"reminders": as_entries(list(befores)), "minimum": as_entries(list(floor))},
+            defaults={"reminders": rule.reminders, "minimum": rule.minimum},
         )
 
 
@@ -284,17 +285,12 @@ def describe(minutes: int) -> str:
     return f"{value} {unit[:-1] if value == 1 else unit}"
 
 
-def rows_minutes(rule) -> list[int]:
-    """The "before" minutes a rule stores, latest first."""
-    return _before(rule.reminders)
-
-
 def rows(minutes: list[int]) -> list[dict]:
     return [dict(zip(("value", "unit"), split(m), strict=True)) for m in minutes]
 
 
 class ReminderError(ValueError):
-    pass
+    """What a person typed cannot be saved; the message says why."""
 
 
 def parse_rows(post, name: str) -> list[int]:
@@ -319,9 +315,10 @@ def parse_rows(post, name: str) -> list[int]:
         raw = raw.strip()
         if not raw:
             continue
-        if unit not in sizes or not raw.isdigit() or int(raw) < 1:
+        count = parse_pk(raw)
+        if unit not in sizes or not count:
             raise ReminderError(f"{raw!r} {unit} is not a time before the start.")
-        minutes = int(raw) * sizes[unit]
+        minutes = count * sizes[unit]
         if minutes > MAX_MINUTES:
             raise ReminderError("A reminder can reach at most 14 days back.")
         out.append(minutes)

@@ -2,16 +2,17 @@
 
 import datetime
 import io
-import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.models import Team
+from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import MatchReferee, Referee
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -19,10 +20,8 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def assigned(tournament, stage):
     """A scheduled match whose home team has no organization yet, and an assigned referee."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=tz)
     match = MatchFactory(
-        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+        stage=stage, scheduled_start=at(tournament, 10), duration=datetime.timedelta(minutes=25)
     )
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
@@ -33,7 +32,7 @@ def assigned(tournament, stage):
 
 def _upload_referees(client, tournament, organizations):
     tournament_league = tournament.leagues.first().abbrev
-    from core.referees.csv_import import COLUMNS
+    from soccer.referees.csv_import import COLUMNS
 
     row = {
         "first_name": "Mia",
@@ -48,7 +47,7 @@ def _upload_referees(client, tournament, organizations):
     out.write(",".join(COLUMNS) + "\n")
     out.write(",".join(row.get(c, "") for c in COLUMNS) + "\n")
     return client.post(
-        reverse("tournament:referee_import", kwargs={"slug": tournament.slug}),
+        url("referee_import", tournament),
         {"file": SimpleUploadedFile("refs.csv", out.getvalue().encode())},
     )
 
@@ -56,7 +55,7 @@ def _upload_referees(client, tournament, organizations):
 def _confirm_referees(client, tournament, **data):
     stash = client.session[f"referee_import:{tournament.pk}"]
     return client.post(
-        reverse("tournament:referee_import_confirm", kwargs={"slug": tournament.slug}),
+        url("referee_import_confirm", tournament),
         {"preview_id": stash["preview_id"], "confirm_overwrite": "on", **data},
         follow=True,
     )
@@ -72,16 +71,14 @@ def _upload_teams(client, league, team, organizations):
     out = io.StringIO()
     out.write(",".join(COLUMNS) + "\n")
     out.write(",".join(row.get(c, "") for c in COLUMNS) + "\n")
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
     return client.post(
-        reverse("tournament:team_import", kwargs=kwargs),
+        url("team_import", league),
         {"csv_file": SimpleUploadedFile("teams.csv", out.getvalue().encode())},
     )
 
 
 def _confirm_teams(client, league, **data):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return client.post(reverse("tournament:team_import_confirm", kwargs=kwargs), data, follow=True)
+    return _confirm_preview(client, league, data, follow=True)
 
 
 def _flash(response):
@@ -89,9 +86,7 @@ def _flash(response):
 
 
 def _unassign_entries():
-    return LogEntry.objects.filter(
-        content_type__model="matchreferee", action=LogEntry.Action.DELETE
-    )
+    return log_entries(MatchReferee, LogEntry.Action.DELETE)
 
 
 # --- the referee import ---------------------------------------------------------------------
@@ -103,8 +98,7 @@ def test_a_referee_import_asks_for_a_tick_only_for_a_new_conflict(
 ):
     match, referee = assigned
     team = match.home_team
-    team.organizations = ["Ada School"]
-    team.save()
+    change(team, organizations=["Ada School"])
     # No new conflict: the preview itself changes nothing, and no tick is needed.
     before = LogEntry.objects.count()
     preview = _upload_referees(host_client, tournament, "Some Other School")
@@ -139,12 +133,10 @@ def test_a_referee_import_asks_for_a_tick_only_for_a_new_conflict(
     assert match.version == version + 1
 
     # A conflict that appears after the preview is refused, not unassigned.
-    team.organizations = ["Zed School"]
-    team.save()
+    change(team, organizations=["Zed School"])
     MatchRefereeFactory(match=match, referee=referee)
     _upload_referees(host_client, tournament, "Cee School")  # no conflict at preview
-    team.organizations = ["Cee School"]
-    team.save()
+    change(team, organizations=["Cee School"])
     response = _confirm_referees(host_client, tournament)
     assert any("Import refused" in m for m in _flash(response)), _flash(response)
     referee.refresh_from_db()
@@ -166,8 +158,7 @@ def test_a_team_import_asks_for_a_tick_only_for_a_new_conflict(host_client, assi
     assert Team.objects.get(pk=team.pk).organizations == ["Other School"]
     assert MatchReferee.objects.filter(match=match).exists()
 
-    referee.organizations = ["Ada School"]
-    referee.save()
+    change(referee, organizations=["Ada School"])
     html = _upload_teams(host_client, league, team, "Ada School").content.decode()
     assert "would conflict with these teams" in html and "Mia Schulz" in html
     refused = _confirm_teams(host_client, league)

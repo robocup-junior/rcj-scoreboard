@@ -1,7 +1,7 @@
 """The judge log, version 2: what a judge entered, never what it scores.
 
-``{"v": 2, "start", "clock", "inputs", "controls", "events", "signatures"}`` (plain dicts and a list;
-the sections are the spec's "Data model"). ``inputs`` holds the entries by graph input id (the shape
+``{"v": 2, "start", "clock", "inputs", "controls", "events", "signatures"}`` (plain dicts and a list).
+``inputs`` holds the entries by graph input id (the shape
 of each follows the layout's entry for it: :mod:`rescue.judge.values`), ``controls`` the values of
 the judge-screen controls by row, ``clock.seconds`` the time of the run. The effect of a control and
 the score are derived, so a re-score gets the same number from the same log; ``breakdown`` and

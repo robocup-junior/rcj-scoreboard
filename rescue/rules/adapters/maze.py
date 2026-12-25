@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from rescue.maps.legacy_editor import EDGES, editor_definition
 from rescue.rules.adapters.binds import MAZE_ITEMS
-from rescue.rules.adapters.common import map_count
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -23,6 +22,14 @@ def ordered_scoring_tiles(definition):
     ]
     entries.sort(key=lambda entry: entry[0])
     return entries
+
+
+def map_count(value) -> int:
+    """Any value as a count of at least 0; junk is 0."""
+    try:
+        return max(int(value or 0), 0)
+    except TypeError, ValueError, OverflowError:
+        return 0
 
 
 def _as_dict(value):
@@ -103,10 +110,10 @@ def observe(run_map, payload, *, strict=True):
     for key, tile in ordered_scoring_tiles(definition):
         events = events_by_key.get(key, {})
         for flag in MAZE_ITEMS:
-            if tile.get(flag):
-                items[flag].append({"done": bool(events.get(f"scored_{flag}"))})
-        if tile.get("blue"):
-            blue.append({"visits": map_count(events.get("blue_visits"))})
+            done = bool(events.get(f"scored_{flag}"))
+            items[flag].extend({"done": done} for _ in range(tile[flag]))
+        visits = map_count(events.get("blue_visits"))
+        blue.extend({"visits": visits} for _ in range(tile["blue"]))
         linear = definition["cells"][key].get("isLinear")
         victims = tile.get("victims") or {}
         scored = _as_dict(events.get("scored_victims"))

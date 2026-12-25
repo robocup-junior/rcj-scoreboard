@@ -1,14 +1,9 @@
 /**
  * Interactive tile-by-tile judge scoring UI for Rescue Line runs.
  *
- * Records raw scoring events (which items were scored at each path
- * position, LoP counts, victim-evacuation order, exit-bonus/showed-up
- * flags) as the judge works through the run, then serializes them into
- * the hidden `judge_log_json` field on submit. The server
- * (rescue.judging_line) recomputes the authoritative score from this raw
- * log with the stage's rule set (rescue.rules) -- this file does NOT
- * reimplement the scoring formula; there is no live client-side score
- * preview by design.
+ * It records what happened (the items scored at each path position, LoPs, the evacuation order, the
+ * exit bonus) and posts it as `judge_log_json`. The server (rescue.judge.views) works out the score
+ * from that log with the stage's rule set; nothing is scored here.
  *
  * The path rows come from the server (rescue.rules.adapters.line.
  * build_line_path_tiles): one row per path index, so a tile the path
@@ -21,8 +16,8 @@
   const root = document.querySelector("[data-line-judge]");
   if (!root) return;
 
-  const pathTiles = JSON.parse(document.getElementById("path-tiles-data").textContent) || [];
-  const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
+  const pathTiles = rcj.data("path-tiles-data") || [];
+  const savedLog = rcj.data("judge-log-data") || {};
   const checkpointCount = parseInt(root.dataset.checkpointCount || "0", 10);
   const maxVictims = {
     LIVE: parseInt(root.dataset.maxLiveVictims || "0", 10),
@@ -48,24 +43,15 @@
 
   function itemLabel(it) {
     const label = ITEM_LABELS[it.item] || it.item;
-    if (["intersection", "seesaw", "obstacle"].includes(it.item) && it.count > 1) {
+    if (it.count > 1) {
       return `${label} (\u00d7${it.count})`;
     }
     return label;
   }
 
-  // Rows are built from DOM nodes: text goes in with textContent and values with .value or setAttribute,
-  // never through innerHTML, so nothing from the map, the rule set or the saved log is read as markup.
-  // el(tag, attrs, ...children): a child is a node or text.
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    for (const [name, value] of Object.entries(attrs || {})) {
-      if (value === false || value === null || value === undefined) continue;
-      node.setAttribute(name, value === true ? "" : String(value));
-    }
-    node.append(...children);
-    return node;
-  }
+  // Rows are built from DOM nodes, never through innerHTML, so nothing from the map, the rule set or
+  // the saved log is read as markup.
+  const el = rcj.el;
   // A saved count as a whole number of at least 0 (the log is judge input).
   const count = (value) => Math.max(0, parseInt(value, 10) || 0);
 

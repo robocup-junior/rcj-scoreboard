@@ -1,4 +1,4 @@
-{% load static publish_reminder publish_bar %}
+{% load static nav_extras ui %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -16,6 +16,8 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
+    {# Not deferred: every other script of the page may use `rcj` as it loads. #}
+    <script src="{% static 'js/rcj.js' %}"></script>
     <script src="{% static 'js/local_time.js' %}" defer></script>
   </head>
   <body>
@@ -45,7 +47,7 @@
         <div class="topbar-spacer"></div>
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
-                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
+                title="This server is set up for testing: messages are marked as sent but never delivered, except sign-in links. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
         {% endif %}
 
         {% block topbar_extra %}
@@ -91,10 +93,7 @@
             <span class="topbar-account-email">{{ request.user.email }}</span>
           </div>
           <div class="topbar-actions">
-            <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
-            </form>
+            {% post_button "Sign out" "accounts:logout" form_css="logout-form" %}
           </div>
         {% else %}
           <div class="topbar-actions">
@@ -171,8 +170,7 @@
       </footer>
     </div>
 
-    <script src="{% static 'js/rcj.js' %}" defer></script>
-    <script src="{% static 'js/scroll-keep.js' %}" defer></script>
+    <script src="{% static 'js/page_behaviours.js' %}" defer></script>
     {% if nav_show_results_desk %}
       {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
@@ -182,7 +180,6 @@
         <button type="button" class="match-popup-close" data-popup-close aria-label="Close">&times;</button>
       </dialog>
       <script src="{% static 'js/match_stepper.js' %}" defer></script>
-      <script src="{% static 'js/reveal_when.js' %}" defer></script>
       <script src="{% static 'js/match_results_entry.js' %}" defer></script>
     {% endif %}
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
@@ -194,23 +191,16 @@
     {% endif %}
     <script src="{% static 'js/datetime_open_month.js' %}" defer></script>
     <script src="{% static 'js/form_checks.js' %}" defer></script>
-    <script src="{% static 'js/confirm_forms.js' %}" defer></script>
-    <script src="{% static 'js/copy_link.js' %}" defer></script>
     <script src="{% static 'js/kbar.js' %}" defer></script>
-    <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>
-    <script src="{% static 'js/error_summary.js' %}" defer></script>
     <script src="{% static 'js/picklist.js' %}" defer></script>
     <script src="{% static 'js/scroll_hints.js' %}" defer></script>
-    <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
     <script src="{% static 'js/select_rows.js' %}" defer></script>
     <script src="{% static 'js/tab_swap.js' %}" defer></script>
-    <script src="{% static 'js/cards_remember.js' %}" defer></script>
     <script src="{% static 'js/table_sort.js' %}" defer></script>
     <script src="{% static 'js/people.js' %}" defer></script>
-    <script src="{% static 'js/popover_details.js' %}" defer></script>
     <script src="{% static 'js/role_mark.js' %}" defer></script>
     {% include "_dialog.html" %}
   </body>

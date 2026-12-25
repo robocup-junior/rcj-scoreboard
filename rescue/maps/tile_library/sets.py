@@ -1,7 +1,7 @@
 """What a design's links become under a stage's rules.
 
 Every per-tile link of a design (``links``: ``[{"input": rule set input id, "count": whole number}]``)
-is checked against the stage's rule set: a link to an input the layout has is kept; the others are
+is checked against the stage's rule set: a link to an input the rules have is kept; the others are
 cleared, each with a note. With no rule set (the public builder) every link is kept and there are no
 notes. Pure: no database, so the browser builder can run the same rule on the data in a map's file.
 Which tiles a stage offers is not decided here: a stage owns its tiles
@@ -10,7 +10,10 @@ Which tiles a stage offers is not decided here: a stage owns its tiles
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass, field
+
+from rescue.elements.schema import storable
 
 NOT_AVAILABLE = "not available with the current rule set"
 MAX_COUNT = 99  # a tile holds a handful of gaps or bumps; the cap keeps a typo from a huge number
@@ -27,11 +30,7 @@ def canonical_links(links) -> list[dict]:
         raise LinksError("Links are a list of rule set inputs with a whole number each.")
     out: dict[str, int] = {}
     for link in links:
-        if (
-            not isinstance(link, dict)
-            or not isinstance(link.get("input"), str)
-            or not link["input"]
-        ):
+        if not isinstance(link, dict) or not storable(link.get("input")) or not link["input"]:
             raise LinksError("A link needs the id of a rule set input.")
         name, count = link["input"], link.get("count", 1)
         if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_COUNT:
@@ -63,26 +62,22 @@ class Linked:
         return [c.note for c in self.cleared]
 
 
-def input_name(input_id: str, layout: dict | None = None) -> str:
-    """The plain name of a linked input: the name of the layout's element type it scores, else its id
-    without the ``in_`` and capitalized (a rule set that lost the input cannot name it)."""
-    for t in (layout or {}).get("element_types", []):
-        if (t.get("scored_by") or {}).get("input") == input_id:
-            return t["name"]
+def input_name(input_id: str) -> str:
+    """The plain name of a linked input: its id without the ``in_`` and capitalized (a rule set that
+    lost the input cannot name it)."""
     return input_id.removeprefix("in_").replace("_", " ").capitalize()
 
 
-def link_attrs(design, layout: dict | None) -> Linked:
-    """The links of ``design`` (a row or the dict embedded in a map's file) under ``layout``: the
-    kept ones and the cleared ones with their notes. ``layout`` None keeps them all."""
+def link_attrs(design, inputs: Container[str] | None) -> Linked:
+    """The links of ``design`` (a row or the dict embedded in a map's file) under rules with
+    ``inputs`` (their ids): the kept ones and the cleared ones with their notes. None keeps them all."""
     links = canonical_links(design.get("links", []) if isinstance(design, dict) else design.links)
-    if layout is None:
+    if inputs is None:
         return Linked(kept=links)
-    available = layout.get("inputs", {})
-    kept = [link for link in links if link["input"] in available]
+    kept = [link for link in links if link["input"] in inputs]
     cleared = [
-        Cleared(link["input"], input_name(link["input"], layout), link["count"])
+        Cleared(link["input"], input_name(link["input"]), link["count"])
         for link in links
-        if link["input"] not in available
+        if link["input"] not in inputs
     ]
     return Linked(kept=kept, cleared=cleared)

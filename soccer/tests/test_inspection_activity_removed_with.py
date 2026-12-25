@@ -7,12 +7,13 @@ import pytest
 from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from inspection.models import Inspection, InspectionCondition, InspectionResult
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.test_inspection_admin_delete import PARENTS, _admin_delete, _world
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 DELETE = LogEntry.Action.DELETE
@@ -23,12 +24,11 @@ REMOVED = {Inspection, InspectionResult, InspectionCondition}
 def superuser(client):
     from core.tests.factories import UserFactory
 
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    return client
+    return signed_in(UserFactory(is_superuser=True, is_staff=True), client)
 
 
 def activity(client, tournament, name="activity"):
-    return client.get(reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}))
+    return client.get(url(name, tournament))
 
 
 def removed_lines(page):
@@ -42,23 +42,24 @@ def removed_lines(page):
 def delete_parent(client, kind, world):
     if kind == "team":  # the organizers' own Delete team page
         team = world["team"]
-        url = reverse(
-            "tournament:team_delete",
-            kwargs={
-                "slug": team.league.tournament.slug,
-                "abbrev": team.league.abbrev,
-                "pk": team.pk,
-            },
-        )
-        return client.post(url)
+        address = url("team_delete", team)
+        return client.post(address)
     return _admin_delete(client, kind, world[kind], "page")
 
 
 # clause: IN-04.q48-1
 # clause: IN-04.q48-2
+@pytest.mark.parametrize("kind", ["robot", "team", "match"])
 def facet_a_removed_inspection_line_says_what_it_was_removed_with(superuser, league, stage, kind):
     world = _world(league, stage, with_match=kind == "match")
     assert delete_parent(superuser, kind, world).status_code == 302
+    for model, pk in [(Inspection, world["record"].pk), *world["rows"]]:
+        assert not model.objects.filter(pk=pk).exists()
+        entry = deleted_entries(model, pk).get()  # still exactly one entry per removed row
+        assert entry.additional_data["removed_with"] == kind
+    if kind == "team":  # the robot's own entry is unmarked
+        robot = deleted_entries(PARENTS["robot"], world["robot"].pk).get()
+        assert "removed_with" not in robot.additional_data
     page = activity(superuser, league.tournament)
     assert page.status_code == 200
     words = f"removed with the {kind}"
@@ -109,80 +110,7 @@ def facet_the_words_cost_no_extra_query(superuser, league, stage):
 
 
 def deleted_entries(model, pk):
-    return LogEntry.objects.filter(
-        content_type__app_label=model._meta.app_label,
-        content_type__model=model._meta.model_name,
-        object_pk=str(pk),
-        action=DELETE,
-    )
+    return log_entries(model, DELETE, pk=pk)
 
 
-# clause: IN-04.q58-1
-# clause: IN-04.q58-2
-def facet_deleting_a_team_stores_and_shows_the_team_for_the_inspection_and_its_lines(
-    superuser, league, stage
-):
-    world = _world(league, stage, with_match=False)
-    record = world["record"]
-    rows = [(Inspection, record.pk), *world["rows"]]
-    assert delete_parent(superuser, "team", world).status_code == 302
-    for model, pk in rows:
-        assert not model.objects.filter(pk=pk).exists()
-        entry = deleted_entries(model, pk).get()  # still exactly one entry per removed row
-        assert entry.additional_data["removed_with"] == "team"
-    robot = deleted_entries(PARENTS["robot"], world["robot"].pk).get()
-    assert "removed_with" not in robot.additional_data  # the robot's own entry is unmarked
-
-    page = activity(superuser, league.tournament)
-    shown = {
-        (row["entry"].content_type.model_class(), int(row["entry"].object_pk)): row["removed_with"]
-        for row in page.context["rows"]
-        if row["entry"].action == DELETE
-    }
-    assert {key: shown[key] for key in rows} == dict.fromkeys(rows, "removed with the team")
-    html = page.content.decode()
-    assert (
-        html.count('<span class="small text-muted text-nowrap">removed with the team</span>') == 3
-    )
-    assert "removed with the robot" not in html
-
-
-def facet_the_removed_with_note_stays_on_one_line(superuser, league, stage):
-    """The grey note does not wrap (user, 28 Nov): it carries ``text-nowrap``."""
-    world = _world(league, stage, with_match=False)
-    assert delete_parent(superuser, "robot", world).status_code == 302
-    html = activity(superuser, league.tournament).content.decode()
-    assert (
-        html.count('<span class="small text-muted text-nowrap">removed with the robot</span>') == 3
-    )
-    assert '<span class="small text-muted">removed with' not in html
-
-
-@pytest.mark.django_db
-def test_scenarios(request, league, stage, superuser):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    for p0 in cases("kind", ["robot", "team", "match"]):
-        with facet(
-            request, league, stage, superuser
-        ):  # a_removed_inspection_line_says_what_it_was_removed_with
-            facet_a_removed_inspection_line_says_what_it_was_removed_with(
-                superuser=superuser, league=league, stage=stage, **p0
-            )
-    with facet(
-        request, league, stage, superuser
-    ):  # entries_without_a_cause_look_as_before_and_the_csv_is_unchanged
-        facet_entries_without_a_cause_look_as_before_and_the_csv_is_unchanged(
-            superuser=superuser, league=league, stage=stage
-        )
-    with facet(request, league, stage, superuser):  # the_words_cost_no_extra_query
-        facet_the_words_cost_no_extra_query(superuser=superuser, league=league, stage=stage)
-    with facet(
-        request, league, stage, superuser
-    ):  # deleting_a_team_stores_and_shows_the_team_for_the_inspection_and_its_lines
-        facet_deleting_a_team_stores_and_shows_the_team_for_the_inspection_and_its_lines(
-            superuser=superuser, league=league, stage=stage
-        )
-    with facet(request, league, stage, superuser):  # the_removed_with_note_stays_on_one_line
-        facet_the_removed_with_note_stays_on_one_line(
-            superuser=superuser, league=league, stage=stage
-        )
+test_scenarios = scenario("stage", "superuser")

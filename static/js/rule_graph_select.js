@@ -32,9 +32,7 @@
   var burst = null;
   var band = null;
   var button = document.querySelector("[data-rg-duplicate]");
-  var bandEl = document.createElement("div");
-  bandEl.className = "rg-band";
-  bandEl.hidden = true;
+  var bandEl = rcj.el("div", { class: "rg-band", hidden: true });
   RG.view.clip.appendChild(bandEl);
 
   function selectedIds() {

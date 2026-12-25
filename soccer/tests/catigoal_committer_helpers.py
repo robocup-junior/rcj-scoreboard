@@ -3,10 +3,8 @@
 import pytest
 
 from core.tests.factories import UserFactory
-from soccer.catigoal.committer import commit_plan
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.planner import build_plan
-from soccer.catigoal.snapshot import load_snapshot
+from soccer.catigoal import service
+from soccer.catigoal.plan import ImportParams
 from soccer.tests.catigoal_fixtures import feed
 
 REPUBLISHED = "2099-01-01T10:00:00"
@@ -18,12 +16,16 @@ def actor():
 
 
 def _import(actor, slug, fixture=None, **params):
-    """Plan ``fixture`` (default: the cached feed) against the current DB and commit it."""
+    """Import ``fixture`` (default: the cached feed) into the current DB."""
     params = ImportParams(
-        **{"region_slug": "germany", "slug": slug, "default_country": "BR", **params}
+        **{
+            "region_slug": "germany",
+            "default_country": "BR",
+            "replace_imported": True,
+            **params,
+        }
     )
-    plan = build_plan(fixture or feed(slug), params, load_snapshot(slug))
-    return commit_plan(plan, params, actor=actor)
+    return service.run(fixture or feed(slug), params, actor=actor)
 
 
 def _republish(number, stamp=REPUBLISHED, **fields):

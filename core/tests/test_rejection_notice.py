@@ -1,7 +1,6 @@
 """The rejection notice a veto leaves (``core.people.rejection_notice``), sent by hand."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -10,6 +9,7 @@ from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, Side
 from core.people.rejection_notice import open_rejection_notices, send_rejection_notice
 from core.tests.factories import make_applicant
+from tests.helpers import url
 
 A = ApplicationDecision.Action
 Notice = ApplicationDecision.NoticeState
@@ -40,10 +40,7 @@ class TestRejectionNotice:
         return person, _decide(person, A.VETO, host)
 
     def _url(self, person):
-        return reverse(
-            "tournament:application_rejection",
-            kwargs={"slug": person.tournament.slug, "pk": person.pk},
-        )
+        return url("application_rejection", person)
 
     def test_nothing_goes_out_until_an_approver_sends_it(self, tournament, host, host_client):
         person, decision = self._declined(tournament, host)

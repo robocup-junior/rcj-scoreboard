@@ -5,8 +5,7 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
-from soccer.fixtures.common import actor_context
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import DependentAlreadyPlayed, FixtureGenerationError, actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 from soccer.referees.assignments import unassign_conflicted_referees
@@ -22,8 +21,11 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
     committed state. A scheduled or cancelled feeder clears the slots (reopen path).
     A referee assigned to a dependent that conflicts with a team just placed there is
     unassigned, so the match shows as needing a referee.
-    Raises ``FixtureGenerationError`` for a bye feeder, a reported feeder without a
-    determinable winner, or a dependent that would change but is no longer scheduled.
+    Raises ``FixtureGenerationError`` for a bye feeder or a reported feeder without a
+    determinable winner, before anything is written. A dependent that would change but is no
+    longer scheduled keeps its teams: once all the others are written,
+    ``DependentAlreadyPlayed`` names it, and the caller may keep those writes. Reopening that
+    match brings its teams up to date (``refill_from_feeders``).
     A feeder with no dependents is a no-op (returns 0).
     Returns the number of dependents written.
     If ``unlocked`` is a list, the codes of dependents that were not playable before and are
@@ -38,20 +40,18 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
             f"Cannot resolve placeholders from bye feeder {match.code}: "
             "SE generation does not emit byes as feeders; this call is a bug."
         )
-    winner, loser = winner_loser(match)
-    slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
+    slot_for = _slots(match)
 
     with actor_context(actor):
         deps = list(
-            Match.objects.select_for_update(of=("self",))
-            .filter(stage__league__tournament_id=match.stage.league.tournament_id)
+            Match.objects.filter(stage__league__tournament_id=match.stage.league.tournament_id)
             .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
             .order_by("stage__order", "sequence", "id")
         )
         if not deps:
             # Round-robin, Swiss and group matches feed nothing; a draw there is fine.
             return 0
-        if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
+        if winner_loser(match) == (None, None) and match.status in Match.REPORTED_STATUSES:
             raise FixtureGenerationError(
                 f"Cannot resolve placeholders from feeder {match.code}: "
                 f"status={match.status!r} but no winner could be determined "
@@ -59,24 +59,15 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
                 "depend on it. Record a decisive result (e.g. after a shootout)."
             )
         written = 0
+        refused = []
         for dep in deps:
-            changed = False
             was_playable = bool(dep.home_team_id and dep.away_team_id)
-            placed = set()
-            for side in ("home", "away"):
-                placeholder = getattr(dep, f"{side}_placeholder")
-                if placeholder in slot_for and _set_if_changed(
-                    dep, f"{side}_team", slot_for[placeholder]
-                ):
-                    changed = True
-                    placed.add(getattr(dep, f"{side}_team_id"))
-            if not changed:
+            placed = _fill_sides(dep, slot_for)
+            if not placed:
                 continue
             if dep.status != Match.Status.SCHEDULED:
-                raise FixtureGenerationError(
-                    f"Cannot propagate feeder {match.code} into {dep.code}: "
-                    f"dependent is {dep.status!r}, not scheduled; reopen it first."
-                )
+                refused.append(dep)
+                continue
             unassign_conflicted_referees(dep, placed)
             dep.save()
             written += 1
@@ -90,15 +81,59 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
             written,
             getattr(actor, "username", None),
         )
+        if refused:
+            raise DependentAlreadyPlayed(
+                f"Cannot propagate feeder {match.code} into "
+                + ", ".join(f"{dep.code} ({dep.status})" for dep in refused)
+                + ": not scheduled; reopen it first."
+            )
         return written
 
 
-def _set_if_changed(dep, attr, want):
-    want_id = want.pk if want is not None else None
-    if getattr(dep, f"{attr}_id") == want_id:
-        return False
-    setattr(dep, attr, want)
-    return True
+def refill_from_feeders(match, *, actor=None):
+    """Write the sides of ``match`` that follow a feeder ("Winner of ...") from the feeders'
+    results of now. A reopened match needs it: while it was played, corrections of its feeders
+    left its teams alone. Same transaction and lock as ``resolve_downstream_placeholders``."""
+    placeholders = [p for p in (match.home_placeholder, match.away_placeholder) if p]
+    codes = {
+        p.removeprefix(prefix)
+        for p in placeholders
+        for prefix in (WINNER_PREFIX, RUNNERUP_PREFIX)
+        if p.startswith(prefix)
+    }
+    if not codes:
+        return
+    slot_for = {}
+    for feeder in Match.objects.filter(
+        tournament_id=match.tournament_id, code__in=codes
+    ).select_related("home_team", "away_team"):
+        slot_for |= _slots(feeder)
+    with actor_context(actor):
+        if placed := _fill_sides(match, slot_for):
+            unassign_conflicted_referees(match, placed)
+            match.save()
+
+
+def _slots(feeder):
+    """``{placeholder: team}`` of the two sides a feeder decides; ``None`` while it is open."""
+    winner, loser = winner_loser(feeder)
+    return {f"{WINNER_PREFIX}{feeder.code}": winner, f"{RUNNERUP_PREFIX}{feeder.code}": loser}
+
+
+def _fill_sides(match, slot_for):
+    """Set (without saving) the sides whose placeholder is in ``slot_for``; the ids of the teams
+    put there (``None`` for a side that was cleared), empty when nothing changed."""
+    placed = set()
+    for side in ("home", "away"):
+        placeholder = getattr(match, f"{side}_placeholder")
+        if placeholder not in slot_for:
+            continue
+        want = slot_for[placeholder]
+        want_id = want.pk if want is not None else None
+        if getattr(match, f"{side}_team_id") != want_id:
+            setattr(match, f"{side}_team", want)
+            placed.add(want_id)
+    return placed
 
 
 def winner_loser(match):

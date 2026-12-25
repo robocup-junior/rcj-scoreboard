@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications import optin
 from core.notifications.planner import plan_tournament
@@ -18,7 +18,9 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 def _plan_slots(tournament, teams, selection, kinds):
     """Publish a per-team slot for each team, selected by ``selection`` with the contact ``kinds``
     ticked. Returns the first slot's start."""
-    source = aud.from_values([selection, *(f"c:soccer:{kind}" for kind in kinds)], tournament)
+    source = Audience.from_values(
+        [selection, *(f"c:soccer:{kind}" for kind in kinds)], Directory(tournament)
+    )
     start = dt.datetime.combine(tournament.start_date, dt.time(10), tzinfo=dt.UTC)
     events = save_team_events(
         tournament,

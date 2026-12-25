@@ -10,12 +10,27 @@ import zoneinfo
 from django.core.exceptions import ValidationError
 
 from core.calendar.availability import merge
+from core.models.hours import tournament_tz
 
 _MIDNIGHT_CLIP = datetime.time(23, 59)
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
-    """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
+    """``Sat 14 Mar 09:00-17:00 CET`` on ``tz``'s wall clock; the end names its day when that
+    differs, and the start its zone when summer time starts or ends in between."""
+    from core.calendar.hours import day_label
+
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    first = f"{day_label(start.date())} {start:%H:%M}"
+    if start.tzname() != end.tzname():
+        first += f" {start:%Z}"
+    if start.date() == end.date():
+        return f"{first}-{end:%H:%M %Z}"
+    return f"{first} - {day_label(end.date())} {end:%H:%M %Z}"
+
+
+def window_cell(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+    """The window as an import file writes it (``soccer.referees.windows.parse_windows``)."""
     start, end = start.astimezone(tz), end.astimezone(tz)
     if start.date() == end.date():
         return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
@@ -47,11 +62,11 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
     """Raise ``ValidationError`` unless the window overlaps the days volunteers can help."""
     window_start, window_end = _availability_bounds(tournament)
     if ends_at <= window_start or starts_at >= window_end:
-        last = (window_end - datetime.timedelta(days=1)).date()
+        first, last = window_start, window_end - datetime.timedelta(days=1)
         raise ValidationError(
             {
                 "starts_at": "Availability window is fully outside the tournament's days "
-                f"[{window_start.date()} .. {last}] ({tournament.timezone})."
+                f"({first.day} {first:%b %Y} to {last.day} {last:%b %Y}, {tournament.timezone})."
             }
         )
 
@@ -72,7 +87,7 @@ def whole_day_hours(tournament) -> tuple[datetime.time, datetime.time] | None:
 def day_window(tournament, day: datetime.date, picked, *, whole=None):
     """The aware ``(start, end)`` of ``day`` for a pick: ``(from, to)`` times, or ``None`` for the
     whole day (``whole``: :func:`whole_day_hours`, read once for several days)."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     if picked is None:
         picked = whole
     if picked is None:
@@ -100,7 +115,7 @@ def day_picks(
     day read as from the first start to the last end. ``whole``: :func:`whole_day_hours`, when
     the caller read it once for many people."""
     tournament = person.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     if whole is False:
         whole = whole_day_hours(tournament)
     return _picks_for_rows(person.availability.all(), tz, whole)
@@ -150,7 +165,7 @@ def _day_segments(starts_at, ends_at, tz):
 def _picked_windows(tournament, picks, bounds, rows):
     """The edited days' picks, keeping midnight where the form displays it as 23:59."""
     whole = whole_day_hours(tournament)
-    previous_picks = _picks_for_rows(rows, zoneinfo.ZoneInfo(tournament.timezone), whole)
+    previous_picks = _picks_for_rows(rows, tournament_tz(tournament), whole)
     for day, pick in picks.items():
         if day not in bounds:
             continue
@@ -241,7 +256,7 @@ def crossing_days(person, days) -> set[datetime.date]:
 
     A window ending at midnight does not touch the next day.
     """
-    tz = zoneinfo.ZoneInfo(person.tournament.timezone)
+    tz = tournament_tz(person.tournament)
     crossing = set()
     for row in person.availability.all():
         segments = _day_segments(row.starts_at, row.ends_at, tz)
@@ -256,38 +271,30 @@ def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetim
     return [*kept, *add]
 
 
-def _hours_change(person, picks, days):
-    """``(referee, data, current)`` for saving ``picks`` on ``days``: the person's referee
-    add-on with their windows as stored and as they would be; ``None`` for no referee."""
-    from core.referees.csv_import import current_data, windows_to_iso
+def _broken_assignments(person, picks, days) -> dict:
+    """The scheduled match assignments that saving ``picks`` on ``days`` would leave outside the
+    person's hours, each with its messages (empty when safe, or when they are no referee). An
+    assignment already outside the hours is not reported."""
     from soccer.models import Referee
+    from soccer.referees.eligibility import assignment_problems
 
     referee = Referee.objects.filter(person=person).select_related("person").first()
     if referee is None:
-        return None
-    current = current_data(referee)
-    data = {**current, "windows": windows_to_iso(wanted_windows(person, picks, days))}
-    return referee, data, current
+        return {}
+    change = {"windows": wanted_windows(person, picks, days)}
+    return assignment_problems({referee: change})[referee]
 
 
 def availability_problems(person, picks, days) -> list[str]:
-    """The scheduled match assignments that saving ``picks`` on ``days`` would leave outside the
-    person's hours, as messages (empty when safe, or when they are no referee). Counts only
-    problems the change creates: one assignment already outside the hours is not reported. The
-    one check the application, the person page and the referee CSV import share
-    (``core.referees.csv_import.assignment_problems``)."""
-    from core.referees.csv_import import assignment_problems
-
-    change = _hours_change(person, picks, days)
-    return assignment_problems(*change) if change else []
+    """What saving ``picks`` on ``days`` would break, as messages: the check the application and
+    the person page share with the referee import."""
+    broken = _broken_assignments(person, picks, days)
+    return [message for messages in broken.values() for message in messages]
 
 
 def uncovered_assignments(person, picks, days) -> list:
     """The ``MatchReferee`` rows behind :func:`availability_problems`."""
-    from core.referees.csv_import import broken_assignments
-
-    change = _hours_change(person, picks, days)
-    return broken_assignments(*change) if change else []
+    return list(_broken_assignments(person, picks, days))
 
 
 def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[str]]:

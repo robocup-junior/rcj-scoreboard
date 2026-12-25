@@ -47,8 +47,7 @@
 // API: container.picklist = {values(), set(array), clear(), refresh(), query(), add(value, label,
 // heading)}: query() is the search text; add() puts a new row (under the group called heading,
 // made when missing; none: at the top), ticks it, clears the search and fires picklist:change.
-// window.RCJPickList.init(root)
-// sets up lists added later (init is idempotent), RCJPickList.initAll() scans the document.
+// window.RCJPickList.init(root) sets up lists added later (it is idempotent); build() makes one.
 (function () {
   "use strict";
 
@@ -61,6 +60,23 @@
   function isPick(b) { return b.checked && b.value !== ""; }
   function rowText(row) {
     return ((row.querySelector("label, .form-check-label") || row).textContent || "").trim();
+  }
+
+  // One row, as templates/widgets/_picklist_node.html draws it.
+  function makeRow(type, name, id, value, label) {
+    return rcj.el("div", { class: "form-check pl-row", "data-pl-row": true },
+      rcj.el("input", { type: type, class: "form-check-input", name: name, id: id, value: value }),
+      rcj.el("label", { class: "form-check-label", for: id }, label));
+  }
+
+  // A single list for a page to place: options [[value, label]], the first one picked, `rows` shown.
+  function build(name, label, options, rows) {
+    var list = rcj.el("div", { class: "picklist", "data-picklist": true, role: "radiogroup", "aria-label": label, style: "--pl-rows: " + rows },
+      rcj.el("div", { class: "pl-scroll", "data-pl-scroll": true }, options.map(function (option, i) {
+        return makeRow("radio", name, name + "-" + i, option[0], option[1]);
+      })));
+    list.querySelector("input").checked = true;
+    return list;
   }
 
   function setup(root) {
@@ -84,51 +100,25 @@
     var all = null; // the "Select all" tick: a multi list with data-select-all
     var wantSearch = alwaysSearch || rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM;
     if (wantSearch || (root.hasAttribute("data-select-all") && !single)) {
-      var tools = document.createElement("div");
-      tools.className = "pl-tools";
       if (wantSearch) {
-        search = document.createElement("input");
-        search.type = "search";
-        search.className = "form-control form-control-sm pl-search";
-        search.placeholder = root.getAttribute("data-search-label") || "Search";
-        search.setAttribute("aria-label", "Search this list");
-        search.setAttribute("autocomplete", "off");
-        tools.appendChild(search);
+        search = rcj.el("input", {
+          type: "search", class: "form-control form-control-sm pl-search", autocomplete: "off",
+          placeholder: root.getAttribute("data-search-label") || "Search", "aria-label": "Search this list",
+        });
       }
-      if (root.hasAttribute("data-select-all") && !single) {
-        var wrap = document.createElement("label");
-        wrap.className = "form-check pl-selectall";
-        all = document.createElement("input");
-        all.type = "checkbox";
-        all.className = "form-check-input";
-        var text = document.createElement("span");
-        text.className = "form-check-label";
-        text.textContent = "Select all";
-        wrap.appendChild(all);
-        wrap.appendChild(text);
-        tools.appendChild(wrap);
-      }
-      anchor.parentNode.insertBefore(tools, anchor);
+      if (root.hasAttribute("data-select-all") && !single) all = rcj.el("input", { type: "checkbox", class: "form-check-input" });
+      anchor.parentNode.insertBefore(rcj.el("div", { class: "pl-tools" }, search,
+        all && rcj.el("label", { class: "form-check pl-selectall" }, all, rcj.el("span", { class: "form-check-label" }, "Select all"))), anchor);
     }
 
-    var foot = document.createElement("div");
-    foot.className = "pl-foot form-text";
-    var count = document.createElement("span");
-    count.className = "pl-count";
-    count.setAttribute("aria-live", "polite");
-    count.hidden = single; // a single pick shows in the field: no "0 selected" beside Clear
-    foot.appendChild(count);
+    // A single pick shows in the field: no "0 selected" beside Clear.
+    var count = rcj.el("span", { class: "pl-count", "aria-live": "polite", hidden: single });
     var clear = null;
     if (!root.hasAttribute("data-pl-no-clear") && (!single || noneBox)) {
-      clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "btn btn-link btn-sm pl-clear";
-      clear.textContent = "Clear";
-      foot.appendChild(document.createTextNode(" "));
-      foot.appendChild(clear);
+      clear = rcj.el("button", { type: "button", class: "btn btn-link btn-sm pl-clear" }, "Clear");
     }
     // A single list without a "none" row has nothing to clear, and its field shows the pick.
-    if (!single || clear) anchor.parentNode.insertBefore(foot, anchor.nextSibling);
+    if (!single || clear) anchor.parentNode.insertBefore(rcj.el("div", { class: "pl-foot form-text" }, count, " ", clear), anchor.nextSibling);
 
     function rowsOf(group) {
       return rows.filter(function (r) { return group.contains(r); });
@@ -189,8 +179,7 @@
             el.classList.add("pl-covered");
             var note = el.querySelector(":scope > .pl-via, :scope > [data-pl-head] > .pl-via");
             if (!note) {
-              note = document.createElement("span");
-              note.className = "pl-via";
+              note = rcj.el("span", { class: "pl-via" });
               var host = el.matches("[data-pl-group]") ? el.querySelector(":scope > [data-pl-head]") : el;
               var nEl = host.querySelector("[data-pl-n]");
               host.insertBefore(note, nEl);
@@ -298,60 +287,27 @@
       })[0];
       if (found) return found;
       // A new top-level group, as the widget draws one (multi, mode "all"), listed first.
-      var group = document.createElement("div");
-      group.className = "pl-group";
-      group.setAttribute("data-pl-group", "");
-      group.setAttribute("data-depth", "0");
-      group.style.setProperty("--pl-depth", "0");
-      var head = document.createElement("div");
-      head.className = "pl-head";
-      head.setAttribute("data-pl-head", "");
       var id = (root.id || "pl") + "_g" + groups.length + "_new";
-      var title = document.createElement(single ? "span" : "label");
-      title.className = "pl-title";
-      title.textContent = heading;
-      if (!single) {
-        var tick = document.createElement("input");
-        tick.type = "checkbox";
-        tick.className = "form-check-input";
-        tick.id = id;
-        tick.setAttribute("data-pl-tick", "");
-        tick.setAttribute("aria-label", "Every row of " + heading);
-        head.appendChild(tick);
-        title.htmlFor = id;
-      }
-      head.appendChild(title);
-      var n = document.createElement("span");
-      n.className = "pl-n";
-      n.setAttribute("data-pl-n", "");
-      head.appendChild(n);
-      group.appendChild(head);
-      scroll.insertBefore(group, scroll.firstChild);
+      var group = rcj.el("div", { class: "pl-group", "data-pl-group": true, "data-depth": "0", style: "--pl-depth: 0" },
+        rcj.el("div", { class: "pl-head", "data-pl-head": true },
+          !single && rcj.el("input", { type: "checkbox", class: "form-check-input", id: id, "data-pl-tick": true, "aria-label": "Every row of " + heading }),
+          rcj.el(single ? "span" : "label", { class: "pl-title", for: single ? null : id }, heading),
+          rcj.el("span", { class: "pl-n", "data-pl-n": true })));
+      scroll.prepend(group);
       return group;
     }
 
     function add(value, label, heading) {
       value = String(value);
-      var box = Array.prototype.slice.call(root.querySelectorAll(NAMED)).filter(function (b) { return b.value === value; })[0];
+      var boxes = Array.prototype.slice.call(root.querySelectorAll(NAMED));
+      var box = boxes.filter(function (b) { return b.value === value; })[0];
       if (!box) {
         var holder = groupCalled(heading);
-        var row = document.createElement("div");
-        row.className = "form-check pl-row";
-        row.setAttribute("data-pl-row", "");
-        box = document.createElement("input");
-        box.type = single ? "radio" : "checkbox";
-        box.className = "form-check-input";
-        box.name = root.getAttribute("data-name") || "";
-        box.value = value;
-        box.id = (root.id || "pl") + "_" + value;
-        var text = document.createElement("label");
-        text.className = "form-check-label";
-        text.htmlFor = box.id;
-        text.textContent = label;
-        row.appendChild(box);
-        row.appendChild(text);
+        var name = root.getAttribute("data-name") || (boxes[0] || {}).name || "";
+        var row = makeRow(single ? "radio" : "checkbox", name, (root.id || "pl") + "_" + value, value, label);
         var head = holder.querySelector(":scope > [data-pl-head]");
         holder.insertBefore(row, head ? head.nextSibling : holder.firstChild);
+        box = boxOf(row);
       }
       box.checked = true;
       if (search) search.value = "";
@@ -549,8 +505,7 @@
     show();
   }
 
-  function init(scope) {
-    var base = scope || document;
+  function init(base) {
     if (base.matches && base.matches("[data-picklist]")) setup(base);
     base.querySelectorAll("[data-picklist]").forEach(setup);
     base.querySelectorAll("[data-pl-popover]").forEach(setupPop);
@@ -574,13 +529,6 @@
     });
   });
 
-  window.RCJPickList = { init: init, initAll: function () { init(document); } };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { init(document); });
-  } else {
-    init(document);
-  }
-  // A page swapped in by tab_swap.js carries new lists.
-  document.addEventListener("content:swapped", function () { init(document); });
+  window.RCJPickList = { init: init, build: build };
+  rcj.onContent(init);
 })();

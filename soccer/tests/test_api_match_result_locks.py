@@ -6,18 +6,17 @@ import threading
 
 import pytest
 from django.db import connection, transaction
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League
 from core.tests.factories import UserFactory
 from soccer.api import views as api_views
-from soccer.models import Match, MatchCapabilityToken
+from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from soccer.views import match_edit
 from tests.audit_guard import unlogged_writes
+from tests.helpers import signed_in, url
 
 
 @pytest.fixture
@@ -61,7 +60,6 @@ def _complete(match, reporter, **fields):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 class TestRevocationLocks:
     """Real row-lock ordering between the result API and the revoke view."""
 
@@ -114,29 +112,25 @@ class TestRevocationLocks:
 
     def test_revocation_waits_for_an_in_flight_commit(self, submit, match, token, monkeypatch):
         in_commit, release = threading.Event(), threading.Event()
-        real_cas = api_views.commit_match_result_cas
+        real_commit = api_views.commit_result
 
-        def slow_commit(**kwargs):
+        def slow_commit(*args, **kwargs):
             in_commit.set()
             release.wait(timeout=30)
-            return real_cas(**kwargs)
+            return real_commit(*args, **kwargs)
 
-        monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
+        monkeypatch.setattr(api_views, "commit_result", slow_commit)
         # Entered, not returned: the revoke view takes the tournament row first (#213),
         # which the in-flight commit holds, so it waits there rather than on the tokens.
         league_locked = self._signal(
             monkeypatch, match_edit, "_lock_league_for_tokens", before=True
         )
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app_revoke", match)
         submitted, revoked = [], []
         submit_thread = self._thread(submitted, lambda: submit().status_code)
         assert in_commit.wait(timeout=30)
-        revoke_thread = self._thread(revoked, lambda: host.post(url).status_code)
+        revoke_thread = self._thread(revoked, lambda: host.post(address).status_code)
         assert league_locked.wait(timeout=30)
         revoke_thread.join(timeout=1)
         assert revoke_thread.is_alive()
@@ -149,6 +143,8 @@ class TestRevocationLocks:
         token.refresh_from_db()
         assert token.consumed_at is not None
         assert token.revoked_at is not None
+        assert ResultSubmission.objects.filter(token=token).count() == 1
+        assert submit().status_code == 401
 
     @pytest.mark.sweep
     def test_recovery_and_revocation_do_not_deadlock(
@@ -156,31 +152,25 @@ class TestRevocationLocks:
     ):
         _complete(match, scorer)
         at_propagation, tournament_locked = threading.Event(), threading.Event()
-        real_propagate = api_views.resolve_downstream_placeholders_best_effort
+        real_follow_up = api_views.follow_up
         real_lock = match_edit._lock_league_for_tokens
 
-        def gated_propagate(*args, **kwargs):
+        def gated_follow_up(*args, **kwargs):
             at_propagation.set()
             # Before the fix, revoke can take the tournament while recovery holds
             # the token. With consistent ordering it waits until recovery finishes.
             tournament_locked.wait(timeout=1.5)
-            return real_propagate(*args, **kwargs)
+            return real_follow_up(*args, **kwargs)
 
         def signal_tournament_locked(*args, **kwargs):
             result = real_lock(*args, **kwargs)
             tournament_locked.set()
             return result
 
-        monkeypatch.setattr(
-            api_views, "resolve_downstream_placeholders_best_effort", gated_propagate
-        )
+        monkeypatch.setattr(api_views, "follow_up", gated_follow_up)
         monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app_revoke", match)
         responses, errors = [], []
 
         def recover():
@@ -196,7 +186,7 @@ class TestRevocationLocks:
         try:
             assert at_propagation.wait(timeout=30)
             try:
-                revoke = host.post(url)
+                revoke = host.post(address)
             except Exception as exc:
                 errors.append(exc)
         finally:
@@ -213,17 +203,13 @@ class TestRevocationLocks:
 
     def test_mint_waits_for_the_league_lock(self, match, monkeypatch):
         entered = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens", before=True)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app", match)
         results = []
         with transaction.atomic():
             # Held by the revoke view for its whole sweep.
             League.objects.select_for_update().get(pk=match.stage.league_id)
-            thread = self._thread(results, lambda: host.post(url).status_code)
+            thread = self._thread(results, lambda: host.post(address).status_code)
             assert entered.wait(timeout=30)
             thread.join(timeout=1)
             assert thread.is_alive()

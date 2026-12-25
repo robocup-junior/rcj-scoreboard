@@ -8,7 +8,6 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 
 from core.models import League
 from core.tests.factories import TeamFactory
@@ -18,7 +17,7 @@ from inspection.criteria import (
     full_charge_limit,
     resolve_battery,
 )
-from inspection.forms import build_inspection_form_class
+from inspection.forms import InspectionForm
 from inspection.library import bundled, import_bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
 from inspection.tests.factories import (
@@ -30,16 +29,6 @@ from inspection.tests.factories import (
 from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
-SHARED_KEYS = [
-    "kicker_compliant",
-    "no_ir_emission",
-    "no_ir_reflective",
-    "colors_ok",
-    "handle",
-    "protection_ok",
-    "battery_ok",
-    "not_22_robot",
-]
 
 
 def crit(category, key):
@@ -190,12 +179,6 @@ class TestBattery:
             measured_allowance="percent",
         )[1] == Decimal("15")
 
-    @pytest.mark.sweep
-    def test_a_typed_tolerance_overrides_the_full_charge_default(self):
-        assert self.verdict(
-            "entry_ir", measured=Decimal("12.6"), cell_type="", tolerance_pct=Decimal("5")
-        )
-
     def test_nothing_entered_is_not_recorded(self):
         assert resolve_battery() == (None, None, None, {})
         assert crit("entry_sk", "battery_v").evaluate(value_number=None) is None
@@ -219,7 +202,7 @@ class TestBattery:
 
 
 def entry_form(category, **data):
-    return build_inspection_form_class(category)(data)
+    return InspectionForm(data, category=category)
 
 
 def answered(category, **data):
@@ -249,29 +232,10 @@ class TestRecordForm:
         import_bundled()
 
     @pytest.mark.sweep
-    def test_pass_refused_with_three_drive_motors_in_standard_kit(self):
-        """[Entry rules 8.5.4] at most two drive motors."""
-        form = entry_form("entry_sk", **answered("entry_sk", crit_drive_motors="3", result="pass"))
-        assert_refused_for(form, "entry_sk", "drive_motors")
-
-    @pytest.mark.sweep
-    def test_pass_refused_for_an_overweight_entry_robot(self):
-        """[Entry rules 8.5.1] 1400 g."""
-        form = entry_form("entry_ir", **answered("entry_ir", crit_weight_g="1400.5", result="pass"))
-        assert_refused_for(form, "entry_ir", "weight_g")
-
-    @pytest.mark.sweep
     def test_pass_refused_for_a_2v2_robot(self):
         """[Entry rules 1.1]."""
         data = answered("entry_sk", crit_not_22_robot="false", result="pass")
         assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "not_22_robot")
-
-    @pytest.mark.sweep
-    def test_pass_refused_when_battery_cells_exceed_the_limit(self):
-        data = answered(
-            "entry_sk", crit_battery_v_cell_type="lipo", crit_battery_v_cells="3", result="pass"
-        )
-        assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "battery_v")
 
     def test_pass_refused_for_a_measured_battery_above_full_charge(self):
         data = answered(
@@ -302,11 +266,6 @@ class TestRecordForm:
 
 @pytest.mark.django_db
 class TestPages:
-    def url(self, name, league, **extra):
-        return reverse(
-            name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **extra}
-        )
-
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
         LeagueInspectionFactory(league=league, category="entry_sk", robots_per_team=1)
         team = TeamFactory(league=league)

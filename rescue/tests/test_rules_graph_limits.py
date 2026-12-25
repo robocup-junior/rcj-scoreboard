@@ -8,7 +8,7 @@ import pytest
 from core.rule_graph import dryrun
 from core.rule_graph.check import check, errors
 from core.rule_graph.dryrun import graph_problems
-from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
 from core.rule_graph.units import MAX_DIGITS, parse_decimal
 from core.tests.factories import UserFactory
 from rescue.models import RescueRun
@@ -44,7 +44,7 @@ def test_three_chained_powers_are_refused_quickly_naming_a_node_everywhere():
     assert problem.nodes == ["p0"] and "“Power 0”" in problem.message
     for strict in (True, False):
         with pytest.raises(NodeError, match="“Power 0” is too large") as caught:
-            evaluate(graph, {}, strict=strict)
+            evaluate_scores(graph, {"run": {}}, strict=strict)
         assert caught.value.node_id == "p0"
     assert [p.nodes for p in dryrun.problems(graph)] == [["p0"]]
 
@@ -102,9 +102,9 @@ def test_numbers_and_lookup_lists_have_a_size_limit():
     b.add("n", "number", "Huge", value="1" * 60)
     b.add("l", "lookup", "Long", values=list(range(1001)))
     found = {(p.code, tuple(p.nodes)) for p in check(b.graph)}
-    assert ("number-value", ("n",)) in found and ("setting-type", ("l",)) in found
+    assert ("setting", ("n",)) in found and ("setting", ("l",)) in found
     b.add("ok", "lookup", "Fine", values=list(range(1000)))
-    assert ("setting-type", ("ok",)) not in {(p.code, tuple(p.nodes)) for p in check(b.graph)}
+    assert ("setting", ("ok",)) not in {(p.code, tuple(p.nodes)) for p in check(b.graph)}
 
 
 def _negative_time():
@@ -171,8 +171,8 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
     ):
         use_definition(stage, make())
         run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-        resp = client.post(_judge_url(stage, run), post, follow=True)
-        assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
+        resp = client.post(_judge_url(stage, run), post)
+        assert resp.status_code == 400 and b"The rules cannot score this run:" in resp.content
         assert b"no scoring rules yet" not in resp.content
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING and run.score != 6_200_000_000
@@ -183,18 +183,20 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
 def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client):
     stage = rules_stage()
     run = scored_run(stage)
+    scored_run(stage)
     rule_set = rule_set_for(stage)
     b = GraphBuilder("line", "Too big")
     b.add("n", "number", "A trillion", value="1000000000000")
     b.link("n.value", "final.score")
     use_definition(stage, b.graph)
-    (row,) = rescore.plan(stage)
-    assert row.new is None
+    row, other = rescore.plan(stage)
+    assert row.new is None and other.new is None
     assert row.why.startswith("The rules cannot score this run: ")
     assert (
         "“Final score” gives a score of" in row.why
     )  # the node and the problem, not only the verdict
     assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
+    assert rescore.stale_count(stage) == 0
     run.refresh_from_db()
     assert run.score == 25
     tried = preview.try_it(rule_set, b.graph, str(run.pk))

@@ -36,31 +36,20 @@ const category = new Element(); category.nodes = {'input[type="radio"]:checked':
 const box = new Element(); box.value = cfg.level || 'everyone'; box.checked = true;
 box.matches = () => true;
 const tree = new Element(); tree.lists = {'input[name="level"]:checked': [box]};
-const list = new Element(), times = new Element();
-function reminderRow() {
-  const li = new Element(), number = new Element(), unit = new Element();
-  li.nodes = {'input[type="number"]': number, select: unit}; return li;
-}
-const rows = new Element();
-rows.nodes = {'[data-reminder-list]': list, '[data-reminder-template]': {content: {cloneNode: reminderRow}}};
-rows.querySelectorAll = () => list.children;
-const at = new Element(); at.nodes = {'[data-once-list]': times};
-at.querySelectorAll = () => times.children.map(li => li.nodes.input);
+let reminders = []; // the rows shown, in minutes
 const summary = new Element(); summary.nodes = {ul: new Element()};
 const root = new Element(cfg.unsaved ? {'data-wizard-unsaved': ''} : {});
 root.dataset.api = '/t/old/setup/reminders/';
-root.nodes = {'[data-rem-category]': category, '[data-rem-tree]': tree, '[data-reminder-rows]': rows,
-  '[data-reminder-at-rows]': at, '[data-rem-summary]': summary};
+root.nodes = {'[data-rem-category]': category, '[data-rem-tree]': tree, '[data-rem-summary]': summary};
 for (const k of ['line', 'now', 'error', 'toast']) root.nodes[`[data-rem-${k}]`] = new Element();
 const explicitSave = new Element(); explicitSave.dataset.remDo = 'replace';
 root.lists = {'[data-rem-do]': [explicitSave]};
-root.closest = () => ({querySelector: () => ({value: 'csrf'})});
 global.document = {
   readyState: 'complete', querySelector: k => k === '[data-wizard-bar]' ? bar : k === '[data-reminder-step]' ? root : null,
   querySelectorAll: k => k === 'form' ? [form] : k === '[data-wizard-editor]' ? [root] : [],
   addEventListener() {}, createElement: () => new Element(), open() {}, write(html) { result.html = html; }, close() {},
 };
-global.window = {RCJReminderRows: {append: () => { const li = reminderRow(); list.children.push(li); return li; }, unit: () => 'minutes'},
+global.window = {RCJReminderRows: {fill: (root, minutes) => { reminders = minutes; }, read: () => reminders.map(before => ({before}))},
   addEventListener() {}, location: {href: '/t/old/edit/', assign: u => result.assigned.push(u)}, confirm: () => true};
 global.FormData = class extends Array { constructor(f) { super(...f.fields); } };
 global.setTimeout = (fn, ms) => { if (!ms) fn(); return 1; };
@@ -68,24 +57,25 @@ global.clearTimeout = () => {};
 global.fetch = async (url, opts = {}) => {
   result.requests.push({url, method: opts.method || 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : null,
     fields: opts.body instanceof FormData ? Array.from(opts.body) : null});
-  if (opts.headers?.['X-Requested-With']) {
+  if (opts.headers?.['X-Requested-With'] === 'wizard') {
     if (cfg.confirmation) return {status: 200, headers: {get: () => null}, text: async () => cfg.confirmationHtml};
     const headers = cfg.refused ? {'X-Wizard-Saved': '0', 'X-Wizard-Location': '/login/'} :
       {'X-Wizard-Saved': '1', 'X-Wizard-Move': '/t/new/setup/move/', 'X-Wizard-Location': '/t/new/edit/'};
     return {headers: {get: k => headers[k] || null}, text: async () => 'invalid form'};
   }
   const failed = cfg.fail && opts.method === 'POST';
-  return {ok: !failed, json: async () => failed ? {error: 'Refused'} :
+  return {status: failed ? 400 : 200, json: async () => failed ? {error: 'Refused'} :
     {line: 'this place', now: '15 minutes', rows: [15], at: [], bullets: [], message: 'Saved'}};
 };
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 function load(name) { vm.runInThisContext(fs.readFileSync(path.join(process.cwd(), 'static/js', name), 'utf8')); }
 (async () => {
+  window.fetch = fetch; load('rcj.js'); global.rcj = window.rcj;
   load('reminder_step.js'); await flush();
   if (cfg.level) { tree.emit('change', {target: box}); await flush(); }
   load('wizard.js');
   if (cfg.formDirty) form.fields = cfg.confirmation ? [...form.fields, ['enabled', 'on']] : [['name', 'After']];
-  if (cfg.reminderDirty) { list.children[0].nodes['input[type="number"]'].value = '23'; root.emit('input'); }
+  if (cfg.reminderDirty) { reminders = [23]; root.emit('input'); }
   if (cfg.explicit) { explicitSave.emit('click'); await flush(); }
   let prevented = false;
   bar.emit('submit', {target: move, preventDefault() { prevented = true; }});

@@ -3,8 +3,9 @@
 
 FROM python:3.14-slim-trixie AS builder
 
-# Exact uv pin so rebuilds resolve the same binary.
-COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /bin/
+# Exact uv pin so rebuilds resolve the same binary. Keep in step with scripts/browser-tests.sh
+# and the setup-uv steps in .github/workflows/.
+COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
@@ -50,6 +51,5 @@ USER app
 EXPOSE 8000
 
 # scripts/start-web.sh wraps this with migrations in the compose stack.
-# sh -c only to expand GUNICORN_WORKERS (as start-web.sh does); exec keeps gunicorn PID 1.
-# --no-control-socket: its default path under /app is not writable by `app`.
-CMD ["sh", "-c", "exec gunicorn --bind :8000 --workers ${GUNICORN_WORKERS:-2} --no-control-socket rcj_scoreboard.wsgi"]
+# Options: gunicorn.conf.py.
+CMD ["gunicorn", "rcj_scoreboard.wsgi"]

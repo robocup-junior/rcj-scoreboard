@@ -1,7 +1,7 @@
 /* The Add fields page (templates/locations/add.html, core.views.locations.FieldsAddView).
  *
  * The Type pick list and the leagues pick list follow the group; a soccer type ticks the leagues set
- * to it until the user ticks leagues themselves (LF-05). The names are numbered on from the
+ * to it until the user ticks leagues themselves. The names are numbered on from the
  * highest number in use, as the server does, and drawn as dashed columns ("Line 3 (new)") on the
  * venue calendar below, after the existing ones of their group (RCJCalendar.setProposedColumns).
  */
@@ -9,75 +9,37 @@
   'use strict';
   const form = document.querySelector('[data-loc-add-form]');
   if (!form) return;
-  const DATA = JSON.parse(document.getElementById('loc-add-data').textContent);
+  const DATA = rcj.data('loc-add-data');
   const $ = (s) => form.querySelector(s);
   const el = {
-    group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'),
+    group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'), more: $('[data-loc-more]'),
     prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
   };
-  const TYPED = ['soccer', 'rescue'];
+  const lists = window.RCJLocLeagues.wire(form, DATA);
   const cal = () => window.RCJCalendar;
   const v = DATA.values || {};
   let prefixTouched = !!v.prefix;
   let leaguesTouched = !!(v.leagues && v.leagues.length);
   let ticking = false; // our own pick-list changes are not the user's
-  // Group and Type are pick lists (radio rows). Type has one list per group ([data-loc-type]);
-  // only the group's own list is enabled, so only its pick is sent.
-  const checkedIn = (scope) => scope.querySelector('input[type="radio"]:checked:not(:disabled)');
-  const groupValue = () => (checkedIn(el.group) || {}).value || '';
-  const typeValue = () => (checkedIn(el.typeRow) || {}).value || '';
-  const typeText = () => { const b = checkedIn(el.typeRow); return b ? b.closest('[data-pl-row]').textContent.trim() : ''; };
-
-  const fieldset = (group) => form.querySelector('[data-loc-leagues="' + group + '"]');
-  const pickedLeagues = () => {
-    const fs = fieldset(groupValue());
-    return fs ? [...fs.querySelectorAll('input[name="leagues"]:checked')].map((b) => +b.value) : [];
+  const groupValue = () => rcj.picked(el.group);
+  const typeText = () => {
+    const box = lists.type() && el.typeRow.querySelector('[data-loc-type]:not([hidden]) input:checked');
+    return box ? box.closest('[data-pl-row]').textContent.trim() : '';
   };
+  const pickedLeagues = () => [...form.querySelectorAll('[data-loc-leagues]:not([hidden]) input[name="leagues"]:checked')].map((b) => +b.value);
 
-  function setLeagues(fs, ticked) {
+  function setGroup(type, leagues) {
     ticking = true;
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set(ticked);
-    window.RCJLocLeagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
+    lists.setGroup(groupValue(), { type, leagues });
+    el.more.hidden = el.typeRow.hidden; // Test field and Feature field are for typed fields
     ticking = false;
   }
-
-  function setGroup(group, type, leagues) {
-    const typed = TYPED.includes(group);
-    el.typeRow.hidden = !typed;
-    for (const box of form.querySelectorAll('[data-loc-type]')) {
-      const mine = box.dataset.locType === group;
-      const radios = [...box.querySelectorAll('input[type="radio"]')];
-      box.hidden = !mine;
-      for (const r of radios) r.disabled = !mine;
-      if (!mine || !radios.length) continue;
-      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
-      for (const r of radios) r.checked = r.value === want;
-      const list = box.querySelector('[data-picklist]');
-      if (list && list.picklist) list.picklist.refresh();
-    }
-    for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
-      const mine = fs.dataset.locLeagues === group;
-      fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
-      fs.hidden = !mine;
-      if (!mine) continue;
-      const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !allowed.has(box.value);
-      setLeagues(fs, (leagues || []).map(String));
-    }
-    // The More options as on the edit card: Test field for typed fields, Feature field for soccer.
-    for (const n of form.querySelectorAll('[data-loc-typed-only]')) n.hidden = !typed;
-    for (const n of form.querySelectorAll('[data-loc-soccer-only]')) n.hidden = group !== 'soccer';
-    form.querySelector('[data-loc-more]').hidden = !typed;
-  }
-
-  /* The leagues set to the chosen soccer type ("Other" ticks none). */
+  // A soccer type ticks its leagues until the user ticked some.
   function tickTypeLeagues() {
     if (groupValue() !== 'soccer' || leaguesTouched) return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
-    const fs = fieldset('soccer');
-    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
+    ticking = true;
+    lists.tickTypeLeagues();
+    ticking = false;
   }
 
   function defaultPrefix() {
@@ -110,9 +72,8 @@
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
     el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
     if (!cal()) return;
-    const typed = TYPED.includes(group);
-    const typeLine = typed ? typeText() : '';
-    const test = typed && form.querySelector('[data-loc-test]').checked;
+    const typeLine = typeText();
+    const test = !el.typeRow.hidden && form.querySelector('[data-loc-test]').checked;
     const leagues = pickedLeagues();
     cal().setProposedColumns(group, list.map((name, i) => ({
       id: 'new-' + i, name: name + ' (new)', short: name, group, groupLabel: DATA.groupLabels[group] || '',
@@ -139,7 +100,7 @@
   el.group.addEventListener('change', (e) => {
     if (e.target.type !== 'radio') return; // not the pick list's search box
     leaguesTouched = false;
-    setGroup(groupValue(), null, []);
+    setGroup(null, []);
     tickTypeLeagues();
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
@@ -150,7 +111,6 @@
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
   });
-  window.RCJLocLeagues.wire(form);
   form.querySelector('[data-loc-test]').addEventListener('change', preview);
   for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
     const touched = () => { if (!ticking) { leaguesTouched = true; preview(); } };
@@ -179,7 +139,7 @@
   /* --- the first state (a refused add: what was typed). After every deferred script ran, so the
      pick lists and the calendar are set up. --- */
   function first() {
-    setGroup(groupValue(), v.table_type, v.leagues);
+    setGroup(v.table_type, v.leagues);
     tickTypeLeagues();
     if (!el.prefix.value) el.prefix.value = defaultPrefix();
     preview();

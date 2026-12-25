@@ -46,7 +46,7 @@ from core.tests.access_matrix_helpers import (
     url_for,
 )
 from core.tests.factories import StageEntryFactory, StageFactory
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import (
     MatchFactory,
@@ -54,6 +54,7 @@ from soccer.tests.factories import (
     feed_cut,
     report_match,
 )
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -168,15 +169,6 @@ UNLINKED: dict[str, str] = {
     ),
 }
 
-# (route name, sport) -> why that sport's variant of an otherwise linked page has no link.
-UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
-    ("tournament:stage_unfreeze", RESCUE): (
-        "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
-        "is nothing to unlock"
-    ),
-}
-
-
 # Callers below the committee with a staff role: the Dashboard's "Your tasks here" panel.
 _BELOW_COMMITTEE_STAFF = tuple(
     f"{caller}-{world}"
@@ -278,6 +270,7 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:referee_detail": _TASKS_LINE_REMOVED,
     "tournament:referee_matches": _TASKS_LINE_REMOVED,
     "rescue:stage": _STAGE_PAGES_UNLINKED,
+    "tournament:entry_list": _STAGE_PAGES_UNLINKED,
     "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
     "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
     "tournament:referee_list": (
@@ -399,109 +392,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
         " tournament shows only to the organizers (DBONLY #7)",
-    ),
-    "tournament:entry_create": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links (Rescue stages are on the backlog, DW7-L43)",
-    ),
-    "tournament:entry_delete": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
-    ),
-    "tournament:entry_list": (
-        (
-            "assigned_referee-private",
-            "assigned_referee-public",
-            "host-private",
-            "host-public",
-            "referee-private",
-            "referee-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "rescue.judge-private",
-            "rescue.judge-public",
-            "rescue.reviewer-private",
-            "rescue.reviewer-public",
-            "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
-            "rescue.inspector-private",
-            "rescue.inspector-public",
-            "soccer.inspector-private",
-            "soccer.inspector-public",
-            "rescue.interviewer-private",
-            "rescue.interviewer-public",
-            "soccer.interviewer-private",
-            "soccer.interviewer-public",
-            "soccer.reviewer-private",
-            "soccer.reviewer-public",
-            "superuser-private",
-            "superuser-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
-            "onstage.judge-private",
-            "onstage.judge-public",
-            "onstage.reviewer-private",
-            "onstage.reviewer-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "the League page lists a Fixtures/Teams button for Soccer stages only; a Rescue stage's team list has no link",
-    ),
-    "tournament:entry_populate_from_source": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_list",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
-    ),
-    "tournament:entry_withdraw": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-entry_withdraw",
-        "",
-        "Rescue stage team list: reached from the list page, which no Rescue page links",
     ),
     "tournament:person_edit": (
         (
@@ -631,15 +521,11 @@ def reach_world(public: bool):
     BadgeKind.objects.create(tournament=world.tournament, key="guest", name="Guest")
     # The Tile set tab starts filtered to the label the stage loaded.
     if label := stage_label(world.stage_tile.stage):
-        world.stage_tile.labels = [label]
-        world.stage_tile.save(update_fields=["labels"])
-    world.tournament.accommodation_enabled = True
-    world.tournament.save(update_fields=["accommodation_enabled"])
+        change(world.stage_tile, labels=[label])
+    change(world.tournament, accommodation_enabled=True)
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
-    changed = world.item[SOCCER]
-    changed.late_penalty_percent = 7
-    changed.save(update_fields=["late_penalty_percent"])
+    change(world.item[SOCCER], late_penalty_percent=7)
     # A rubric on each handed-in document: My reviews lists a team only when it has questions
     # to score ("Start"/"Continue" on that page is the way to ``documents:review_team``).
     from documents.tests.factories import ReviewBlockFactory, ReviewQuestionFactory
@@ -656,7 +542,7 @@ def reach_world(public: bool):
     SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
     for _ in range(4):
         StageEntryFactory(stage=swiss)
-    generate_swiss_round(swiss)
+    generate_fixtures(swiss)
     for match in swiss.matches.all():
         report_match(match, 1, 0)
 
@@ -790,8 +676,7 @@ def route_sport(route, sport):
 
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
 @pytest.mark.parametrize("kind", list(CALLERS))
-def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, media_root):
     world = reach_world(public)
     caller = CALLERS[kind]
     sports_by_abbrev = {league.abbrev: sport for sport, league in world.league.items()}
@@ -806,7 +691,6 @@ def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, sett
 
     missing = {key: label for key, label in wanted.items() if key not in linked}
     missing = {k: v for k, v in missing.items() if k[0] not in UNLINKED}
-    missing = {k: v for k, v in missing.items() if k not in UNLINKED_FOR_SPORT}
     missing = {
         k: v
         for k, v in missing.items()

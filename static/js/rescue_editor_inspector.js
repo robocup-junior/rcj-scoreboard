@@ -19,16 +19,7 @@
   const Sel = E.selection;
   const FACE_WORDS = { harmed: "Sad: harmed", stable: "Neutral: stable", unharmed: "Happy: unharmed" };
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => {
-      if (k === "class") node.className = attrs[k];
-      else if (attrs[k] === true) node.setAttribute(k, "");
-      else if (attrs[k] !== false && attrs[k] !== null && attrs[k] !== undefined) node.setAttribute(k, attrs[k]);
-    });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = rcj.el;
 
   // What a Line tile design's role is called (rescue/maps/tile_library/connections.py ROLE_NAMES).
   const TILE_ROLES = { start: "Start tile", end: "End tile" };
@@ -39,7 +30,7 @@
   }
 
   function faceNode(state) {
-    const svg = E.draw.svg("svg", { viewBox: "-15 -15 30 30", class: "med-face-icon", "aria-hidden": "true" });
+    const svg = rcj.svg("svg", { viewBox: "-15 -15 30 30", class: "med-face-icon", "aria-hidden": "true" });
     svg.appendChild(E.draw.face(state, 14));
     return svg;
   }
@@ -278,7 +269,7 @@
     function whyBox(tile, box) {
       if (ed.doc.league !== "maze") return;
       const a = ed.derived("maze", (d) => root.RCJMazeOverlay.analyse(d));
-      const why = root.RCJMazeOverlay.why(a, ed.doc, tile);
+      const why = root.RCJMazeOverlay.why(a, tile);
       const p = el("p", { class: "inspector-why", "data-why": why.kind }, why.text);
       box.appendChild(p);
       // The map marks the chain of walls for the card the selection is on.
@@ -335,7 +326,7 @@
       whyBox(tile, box);
       const list = elementList(tile);
       if (list) box.appendChild(row("On this tile", list));
-      if (ed.doc.league === "line") startButtons(tile, box); // the Maze start is an element of the palette (D86)
+      if (ed.doc.league === "line") startButtons(tile, box); // the Maze start is an element of the palette
       floorChangeOnTile(tile, box);
       return box;
     }
@@ -365,5 +356,5 @@
     return { elementPanel, tilePanel, regionPanel };
   }
 
-  E.inspector = { mount, fieldsOf, tileRoleName };
+  E.inspector = { mount, tileRoleName };
 })(this);

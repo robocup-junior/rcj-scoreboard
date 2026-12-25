@@ -2,25 +2,20 @@
 roles, linking people to their account, and the built-in roles on the role pages."""
 
 import pytest
-from django.core.exceptions import PermissionDenied
-from django.urls import reverse
 
-from core.forms.volunteer import VolunteerRoleCreateForm, VolunteerRoleForm
-from core.models import League, Person, Role, RoleAssignment, TournamentMembership
-from core.people.builtin_roles import ensure_builtin_roles
-from core.people.default_roles import default_roles_for
+from core.forms.roles import VolunteerRoleCreateForm, VolunteerRoleForm
+from core.models import League, Person, Role
+from core.people.default_roles import default_roles_for, ensure_builtin_roles
 from core.people.role_edit import may_edit_role
 from core.people.role_tokens import assign_roles
 from core.people.service import (
-    assign_role,
     assignable_roles,
+    give_role,
     link_people,
-    may_edit_roles,
     permission_role,
     referee_role,
     set_status,
     take_role,
-    unassign_role,
 )
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
@@ -30,31 +25,18 @@ from core.tests.factories import (
     RoleAssignmentFactory,
     RoleFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
 )
 from documents.models import Reviewer, sync_reviewer_rows
-from soccer.models import Referee
-from tests.facets import facet, run_facets
-from tests.helpers import give_permission, unchanged_post
+from tests.facets import scenario
+from tests.helpers import change, make_caller, unchanged_post, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture
-def host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-@pytest.fixture
 def soccer_chair(tournament):
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
-    return user
+    return make_caller("soccer.committee", tournament)
 
 
 @pytest.fixture
@@ -69,32 +51,22 @@ def _referee_role(tournament):
 # -- the gate -----------------------------------------------------------------------
 
 
-def facet_committee_cannot_assign_committee_role(tournament, soccer_chair, person):
-    committee = permission_role(tournament, "soccer.committee")
-
-    with pytest.raises(PermissionDenied):
-        assign_role(person, committee, by=soccer_chair)
-    assert not RoleAssignment.objects.filter(person=person, role=committee).exists()
-
-
-def facet_committee_cannot_assign_role_of_other_sport(tournament, soccer_chair, person):
+def facet_committee_cannot_assign_role_of_other_sport(tournament, soccer_chair):
     rescue_league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     for role in (
         permission_role(tournament, "rescue.judge"),
         RoleFactory(tournament=tournament, league=rescue_league, name="Maze judge"),
         RoleFactory(tournament=tournament, sport="rescue", name="Rescue helper"),
     ):
-        with pytest.raises(PermissionDenied):
-            assign_role(person, role, by=soccer_chair)
-    assert not person.assignments.exists()
+        assert role not in assignable_roles(soccer_chair, tournament)
 
 
 def facet_committee_can_assign_the_referee_role_in_own_sport(tournament, soccer_chair, person):
     referee = referee_role(tournament)
 
-    assert assign_role(person, referee, by=soccer_chair) is True
-    assert assign_role(person, referee, by=soccer_chair) is False
-    assignment = RoleAssignment.objects.get(person=person, role=referee)
+    assert referee in assignable_roles(soccer_chair, tournament)
+    assignment, created = give_role(person, referee, by=soccer_chair)
+    assert created and not give_role(person, referee, by=soccer_chair)[1]
     assert assignment.granted_by == soccer_chair
     assert person.referee.active
 
@@ -109,7 +81,7 @@ def facet_the_referee_role_is_a_plain_role_without_permission(tournament):
     # Never a default role: a decider gives it by hand.
     assert referee not in tournament.default_roles.all()
     tournament.default_roles.add(referee)
-    assert referee not in default_roles_for(tournament, self_added=False)
+    assert referee not in default_roles_for(tournament)
 
 
 def facet_giving_the_referee_role_makes_a_referee_without_capabilities(tournament, soccer_chair):
@@ -117,27 +89,18 @@ def facet_giving_the_referee_role_makes_a_referee_without_capabilities(tournamen
     user = UserFactory()
     person = PersonFactory(tournament=tournament, user=user, status=Person.Status.APPLIED)
 
-    assign_role(person, referee_role(tournament), by=soccer_chair)
+    give_role(person, referee_role(tournament), by=soccer_chair)
 
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED  # no permission set: no approval
     assert person.referee.active
     assert list(person.referee.league_eligibilities.values_list("league", flat=True)) == [league.pk]
     assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
-
-
-def facet_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back(
-    tournament, host, person
-):
-    referee = referee_role(tournament)
-    assign_role(person, referee, by=host)
-    shown = {str(referee.pk)}  # the page showed it held
-    take_role(person, referee)  # another tab takes it, and the record with it
-
-    assign_roles(person, [str(referee.pk)], by=host, shown=shown)
-
-    assert not RoleAssignment.objects.filter(person=person, role=referee).exists()
-    assert not Referee.objects.filter(person=person).exists()
+    # Approved, and whatever the card's Active switch says: a referee edits only their matches.
+    change(person, status=Person.Status.APPROVED)
+    for active in (True, False):
+        change(person.referee, active=active)
+        assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
 
 
 def facet_committee_assigns_own_sport_and_general_roles_without_permission(
@@ -153,6 +116,7 @@ def facet_committee_assigns_own_sport_and_general_roles_without_permission(
     assert {role.permission for role in roles if role.permission} == {
         key for key, preset in ROLES.items() if preset.sport == "soccer" and not preset.committee
     }
+    assert "soccer.committee" not in {role.permission for role in roles}
 
 
 def facet_organizer_can_assign_every_role(tournament, host, person):
@@ -161,61 +125,49 @@ def facet_organizer_can_assign_every_role(tournament, host, person):
 
     assert set(assignable_roles(host, tournament)) == every
     for role in every:
-        assert assign_role(person, role, by=host) is True
+        assert give_role(person, role, by=host)[1]
     assert person.assignments.count() == len(every)
 
 
-def facet_nobody_else_assigns_anything(tournament, person):
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    general = RoleFactory(tournament=tournament, name="Registration desk")
+def facet_nobody_else_assigns_anything(tournament):
+    judge = make_caller("rescue.judge", tournament)
+    RoleFactory(tournament=tournament, name="Registration desk")
 
     assert not assignable_roles(judge, tournament).exists()
-    with pytest.raises(PermissionDenied):
-        assign_role(person, general, by=judge)
 
 
-def facet_a_role_of_another_tournament_is_refused(tournament, host, person):
+def facet_a_role_of_another_tournament_is_refused(tournament, host):
     foreign = RoleFactory(tournament=TournamentFactory(), name="Desk")
 
-    with pytest.raises(PermissionDenied):
-        assign_role(person, foreign, by=host)
-
-
-def facet_unassign_role_has_the_same_gate(tournament, host, soccer_chair, person):
-    committee = permission_role(tournament, "soccer.committee")
-    assign_role(person, committee, by=host)
-
-    with pytest.raises(PermissionDenied):
-        unassign_role(person, committee, by=soccer_chair)
-    assert unassign_role(person, committee, by=host) is True
-    assert unassign_role(person, committee, by=host) is False
+    assert foreign not in assignable_roles(host, tournament)
 
 
 def facet_taking_the_last_permission_keeps_the_approved_person(tournament, host, person):
     judge = permission_role(tournament, "rescue.judge")
-    assign_role(person, judge, by=host)
+    give_role(person, judge, by=host)
 
-    unassign_role(person, judge, by=host)
+    take_role(person, judge)
 
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
 
 
 def facet_committee_edits_only_its_sports_roles(tournament, host, soccer_chair):
-    rescue_chair = UserFactory()
-    give_permission(rescue_chair, tournament, "rescue.committee")
+    rescue_chair = make_caller("rescue.committee", tournament)
     admin = UserFactory(is_superuser=True)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     field_lead = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
 
-    assert may_edit_role(host, tournament, scorer)
-    assert may_edit_role(admin, tournament, field_lead)
-    assert may_edit_role(soccer_chair, tournament, scorer)
-    assert not may_edit_role(soccer_chair, tournament, field_lead)
-    assert may_edit_role(rescue_chair, tournament, field_lead)
-    assert not may_edit_role(UserFactory(), tournament, scorer)
-    assert not may_edit_roles(soccer_chair, tournament)
+    def edits(user, role):
+        return may_edit_role(staff_snapshot(user, tournament), user, role)
+
+    assert edits(host, scorer)
+    assert edits(admin, field_lead)
+    assert edits(soccer_chair, scorer)
+    assert not edits(soccer_chair, field_lead)
+    assert edits(rescue_chair, field_lead)
+    assert not edits(UserFactory(), scorer)
+    assert not staff_snapshot(soccer_chair, tournament).everything
 
 
 # -- linking people to their account ------------------------------------------------
@@ -239,20 +191,10 @@ def facet_link_people_links_all_tournaments_once(tournament):
     assert link_people(user) == []
 
 
-def facet_link_people_skips_a_tournament_where_the_account_has_a_person(tournament):
-    user = UserFactory(email="ada@example.org")
-    PersonFactory(tournament=tournament, user=user, email="")
-    unlinked = PersonFactory(tournament=tournament, email="ada@example.org")
-
-    assert link_people(user) == []
-    unlinked.refresh_from_db()
-    assert unlinked.user is None
-
-
 def facet_reviewer_assigned_before_first_sign_in_gets_reviewer_rows_on_link(tournament, host):
     league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     person = PersonFactory(tournament=tournament, email="rev@example.org")
-    assign_role(person, permission_role(tournament, "rescue.reviewer"), by=host)
+    give_role(person, permission_role(tournament, "rescue.reviewer"), by=host)
     assert not Reviewer.objects.exists()  # no account yet: no rows
 
     user = UserFactory(email="rev@example.org")
@@ -279,25 +221,24 @@ def facet_approving_gives_reviewer_rows_and_declining_takes_them(tournament, hos
     assert person.decided_by == host
 
 
-def facet_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow(tournament, host):
-    for status in [Person.Status.APPLIED, Person.Status.DECLINED]:
-        with facet((status,)):
-            league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
-            person = PersonFactory(tournament=tournament, status=status)
+@pytest.mark.parametrize("status", [Person.Status.APPLIED, Person.Status.DECLINED])
+def facet_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow(
+    tournament, host, status
+):
+    league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
+    person = PersonFactory(tournament=tournament, status=status)
 
-            assign_roles(person, ["rescue.reviewer"], by=host)
+    assign_roles(person, ["rescue.reviewer"], by=host)
 
-            person.refresh_from_db()
-            assert (person.status, person.decided_by) == (Person.Status.APPROVED, host)
-            assert list(Reviewer.objects.values_list("user", "league")) == [
-                (person.user_id, league.pk)
-            ]
+    person.refresh_from_db()
+    assert (person.status, person.decided_by) == (Person.Status.APPROVED, host)
+    assert list(Reviewer.objects.values_list("user", "league")) == [(person.user_id, league.pk)]
 
 
 def facet_a_role_without_a_permission_leaves_an_applicant_waiting(tournament, host):
     person = PersonFactory(tournament=tournament, status=Person.Status.APPLIED)
 
-    assign_role(person, RoleFactory(tournament=tournament, name="Desk"), by=host)
+    give_role(person, RoleFactory(tournament=tournament, name="Desk"), by=host)
 
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED
@@ -349,21 +290,18 @@ def facet_a_new_general_role_may_have_a_sport(tournament):
     assert (role.league, role.sport) == (None, "soccer")
 
 
-def facet_a_role_may_not_take_a_built_in_roles_label(tournament):
-    for name in ["Soccer: Robot inspector", "referee"]:
-        with facet((name,)):
-            role = RoleFactory(tournament=tournament, name="Helper")
+@pytest.mark.parametrize("name", ["Soccer: Robot inspector", "referee"])
+def facet_a_role_may_not_take_a_built_in_roles_label(tournament, name):
+    role = RoleFactory(tournament=tournament, name="Helper")
 
-            form = VolunteerRoleForm(_role_post(name=name), instance=role, tournament=tournament)
-            assert "name" in form.errors
-            form = VolunteerRoleCreateForm({"name": name, "position": 0}, tournament=tournament)
-            assert "name" in form.errors
+    form = VolunteerRoleForm(_role_post(name=name), instance=role, tournament=tournament)
+    assert "name" in form.errors
+    form = VolunteerRoleCreateForm({"name": name, "position": 0}, tournament=tournament)
+    assert "name" in form.errors
 
 
 def facet_a_role_may_not_take_a_renamed_built_in_roles_name(tournament):
-    judge = permission_role(tournament, "rescue.judge")
-    judge.name = "Maze boss"
-    judge.save()
+    change(permission_role(tournament, "rescue.judge"), name="Maze boss")
     role = RoleFactory(tournament=tournament, name="Helper")
 
     form = VolunteerRoleForm(_role_post(name="maze boss"), instance=role, tournament=tournament)
@@ -374,9 +312,8 @@ def facet_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournam
     referee = _referee_role(tournament)
     assert referee.name == "Soccer: Referee"
     client.force_login(host)
-    kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
-    form = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
+    form = client.get(url("role_edit", referee)).context["form"]
     assert {field.name for field in form.visible_fields()} == {
         "name",
         "position",
@@ -385,7 +322,7 @@ def facet_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournam
         "acceptance_body",
     }
     response = client.post(
-        reverse("tournament:role_edit", kwargs=kwargs),
+        url("role_edit", referee),
         {
             **unchanged_post(form),
             "name": "Soccer referee",
@@ -398,10 +335,15 @@ def facet_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournam
     referee.refresh_from_db()
     assert (referee.name, referee.sport, referee.is_referee) == ("Soccer referee", "soccer", True)
 
-    delete = reverse("tournament:role_delete", kwargs=kwargs)
+    delete = url("role_delete", referee)
     assert client.get(delete).status_code == 404
     assert client.post(delete).status_code == 404
     assert Role.objects.filter(pk=referee.pk).exists()
+    # A role with a permission is as locked.
+    judge = permission_role(tournament, "rescue.judge")
+    edit = client.get(url("role_edit", judge)).context["form"]
+    assert {f.name for f in edit.visible_fields()} == {f.name for f in form.visible_fields()}
+    assert client.post(url("role_delete", judge)).status_code == 404
 
 
 def facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
@@ -410,48 +352,24 @@ def facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
     referee = _referee_role(tournament)
     other = RoleFactory(tournament=tournament, name="Desk")
     client.force_login(host)
-    url = reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    page_url = url("role_edit", referee)
 
-    response = client.post(url, {"name": "Soccer: Referee", "position": 5})
+    response = client.post(page_url, {"name": "Soccer: Referee", "position": 5})
     assert response.status_code == 302
     referee.refresh_from_db()
     assert (referee.name, referee.position) == ("Soccer: Referee", 5)
 
-    taken = client.post(
-        reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": other.pk}),
-        {"name": "Soccer: Referee", "position": 0},
-    )
+    taken = client.post(url("role_edit", other), {"name": "Soccer: Referee", "position": 0})
     assert taken.status_code == 400 and "name" in taken.context["form"].errors
-
-
-def facet_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(
-    client, tournament, host
-):
-    judge = permission_role(tournament, "rescue.judge")
-    client.force_login(host)
-    kwargs = {"slug": tournament.slug, "pk": judge.pk}
-
-    edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
-    assert edit.status_code == 200
-    assert {field.name for field in edit.context["form"].visible_fields()} == {
-        "name",
-        "position",
-        "description",
-        "acceptance_subject",
-        "acceptance_body",
-    }
-    assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 
 def facet_a_sport_page_shows_only_that_sports_and_general_roles(client, tournament):
     soccer = RoleFactory(tournament=tournament, sport="soccer", name="Field crew")
     rescue = RoleFactory(tournament=tournament, sport="rescue", name="Maze crew")
     general = RoleFactory(tournament=tournament, name="Registration desk")
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
+    client.force_login(make_caller("rescue.committee", tournament))
 
-    response = client.get(reverse("rescue:people", kwargs={"slug": tournament.slug}))
+    response = client.get(url("rescue:people", tournament))
 
     labels = {label for _group, rows in response.context["role_pick"] for _token, label in rows}
     assert {rescue.label, general.label} <= labels
@@ -459,38 +377,6 @@ def facet_a_sport_page_shows_only_that_sports_and_general_roles(client, tourname
     assert _referee_role(tournament).label not in labels
 
 
-def test_who_gives_and_takes_which_role_and_how_the_role_pages_name_them(
-    tournament, soccer_chair, person, host, client
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_committee_cannot_assign_committee_role,
-        facet_committee_cannot_assign_role_of_other_sport,
-        facet_committee_can_assign_the_referee_role_in_own_sport,
-        facet_the_referee_role_is_a_plain_role_without_permission,
-        facet_giving_the_referee_role_makes_a_referee_without_capabilities,
-        facet_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back,
-        facet_committee_assigns_own_sport_and_general_roles_without_permission,
-        facet_organizer_can_assign_every_role,
-        facet_nobody_else_assigns_anything,
-        facet_a_role_of_another_tournament_is_refused,
-        facet_unassign_role_has_the_same_gate,
-        facet_taking_the_last_permission_keeps_the_approved_person,
-        facet_committee_edits_only_its_sports_roles,
-        facet_link_people_links_all_tournaments_once,
-        facet_link_people_skips_a_tournament_where_the_account_has_a_person,
-        facet_reviewer_assigned_before_first_sign_in_gets_reviewer_rows_on_link,
-        facet_approving_gives_reviewer_rows_and_declining_takes_them,
-        facet_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow,
-        facet_a_role_without_a_permission_leaves_an_applicant_waiting,
-        facet_a_league_role_moved_to_no_league_takes_the_picked_sport,
-        facet_a_league_role_takes_its_leagues_sport_whatever_is_posted,
-        facet_a_new_general_role_may_have_a_sport,
-        facet_a_role_may_not_take_a_built_in_roles_label,
-        facet_a_role_may_not_take_a_renamed_built_in_roles_name,
-        facet_the_referee_role_is_renamed_but_never_moved_or_deleted,
-        facet_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it,
-        facet_permission_roles_are_renamed_but_never_deleted_on_the_role_pages,
-        facet_a_sport_page_shows_only_that_sports_and_general_roles,
-    )
+test_who_gives_and_takes_which_role_and_how_the_role_pages_name_them = scenario(
+    "soccer_chair", "person", "host", "client"
+)

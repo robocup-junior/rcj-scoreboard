@@ -1,39 +1,162 @@
-"""The reviewer's to-do list: one row per team that handed in a document the reviewer covers,
-with their own progress on it. Pure reads, a fixed number of queries whatever the team count.
+"""How far reviewers are: each reviewer's progress on a team's hand-in (``ReviewIndex``,
+``reviewer_progress``), and the reviewer's own to-do list of one row per team that handed in a
+document they cover. Pure reads, a fixed number of queries whatever the team count.
 
-State of a row: ``submitted`` (the review is submitted and the team has not resubmitted since),
-``changed`` (a review exists and the team's newest version is not the one it was made on; stays
-until the reviewer submits again), ``in_progress`` (a score or a comment), else ``not_started``.
-A review that predates version tracking (no ``reviewed_version``) is never ``changed``.
+The states are those of ``Review.state``, and ``SKIPPED``: a conflict of interest no host
+confirmed leaves the team out of the reviewer's work, as a conflict they declared does.
 
-Teams left off: never submitted, conflicted (unless a host confirmed the reviewer for the team),
-declared as a conflict by the reviewer, or not covered by the reviewer's assignments."""
+Teams left off the to-do list: never submitted, conflicted (unless a host confirmed the reviewer
+for the team), declared as a conflict by the reviewer, or not covered by their assignments."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from documents.models import (
     Document,
     Review,
     ReviewAssignment,
-    Reviewer,
+    ReviewBlock,
     ReviewQuestion,
     Submission,
     SubmissionVersion,
 )
+from documents.models.judging import CHANGED, CONFLICT_DECLARED, SUBMITTED
 from documents.scoring import is_scored
 
-NOT_STARTED, IN_PROGRESS, SUBMITTED, CHANGED = "not_started", "in_progress", "submitted", "changed"
+SKIPPED = "skipped"
+
+
+@dataclass
+class ReviewerProgress:
+    """How far one reviewer is on one team's document, and any conflict."""
+
+    reviewer: object  # the core.User
+    review: Review  # an unsaved one before their first save
+    #: A state of ``Review.state``, or ``SKIPPED``.
+    state: str
+    #: Of the questions the reviewer is asked.
+    answered: int
+    total: int
+    #: Why they have a conflict of interest with the team (empty: none), and whether a host
+    #: confirmed them all the same.
+    conflict: str = ""
+    conflict_confirmed: bool = False
+    #: Organizer-only: ``[(section title or "Overall", text)]`` in rubric order, empty ones omitted.
+    comments: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def expected(self) -> bool:
+        """Whether the reviewer is meant to review this team."""
+        return self.state not in (SKIPPED, CONFLICT_DECLARED)
+
+    @property
+    def missing(self) -> bool:
+        return self.expected and self.state != SUBMITTED
+
+    @property
+    def reopen_requested(self) -> bool:
+        return self.state == SUBMITTED and self.review.reopen_requested_at is not None
+
+
+def reviewer_progress(
+    reviewer, review, questions, newest_version_id, *, conflict="", confirmed=False, comments=()
+) -> ReviewerProgress:
+    """The progress of ``reviewer`` with their ``review`` (None: not begun) of the rubric
+    ``questions`` they are asked, against the team's newest version."""
+    review = review or Review()
+    answered = sum(is_scored(review.scores.get(str(q.pk))) for q in questions)
+    state = review.state(answered, newest_version_id)
+    if conflict and not confirmed and state != CONFLICT_DECLARED:
+        state = SKIPPED
+    return ReviewerProgress(
+        reviewer=reviewer,
+        review=review,
+        state=state,
+        answered=answered,
+        total=len(questions),
+        conflict=conflict,
+        conflict_confirmed=bool(conflict) and confirmed,
+        comments=list(comments),
+    )
+
+
+class ReviewIndex:
+    """Who reviews which of ``teams`` in the ``documents`` of ``tournament``, and how far they
+    are. ``reviewer`` (a user) reads only theirs."""
+
+    def __init__(self, tournament, documents, teams, *, reviewer=None):
+        reviews = Review.objects.filter(submission__document__in=documents)
+        assignments = ReviewAssignment.objects.filter(
+            review_block__document__in=documents
+        ).select_related("review_block", "reviewer__user")
+        if reviewer is not None:
+            reviews = reviews.filter(reviewer=reviewer)
+            assignments = assignments.filter(reviewer__user=reviewer)
+        self.reviews = {(r.submission_id, r.reviewer_id): r for r in reviews}
+        #: {document pk: its rubric sections, in order}
+        self.blocks = defaultdict(list)
+        for block in ReviewBlock.objects.filter(document__in=documents).prefetch_related(
+            "questions"
+        ):
+            self.blocks[block.document_id].append(block)
+        #: {(document pk, team pk or None for every team): {user: {section pk}}}
+        self.assigned = defaultdict(lambda: defaultdict(set))
+        #: {(document pk, team pk, user pk)} of the conflicts a host confirmed
+        self.confirmed = set()
+        for a in assignments:
+            document_id, user = a.review_block.document_id, a.reviewer.user
+            self.assigned[document_id, a.team_id][user].add(a.review_block_id)
+            if a.conflict_confirmed:
+                self.confirmed.add((document_id, a.team_id, user.pk))
+        users = {user for reviewers in self.assigned.values() for user in reviewers}
+        self.conflicts = conflicts_of_users(users, tournament, teams)
+
+    def progress(self, document, team, submission, newest_version_id) -> list[ReviewerProgress]:
+        """The reviewers assigned to ``team``'s hand-in of ``document`` (``submission``, None
+        without one), by email."""
+        blocks_of = defaultdict(set)
+        for scope in (None, team.pk):
+            for user, block_ids in self.assigned.get((document.pk, scope), {}).items():
+                blocks_of[user] |= block_ids
+        out = []
+        for user, block_ids in sorted(blocks_of.items(), key=lambda kv: kv[0].email):
+            review = self.reviews.get((submission.pk, user.pk)) if submission else None
+            blocks = self.blocks[document.pk]
+            out.append(
+                reviewer_progress(
+                    user,
+                    review,
+                    [q for b in blocks if b.pk in block_ids for q in b.questions.all()],
+                    newest_version_id,
+                    conflict="; ".join(self.conflicts[user.pk].get(team.pk, [])),
+                    confirmed=(document.pk, team.pk, user.pk) in self.confirmed,
+                    comments=_comments(review, blocks) if review else (),
+                )
+            )
+        return out
+
+
+def _comments(review, blocks) -> list[tuple[str, str]]:
+    titled = [(block.title, str(block.pk)) for block in blocks] + [("Overall", "overall")]
+    return [
+        (title, text) for title, key in titled if (text := review.comments.get(key, "")).strip()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# The reviewer's own list
+# ---------------------------------------------------------------------------
 
 
 @dataclass
 class ReviewRow:
     team: object
     submission: Submission
-    review: Review | None
+    review: Review
     state: str
     scored: int
     total: int
@@ -54,159 +177,83 @@ class ReviewCard:
         return next_unfinished(self.rows)
 
 
-def _has_text(comments) -> bool:
-    return any(str(text).strip() for text in (comments or {}).values())
-
-
-def review_state(review, newest_version_id, scored) -> str:
-    """The state of ``review`` (None: no row yet) against the team's newest version, with
-    ``scored`` questions scored: the one rule My reviews, Status and the Open view share."""
-    if review is None:
-        return NOT_STARTED
-    if review.reviewed_version_id not in (None, newest_version_id):
-        return CHANGED
-    if review.submitted_at:
-        return SUBMITTED
-    if scored or _has_text(review.comments):
-        return IN_PROGRESS
-    return NOT_STARTED
-
-
 def review_path(page, tournament, league, *, pk, **extra):
     """URL of a review page (``team``, ``file``) of the document ``pk``."""
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": pk, **extra}
     return reverse(f"documents:review_{page}", kwargs=kwargs)
 
 
-def _cards(user, documents) -> list[ReviewCard]:
-    documents = list(documents)
-    if not documents or not user.is_authenticated:
-        return []
-    by_id = {d.pk: d for d in documents}
-
-    # {document: {block id: [question id]}}
-    questions = defaultdict(lambda: defaultdict(list))
-    for question_id, block_id, document_id in ReviewQuestion.objects.filter(
-        review_block__document__in=documents
-    ).values_list("pk", "review_block_id", "review_block__document_id"):
-        questions[document_id][block_id].append(str(question_id))
-
-    # The document's assignments, this reviewer's: only assigned reviewers cover a document.
-    mine = defaultdict(list)  # document id -> [(block id, team id | None, conflict confirmed)]
-    for document_id, block_id, team_id, confirmed in ReviewAssignment.objects.filter(
-        review_block__document__in=documents, reviewer__user=user
-    ).values_list(
-        "review_block__document_id",
-        "review_block_id",
-        "team_id",
-        "conflict_confirmed",
-    ):
-        mine[document_id].append((block_id, team_id, confirmed))
-
-    def blocks_for(document_id, team_id):
-        return {b for b, t, _ in mine[document_id] if t is None or t == team_id}
-
-    def assigned_anywhere(document_id):
-        return {b for b, _, _ in mine[document_id]}
-
-    live = [d for d in documents if questions[d.pk] and bool(assigned_anywhere(d.pk))]
-    submissions = list(
-        Submission.objects.filter(document__in=live).select_related("team").order_by("team__name")
+def _cards(user, tournament, documents) -> list[ReviewCard]:
+    """A card per document of ``documents`` that has rubric questions and ``user`` as a reviewer."""
+    documents = list(
+        documents.filter(
+            Exists(ReviewQuestion.objects.filter(review_block__document=OuterRef("pk"))),
+            Exists(
+                ReviewAssignment.objects.filter(
+                    review_block__document=OuterRef("pk"), reviewer__user=user
+                )
+            ),
+        ).select_related("league")
     )
-    newest = {}  # submission id -> (version id, late)
+    if not documents:
+        return []
+    newest = {}  # submission pk -> (version pk, late)
     for submission_id, version_id, late in SubmissionVersion.objects.filter(
-        submission__document__in=live
+        submission__document__in=documents
     ).values_list("submission_id", "pk", "late"):
         # Meta ordering is newest first: the first row per submission wins.
         newest.setdefault(submission_id, (version_id, late))
-    reviews = {
-        r.submission_id: r
-        for r in Review.objects.filter(submission__document__in=live, reviewer=user)
-    }
-    confirmed_teams = {
-        (document_id, team_id)
-        for document_id, rows in mine.items()
-        for _, team_id, confirmed in rows
-        if confirmed and team_id is not None
-    }
-    conflicts = {}  # league id -> {team id: reasons}
-    for league_id, league in {d.league_id: d.league for d in live}.items():
-        teams = [s.team for s in submissions if s.team.league_id == league_id]
-        conflicts[league_id] = conflict_reasons(user, league, teams)
-
-    rows_by_document = defaultdict(list)
-    for submission in submissions:
-        if submission.pk not in newest:
-            continue
-        document = by_id[submission.document_id]
-        team = submission.team
-        if (
-            conflicts[document.league_id].get(team.pk)
-            and (document.pk, team.pk) not in confirmed_teams
-        ):
-            continue
-        review = reviews.get(submission.pk)
-        if review is not None and review.conflict_declared_at:
-            continue
-        allowed = blocks_for(document.pk, team.pk)
-        if not allowed:
-            continue
-        question_ids = [
-            q
-            for block_id, ids in questions[document.pk].items()
-            if block_id in allowed
-            for q in ids
-        ]
-        scores = review.scores if review else {}
-        scored = sum(1 for q in question_ids if is_scored(scores.get(q)))
-        version_id, late = newest[submission.pk]
-        state = review_state(review, version_id, scored)
-        rows_by_document[document.pk].append(
-            ReviewRow(
-                team=team,
-                submission=submission,
-                review=review,
-                state=state,
-                scored=scored,
-                total=len(question_ids),
-                late=late,
-                url=review_path(
-                    "team", document.tournament, document.league, pk=document.pk, team_pk=team.pk
-                ),
-            )
-        )
-    return [
-        ReviewCard(
-            league=d.league,
-            document=d,
-            rows=rows_by_document[d.pk],
-            done=sum(1 for r in rows_by_document[d.pk] if r.state == SUBMITTED),
-            total=len(rows_by_document[d.pk]),
-        )
-        for d in live
-    ]
+    submissions = defaultdict(list)
+    for submission in (
+        Submission.objects.filter(pk__in=newest).select_related("team").order_by("team__name")
+    ):
+        submissions[submission.document_id].append(submission)
+    index = ReviewIndex(
+        tournament,
+        documents,
+        {s.team for handed_in in submissions.values() for s in handed_in},
+        reviewer=user,
+    )
+    cards = []
+    for document in documents:
+        rows = []
+        for submission in submissions[document.pk]:
+            team, (version_id, late) = submission.team, newest[submission.pk]
+            rows += [
+                ReviewRow(
+                    team=team,
+                    submission=submission,
+                    review=mine.review,
+                    state=mine.state,
+                    scored=mine.answered,
+                    total=mine.total,
+                    late=late,
+                    url=review_path(
+                        "team", tournament, document.league, pk=document.pk, team_pk=team.pk
+                    ),
+                )
+                for mine in index.progress(document, team, submission, version_id)
+                if mine.expected
+            ]
+        done = sum(row.state == SUBMITTED for row in rows)
+        cards.append(ReviewCard(document.league, document, rows, done, len(rows)))
+    return cards
 
 
 def review_cards(user, tournament) -> list[ReviewCard]:
-    """One card per document of the leagues ``user`` holds a ``Reviewer`` row for in
-    ``tournament``, in league order, document order, team name."""
+    """One card per document of ``tournament`` that ``user`` reviews, in league order, document
+    order, team name."""
     if not user.is_authenticated:
         return []
-    league_ids = Reviewer.objects.filter(user=user, league__tournament=tournament).values(
-        "league_id"
+    documents = Document.objects.on().filter(tournament=tournament)
+    return _cards(
+        user, tournament, documents.order_by("league__order", "league__name", "order", "id")
     )
-    documents = (
-        Document.objects.on()
-        .filter(league_id__in=league_ids)
-        .select_related("league", "league__tournament", "tournament")
-        .order_by("league__order", "league__name", "order", "id")
-    )
-    return _cards(user, documents)
 
 
 def rows_for(user, config) -> list[ReviewRow]:
     """The rows of one document, by the same rules as ``review_cards``."""
-    cards = _cards(user, [config])
+    cards = _cards(user, config.tournament, Document.objects.filter(pk=config.pk))
     return cards[0].rows if cards else []
 
 
@@ -219,15 +266,16 @@ def todo_count(user, tournament) -> tuple[int, int]:
     )
 
 
-def next_unfinished(rows, after_team_id=None) -> ReviewRow | None:
+def next_unfinished(rows, after_team_id=None):
     """The first row not yet submitted after the team ``after_team_id`` (wrapping to the start,
-    never that team itself); the first one overall without ``after_team_id``."""
+    never that team itself); the first one overall without ``after_team_id``. Reads the rows of
+    interviews too."""
     position = next((i for i, r in enumerate(rows) if r.team.pk == after_team_id), -1)
     ordered = rows[position + 1 :] + rows[: max(position, 0)]
     return next((r for r in ordered if r.state != SUBMITTED), None)
 
 
-def neighbours(rows, team_id) -> tuple[ReviewRow | None, ReviewRow | None]:
+def neighbours(rows, team_id) -> tuple:
     """``(previous, next)`` in the list's order, ``None`` at either end (or for a team not in it)."""
     position = next((i for i, r in enumerate(rows) if r.team.pk == team_id), None)
     if position is None:

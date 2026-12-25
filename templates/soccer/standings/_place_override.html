@@ -1,8 +1,8 @@
-{% comment %}Organizer override of a shown place: the "overridden" mark and, for hosts, the in-page form. Expects row (overridden, computed_place, override_reason, team, place), and optionally can_override, override_url and csrf_token.{% endcomment %}
+{% comment %}Organizer override of a shown place: the "overridden" mark and, for hosts, the in-page form. Expects row (overridden, computed_place, override_reason, team, place), and optionally can_override, override_url, place_tokens (team id to stale-save token) and csrf_token.{% endcomment %}{% load form_extras %}
 {% if row.overridden %}
   <span class="pill warn" data-overridden title="An organizer set this place by hand{% if row.override_reason %}. Reason: {{ row.override_reason }}{% endif %}">overridden</span>
-  {% if row.computed_place %}<span class="muted small" data-computed-place>computed {{ row.computed_place }}</span>{% endif %}
-  {% if row.override_reason %}<span class="muted small" data-override-reason>· {{ row.override_reason }}</span>{% endif %}
+  {% if row.computed_place %}<span class="muted small">computed {{ row.computed_place }}</span>{% endif %}
+  {% if row.override_reason %}<span class="muted small">· {{ row.override_reason }}</span>{% endif %}
 {% endif %}
 {% if can_override and override_url %}
   <details class="d-inline-block place-override">
@@ -10,6 +10,7 @@
     <form method="post" action="{{ override_url }}" class="d-flex flex-wrap gap-1 align-items-center">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="team" value="{{ row.team.pk }}">
+      <input type="hidden" name="token" value="{{ place_tokens|get_item:row.team.pk }}">
       <label class="small">Place <input type="number" name="place" min="1" required class="form-control form-control-sm" style="width:5rem" value="{{ row.place|default:'' }}"></label>
       <label class="small">Why <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Short reason"></label>
       <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set place</button>
@@ -19,6 +20,7 @@
             data-confirm-label="Reset to the computed place" data-confirm="Reset {{ row.team.name }} to the computed place{% if row.computed_place %} ({{ row.computed_place }}){% endif %}? The place you set ({{ row.place }}) and its reason are removed.">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
         <input type="hidden" name="team" value="{{ row.team.pk }}">
+        <input type="hidden" name="token" value="{{ place_tokens|get_item:row.team.pk }}">
         <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>
       </form>
     {% endif %}

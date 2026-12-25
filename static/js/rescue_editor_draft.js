@@ -20,19 +20,10 @@
   const PREFIX = "rcj-map-draft:";
   const DELAY = 600;
 
-  function store() {
-    try {
-      return root.localStorage;
-    } catch (e) {
-      return null;
-    }
-  }
-
   function mount(ed, page, key, options) {
     const banner = page.querySelector("[data-draft-banner]");
     const token = page.querySelector('[data-builder-form] input[name="token"]');
     const when = page.querySelector("[data-draft-when]");
-    const ls = store();
     const at = PREFIX + key;
     const keep = !!(options && options.keep);
     const snapshot = () => (keep ? ed.snapshot() : ed.doc);
@@ -41,31 +32,23 @@
     let leaving = false;
 
     function read() {
-      if (!ls) return null;
-      try {
-        const found = JSON.parse(ls.getItem(at));
-        return found && found.doc ? found : null;
-      } catch (e) {
-        return null;
-      }
+      const found = rcj.local.read(at);
+      return found && found.doc ? found : null;
     }
 
     function drop() {
-      if (ls) ls.removeItem(at);
+      rcj.local.write(at, null);
       if (banner) banner.hidden = true;
     }
 
     function write() {
-      if (!ls || ed.locked) return;
+      if (ed.locked) return;
       if (keep ? D.stable(snapshot()) === blank : !ed.dirty()) {
-        ls.removeItem(at);
+        rcj.local.write(at, null);
         return;
       }
-      try {
-        ls.setItem(at, JSON.stringify({ doc: snapshot(), token: token?.value, at: new Date().toISOString(), saved: !ed.dirty() }));
-      } catch (e) {
-        ed.say("This browser has no room to keep a draft. Save the map to keep your work.", true);
-      }
+      const kept = rcj.local.write(at, { doc: snapshot(), token: token?.value, at: new Date().toISOString(), saved: !ed.dirty() });
+      if (!kept) ed.say("This browser has no room to keep a draft. Save the map to keep your work.", true);
     }
 
     function remember() {

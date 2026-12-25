@@ -6,7 +6,7 @@
 
   var MAC_RE = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
 
-  // Mirror of soccer.modules.normalize_mac; non-MAC payloads fail MAC_RE.
+  // Mirror of soccer.models.module.normalize_mac; non-MAC payloads fail MAC_RE.
   function normalizeMac(raw) {
     var stripped = raw.trim().toUpperCase();
     var candidate = stripped.replace(/[:\-.\s]/g, "");
@@ -19,10 +19,7 @@
   }
 
   function enhance(input, submitOnFill) {
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn btn-sm mac-scan-btn " + (input.dataset.macScanClass || "btn-outline-secondary");
-    btn.textContent = "Scan QR";
+    var btn = rcj.el("button", { type: "button", class: "btn btn-sm mac-scan-btn " + (input.dataset.macScanClass || "btn-outline-secondary") }, "Scan QR");
     btn.addEventListener("click", function () {
       RCJCamera.scan({
         accept: accept,
@@ -51,10 +48,8 @@
     if (!window.RCJCamera || !RCJCamera.supported() || typeof window.jsQR !== "function") {
       var why = window.RCJCamera ? RCJCamera.reason() : "";
       inputs.forEach(function (input) {
-        var note = document.createElement("span");
-        note.className = "muted small mac-scan-reason";
-        note.textContent = "Scanning is not available: " + (why || "this browser cannot open the camera") + " Type the MAC.";
-        input.insertAdjacentElement("afterend", note);
+        input.insertAdjacentElement("afterend", rcj.el("span", { class: "muted small mac-scan-reason" },
+          "Scanning is not available: " + (why || "this browser cannot open the camera") + " Type the MAC."));
       });
       return;
     }
@@ -62,6 +57,5 @@
     document.querySelectorAll("input[data-mac-scan-submit]").forEach(function (i) { enhance(i, true); });
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  init();
 })();

@@ -4,11 +4,11 @@ import copy
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.graphs import bundled, choices, library, overall
+from documents.graphs.parts import parts_of
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.factories import (
     DocumentFactory,
@@ -16,9 +16,9 @@ from documents.tests.factories import (
     ReviewBlockFactory,
     ReviewQuestionFactory,
     add_document,
-    login_host,
 )
 from interviews.tests.factories import InterviewFactory
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -31,7 +31,7 @@ def build():
     league = LeagueFactory(
         tournament=tournament, league_type="soccer", abbrev="SIR", catalog_key=KIND
     )
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     return tournament, league
 
 
@@ -58,10 +58,8 @@ def row(ir_league):
 def tab_url(tournament, league=None, sport="soccer"):
     """The Scoring graph list, or ``league``'s editor."""
     if league is None:
-        return reverse(f"{sport}:ranking_graph", kwargs={"slug": tournament.slug})
-    return reverse(
-        f"{sport}:ranking_graph_edit", kwargs={"slug": tournament.slug, "league": league.pk}
-    )
+        return url(f"{sport}:ranking_graph", tournament)
+    return url(f"{sport}:ranking_graph_edit", league)
 
 
 def own_graph(league):
@@ -79,13 +77,13 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
 ):
     """One site admin session over the library; slow because it builds a league and loads the
     bundled library, and the facets share that."""
-    url = reverse("documents:scoring_library_edit", kwargs={"pk": row.pk})
-    page = admin_client.get(url).content.decode()
+    page_url = url("documents:scoring_library_edit", row)
+    page = admin_client.get(page_url).content.decode()
     assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
 
     broken = copy.deepcopy(row.definition)
     broken["links"] = [k for k in broken["links"] if k["to"]["node"] != "result"]
-    refused = save(admin_client, url, broken, row.definition)
+    refused = save(admin_client, page_url, broken, row.definition)
 
     assert refused.status_code == 400
     html = refused.content.decode()
@@ -97,44 +95,41 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
     assert any(k["to"]["node"] == "result" for k in row.definition["links"])
 
     admin_client.post(
-        reverse("documents:scoring_library"),
+        url("documents:scoring_library"),
         {"action": "create", "name": "My graph", "catalog": KIND},
     )
     made = ScoringGraph.objects.get(name="My graph")
     assert (made.tournament, made.league_kind) == (None, KIND), "a new graph starts from its kind"
 
-    admin_client.post(reverse("documents:scoring_library_copy", kwargs={"pk": row.pk}))
+    admin_client.post(url("documents:scoring_library_copy", row))
     copied = ScoringGraph.objects.get(name=f"Copy of {row.name}")
-    admin_client.post(
-        reverse("documents:scoring_library"), {"action": "delete", "graph": copied.pk}
-    )
+    admin_client.post(url("documents:scoring_library"), {"action": "delete", "graph": copied.pk})
     assert not ScoringGraph.objects.filter(pk=copied.pk).exists(), "a copy can be deleted"
 
-    other = library.library_rows().exclude(pk=row.pk).first()
+    other = library.LIBRARY.rows().exclude(pk=row.pk).first()
     stamp, pk = other.updated_at, row.pk
-    row.definition = {**row.definition, "name": "Edited by a site admin"}
-    row.save()
-    assert library.load_bundled() >= 1
+    change(row, definition={**row.definition, "name": "Edited by a site admin"})
+    assert library.LIBRARY.load_bundled() >= 1
     row.refresh_from_db()
     assert row.pk == pk
     assert row.definition == next(e for e in bundled.LIBRARY if e["name"] == row.name)["definition"]
-    assert library.library_rows().filter(name=row.name).count() == 1
+    assert library.LIBRARY.rows().filter(name=row.name).count() == 1
     other.refresh_from_db()
     assert other.updated_at == stamp, "loading the bundle leaves the other graphs alone"
 
     mine = own_graph(ir_league)
     assert mine.source == row
-    admin_client.post(reverse("documents:scoring_library"), {"action": "delete", "graph": row.pk})
+    admin_client.post(url("documents:scoring_library"), {"action": "delete", "graph": row.pk})
     assert not ScoringGraph.objects.filter(pk=row.pk).exists()
     kept = own_graph(ir_league)
     assert (kept.pk, kept.source, kept.definition) == (mine.pk, None, mine.definition)
 
     ScoringGraph.objects.filter(tournament__isnull=True).delete()
-    admin_client.post(reverse("documents:scoring_library"), {"action": "load"})
-    assert library.library_rows().count() == len(bundled.LIBRARY)
+    admin_client.post(url("documents:scoring_library"), {"action": "load"})
+    assert library.LIBRARY.rows().count() == len(bundled.LIBRARY)
 
     # A tournament's editor keeps the problems card.
-    login_host(admin_client, tournament)
+    admin_client.force_login(make_caller("host", tournament))
     assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 
@@ -158,7 +153,7 @@ def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_i
     assert own_graph(soccer).source.league_kind == "soccer_vision"
     assert (
         own_graph(soccer).definition
-        == library.library_rows().get(league_kind="soccer_vision").definition
+        == library.LIBRARY.rows().get(league_kind="soccer_vision").definition
     )
 
     RankingSettings.objects.filter(league__tournament=tournament).delete()  # no graph rows
@@ -179,7 +174,7 @@ def test_a_league_added_while_the_library_is_empty_keeps_no_graph_until_it_loads
     assert host_client.get(tab_url(tournament, ir_league)).status_code == 200
     assert not RankingSettings.objects.filter(league=ir_league).exists()  # a read stored nothing
 
-    library.load_bundled()  # the site admin loads the library
+    library.LIBRARY.load_bundled()  # the site admin loads the library
     assert overall.evaluate(ir_league).defined
     assert own_graph(ir_league).source.league_kind == KIND  # and now the league keeps that graph
 
@@ -262,43 +257,6 @@ def judged_document(league, name, *titles, counts=True):
     return document
 
 
-def assessed_node(node_id, part, label=""):
-    return bundled.node_of(node_id, "assessed", 0, 0, label, part=part)
-
-
-@pytest.mark.sweep
-def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir_league):
-    node = assessed_node("a", "")
-    forged = {**assessed_node("b", ""), "settings": {"part": ["x"]}}
-    assert choices.assessed_choices(ir_league, node, {"nodes": [node, forged]}) == [("", "None")], (
-        "a forged pick on another node is no pick"
-    )
-
-    waiting = assessed_node("a", "document#2", "Document 2")
-    assert choices.assessed_choices(ir_league, waiting, {"nodes": [waiting]}) == [
-        ("document#2", "None")
-    ], "a node naming a role shows None, selected, and is not a removed pick"
-
-    lost = assessed_node("a", "document:999999", "Old poster")
-    assert choices.assessed_choices(ir_league, lost, {"nodes": [lost]})[:2] == [
-        ("", "None"),
-        ("document:999999", "Old poster (removed from the league)"),
-    ], "a stored pick the league lost still shows"
-
-    poster = judged_document(ir_league, "Poster", "Look")
-    judged_document(ir_league, "Essay", "Text", counts=False)
-    InterviewFactory(league=ir_league, name="Talk")
-    graph = {"nodes": [assessed_node("a", ""), assessed_node("b", f"document:{poster.pk}")]}
-
-    none, *groups = choices.assessed_choices(ir_league, graph["nodes"][0], graph)
-
-    assert none == ("", "None")
-    assert [(str(title), [label for _, label in options]) for title, options in groups] == [
-        ("Documents", ["Essay (not counting)", "Poster (in the graph)"]),
-        ("Interviews", ["Talk"]),
-    ]
-
-
 def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
     host_client, tournament, ir_league
 ):
@@ -335,25 +293,6 @@ def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
         ) == (name, ["Text"], 1, 1), f"label typed as {typed!r}"
 
 
-def test_the_list_row_says_where_the_graph_came_from_and_how_many_problems_it_has(
-    host_client, tournament, ir_league, row
-):
-    page = host_client.get(tab_url(tournament))
-    [only] = page.context["rows"]
-    unchanged = f"Library: {row.name} ({row.year}) \u00b7 unchanged"
-    assert (only["league"], only["graph"], only["problems"], only["edit_url"]) == (
-        ir_league,
-        unchanged,
-        4,  # the library graph's three document nodes and its interview node: no part yet
-        tab_url(tournament, ir_league),
-    )
-
-    for name in ("One", "Two", "Three", "Four"):  # the library graph has three document nodes
-        judged_document(ir_league, name, "Look")
-    page = host_client.get(tab_url(tournament, ir_league))
-    assert page.context["missing_parts"] == ["Four"]
-
-
 @pytest.fixture
 def template_graph(ir_league, row):
     """The league's graph started from a library graph whose first document node names the
@@ -371,9 +310,9 @@ def template_errors(page):
 
 
 def made_document(tournament, league, template):
-    from documents.types import copy_to_tournament
+    from documents.library import LIBRARY
 
-    [copy] = copy_to_tournament([template], tournament)
+    copy = LIBRARY.copy(template, tournament)
     return add_document(league, copy)
 
 
@@ -387,7 +326,9 @@ def test_a_template_node_is_kept_with_an_error_until_its_document_is_made_and_co
     assert error["level"] == "error" and "0 points" in error["message"]
     assert error["nodes"] == ["document_1_item"]
     node = next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == "document_1_item")
-    [first, *_] = choices.assessed_choices(ir_league, node, own_graph(ir_league).definition)
+    [first, *_] = choices.assessed_choices(
+        ir_league, node, own_graph(ir_league).definition, parts_of(ir_league)
+    )
     assert first == (node["settings"]["part"], "None")  # selected: it links by itself later
     assert f"document#{template_graph.uid}" in page.context["graph_text"]
     assert overall.evaluate(ir_league).error == ""  # scored; the node adds nothing

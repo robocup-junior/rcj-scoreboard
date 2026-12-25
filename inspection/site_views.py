@@ -5,23 +5,22 @@ editing a row never touches a copy."""
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count
-from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404
+from django.shortcuts import redirect
 from django.urls import reverse
-from django.views import View
 from django.views.generic import TemplateView
 
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.mixins import SiteAdminRequiredMixin
+from core.web.library_views import LibraryCopyView, LibraryRowDeleteView
+from core.web.post_actions import PostActions
 from core.web.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
-from inspection.library import import_bundled
+from inspection.library import LIBRARY, import_bundled
 from inspection.nav import HUB_SPORTS, SITE_CHECKLISTS_LIST
-from inspection.templates_lib import copy_in_library, library_rows
 
 
-class LibraryView(SiteAdminRequiredMixin, TemplateView):
+class LibraryView(SiteAdminRequiredMixin, PostActions, TemplateView):
     """The site library, shaped like the site library of Documents: library tools, a saved filter
     bar (name and sport) and the checklists."""
 
@@ -43,7 +42,7 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         spec = self.filter_spec()
         state = resolve_filters(self.request, None, spec)
-        everything = library_rows()
+        everything = LIBRARY.rows()
         shown = everything
         if "q" in state.values:
             shown = shown.filter(name__icontains=state.values["q"])
@@ -54,7 +53,7 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
         )
         ctx["rows"] = [{"row": row, "url": self.edit_url(row)} for row in rows]
         ctx.update(
-            type_scope=None,
+            copy_route="inspection:library_copy",
             sport_choices=self.sport_choices(),
             new_for_choices=self.sport_choices(),
             **filter_bar_context(
@@ -72,16 +71,12 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
     def edit_url(row):
         return reverse("inspection:library_edit", kwargs={"pk": row.pk})
 
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action == "load_bundled":
-            added, updated = import_bundled()
-            messages.success(
-                request, f"Loaded the RCJ templates: {added} added, {updated} updated."
-            )
-            return redirect("inspection:library")
-        if action != "create":
-            return HttpResponseBadRequest("Unknown action.")
+    def do_load_bundled(self, request):
+        added, updated = import_bundled()
+        messages.success(request, f"Loaded the RCJ templates: {added} added, {updated} updated.")
+        return redirect("inspection:library")
+
+    def do_create(self, request):
         try:
             row = lists.create_checklist(
                 None, name=request.POST.get("name", ""), sport=request.POST.get("league_type", "")
@@ -94,32 +89,18 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
 
 
 class LibraryCopyRowView(LibraryCopyView):
-    """ "Copy" on the site library: a new library checklist, opened in its editor."""
-
+    library = LIBRARY
     edit_route = "inspection:library_edit"
 
-    def rows(self):
-        return library_rows()
 
-    def copy(self, row):
-        return copy_in_library(row)
+class LibraryDeleteView(LibraryRowDeleteView):
+    """No point or recorded inspection belongs to a library row, so it always goes. A rulebook
+    category resolves to its bundled row (``checklists.library_row``): once every row of a category
+    is gone, the checks are read from the bundled file and the next league of that category loads
+    only the missing bundled template."""
 
-
-class LibraryDeleteView(SiteAdminRequiredMixin, View):
-    """Delete a library checklist. No point or recorded inspection belongs to a library row, so it
-    always goes; tournament copies stay as they are and only lose their "Update from library"
-    (their ``source`` is cleared), as for the other libraries. A rulebook category resolves to
-    its bundled row (``checklists.library_row``): once every row of a category is gone, the
-    checks are read from the bundled file and the next league of that category loads only the
-    missing bundled template."""
-
-    http_method_names = ["post", "options"]
-
-    def post(self, request, *args, **kwargs):
-        row = get_object_or_404(library_rows(), pk=kwargs["pk"])
-        row.delete()
-        messages.success(request, f"Deleted {row.name}.")
-        return redirect("inspection:library")
+    library = LIBRARY
+    list_route = "inspection:library"
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
@@ -127,7 +108,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
     http_method_names = ["get", "post", "head", "options"]
 
     def checklist(self):
-        rows = library_rows()
+        rows = LIBRARY.rows()
         if self.request.method == "POST":
             rows = rows.select_for_update(of=("self",))
         row = rows.filter(pk=self.kwargs["pk"]).first()

@@ -10,8 +10,10 @@ Before a pull request is finished, its new tests go through the same steps as a 
 the default run does not grow back:
 
 1. Fold each new test into the existing test of the same behaviour: a new facet in its scenario
-   test (`tests/facets.py`), a new case in its parametrize, or a new check in a test that
-   already builds the same world (`tests/world.py`).
+   (`tests/facets.py`: write a `facet_*` function, the scenario of the module or class runs it),
+   a new case in its parametrize, or a new check in a test that already builds the same world
+   (`tests/world.py`). `tests/helpers.py` has the everyday steps: `url`, `change`, `signed_in`,
+   `make_caller`, `post_json`, `at`, `forms` and `tags`.
 2. Keep a new test file only for a behaviour no existing test builds a world for.
 3. Mark a new test `sweep` when its lines are already covered by the default run and it only
    adds a case: an exhaustive variant, a forged input, a migration.
@@ -29,8 +31,8 @@ deleting them: mark them `@pytest.mark.sweep` and they still run every night.
 ## Accepted trade-offs
 
 By decision, these guard tests run nightly in the `sweep` tier, not in the default run: login
-bypass, unlogged writes, unaudited models, route classification and audit migrations. A change
-that breaks one can merge before a test sees it.
+bypass, unlogged writes, unaudited models and audit migrations. A change that breaks one can merge
+before a test sees it.
 
 The audit guard (`tests/audit_guard.py`) also does not see bulk writes made while a module world
 is built.
@@ -44,7 +46,6 @@ uv run python scripts/test_cost.py measure          # per-test time and coverage
 uv run python scripts/test_cost.py rank > test-results/cost/picks.tsv
 # read picks.tsv and delete the lines whose test should stay
 uv run python scripts/test_cost.py mark test-results/cost/picks.tsv
-uv run python scripts/test_cost.py merge FILE       # one shared world for a file's plain tests
 ```
 
 `rank` covers the pytest suite only and stops at the 1-point limit. It also lists tests that save

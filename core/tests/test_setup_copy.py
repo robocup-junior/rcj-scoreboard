@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
+from django.forms import model_to_dict
 from django.utils import timezone
 
 from core.fields import types as field_types
@@ -60,7 +60,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     SoccerStageConfigFactory,
 )
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -78,11 +78,23 @@ def build_source():
         day_starts_at=datetime.time(9),
         day_ends_at=datetime.time(18),
     )
-    schedule = t.schedule_template
-    schedule.default_match_duration = datetime.timedelta(minutes=45)
-    schedule.grid_anchor = datetime.time(10)
-    schedule.referees_per_match = 2
-    schedule.save()
+    change(
+        t.schedule_template,
+        default_match_duration=datetime.timedelta(minutes=45),
+        grid_anchor=datetime.time(10),
+        referees_per_match=2,
+        referees_per_match_max=4,
+        rest_threshold_minutes=60,
+        transition_minutes=5,
+        conflict_rule_recorded=False,
+        conflict_rule_organization=False,
+        conflict_rule_region=False,
+        rest_suggest_candidates=False,
+        rest_spread_evenly=False,
+        rest_prefer_low_stakes=True,
+        autoplace_enabled=False,
+        last_match_number=17,
+    )
     sir = LeagueFactory(
         tournament=t,
         name="Soccer Infrared",
@@ -183,8 +195,7 @@ def test_the_setup_is_copied_and_remapped(source):
     # What the copy must also carry: a missing-inspection rule, a block over both leagues, the
     # saved mail texts (not the other templates), the own privacy notice, the group-phase memory.
     sir_src = source.leagues.get(abbrev="SIR")
-    sir_src.inspection_setup.on_missing = "warn"
-    sir_src.inspection_setup.save()
+    change(sir_src.inspection_setup, on_missing="warn")
     both = list(source.leagues.order_by("order"))
     make_event_block(
         tournament=source,
@@ -195,6 +206,15 @@ def test_the_setup_is_copied_and_remapped(source):
         kind="blocked",
         grid_after="keep",
         leagues=both,
+    )
+    make_event_block(
+        tournament=source,
+        name="Called off",
+        date=D(2025, 7, 2),
+        starts_at=datetime.time(12),
+        ends_at=datetime.time(13),
+        kind="blocked",
+        status="cancelled",
     )
     MailTemplate.objects.create(
         tournament=source,
@@ -210,9 +230,7 @@ def test_the_setup_is_copied_and_remapped(source):
     save_notice(source, "Latest words.", by=None)
     # Field types: removed seeds stay removed, a renamed one and a custom one come over.
     source.field_types.filter(code__in=["line", "maze"]).delete()
-    renamed = source.field_types.get(code="1v1")
-    renamed.name, renamed.order = "Small arena", 30
-    renamed.save()
+    change(source.field_types.get(code="1v1"), name="Small arena", order=30)
     FieldType.objects.create(tournament=source, code="precision", name="Precision arena", order=5)
     swiss_src, finals_src = sir_src.stages.order_by("order")
     wizard.save_series_meta(
@@ -221,11 +239,13 @@ def test_the_setup_is_copied_and_remapped(source):
     )
 
     published = source.leagues.first()
-    published.final_ranking_published_at = timezone.now()
-    published.final_ranking_published_places = {"stage": 1, "places": {"1": 1}}
-    published.document_deadline = timezone.now()
-    published.document_deadline_zone = "aoe"
-    published.save()
+    change(
+        published,
+        final_ranking_published_at=timezone.now(),
+        final_ranking_published_places={"stage": 1, "places": {"1": 1}},
+        document_deadline=timezone.now(),
+        document_deadline_zone="aoe",
+    )
 
     target = _target()
     last = LogEntry.objects.latest("pk").pk
@@ -234,12 +254,12 @@ def test_the_setup_is_copied_and_remapped(source):
     target.refresh_from_db()
     assert target.setup_template == "copy:last-year"
     assert (target.day_starts_at, target.day_ends_at) == (datetime.time(9), datetime.time(18))
-    schedule = target.schedule_template
-    assert (schedule.default_match_duration, schedule.grid_anchor, schedule.referees_per_match) == (
-        datetime.timedelta(minutes=45),
-        datetime.time(10),
-        2,
+    # Every schedule setting comes along, the match numbers already given out do not.
+    own = ("id", "tournament", "last_match_number")
+    assert model_to_dict(target.schedule_template, exclude=own) == model_to_dict(
+        source.schedule_template, exclude=own
     )
+    assert target.schedule_template.last_match_number == 0
     sir, sv = target.leagues.order_by("order")
     assert (sir.abbrev, sir.catalog_key, sir.table_type, sir.day_starts_at) == (
         "SIR",
@@ -405,8 +425,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
         "Round 1": 12,
         "Round 2": 30,
     }
-    copied_line.status = "open"
-    copied_line.save()
+    change(copied_line, status="open")
     team = TeamFactory(league=copies["RL"])
     start = datetime.datetime.combine(target.start_date, datetime.time(10), datetime.UTC)
     for name, minutes in (("Round 1", 12), ("Round 2", 30)):
@@ -457,8 +476,7 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
     from core.people.service import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
-    source.is_archived = True
-    source.save()
+    change(source, is_archived=True)
     sir = source.leagues.get(abbrev="SIR")
     judge = Role.objects.create(
         tournament=source,
@@ -476,11 +494,8 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
     )
     # A renamed built-in role is not copied twice: the copy has its own built-in ones.
     referee = referee_role(source)
-    referee.name, referee.description = "Soccer referee", "Runs the matches."
-    referee.save(update_fields=["name", "description"])
-    inspector = permission_role(source, "soccer.inspector")
-    inspector.name = "Bot desk"
-    inspector.save(update_fields=["name"])
+    change(referee, name="Soccer referee", description="Runs the matches.")
+    change(permission_role(source, "soccer.inspector"), name="Bot desk")
     for role, qualification, minimum in [
         (judge, licence, "Gold"),
         (referee, source.qualifications.get(name="Age"), "16"),
@@ -492,10 +507,10 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
 
     admin = RegionAdminFactory(region=source.region).user
     client.force_login(admin)
-    page = client.get(reverse("core:tournament_create"))
+    page = client.get(url("core:tournament_create"))
     assert "last-year" in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
     response = client.post(
-        reverse("core:tournament_create"),
+        url("core:tournament_create"),
         _payload(source.region, copy_from="last-year", default_roles=["rescue.judge"]),
     )
     assert response["Location"] == "/t/this-year/leagues/select/"
@@ -534,10 +549,10 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
     # A tournament the user does not run is not offered and cannot be copied.
     assert source.region != "germany"
     client.force_login(RegionAdminFactory(region="germany").user)
-    page = client.get(reverse("core:tournament_create"))
+    page = client.get(url("core:tournament_create"))
     assert "last-year" not in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
     response = client.post(
-        reverse("core:tournament_create"), _payload("germany", slug="other", copy_from="last-year")
+        url("core:tournament_create"), _payload("germany", slug="other", copy_from="last-year")
     )
     assert response.status_code == 400
     assert not Tournament.objects.filter(slug="other").exists()
@@ -552,7 +567,7 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
     assert Tournament._meta.get_field("setup_template").max_length >= longest
 
 
-def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):
+def test_copy_setup_copies_checklists_points_settings_not_results(source, media_root):
     """Slow: copies a source with checklists, inspection points, robots and photos."""
 
     from inspection.models import (
@@ -570,7 +585,6 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
         PhotoFactory,
     )
 
-    settings.MEDIA_ROOT = tmp_path
     sir = source.leagues.get(abbrev="SIR")
     rescue = LeagueFactory(tournament=source, name="Rescue Line", abbrev="RL", order=3)
     site_row = ChecklistTemplateFactory(tournament=None, name="Site line", sport="rescue")
@@ -619,9 +633,9 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
 def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
     """Slow: seeds a checklist with versions and three points, then copies it."""
 
-    from inspection.checklists import add_item, seed_checklist
+    from inspection.checklists import seed_checklist
     from inspection.models import ChecklistTemplate, InspectionPoint
-    from inspection.tests.factories import InspectionPointFactory
+    from inspection.tests.factories import ChecklistItemFactory, InspectionPointFactory
 
     source = TournamentFactory(
         slug="shared-source", start_date=D(2025, 7, 1), end_date=D(2025, 7, 1)
@@ -632,9 +646,9 @@ def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link(
     shared.photo_slots = [{"key": "top", "label": "Top", "required": True}]
     shared.team_photo = True
     shared.save(update_fields=["photo_slots", "team_photo"])
-    add_item(shared, label="Extra tape check", kind="bool")
+    ChecklistItemFactory(checklist=shared, label="Extra tape check")
     shared.current_version()
-    add_item(shared, label="Second extra check", kind="bool")
+    ChecklistItemFactory(checklist=shared, label="Second extra check")
     source_versions = list(shared.versions.order_by("number").values_list("number", "content_hash"))
     assert len(source_versions) == 1
     for league in (one, two):

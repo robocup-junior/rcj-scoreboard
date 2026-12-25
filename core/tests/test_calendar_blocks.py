@@ -3,11 +3,10 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, make_event_block
-from tests.helpers import as_add_events
+from tests.helpers import as_add_events, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -16,7 +15,7 @@ T = datetime.time
 
 def data(client, tournament):
     """The calendar page's data, as the caller's page gets it."""
-    return client.get(reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})).json()
+    return client.get(url("calendar_data", tournament)).json()
 
 
 def links(got):
@@ -36,8 +35,7 @@ def make(tournament, **kwargs):
 
 
 def create_url(tournament, **query):
-    base = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    return url("team_event_create", tournament, query=query)
 
 
 def test_the_create_form_is_prefilled_and_saving_goes_back_to_the_calendar(host_client, tournament):
@@ -61,7 +59,7 @@ def test_the_create_form_is_prefilled_and_saving_goes_back_to_the_calendar(host_
     assert page.context["form"].initial["length"] == 30
 
     # Saving goes back to the calendar.
-    back = reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + "?view=day"
+    back = url("calendar", tournament, query={"view": "day"})
     response = host_client.post(
         create_url(tournament, next=back),
         as_add_events(
@@ -81,18 +79,17 @@ def test_the_create_form_is_prefilled_and_saving_goes_back_to_the_calendar(host_
 
     # A foreign next is ignored.
     block = make(tournament)
-    url = reverse("tournament:team_event_delete", kwargs={"slug": tournament.slug, "pk": block.pk})
-    response = host_client.post(url + "?next=https://evil.example/", {})
+    page_url = url("team_event_delete", tournament, block)
+    response = host_client.post(page_url + "?next=https://evil.example/", {})
     assert response.status_code == 302
     assert "evil.example" not in response["Location"]
 
     # An archived tournament offers no block editing.
     other = make(tournament, name="Other", starts_at=T(15), ends_at=T(15, 20))
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     got = data(host_client, tournament)
     assert not got["canAdd"]
-    edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": other.pk})
+    edit = url("team_event_edit", tournament, other)
     assert edit not in links(got)
 
 
@@ -106,9 +103,7 @@ def test_the_calendar_links_blocks_the_caller_may_edit(
     foreign = make(tournament, name="Theirs", league=other, starts_at=T(16), ends_at=T(16, 20))
 
     def edit(block):
-        return reverse(
-            "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk}
-        )
+        return url("team_event_edit", tournament, block)
 
     host = data(client_for("host"), tournament)
     assert all(edit(b) in links(host) for b in (global_block, own, foreign))

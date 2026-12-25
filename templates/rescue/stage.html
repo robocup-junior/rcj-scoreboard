@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block tournament_heading %}
   {{ stage.name }}
@@ -6,10 +7,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">{{ stage_type_label }} stage</div>
-  </div>
+{% card title="{{ stage_type_label }} stage" flush=True %}
   <div class="meta-row">
     <span class="pill mute">app {{ stage.league_app }}</span>
     <span class="pill mute">type {{ stage.stage_type }}</span>
@@ -32,7 +30,7 @@
       This Rescue stage type does not have maps, fields, or runs in the scoreboard-native workflow yet.
     </p>
   {% endif %}
-</div>
+{% endcard %}
 
 {% if is_run_stage %}
   <div class="card-link-grid">
@@ -57,7 +55,7 @@
         <div class="card-link-desc">Team standings: best-N and normalized ranking modes.</div>
       </a>
     {% endif %}
-    {% if rules and rules.can_configure %}
+    {% if rules %}
       <a class="card-link" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#9878;</div>
         <div class="card-link-title">Rules &middot; {% if rules.rule_set %}{{ rules.rule_set.name }}{% else %}none yet{% endif %}{% if rules.stale_runs %} <span class="pill warn">{{ rules.stale_runs }} run{{ rules.stale_runs|pluralize }} to re-score</span>{% endif %}</div>

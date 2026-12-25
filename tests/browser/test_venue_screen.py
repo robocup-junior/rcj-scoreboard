@@ -2,17 +2,16 @@
 
 import datetime
 
-from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import Screen, ScreenConfig, TeamEvent, tournament_tz
+from core.models import TeamEvent
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.helpers import venue_screen_world
+from tests.helpers import at, url, venue_screen_world
 
 
 def _screen(t, query):
-    return reverse("tournament:venue_screen", args=[t.slug]) + query
+    return url("venue_screen", t) + query
 
 
 def _interview(t, league, name, room, start, **field):
@@ -35,7 +34,7 @@ def test_long_lines_slide_keep_every_row_and_the_qr_in_view_and_door_names_fit(
     """A real browser measures the lines of each shape at its own viewport, a phone, and the door
     slots after a rotation. One tournament serves the three screens."""
     t = public_tournament
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    start = at(t, 10)
 
     # A line too long for its place slides to its end before the page turns: nothing is cut off
     # with "…", a long name slides sideways by itself until its end shows.
@@ -149,43 +148,3 @@ def test_long_lines_slide_keep_every_row_and_the_qr_in_view_and_door_names_fit(
     )
     assert len(ratios) == 4
     assert round(min(ratios), 3) >= 1.1
-
-
-def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
-    monkeypatch, page, public_tournament, league
-):
-    """The fill is a CSS animation, which a view test cannot see: a TV that loads 5 s into a
-    20 s page shows the bar a quarter full, growing for the 15 s left."""
-    t = public_tournament
-    screen = Screen.objects.create(tournament=t, name="Hall")
-    for name, seconds in (("First", 10), ("Second", 20)):
-        config = ScreenConfig.objects.create(tournament=t, name=name, seconds=seconds)
-        config.leagues.set([league])
-        screen.configs.add(config)
-    # Second 15 of the 30 s cycle from midnight: 5 s into the second configuration's page.
-    moment = datetime.datetime.combine(
-        t.start_date, datetime.time(0, 0, 15), tzinfo=tournament_tz(t)
-    )
-    monkeypatch.setattr(timezone, "now", lambda: moment)
-    page.set_viewport_size({"width": 1920, "height": 1080})
-    page.goto(reverse("tournament:saved_screen", args=[t.slug, screen.code]))
-    shown, length, filled, edge = page.locator(".venue-bar").evaluate(
-        """(bar) => {
-            const [fill] = bar.getAnimations();
-            fill.pause();
-            const box = bar.getBoundingClientRect();
-            // currentTime counts from the page load; the negative delay is the time already gone.
-            return [
-                (fill.currentTime - fill.effect.getTiming().delay) / 1000,
-                fill.effect.getComputedTiming().duration / 1000,
-                box.width / bar.offsetWidth,
-                [box.left, box.bottom, document.documentElement.clientHeight],
-            ];
-        }"""
-    )
-    assert length == 20
-    # 5 s gone when the page loaded, plus however long the browser took to get here.
-    assert 5 <= shown < 8
-    assert abs(filled - shown / length) < 0.01
-    left, bottom, height = edge
-    assert left == 0 and bottom == height

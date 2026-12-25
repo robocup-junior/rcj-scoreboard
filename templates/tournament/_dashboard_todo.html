@@ -4,11 +4,11 @@
   or it is on, Show; saved per user). The card is open while something is needed from the viewer or
   a filter is on, folded otherwise; the browser remembers the viewer's choice. Context: todo_panel,
   todo_filter, dates_in_past
-  (core.views.tournament.TournamentDashboardView._todo_panel).
+  (core.setup.todo_panel.dashboard_todo).
 {% endcomment %}
 {% if todo_panel %}
   {% if dates_in_past and not tournament.is_archived %}
-    <p class="form-text" role="note" data-dates-in-past>
+    <p class="form-text" role="note">
       This tournament's dates are in the past ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so dated to-dos show as overdue.
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
@@ -26,7 +26,7 @@
         {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
       {% endcard_pills %}
       {% if todo_panel.empty %}
-        <p class="form-text" data-todo-none>No open to-dos match this filter.</p>
+        <p class="form-text">No open to-dos match this filter.</p>
       {% else %}
         {% include "todo/_list.html" with panel=todo_panel next_url=request.get_full_path league_tags=True %}
       {% endif %}

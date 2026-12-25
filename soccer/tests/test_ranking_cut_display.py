@@ -3,15 +3,14 @@
 import re
 
 import pytest
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.services import auto_seed
 from soccer.stages import series
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from soccer.tests.ranking_helpers import knockout
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -51,7 +50,7 @@ def test_group_cut_confirmation_follows_configured_criteria(criteria, tied_count
             auto_seed.auto_seed_from_source(target)
         assert not target.entries.exists()
     else:
-        assert len(auto_seed.auto_seed_from_source(target).entries) == 2
+        assert len(auto_seed.auto_seed_from_source(target)) == 2
 
 
 @pytest.mark.parametrize("third,seeded", [(True, True), (False, False)])
@@ -63,28 +62,15 @@ def test_knockout_source_display_uses_bracket_places_in_advance_page(client, thi
         report_match(match, *((9, 0) if match.home_team_id == bracket.team[2].pk else (0, 9)))
     if not seeded:
         for entry in bracket.stage.entries.all():
-            entry.seed = None
-            entry.save(update_fields=["seed"])
+            change(entry, seed=None)
     target = StageFactory(
         league=bracket.stage.league, order=bracket.stage.order + 1, stage_type="single_elim"
     )
     SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=bracket.stage)
-    host = UserFactory()
-    tournament = bracket.stage.league.tournament
-    TournamentMembership.objects.create(tournament=tournament, user=host, role="host")
-    client.force_login(host)
-    response = client.get(
-        reverse(
-            "soccer:advance_preview",
-            kwargs={
-                "slug": tournament.slug,
-                "abbrev": bracket.stage.league.abbrev,
-                "pk": target.pk,
-            },
-        )
-    )
+    signed_in(make_caller("host", bracket.stage.league.tournament), client)
+    response = client.get(url("soccer:advance_preview", target))
     assert response.status_code == 200
-    rows = response.context["state"].rows
+    rows = response.context["state"].plan.rows
     expected = [1, 2, 3, 4] if seeded else [1, 2, 3, 3]
     assert [row.place for row in rows] == expected
     assert [row.shared for row in rows] == ([False] * 4 if seeded else [False, False, True, True])

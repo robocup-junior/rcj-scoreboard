@@ -4,14 +4,12 @@ View as team without the staff sidebar."""
 from datetime import timedelta
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import UserPreference
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    add_member,
     make_rescue_league,
 )
 from documents.tests.factories import (
@@ -20,6 +18,7 @@ from documents.tests.factories import (
     DocumentFactory,
     team_contact,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -44,8 +43,7 @@ def team(world):
 
 
 def _url(team, name, **extra):
-    kwargs = {"slug": team.league.tournament.slug, "team_pk": team.pk} | extra
-    return reverse(f"portal:{name}", kwargs=kwargs)
+    return url(f"portal:{name}", team, **extra)
 
 
 def _html(client, team, name):
@@ -58,8 +56,7 @@ def test_files_are_newest_first_and_new_is_kept_per_person_and_per_team(client, 
     tournament = team.league.tournament
     old = CabinetFileFactory(tournament=tournament, team=team, original_name="old.pdf")
     CabinetFileFactory(tournament=tournament, team=team, original_name="new.pdf")
-    old.created_at = timezone.now() - timedelta(days=2)
-    old.save()
+    change(old, created_at=timezone.now() - timedelta(days=2))
     first, second = team_contact(team), team_contact(team)
 
     client.force_login(first)
@@ -85,11 +82,10 @@ def test_files_are_newest_first_and_new_is_kept_per_person_and_per_team(client, 
     assert "1 new file" in _html(client, other, "home"), "new is kept per team"
 
     UserPreference.objects.filter(key__startswith="portal_files_seen").delete()
-    client.force_login(add_member(tournament, "host"))
+    client.force_login(make_caller("host", tournament))
     _html(client, team, "files")
     assert not UserPreference.objects.filter(key__startswith="portal_files_seen").exists()
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     client.force_login(second)
     _html(client, team, "files")
     assert not UserPreference.objects.filter(key__startswith="portal_files_seen").exists()

@@ -10,11 +10,12 @@ for a confirmation when there are overlaps.
 from __future__ import annotations
 
 import datetime
-import zoneinfo
+from dataclasses import replace
 
+from core.audience import effective
+from core.models import tournament_tz
 from core.team_events.models import TeamEvent
 from core.team_events.overlaps import overlap_warnings, summarise
-from core.team_events.service import Probe
 from core.team_events.writes import _probe, save_team_event
 
 
@@ -35,48 +36,31 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "scheduling": event.scheduling,
         "grid_after": event.grid_after,
         "custom_start": custom,
-        "disciplines": event.discipline_list,
-        "leagues": list(event.leagues.all()),
-        "teams": list(event.teams.all()),
-        "staff_referees": list(event.staff_referees.all()),
-        "staff_users": list(event.staff_users.all()),
-        **({"audience": event.audience} if event.audience else {}),
+        "audience": effective(event),
     }
 
 
-def event_marks(event: TeamEvent, days, *, minutes_from, minutes_to, step=5) -> dict:
-    """Candidate starts (every ``step`` minutes, per day) where the event would overlap
+def event_marks(event: TeamEvent, days, *, minutes_from, minutes_to) -> dict:
+    """Candidate starts (every 5 minutes, per day) where the event would overlap
     something it warns about: ``{"marks": [{"day", "start", "reasons"}]}``."""
     tournament = event.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     duration = event.ends_at - event.starts_at
     data = event_data(event, starts_at=event.starts_at, ends_at=event.ends_at)
     base = _probe(tournament, data, key=None, exclude_pk=event.pk)
     if not base.team_ids and not base.field_ids:
         return {"marks": []}
-    probes, starts = [], {}
+    probes = []
     for day in days:
         midnight = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
         for minute in range(
             minutes_from,
             max(minutes_from, minutes_to - int(duration.total_seconds() // 60)) + 1,
-            step,
+            5,
         ):
             start = midnight + datetime.timedelta(minutes=minute)
             key = (day.isoformat(), minute)
-            starts[key] = start
-            probes.append(
-                Probe(
-                    key=key,
-                    starts_at=start,
-                    ends_at=start + duration,
-                    team_ids=base.team_ids,
-                    field_ids=base.field_ids,
-                    exclude_pk=event.pk,
-                    staff_referee_ids=base.staff_referee_ids,
-                    staff_user_ids=base.staff_user_ids,
-                )
-            )
+            probes.append(replace(base, key=key, starts_at=start, ends_at=start + duration))
     found = overlap_warnings(tournament, probes)
     marks = []
     for (day, minute), warnings in found.items():

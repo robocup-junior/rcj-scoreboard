@@ -2,7 +2,6 @@
 Pure functions of a map document (:mod:`rescue.maps.format`); the element types are the ones the
 document embeds (``doc["types"]``), never a library or a layout.
 
-These replace the league adapters' row building (the adapters go with the old judge screens).
 Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a Line item is
 ``<type or input>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores
 once per direction); a Maze placement is the element's own id (``<type>@x,y,z#<wall>``). Nothing here
@@ -14,7 +13,7 @@ from __future__ import annotations
 
 from functools import cached_property
 
-from rescue.maps import line_zone, maze_linear
+from rescue.maps import grid, line_zone, maze_linear
 from rescue.maps import model as map_model
 from rescue.maps.rings import rings_state
 
@@ -41,7 +40,7 @@ def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
 
 
 def _tile_key(element: dict) -> str:
-    return map_model.tile_key(element["tile"])
+    return grid.tile_key(element["tile"])
 
 
 def element_facts(element_type: dict, element: dict | None) -> dict:
@@ -93,7 +92,7 @@ class Placed:
     @cached_property
     def _zone(self) -> set[str]:
         """The Line tiles of the evacuation zone: what lies there never scores (rules 5.6.5)."""
-        return {map_model.tile_key(spot) for spot in line_zone.tiles(self.doc)}
+        return {grid.tile_key(spot) for spot in line_zone.tiles(self.doc)}
 
     @cached_property
     def _driven(self) -> set[str]:
@@ -158,15 +157,16 @@ class Placed:
 
 
 def maze_victims(doc: dict) -> list[dict]:
-    """One row per placement of a type placed on a wall (a victim) of a Maze map, in the judge's
-    order: ``{"id", "tile", "wall", "type", "name", "input", "values", "state", "linear"}``. ``state`` is what the
-    placement's attributes, its rings or its type's link values give the ``state`` field (None when
-    none does); ``linear`` whether the walls make the tile linear."""
+    """One row per placement of a type placed on a wall and linked to an input (a victim; a type with no
+    link is on the map only) of a Maze map, in the judge's order: ``{"id", "tile", "wall", "type",
+    "name", "input", "values", "state", "linear"}``. ``state`` is what the placement's attributes, its
+    rings or its type's link values give the ``state`` field (None when none does); ``linear`` whether
+    the walls make the tile linear."""
     placed = Placed("maze", doc, {})
     rows = []
     for e in map_model.ordered(doc["elements"]):
         element_type = placed.types[e["type"]]
-        if element_type["placement"] != "wall":
+        if element_type["placement"] != "wall" or not element_type["link"]:
             continue
         row = placed._row(e, 1)
         rows.append(
@@ -176,7 +176,7 @@ def maze_victims(doc: dict) -> list[dict]:
                 "wall": e["wall"],
                 "type": e["type"],
                 "name": element_type["name"],
-                "input": (element_type["link"] or {}).get("input"),
+                "input": element_type["link"]["input"],
                 "values": row["values"],
                 "state": row["values"].get("state") or row["facts"].get("state"),
                 "linear": row["tile"] in placed._kinds,

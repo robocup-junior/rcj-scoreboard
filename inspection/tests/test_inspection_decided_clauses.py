@@ -1,7 +1,6 @@
 """Decided inspection clauses that were built without a test (provisioning, list, rename)."""
 
 import pytest
-from django.urls import reverse
 
 from core.league_catalog import BY_KEY
 from core.setup.leagues import create_catalog_leagues
@@ -11,12 +10,6 @@ from inspection.tests.factories import (
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-def u(name, tournament, **kw):
-    return reverse(
-        f"inspection:{name.removeprefix('inspection_')}", kwargs={"slug": tournament.slug, **kw}
-    )
 
 
 @pytest.fixture

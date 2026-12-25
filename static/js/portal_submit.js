@@ -134,10 +134,6 @@
 
   // ---------------------------------------------------------------- the page
 
-  function post(url, body) {
-    return root.Autosave.postJson(url, body);
-  }
-
   const SIGN_IN = "Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.";
 
   function init(form) {
@@ -239,49 +235,34 @@
         const wanted = share.checked;
         share.disabled = true;
         shareNote.hidden = true;
-        post(form.dataset.shareUrl, { public: wanted }).then(function (res) {
-          if (res.status === 401) throw new Error("Not changed: sign in again.");
-          if (res.status !== 200) throw new Error((res.data && res.data.error) || "Could not change sharing.");
-          share.checked = res.data.public;
-        }).catch(function (err) {
-          share.checked = !wanted;
-          shareNote.textContent = err.message === "Failed to fetch" ? "Could not change sharing: no connection." : err.message;
-          shareNote.hidden = false;
-        }).then(function () {
+        rcj.api.post(form.dataset.shareUrl, { public: wanted }).then(function (res) {
+          share.checked = res.ok ? res.body.public : !wanted;
           share.disabled = false;
+          if (res.ok) return;
+          shareNote.textContent = !res.status ? "Could not change sharing: no connection."
+            : res.status === 401 ? "Not changed: sign in again." : res.body.error || "Could not change sharing.";
+          shareNote.hidden = false;
         });
       });
     }
 
     // ---- Submit
     function info(message) {
-      return root.rcj.dialog.info({ title: "Not submitted", body: message });
+      return rcj.dialog.info({ title: "Not submitted", body: message });
     }
 
-    // Each missing question in the list becomes a link that closes the dialog and goes to it.
-    function linkMissing(missing) {
-      const open = root.rcj.dialog.current;
-      if (!open) return;
-      open.node.querySelectorAll('[data-rcj="lines"] li').forEach(function (li, i) {
-        const card = form.querySelector('[data-question-id="' + missing[i].question_id + '"]');
-        if (!card) return;
-        const link = document.createElement("a");
-        link.href = "#";
-        link.textContent = li.textContent;
-        link.addEventListener("click", function (e) {
-          e.preventDefault();
-          open.finish({ ok: false, ticks: {}, value: null, suppress: [] });
-          card.scrollIntoView({ behavior: "smooth", block: "center" });
-          const field = card.querySelector("input, select, textarea, .ql-editor, button");
-          if (field && field.focus) field.focus({ preventScroll: true });
-        });
-        li.textContent = "";
-        li.appendChild(link);
-      });
+    // A missing question in the list is a link to its card.
+    function questionLine(text, missing) {
+      const card = form.querySelector('[data-question-id="' + missing.question_id + '"]');
+      return card ? { text: text, go: function () {
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        const field = card.querySelector("input, select, textarea, .ql-editor, button");
+        if (field && field.focus) field.focus({ preventScroll: true });
+      } } : text;
     }
 
     async function openSubmit() {
-      if (busy || !root.rcj || !root.rcj.dialog) return;
+      if (busy) return;
       busy = true;
       refresh();
       try {
@@ -296,10 +277,10 @@
           return;
         }
         for (;;) {
-          const check = await post(form.dataset.submitUrl, { check: true });
+          const check = await rcj.api.post(form.dataset.submitUrl, { check: true });
           if (check.status === 409) {
-            portalForm().close(check.data.error);
-            await info(check.data.error);
+            portalForm().close(check.body.error);
+            await info(check.body.error);
             return;
           }
           if (check.status === 423) {
@@ -312,32 +293,26 @@
             return;
           }
           if (check.status !== 200) {
-            await info((check.data && check.data.error) || "Could not check your answers. Try again.");
+            await info(check.body.error || "Could not check your answers. Try again.");
             return;
           }
-          const missing = check.data.missing;
+          const missing = check.body.missing;
           const ui = submitDialog({
             name: form.dataset.name, missing: missing, changed: !!submittedAt && changed,
             deadline: form.dataset.deadline ? deadlineText() : "", policy: form.dataset.latePolicy,
             penalty: penalty, late: isLate(),
           });
-          const ask = root.rcj.dialog.ask({
-            title: ui.title, body: ui.body, lines: ui.lines, action: ui.action, cancel: ui.cancel,
-            ticks: ui.ticks, tone: ui.blocked ? "red" : undefined,
-            modal: true, actionDisabled: ui.blocked,
+          const answer = await rcj.dialog.ask({
+            title: ui.title, body: ui.body, action: ui.action, cancel: ui.cancel,
+            lines: ui.lines.map(function (line, i) { return questionLine(line, missing[i]); }),
+            ticks: ui.ticks.map(function (tick) { return Object.assign({ checked: !!share && share.checked }, tick); }),
+            tone: ui.blocked ? "red" : undefined, modal: true, actionDisabled: ui.blocked,
           });
-          const open = root.rcj.dialog.current;
-          if (open) {
-            const tick = open.node.querySelector(".rcj-tick input");
-            if (tick) tick.checked = share ? share.checked : false;
-          }
-          if (ui.blocked) linkMissing(missing);
-          const answer = await ask;
           if (!answer.ok) return;
 
-          const res = await post(form.dataset.submitUrl, { share: !!answer.ticks.share });
+          const res = await rcj.api.post(form.dataset.submitUrl, { share: !!answer.ticks.share });
           if (res.status === 200) {
-            submittedAt = res.data.submitted_at;
+            submittedAt = res.body.submitted_at;
             changed = false;
             if (share) share.checked = !!answer.ticks.share;
             busy = false;
@@ -352,14 +327,14 @@
             await info(SIGN_IN);
             return;
           }
-          if (res.status === 400 && res.data.missing) continue; // an answer went missing meanwhile
-          if (res.status === 409) portalForm().close(res.data.error);
+          if (res.status === 400 && res.body.missing) continue; // an answer went missing meanwhile
+          if (res.status === 409) portalForm().close(res.body.error);
           if (res.status === 423) {
             portalForm().close(ARCHIVED);
             await info(ARCHIVED);
             return;
           }
-          await info((res.data && res.data.error) || "Could not submit. Try again.");
+          await info(res.body.error || "Could not submit. Try again.");
           return;
         }
       } catch (err) {
@@ -385,9 +360,5 @@
     return;
   }
   const form = document.querySelector("[data-portal-form]");
-  if (form) {
-    const start = function () { init(form); };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-    else start();
-  }
+  if (form) rcj.ready(function () { init(form); });
 })(typeof window !== "undefined" ? window : globalThis);

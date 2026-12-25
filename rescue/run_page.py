@@ -1,4 +1,4 @@
-"""The Rescue run page (#553): one run's time, field, map and judge, the team's day around it and
+"""The Rescue run page: one run's time, field, map and judge, the team's day around it and
 the small calendar, opened from the calendar (double-click or Enter on a run) and the stage's runs.
 
 Saving a new time, field or judge goes through the calendar's own run move check and write
@@ -25,22 +25,22 @@ from django.views.generic import View
 from core.archive import TournamentArchived
 from core.concurrency import Stale, token_for, token_matches
 from core.forms.datetime import localize_datetime_fields
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin, archived_response
+from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field, User
 from core.numbering import order_choices_naturally
 from core.people import seats as people
 from core.roles import Cap
 from core.web.nav import safe_next_url
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 from rescue.calendar_moves import (
     PLAYED,
     check_run_change,
     commit_run_move,
 )
-from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
+from rescue.models import MAP_STAGE_TYPES, RUN_STAGE_TYPES, RescueRun, RunPerson
 from rescue.rules import rescore
 from rescue.rules.service import time_limits
-from rescue.views.guards import _require_rescue_stage, _require_run_stage
+from rescue.views.base import RescueStagePage, stage_url
 
 #: The status badge's colour (``.pill`` variants).
 STATUS_PILL = {
@@ -53,16 +53,7 @@ STATUS_PILL = {
 
 
 def run_url(run) -> str:
-    league = run.stage.league
-    return reverse(
-        "rescue:stage_run",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": run.stage_id,
-            "run_pk": run.pk,
-        },
-    )
+    return stage_url("rescue:stage_run", run.stage, run_pk=run.pk)
 
 
 class RunPageForm(forms.Form):
@@ -73,14 +64,10 @@ class RunPageForm(forms.Form):
     field = forms.ModelChoiceField(
         queryset=Field.objects.none(),
         label="Field",
-        widget=PickList(single=True, rows=8, label="Field"),
+        widget=PickOne("Field", rows=8),
     )
-    map = forms.ModelChoiceField(
-        queryset=None, label="Map", widget=PickList(single=True, label="Map")
-    )
-    judge = forms.ChoiceField(
-        required=False, label="Judge", widget=PickList(single=True, rows=8, label="Judge")
-    )
+    map = forms.ModelChoiceField(queryset=None, label="Map", widget=PickOne("Map"))
+    judge = forms.ChoiceField(required=False, label="Judge", widget=PickOne("Judge", rows=8))
     version = forms.IntegerField(widget=forms.HiddenInput)
 
     def __init__(self, *args, run, **kwargs):
@@ -225,20 +212,20 @@ def mini_for(run, staff) -> dict:
     return mini_context(tournament, staff, hide=f"run:{run.pk}", **where)
 
 
-class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
+class RescueRunView(CapabilityRequiredMixin, RescueStagePage, View):
     """The run page: anyone planning the league sees it, schedule editors save it."""
 
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
+    stage_types = RUN_STAGE_TYPES
     template_name = "rescue/run.html"
 
     def get_run(self):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
         return get_object_or_404(
             RescueRun.objects.select_related(
                 "stage__league__tournament", "team", "field", "map", "round"
             ),
             pk=self.kwargs["run_pk"],
-            stage=stage,
+            stage=self.stage,
         )
 
     def get(self, request, *args, **kwargs):
@@ -269,8 +256,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             or location.pk != run.field_id
             or judge != (current.user_id if current else None)
             # A played run's map is part of its result: changing it asks like a move.
-            # With no round, the map sets how long the run holds its field, team and judge.
-            or (map_changed and (run.status in RescueRun.PLAYED_STATUSES or run.round_id is None))
+            or (map_changed and run.status in RescueRun.PLAYED_STATUSES)
         )
         if moved:
             judges = {user.pk: user for user in User.objects.filter(pk=judge)} if judge else {}
@@ -319,37 +305,21 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
     def render_page(self, run, form, *, errors=(), ask=None, stale=False, status=200):
-        league = run.stage.league
-        caps = self.staff.caps(league)
-        return render(
-            self.request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": league,
-                "stage": run.stage,
-                "run": run,
-                "form": form,
-                "status_pill": STATUS_PILL.get(run.status, "mute"),
-                "rescored": rescore.after_signing(run),
-                "can_edit": Cap.SCHEDULE_EDIT in caps and not self.tournament.is_archived,
-                "errors": list(errors),
-                "ask": ask,
-                "ask_kinds": sorted(ask["kinds"]) if ask else [],
-                "stale": stale,
-                "day": team_day(run, self.staff),
-                "run_minutes": int(run.length.total_seconds() // 60),
-                "next_url": safe_next_url(self.request),
-                "return_url": safe_next_url(self.request)
-                or reverse(
-                    "rescue:stage_runs",
-                    kwargs={
-                        "slug": self.tournament.slug,
-                        "abbrev": league.abbrev,
-                        "pk": run.stage_id,
-                    },
-                ),
-                **mini_for(run, self.staff),
-            },
-            status=status,
+        next_url = safe_next_url(self.request)
+        context = self.page_context(
+            run=run,
+            form=form,
+            status_pill=STATUS_PILL[run.status],
+            rescored=rescore.after_signing(run),
+            can_edit=self.holds(Cap.SCHEDULE_EDIT) and not self.tournament.is_archived,
+            errors=list(errors),
+            ask=ask,
+            ask_kinds=sorted(ask["kinds"]) if ask else [],
+            stale=stale,
+            day=team_day(run, self.staff),
+            run_minutes=int(run.length.total_seconds() // 60),
+            next_url=next_url,
+            return_url=next_url or self.url("rescue:stage_runs"),
+            **mini_for(run, self.staff),
         )
+        return render(self.request, self.template_name, context, status=status)

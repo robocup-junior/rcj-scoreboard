@@ -653,7 +653,7 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .volunteer-grid tbody tr:hover > * { background: var(--surface-2); }
 .volunteer-grid tr.row-saving > * { opacity: .6; }
 
-/* Transient messages (window.rcjToast), bottom-right above everything else */
+/* Transient messages (rcj.toast), bottom-right above everything else */
 .toast-stack {
   position: fixed;
   right: 16px;

@@ -10,11 +10,10 @@ ahead; the admin has no such lock and renames played matches too.
 
 from contextlib import contextmanager
 
-from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
-from core.activity.audit import log_bulk, updated_changes
+from core.activity.audit import log_updated, updated_changes
 from core.archive import lock_tournament
 from core.models import League
 from rescue.models import RescueRun
@@ -77,7 +76,7 @@ def rename_league(league, old: str):
     logs each row itself, as save would.
     """
     before, after = _prefix(old), _prefix(league.abbrev)
-    rows = Match.objects.select_for_update(of=("self",)).select_related("stage__league")
+    rows = Match.objects.select_related("stage__league")
     renamed = []
     for match in rows.filter(stage__league=league).order_by("pk"):
         # A code carries the prefix itself; only a placeholder may lead with "Winner of ".
@@ -116,11 +115,7 @@ def rename_league(league, old: str):
         # The entry names the row as it is now (object_repr, the Activity filter by code).
         for name, value in values.items():
             setattr(match, name, value)
-    log_bulk(
-        [match for match, _ in renamed],
-        action=LogEntry.Action.UPDATE,
-        changes_for=lambda match: changes[match.pk],
-    )
+    log_updated([match for match, _ in renamed], changes_for=lambda match: changes[match.pk])
 
 
 @contextmanager

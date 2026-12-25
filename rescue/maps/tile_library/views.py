@@ -12,15 +12,19 @@ from urllib.parse import urlencode
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from django.views.generic import FormView, TemplateView, View
 
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.concurrency import TokenFormMixin
+from core.ids import parse_pk
+from core.mixins import SiteAdminRequiredMixin
+from core.web.library_views import LibraryCopyView
+from core.web.post_actions import PostActions
+from core.web.responses import attachment
 from core.web.saved_filters import (
     ONCE_PARAM,
     FilterSpec,
@@ -37,6 +41,7 @@ from rescue.maps.tile_library import (
     stage_tiles,
     tile_set_pdf,
 )
+from rescue.maps.tile_library.library import LIBRARY
 from rescue.models import RescueTileDesign
 
 SPEC_KEY = "rescue_tiles_site"
@@ -62,7 +67,7 @@ def shown_designs(tiles, values: dict):
     """The ``tiles`` (a queryset) a filter shows (``values``: the filter state's cleaned values,
     ``kind`` and ``label`` lists): the library page lists them and the PDF export prints them."""
     shown = stage_tiles.with_labels(tiles, values.get("label"))
-    if "kind" in values:
+    if values.get("kind"):
         shown = shown.filter(kind__in=values["kind"])
     return shown
 
@@ -72,31 +77,48 @@ def clean_label(raw: str) -> str:
     return " ".join((raw or "").split())[:LABEL_MAX]
 
 
-def relabel_response(request, designs, *, redirect_to):
-    """Add (``action`` ``label_add``) or remove (``label_remove``) the posted label on each of
-    ``designs``, at once. Returns the response that shows the list again."""
-    action = request.POST.get("action")
-    label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))
-    if not designs:
-        messages.error(request, "Tick the tiles to change first.")
-    elif not label:
-        messages.error(request, "Type the label first.")
-    else:
-        add = action == "label_add"
-        changed = library.relabel(designs, label, add=add)
-        messages.success(
-            request,
-            f"{'Added' if add else 'Removed'} the label {label} "
-            f"{'to' if add else 'from'} {changed} tile{'s' if changed != 1 else ''}.",
-        )
-    return redirect(redirect_to)
+class TileListActions(PostActions):
+    """The bulk bar of a tile list (the library's or a stage's) adds and removes a label on the
+    ticked tiles. A view says which tiles it lists (``tiles``) and shows the list again (``back``)."""
+
+    def tiles(self):
+        raise NotImplementedError
+
+    def back(self):
+        raise NotImplementedError
+
+    def ticked(self, request) -> list[RescueTileDesign]:
+        ids = [parse_pk(v) for v in request.POST.getlist("tiles")]
+        return list(self.tiles().filter(pk__in=ids))
+
+    def do_label_add(self, request):
+        return self._relabel(request, "Added", "to", add=True)
+
+    def do_label_remove(self, request):
+        return self._relabel(request, "Removed", "from", add=False)
+
+    def _relabel(self, request, done, preposition, *, add):
+        designs = self.ticked(request)
+        label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))
+        if not designs:
+            messages.error(request, "Tick the tiles to change first.")
+        elif not label:
+            messages.error(request, "Type the label first.")
+        else:
+            changed = library.relabel(designs, label, add=add)
+            messages.success(
+                request,
+                f"{done} the label {label} {preposition} {changed} "
+                f"tile{'s' if changed != 1 else ''}.",
+            )
+        return self.back()
 
 
-class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
+class TileLibraryView(SiteAdminRequiredMixin, TileListActions, TemplateView):
     template_name = "rescue/tile_library.html"
 
     def get_context_data(self, **kwargs):
-        everything = library.library_rows()
+        everything = LIBRARY.rows()
         labels = {n: n for n in stage_tiles.labels_of(everything)}
         spec = filter_spec(SPEC_KEY, labels)
         state = resolve_filters(self.request, None, spec)
@@ -128,27 +150,23 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             ),
         )
 
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action in ("label_add", "label_remove"):
-            ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
-            designs = list(library.library_rows().filter(pk__in=ids))
-            return relabel_response(request, designs, redirect_to="rescue_tiles:library")
-        if action == "delete":
-            return self.delete_tiles(request)
-        if action != "load":
-            return HttpResponseBadRequest("Unknown action.")
-        messages.success(request, library.load_bundled().message())
+    def tiles(self):
+        return LIBRARY.rows()
+
+    def back(self):
         return redirect("rescue_tiles:library")
 
-    def delete_tiles(self, request):
+    def do_load(self, request):
+        messages.success(request, library.load_bundled().message())
+        return self.back()
+
+    def do_delete(self, request):
         """Delete the ticked tiles (the row button posts one). A tile that ships with the app is skipped
         and named; a map that used a deleted tile keeps its own copy, so use by maps never blocks."""
-        ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
-        designs = list(library.library_rows().filter(pk__in=ids))
+        designs = self.ticked(request)
         if not designs:
             messages.error(request, "Tick the tiles to delete first.")
-            return redirect("rescue_tiles:library")
+            return self.back()
         kept = [d.name for d in designs if d.builtin]
         gone = [d for d in designs if not d.builtin]
         for d in gone:
@@ -164,10 +182,10 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
                 request,
                 f"Kept {', '.join(kept)}: shipped with the app, it cannot be deleted.",
             )
-        return redirect("rescue_tiles:library")
+        return self.back()
 
 
-class DesignForm(forms.Form):
+class DesignForm(TokenFormMixin, forms.Form):
     """The name, labels and links of a design (and, for a drawing, its role and shapes). A design of
     a stage offers that stage's labels and its current rules' inputs, a library design the library's
     labels and the library Line rule sets' inputs."""
@@ -191,9 +209,13 @@ class DesignForm(forms.Form):
         help_text="The rule set inputs this tile counts for (a gap, an intersection, ...).",
     )
 
+    token_required = False
+    use_version = False  # compare what the page edits: other jobs touch the row's timestamp
+    token_extra_fields = ("links", "role", "shapes")
+
     def __init__(self, design: RescueTileDesign, *args, **kwargs):
+        self.instance = self.design = design
         super().__init__(*args, **kwargs)
-        self.design = design
         self.fields["name"].initial = design.name
         self.fields["name"].widget.attrs["class"] = "form-control"
         self.fields["shapes"] = forms.CharField(
@@ -230,8 +252,7 @@ class DesignForm(forms.Form):
 
     def siblings(self):
         """The tiles whose names and labels this design shares: its stage's, or the library's."""
-        design = self.design
-        return stage_tiles.rows(design.stage) if design.stage_id else library.library_rows()
+        return LIBRARY.rows(self.design.stage)
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
@@ -319,6 +340,16 @@ class DesignFormPage:
             **self.frame(),
         )
 
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        if form.stale:
+            response.status_code = form.invalid_status
+        return response
+
     def form_valid(self, form):
         try:
             form.save()
@@ -353,7 +384,7 @@ def preview_response(request):
 class DesignEditView(SiteAdminRequiredMixin, DesignFormPage, FormView):
     @cached_property
     def design(self):
-        return get_object_or_404(library.library_rows(), pk=self.kwargs["pk"])
+        return get_object_or_404(LIBRARY.rows(), pk=self.kwargs["pk"])
 
     def preview_url(self):
         return reverse("rescue_tiles:library_preview")
@@ -381,25 +412,16 @@ class DesignPreviewView(SiteAdminRequiredMixin, View):
 
 
 class DesignCopyView(LibraryCopyView):
+    library = LIBRARY
     edit_route = "rescue_tiles:library_edit"
-
-    def rows(self):
-        return library.library_rows()
-
-    def copy(self, row):
-        return library.copy_in_library(row)
 
 
 class TileSetPdfView(SiteAdminRequiredMixin, View):
     """The tiles the library page shows (same filter) as a PDF to print, each drawn to scale."""
 
     def get(self, request):
-        everything = library.library_rows()
+        everything = LIBRARY.rows()
         labels = {n: n for n in stage_tiles.labels_of(everything)}
         state = resolve_filters(request, None, filter_spec(SPEC_KEY, labels))
         pdf = tile_set_pdf.render(shown_designs(everything, state.values))
-        response = HttpResponse(pdf, content_type="application/pdf")
-        response["Content-Disposition"] = content_disposition_header(
-            as_attachment=True, filename="line-tiles.pdf"
-        )
-        return response
+        return attachment(pdf, "application/pdf", "line-tiles.pdf")

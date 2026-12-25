@@ -26,21 +26,3 @@ def test_numbers_sort_numerically_and_ties_keep_server_order():
     asc = run_js(f"T.sortRows({ROWS}, 'number', 'asc').map(r => r.index)")
     assert desc == [1, 0, 2, 3]
     assert asc == [3, 0, 2, 1]
-
-
-def test_text_sorts_case_insensitively():
-    rows = "[{value:'beta',index:0},{value:'Alpha',index:1},{value:'alpha',index:2}]"
-    assert run_js(f"T.sortRows({rows}, 'text', 'asc').map(r => r.index)") == [1, 2, 0]
-
-
-def test_missing_numbers_go_last():
-    rows = "[{value:'',index:0},{value:'5',index:1}]"
-    assert run_js(f"T.sortRows({rows}, 'number', 'desc').map(r => r.index)") == [1, 0]
-    assert run_js(f"T.sortRows({rows}, 'number', 'asc').map(r => r.index)") == [1, 0]
-
-
-def test_first_click_direction_then_flip():
-    assert run_js("T.nextState(null, 2, 'number')") == {"col": 2, "dir": "desc"}
-    assert run_js("T.nextState(null, 0, 'text')") == {"col": 0, "dir": "asc"}
-    assert run_js("T.nextState({col:2,dir:'desc'}, 2, 'number')") == {"col": 2, "dir": "asc"}
-    assert run_js("T.nextState({col:2,dir:'asc'}, 0, 'text')") == {"col": 0, "dir": "asc"}

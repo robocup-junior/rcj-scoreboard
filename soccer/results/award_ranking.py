@@ -1,4 +1,4 @@
-"""The soccer Overall ranking (#402): the award total, in points, from the league's scoring graph.
+"""The soccer Overall ranking: the award total, in points, from the league's scoring graph.
 
 The total and its parts come from the league's scoring graph (``documents.graphs.overall``): the
 gameplay points from its Places node (Table 1), the documents from what it feeds the total's
@@ -7,13 +7,13 @@ nodes (the interview's computed value is what is wired into the interview node's
 Ties go to the better gameplay place. A team with no gameplay place, no scored document or no
 interview score is incomplete (it counts 0 for that part).
 
-Two hand overrides sit on top (D-V4-14): a team's total, and a team's gameplay points, which
+Two hand overrides sit on top: a team's total, and a team's gameplay points, which
 replace the Places node's points for that team (``overall.evaluate`` pins them) while the rest of
 the graph runs as usual.
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from core.concurrency import snapshot_token
 from core.models import League, Team
@@ -22,33 +22,12 @@ from core.rule_graph.nodes import decimal_or_zero
 from documents.graphs import overall
 from documents.graphs.parts import INTERVIEW
 from soccer.models import AwardScore
+from soccer.results.stage_ranking import gameplay_overrides_for, overrides_for
 
 
 def override_token(team, tournament, key):
     stored = (tournament.award_scoring or {}).get(key) or {}
     return snapshot_token(team, {key: stored.get(str(team.pk))})
-
-
-def overrides_for(tournament) -> dict[int, dict]:
-    """``{team id: {"total": Decimal, "reason": str}}``: totals an organizer set by hand."""
-    out = {}
-    for key, value in ((tournament.award_scoring or {}).get("overrides") or {}).items():
-        try:
-            out[int(key)] = {"total": Decimal(str(value["total"])), "reason": value["reason"]}
-        except KeyError, ValueError, InvalidOperation, TypeError:
-            continue
-    return out
-
-
-def gameplay_overrides_for(tournament) -> dict[int, dict]:
-    """``{team id: {"points": Decimal, "reason": str}}``: gameplay points set by hand."""
-    out = {}
-    for key, value in ((tournament.award_scoring or {}).get("gameplay_overrides") or {}).items():
-        try:
-            out[int(key)] = {"points": Decimal(str(value["points"])), "reason": value["reason"]}
-        except KeyError, ValueError, InvalidOperation, TypeError:
-            continue
-    return out
 
 
 def maxima_of(graph: dict) -> dict[str, Decimal]:
@@ -112,7 +91,7 @@ class AwardRow:
     #: What is missing ("no gameplay place", "no scored document", "no interview score"): that
     #: part counts 0.
     incomplete: list = field(default_factory=list)
-    #: D-V4-14: the computed total, kept when an organizer overrode it by hand.
+    #: The computed total, kept when an organizer overrode it by hand.
     computed_total: Decimal | None = None
     override_reason: str = ""
     #: The computed gameplay points, kept when an organizer overrode them by hand.
@@ -135,6 +114,7 @@ class AwardRanking:
     #: The hand-entered scores the league's graph reads, with their highest value.
     maxima: dict
     has_gameplay: bool
+    evaluated: overall.Evaluated
     #: The league's interview counts toward the ranking: its points are computed.
     interview_computed: bool = False
     #: Whether the league's graph works out a score (else no total, no rank, teams by name: a
@@ -171,7 +151,7 @@ def award_ranking(league: League) -> AwardRanking:
     interview = _computed_interview(graph)
     interviewed = set().union(*(pv.judged[p.key].scored for p in ev.parts if p.kind == INTERVIEW))
 
-    total_over = overrides_for(league.tournament)
+    total_over = overrides_for(league.tournament, "overrides", "total")
     rows = []
     for team in teams:
         out = ev.outputs[team.pk]
@@ -225,5 +205,11 @@ def award_ranking(league: League) -> AwardRanking:
             rank, previous = index, key
         row.rank = rank
     return AwardRanking(
-        rows, maxima, bool(pv.scores.get("gameplay")), interview is not None, ev.defined, ev.error
+        rows,
+        maxima,
+        bool(pv.scores.get("gameplay")),
+        ev,
+        interview is not None,
+        ev.defined,
+        ev.error,
     )

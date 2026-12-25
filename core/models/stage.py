@@ -52,8 +52,6 @@ class StageEntry(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         WITHDRAWN = "withdrawn", "Withdrawn"
-        ADVANCED = "advanced", "Advanced"
-        ELIMINATED = "eliminated", "Eliminated"
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="entries")
     team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="stage_entries")
@@ -70,7 +68,7 @@ class StageEntry(models.Model):
                 fields=["stage", "team"], name="core_stageentry_stage_team_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(status__in=["active", "withdrawn", "advanced", "eliminated"]),
+                condition=models.Q(status__in=["active", "withdrawn"]),
                 name="core_stageentry_status_valid",
             ),
             models.CheckConstraint(

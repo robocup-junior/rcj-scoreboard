@@ -1,15 +1,12 @@
 """Hardcoded staff roles and the capabilities they hold.
 
-Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
-:class:`Cap`, never on a role name, and a host can only hand out roles from this
-list. Every staff role belongs to rescue, soccer or onstage and covers the whole sport
-(held through a :class:`core.people.models.Role` whose ``permission`` is its key).
+Roles are fixed in code on purpose: views guard on a :class:`Cap`, never on a role name, and a
+host can only hand out roles from this list. Every staff role belongs to rescue, soccer or
+onstage and covers the whole sport (held through a :class:`core.people.models.Role` whose
+``permission`` is its key).
 
-Who holds what, outside this list: site admins, region admins of the tournament's
-region and tournament hosts hold every capability in every sport. The old
-tournament-wide EDITOR membership is gone (migration ``core/0026``): former editors
-got a Rescue judge grant (no rights yet, only tournament visibility); the soccer
-Scorekeeper grant went to the Soccer committee, which runs the results desk.
+Outside this list, site admins, region admins of the tournament's region and tournament hosts
+hold every capability in every sport.
 
 Referees are not here: the referee role carries no permission set (``Role.is_referee``). A
 referee edits the results of their own assigned matches through their referee add-on, nothing
@@ -19,20 +16,25 @@ more; results entry for every match and the teams' contact details are the Socce
 from dataclasses import dataclass
 from enum import StrEnum
 
-
-class Sport(StrEnum):
-    SOCCER = "soccer"
-    RESCUE = "rescue"
-    ONSTAGE = "onstage"
-
-    @property
-    def label(self) -> str:
-        return "OnStage" if self is Sport.ONSTAGE else self.value.title()
+from django.db.models import TextChoices
 
 
-#: The kinds of league as pickers and tables list them: Rescue, OnStage, then Soccer (VA-05).
-#: Declaration order of ``Sport`` is kept for what is stored.
-SPORTS_ORDERED = (Sport.RESCUE, Sport.ONSTAGE, Sport.SOCCER)
+class Sport(TextChoices):
+    """What a league plays (``League.Type``), and what a role or a calendar item is for.
+    ``choices`` is in declaration order, which migrations froze."""
+
+    SOCCER = "soccer", "Soccer"
+    RESCUE = "rescue", "Rescue"
+    ONSTAGE = "onstage", "OnStage"
+
+    @classmethod
+    def ordered(cls) -> tuple[Sport, ...]:
+        """The sports as pickers and tables list them."""
+        return (cls.RESCUE, cls.ONSTAGE, cls.SOCCER)
+
+    @classmethod
+    def ordered_choices(cls) -> list[tuple[str, str]]:
+        return [(sport.value, sport.label) for sport in cls.ordered()]
 
 
 class Cap(StrEnum):
@@ -59,7 +61,7 @@ class Cap(StrEnum):
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
     DOCS_REVIEW = "documents.review"  # My reviews and the review form
 
-    # Every sport (#402): the Cabinet is for the teams of any league.
+    # Every sport: the Cabinet is for the teams of any league.
     TEAM_RESOURCES = "teams.resources"  # cabinet files
 
     # Robot inspection, read in the sport of the league (soccer and rescue).

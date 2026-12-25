@@ -3,7 +3,6 @@ each group" is offered only after a group phase."""
 
 import re
 
-import pytest
 from playwright.sync_api import expect
 
 from core.setup import wizard
@@ -25,7 +24,6 @@ def _save(page, block):
     assert answer.value.status < 400  # saved: a redirect back to the page
 
 
-@pytest.mark.ledger("ST-11")
 def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smoke):
     league = LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
     series.apply_series(
@@ -62,7 +60,6 @@ def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smok
     assert (meta["intake"], meta["k"]) == (series.GROUP_TOP, 2)
 
 
-@pytest.mark.ledger("H-N63")
 def test_a_new_stage_name_follows_its_type_and_the_last_round_box_keeps_its_choice(
     host_page, smoke
 ):

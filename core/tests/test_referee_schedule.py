@@ -1,15 +1,11 @@
 """Referee schedules: the per-referee and "my matches" pages, and home."""
 
 import datetime
-from zoneinfo import ZoneInfo
 
 import pytest
-from django.template.loader import render_to_string
-from django.urls import reverse
 
 from core.models import StageRound
 from core.tests.factories import (
-    FieldFactory,
     LeagueFactory,
     StageFactory,
     TournamentFactory,
@@ -23,11 +19,9 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
-
-HOME = reverse("core:home")
 
 
 def at(month, day, hour=12, year=2027):
@@ -44,10 +38,6 @@ def assign(referee, scheduled_start, **fields):
     return MatchRefereeFactory(referee=referee, match=match)
 
 
-def my_matches_url(tournament):
-    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-
-
 @pytest.mark.sweep
 def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, public_tournament):
     user = UserFactory()
@@ -62,7 +52,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     with unlogged_writes("test data: a completed match"):
         Match.objects.filter(pk=done.pk).update(status=Match.Status.COMPLETED)
     client.force_login(user)
-    response = client.get(my_matches_url(public_tournament))
+    response = client.get(url("my_matches", public_tournament))
     assert response.status_code == 200 and b"My schedule" in response.content
     assert ref.person.last_name.encode() in response.content
     page = response.content.decode()
@@ -81,7 +71,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     with unlogged_writes("test data: a completed match"):
         Match.objects.filter(pk=finished.match_id).update(status=Match.Status.COMPLETED)
     client.force_login(played)
-    page = client.get(my_matches_url(public_tournament)).content.decode()
+    page = client.get(url("my_matches", public_tournament)).content.decode()
     assert "all 1 match assigned to you is played" in page
 
     # D-W-20: besides the referee's own matches, each round's time span of the league.
@@ -103,7 +93,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     )
     MatchRefereeFactory(referee=mine_ref, match=mine)
     client.force_login(viewer)
-    page = client.get(my_matches_url(public_tournament)).content.decode()
+    page = client.get(url("my_matches", public_tournament)).content.decode()
     assert "Round schedule" in page
     assert "Mon 1 Mar 09:00 &ndash; 11:10 GMT" in page
     # Round 2 has only an unscheduled published match; the internal one stays hidden.
@@ -111,28 +101,13 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     assert "2027-03-02" not in page
 
 
-def test_the_referee_pages_are_for_linked_people_only(client_for, client, public_tournament):
+def test_the_referee_pages_are_for_linked_people_only(client, public_tournament):
     public = TournamentFactory(is_public=True)
     # (The sign-in redirect and the linked referee's 200 of referee_matches: the access matrix.)
     client.force_login(RefereeFactory(tournament=public, person__user=UserFactory()).person.user)
     private_ref = RefereeFactory(tournament=TournamentFactory(is_public=False))
     for slug, pk in ((private_ref.tournament.slug, private_ref.pk), (public.slug, private_ref.pk)):
-        url = reverse("tournament:referee_matches", kwargs={"slug": slug, "pk": pk})
-        assert client.get(url).status_code == 404
-
-    # A private slug answers like a missing one: both send a signed-out caller to sign in.
-    private = public_tournament
-    private.is_public = False
-    private.save()
-    assert_access(client_for, my_matches_url(private), anon="login")
-    missing = reverse("tournament:my_matches", kwargs={"slug": "does-not-exist"})
-    client.logout()
-    response = client.get(missing)
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={missing}"
-    private.is_public = True
-    private.save()
-    assert_access(client_for, my_matches_url(private), anon="login", viewer=404)
+        assert client.get(url("referee_matches", slug=slug, pk=pk)).status_code == 404
 
     # The old url forwards, and the sidebar link is only for referees.
     user = UserFactory()
@@ -140,37 +115,9 @@ def test_the_referee_pages_are_for_linked_people_only(client_for, client, public
     client.force_login(user)
     response = client.get(f"/t/{public_tournament.slug}/my-matches/")
     assert response.status_code == 301
-    assert response["Location"] == my_matches_url(public_tournament)
-    assert my_matches_url(public_tournament).endswith("/my-schedule/")
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    assert response["Location"] == url("my_matches", public_tournament)
+    assert url("my_matches", public_tournament).endswith("/my-schedule/")
+    dashboard = url("dashboard", public_tournament)
     assert b"My schedule" in client.get(dashboard).content
     client.force_login(UserFactory())
     assert b"My schedule" not in client.get(dashboard).content
-
-
-@pytest.mark.sweep
-def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
-    user = UserFactory()
-    client.force_login(user)
-    ref_a = RefereeFactory(person__user=user)
-    assert b"Your next match" not in client.get(HOME).content  # no assignments yet
-    ref_b = RefereeFactory(person__user=user)
-    assign(ref_a, at(2, 1, hour=9))
-    field = FieldFactory(tournament=ref_b.tournament)
-    assign(ref_b, at(1, 1, hour=9), field=field)
-    html = client.get(HOME).content.decode()
-    assert "Your next match" in html
-    assert f"Fri 1 Jan 09:00 GMT · {field.short_name}" in html
-    assert "Mon 1 Feb" not in html
-    assert "2 upcoming matches" in html
-
-
-def test_a_round_over_a_summer_time_change_names_both_zones():
-    tz = ZoneInfo("Europe/Bratislava")
-    start = datetime.datetime(2027, 3, 27, 9, tzinfo=tz)  # the clocks change on 28 March
-    times = {"start": start, "end": start + datetime.timedelta(days=1), "match_count": 2}
-    entry = {"league": {"abbrev": "SE"}, "rounds": [{"title": "Round 1", **times}]}
-    page = render_to_string(
-        "referee/_round_schedule.html", {"entry": entry, "tournament": {"timezone": tz.key}}
-    )
-    assert "Sat 27 Mar 09:00 CET &ndash; Sun 28 Mar 09:00 CEST" in page

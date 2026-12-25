@@ -4,14 +4,19 @@ import pytest
 
 from core.models import StageEntry
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TournamentFactory
-from soccer.fixtures import generate_round_robin, generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.results.stage_ranking import final_ranking, stage_ranking
 from soccer.services.auto_seed import auto_seed_from_source
-from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    make_soccer_stage,
+    report_match,
+)
 from soccer.tests.ranking_helpers import Knockout, S, knockout
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -55,9 +60,9 @@ def facet_forfeit_winners_follow_the_points_and_a_cancelled_final_is_ordered_by_
     ko.play(upsets={"SF2"}, F=S.CANCELLED)
     rows = ko.ranking().rows
     assert ko.ranking().complete
-    assert [(r.place, r.decided_by_match) for r in rows[:2]] == [(1, False), (2, False)]
+    assert [r.place for r in rows[:2]] == [1, 2]
     assert [ko.seed[r.team.id] for r in rows[:2]] == [1, 3]
-    assert "no winner recorded" in rows[0].how
+    assert all("no winner recorded" in r.how for r in rows[:2])
 
 
 def facet_eight_teams_rank_quarter_final_losers_fifth_to_eighth_even_while_the_semis_are_open():
@@ -88,7 +93,7 @@ def _ranked_round_robin(league, team_count):
         STAGE_TYPE_ROUND_ROBIN, entries=team_count, league=league, rr_legs=1
     )
     rank = {e.team_id: e.seed for e in entries}
-    generate_round_robin(stage)
+    generate_fixtures(stage)
     for match in stage.matches.filter(is_bye=False):
         home_better = rank[match.home_team_id] < rank[match.away_team_id]
         report_match(match, *((1, 0) if home_better else (0, 1)))
@@ -103,7 +108,7 @@ def _sourced(size=4, teams=6, **config):
     entries = [
         StageEntryFactory(stage=stage, team=e.team, seed=e.seed) for e in source_entries[:size]
     ]
-    generate_single_elim(stage)
+    generate_fixtures(stage)
     return Knockout(stage, entries), source_entries
 
 
@@ -112,6 +117,7 @@ def facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_th
     ko.play()
     rows = ko.ranking().rows
     assert [r.place for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert [r.team.id for r in rows] == [e.team_id for e in source_entries]
     outsiders = rows[4:]
     assert [r.team.id for r in outsiders] == [e.team_id for e in source_entries[4:]]
     assert (
@@ -131,25 +137,6 @@ def facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_th
     assert rows[2].how.endswith(
         "ranked by " + ko.stage.soccer_config.seed_source_stage.name + " position 3"
     )
-
-
-def facet_a_round_robin_source_uses_the_overall_rank():
-    ko, source_entries = _sourced(size=2, teams=3)
-    ko.play()
-    rows = ko.ranking().rows
-    assert [r.team.id for r in rows] == [e.team_id for e in source_entries]
-    assert rows[2].place == 3
-
-
-def facet_stage_ranking_shares_a_place_when_the_standings_cannot_separate_teams():
-    league = LeagueFactory(tournament=TournamentFactory())
-    stage, _entries = make_soccer_stage(STAGE_TYPE_ROUND_ROBIN, entries=3, league=league, rr_legs=1)
-    generate_round_robin(stage)
-    for match in stage.matches.filter(is_bye=False):
-        report_match(match, 1, 1)  # every game drawn
-    rows = stage_ranking(stage)
-    assert [r.place for r in rows] == [1, 1, 1]
-    assert all(r.shared for r in rows)
 
 
 def facet_a_page_playoff_of_three_decides_first_to_third():
@@ -179,11 +166,11 @@ def facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_t
     ko = knockout(4, knockout_format="final_third", third=True)
     ko.play(**{"3RD": S.CANCELLED})
     rows = ko.ranking().rows
-    assert [(r.place, r.decided_by_match) for r in rows] == [
-        (1, True),
-        (2, True),
-        (3, False),
-        (4, False),
+    assert [(r.place, "no winner recorded" in r.how) for r in rows] == [
+        (1, False),
+        (2, False),
+        (3, True),
+        (4, True),
     ]
     assert [ko.seed[r.team.id] for r in rows[2:]] == [3, 4]
     # German Open 2026, 2vs2 finals: both away teams won (final 2:3, third place 9:17).
@@ -191,6 +178,26 @@ def facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_t
     ko.play(upsets={"F", "3RD"})
     assert ko.ranking().complete
     assert ko.places() == [(1, 2), (2, 1), (3, 4), (4, 3)]
+
+
+def facet_a_reopened_semi_final_leaves_the_final_ranking_readable():
+    """The final's teams come from another stage; one of them is playing there again."""
+    semis = _semis()
+    semis.play()
+    final = StageFactory(
+        league=semis.stage.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=semis.stage.order + 1
+    )
+    SoccerStageConfigFactory(
+        stage=final, se_bracket_size=2, third_place_match=False, seed_source_stage=semis.stage
+    )
+    auto_seed_from_source(final)
+    generate_fixtures(final)
+    with unlogged_writes("test data: a reopened match"):
+        semis.stage.matches.filter(code__endswith=":SF1").update(
+            status=S.SCHEDULED, home_goals=None, away_goals=None, home_points=None, away_points=None
+        )
+    rows = final_ranking(final).rows
+    assert [r.how for r in rows[:2]] == ["Still playing"] * 2
 
 
 def _semis(**kw):
@@ -226,7 +233,9 @@ def facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order
         takes_to_place=2,
     )
     auto_seed_from_source(final)
-    generate_single_elim(final)
+    assert StageEntry.objects.filter(stage=final).count() == 2
+    generate_fixtures(final)
+    assert [m.code.rsplit(":", 1)[1] for m in final.matches.all()] == ["F"]
     for match in final.matches.all():
         report_match(match, 1, 0)
     rows = final_ranking(final).rows
@@ -246,6 +255,28 @@ def facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order
     ]
 
 
+def facet_a_match_whose_code_names_no_round_ranks_its_winner_above_its_loser():
+    stage, entries = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=2)
+    one, two, three, four = (entry.team for entry in entries)
+
+    def ranking():
+        return [(r.place, r.team, r.how.split(" ·")[0]) for r in final_ranking(stage).rows]
+
+    imported = MatchFactory(stage=stage, code="X#2:145", home_team=one, away_team=two)
+    report_match(imported, 0, 5)
+    # The only match of the stage is its final.
+    assert ranking()[:2] == [(1, two, "Won the final"), (2, one, "Lost the final")]
+
+    by_hand = MatchFactory(stage=stage, code="F1", home_team=three, away_team=four)
+    report_match(by_hand, 1, 0)
+    assert ranking() == [
+        (1, two, f"Won match {imported.number}"),
+        (2, three, f"Won match {by_hand.number}"),
+        (3, one, f"Lost match {imported.number}"),
+        (4, four, f"Lost match {by_hand.number}"),
+    ]
+
+
 def facet_teams_that_the_earlier_stage_could_not_separate_share_a_place():
     with unlogged_writes("test data: entries without a seed"):
         ko = _semis(seeded=False)
@@ -256,28 +287,34 @@ def facet_teams_that_the_earlier_stage_could_not_separate_share_a_place():
     assert all(r.shared for r in rows)
 
 
-def test_the_final_ranking_part_1():
-    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
-    run_facets(
-        locals(),
-        facet_a_four_team_bracket_ranks_from_still_playing_to_final_and_third_place,
-        facet_forfeit_winners_follow_the_points_and_a_cancelled_final_is_ordered_by_seed,
-        facet_a_team_with_a_bye_ranks_by_the_round_it_lost_in,
-        facet_a_page_playoff_of_three_decides_first_to_third,
-        facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order,
-        facet_teams_that_the_earlier_stage_could_not_separate_share_a_place,
-    )
+def facet_a_team_whose_level_neighbour_qualified_has_its_place_alone():
+    league = LeagueFactory(tournament=TournamentFactory())
+    source, entries = make_soccer_stage(STAGE_TYPE_ROUND_ROBIN, entries=3, league=league, rr_legs=1)
+    generate_fixtures(source)
+    for match in source.matches.filter(is_bye=False):
+        report_match(match, 0, 0)
+    assert [(r.place, r.shared) for r in stage_ranking(source)] == [(1, True)] * 3
+    final = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=source.order + 1)
+    SoccerStageConfigFactory(stage=final, se_bracket_size=2, seed_source_stage=source)
+    for entry in entries[:2]:
+        StageEntryFactory(stage=final, team=entry.team, seed=entry.seed)
+    [match] = generate_fixtures(final)
+    report_match(match, 1, 0)
+    assert [(r.place, r.shared) for r in final_ranking(final).rows] == [
+        (1, False),
+        (2, False),
+        (3, False),
+    ]
 
 
-def test_the_final_ranking_part_2():
-    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
-    run_facets(
-        locals(),
+test_the_final_ranking_part_1 = scenario()
+test_the_final_ranking_part_2 = scenario(
+    facets=[
         facet_eight_teams_rank_quarter_final_losers_fifth_to_eighth_even_while_the_semis_are_open,
         facet_no_matches_gives_an_empty_ranking,
         facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_the_source_ranking,
-        facet_a_round_robin_source_uses_the_overall_rank,
-        facet_stage_ranking_shares_a_place_when_the_standings_cannot_separate_teams,
+        facet_a_reopened_semi_final_leaves_the_final_ranking_readable,
         facet_a_page_playoff_of_four_adds_a_third_place_match_and_stays_open_until_played,
         facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_third_place,
-    )
+    ]
+)

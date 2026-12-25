@@ -3,7 +3,6 @@ people" card on the tournament dashboard."""
 
 import pytest
 from django.test import Client
-from django.urls import reverse
 
 from core.models import JoinLink
 from core.people.models import Role
@@ -16,7 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import switch_off_join_links
+from tests.helpers import change, signed_in, switch_off_join_links, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -24,8 +23,7 @@ QR_MARKER = 'class="join-qr-svg"'
 
 
 def _dashboard(client, tournament):
-    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    return client.get(url).content.decode()
+    return client.get(url("dashboard", tournament)).content.decode()
 
 
 def _volunteer(client, tournament, *, sport_role, status="approved"):
@@ -42,8 +40,7 @@ def _volunteer(client, tournament, *, sport_role, status="approved"):
         person=person,
         role=RoleFactory(tournament=tournament, league=league, name=f"Helper {user.pk}"),
     )
-    client.force_login(user)
-    return client
+    return signed_in(user, client)
 
 
 def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_out_and_referees_has_a_line(
@@ -67,9 +64,7 @@ def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_ou
         ),
         "mixed": JoinLink.create_for(public_tournament, label="Mixed", roles=[soccer, rescue]),
     }
-    gone = JoinLink.create_for(public_tournament, label="Switched off")
-    gone.active = False
-    gone.save()
+    change(JoinLink.create_for(public_tournament, label="Switched off"), active=False)
 
     def seen(role):
         html = _dashboard(client_for(role), public_tournament)
@@ -83,15 +78,15 @@ def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_ou
     assert seen("scorer") == set(links)
     assert seen("viewer") == set()
     # Join links are edited on the People Join links page only; Referees has a line to it.
-    url = reverse("tournament:referee_list", kwargs={"slug": public_tournament.slug})
-    join_links_url = reverse("tournament:join_links", kwargs={"slug": public_tournament.slug})
+    page_url = url("referee_list", public_tournament)
+    join_links_url = url("join_links", public_tournament)
     line = f'<a href="{join_links_url}">People \u203a Join links</a>'
-    html = client_for("host").get(url).content.decode()
+    html = client_for("host").get(page_url).content.decode()
     assert line in " ".join(html.split())
     assert QR_MARKER not in html and code not in html
     assert 'value="create"' not in html and 'name="label"' not in html
     assert "data-copy-target" not in html
-    assert line not in " ".join(client_for("scorer").get(url).content.decode().split())
+    assert line not in " ".join(client_for("scorer").get(page_url).content.decode().split())
     # One block per live link, with QR, link and Copy, and nothing else.
     html = _dashboard(client_for("host"), public_tournament)
     card = html.split('id="invite"', 1)[1].split("</details>", 1)[0]
@@ -99,20 +94,16 @@ def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_ou
     assert "Soccer" in card and "Switched off" not in card
     assert links["bare"].code in card and code in card  # the link is in the field below its QR
     assert card.count(" hidden>Copy</button>") == len(links) + 1  # the script shows Copy
-    assert html.count("js/copy_link.js") == 1
+    assert html.count("js/page_behaviours.js") == 1
     assert "Or enter the code" not in card and "Roles" not in card
     # Hidden: with the setting off, when archived, and with joining switched off.
     referee = client_for("referee")
     hidden = {}
-    public_tournament.show_join_link_to_members = False
-    public_tournament.save()
+    change(public_tournament, show_join_link_to_members=False)
     hidden["setting_off"] = _dashboard(referee, public_tournament)
-    public_tournament.show_join_link_to_members = True
-    public_tournament.is_archived = True
-    public_tournament.save()
+    change(public_tournament, show_join_link_to_members=True, is_archived=True)
     hidden["archived"] = _dashboard(referee, public_tournament)
-    public_tournament.is_archived = False
-    public_tournament.save()
+    change(public_tournament, is_archived=False)
     switch_off_join_links(public_tournament)
     hidden["joining_off"] = _dashboard(referee, public_tournament)
     for state, html in hidden.items():
@@ -126,8 +117,7 @@ def test_a_volunteer_who_may_decide_sees_only_their_sports_general_and_bare_link
     """The volunteer holds a role of Soccer (their league ``VQ``): they see the Soccer link,
     a link of no sport and a link without roles, never the Rescue link or the mixed one. Pending
     volunteers and referees, and a plain volunteer with no sport role, see no card."""
-    public_tournament.volunteers_may_decide_requests = True
-    public_tournament.save()
+    change(public_tournament, volunteers_may_decide_requests=True)
     _volunteer(client, public_tournament, sport_role=True, status="applied")
     assert "Invite people" not in _dashboard(client, public_tournament)
     user = UserFactory()

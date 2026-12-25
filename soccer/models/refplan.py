@@ -100,8 +100,7 @@ class RefereePlanDraft(models.Model):
     """A proposal of the referee planner: not tournament data, so not audited.
 
     ``result`` holds the proposed rows, the score breakdown, per-referee stats and the
-    understaffed list. ``input_fingerprint`` is the hash of the snapshot it was solved from.
-    The last few drafts per tournament are kept.
+    understaffed list. The last few drafts per tournament are kept.
     """
 
     class Mode(models.TextChoices):

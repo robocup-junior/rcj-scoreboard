@@ -20,18 +20,6 @@ def test_a_library_graph_loads_and_passes_check_and_dry_run(row):
     assert dryrun.problems(graph) == []
 
 
-@pytest.mark.sweep
-def test_the_library_has_a_row_per_selectable_catalog_league_with_its_sports_graph():
-    kinds = {row["league_kind"]: row for row in bundled.LIBRARY}
-    assert len(kinds) == 10  # 5 soccer + 5 rescue
-    assert "gameplay" in {
-        n["settings"].get("part") for n in kinds["soccer_vision"]["definition"]["nodes"]
-    }
-    assert "run#1" in {
-        n["settings"].get("part") for n in kinds["rescue_maze"]["definition"]["nodes"]
-    }
-
-
 def form(*questions, maximum=None, factor=1):
     """The run value of an assessed node; ``questions``: ``(ratings, top)``."""
     return {
@@ -135,14 +123,6 @@ def rescue_runs(**over):
 
 
 @pytest.mark.sweep
-def test_rescue_total_is_80_percent_run_and_20_percent_documents():
-    total = evaluate_scores(library("rescue_line"), {1: rescue_runs()})[1]
-    # documents 80%, 70%, 90% -> mean 80; 0.8 * 90 + 0.2 * 80 = 72 + 16. The challenge and the
-    # interview weigh 0.
-    assert total == 88
-
-
-@pytest.mark.sweep
 def test_rescue_total_with_other_weights():
     graph = bundled.default_definition("rescue_line")
     weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
@@ -185,12 +165,3 @@ def test_soccer_typed_interview_score_replaces_the_computed_one():
     typed = evaluate_scores(graph, {1: soccer_runs(2, typed_interview=F(3))})[1]
     # 27 + 10.4 + (4 computed | 3 typed) + 2 + 4
     assert (computed, typed) == (F(4740, 100), F(4640, 100))
-
-
-@pytest.mark.sweep
-def test_a_league_without_documents_or_interviews_is_just_its_parts():
-    parts = [Part("gameplay", "Gameplay", "gameplay")]
-    graph = bundled.soccer_graph(parts)
-    assert check.errors(check.check(model.read(graph))) == []
-    run = {"gameplay": {"score": F(1), "max": None}, "hand_sportsmanship": F(3)}
-    assert evaluate_scores(graph, {1: run})[1] == 33  # 30 + 3

@@ -6,7 +6,6 @@ before the save or wholly after it. Synced on ``pg_locks``, not on sleeps.
 """
 
 import pytest
-from django.db import connection
 
 from core.models import TeamEvent
 from core.team_events.writes import save_team_event
@@ -14,12 +13,17 @@ from core.tests.factories import TeamFactory
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
-from tests.helpers import race
+from soccer.tests.scheduling_helpers import (
+    open_field,
+    pending_match,
+    scheduled_match,
+    slot_25,
+    with_referees,
+)
+from tests.helpers import at, race, scope_audience
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -34,10 +38,7 @@ def _save_event(tournament, team):
                 "starts_at": at(tournament, 9),
                 "ends_at": at(tournament, 9, 25),
                 "fields": [],
-                "leagues": [],
-                "teams": [team],
-                "staff_referees": [],
-                "staff_users": [],
+                "audience": scope_audience(teams=[team]),
                 "staff": "",
             },
             confirm=True,
@@ -48,15 +49,12 @@ def _save_event(tournament, team):
 
 def test_auto_place_waits_for_an_event_being_saved_and_then_honours_it(tournament, league, stage):
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
     open_field(tournament)
     team = TeamFactory(league=league)
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
     race(
         tournament,
-        lambda: autoplace_stage(stage, n_referees_per_match=0),
+        lambda: autoplace_stage(with_referees(stage, 0)),
         archive=False,
         while_blocked=_save_event(tournament, team),
     )

@@ -5,10 +5,9 @@ import json
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 from django.utils import timezone
 
-from core.audience import to_values
+from core.audience import Audience
 from core.mail.models import Mailing, MailTemplate, OutboundEmail
 from core.models import TeamContact, TournamentMembership
 from core.notifications import outbox
@@ -22,6 +21,7 @@ from core.tests.factories import (
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -60,7 +60,7 @@ def world(built, client):
 
 
 def _url(w):
-    return reverse("tournament:mail_compose", kwargs={"slug": w.t.slug})
+    return url("mail_compose", w.t)
 
 
 def _audience(w):
@@ -82,10 +82,9 @@ def _form(w, **extra):
     data = {
         "subject": "Poster, please",
         "html_body": "<p>Hi ${team_name}</p>",
-        "audience": to_values(audience),
+        "audience": Audience.from_json(audience).to_values(),
         "handin": "missing",
         "items": ["Poster"],
-        "teams_shown": "1",
         "teams": [w.gap.pk],
         "action": "send_now",
     }
@@ -127,8 +126,8 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     assert not any(v.startswith(("s:referees", "s:volunteers", "everyone")) for v in ticked)
     # League groups stay in the tree to untick one league.
     assert f'value="l:teams:{world.se.pk}"' in html and f'value="l:teams:{world.rl.pk}"' in html
-    url = reverse("tournament:mail_recipients", kwargs={"slug": world.t.slug})
-    listed = world.c.post(url, {"audience": sorted(ticked), "handin": "any"}).content.decode()
+    page_url = url("mail_recipients", world.t)
+    listed = world.c.post(page_url, {"audience": sorted(ticked), "handin": "any"}).content.decode()
     assert "3 teams match" in listed and "Rescuers" in listed  # one message, every league
     template = MailTemplateFactory(tournament=world.t, name="Welcome", purpose="")
     from_template = world.c.get(_url(world), {"template": template.pk})
@@ -136,19 +135,23 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
 
     # The recipients block lists matching teams and counts the unticked.
     data = {"audience": _form(world)["audience"], "handin": "any"}
-    html = world.c.post(url, data).content.decode()
+    html = world.c.post(page_url, data).content.decode()
     assert "2 teams match" in html and "3 addresses" in html and "Done" in html and "Gap" in html
-    html = world.c.post(url, {**data, "excluded": [world.done.pk]}).content.decode()
+    html = world.c.post(page_url, {**data, "excluded": [world.done.pk]}).content.decode()
     assert "1 unticked" in html and "2 addresses" in html
-    html = world.c.post(url, {**data, "handin": "missing", "items": ["Poster"]}).content.decode()
+    html = world.c.post(
+        page_url, {**data, "handin": "missing", "items": ["Poster"]}
+    ).content.decode()
     assert "1 team matches" in html and "Missing items" in html and "Poster" in html
     assert "Done" not in html
     other = {"sections": [{"kind": "referees", "discipline": "soccer", "all": True}], "people": []}
-    referees = world.c.post(url, {"audience": to_values(other), "handin": "any"})
+    referees = world.c.post(
+        page_url, {"audience": Audience.from_json(other).to_values(), "handin": "any"}
+    )
     assert "Referees (1)" in referees.content.decode()
     # The hand-in filter only narrows teams; the tree posts members and mentors.
     html = world.c.post(
-        url,
+        page_url,
         {
             "audience": ["s:teams:soccer", "s:referees:soccer"],
             "handin": "missing",
@@ -156,8 +159,10 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
         },
     ).content.decode()
     assert "1 team matches" in html and "Referees (1)" in html
-    both = world.c.post(url, {"audience": ["s:teams:soccer", "c:soccer:member", "c:soccer:mentor"]})
-    only_mentors = world.c.post(url, {"audience": ["s:teams:soccer", "c:soccer:mentor"]})
+    both = world.c.post(
+        page_url, {"audience": ["s:teams:soccer", "c:soccer:member", "c:soccer:mentor"]}
+    )
+    only_mentors = world.c.post(page_url, {"audience": ["s:teams:soccer", "c:soccer:mentor"]})
     assert "3 addresses" in both.content.decode()
     assert "2 addresses" in only_mentors.content.decode()
 
@@ -206,7 +211,7 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     before = evaluate({"audience": old}, tournament=world.t)
     after = evaluate({"audience": again}, tournament=world.t)
     assert {h.team.pk for h in before.teams} == {h.team.pk for h in after.teams}
-    assert before.counts == after.counts
+    assert before.addresses() == after.addresses()
 
     # A committee without referee rights cannot reach referees or people, and the tree offers
     # it only what it may mail.
@@ -217,9 +222,9 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
         },
         "scope": {"leagues": [world.se.pk], "referees": False, "people": False},
     }
-    assert len(evaluate(rule, tournament=world.t)) == 0
+    assert not evaluate(rule, tournament=world.t).addresses()
     rule["scope"]["referees"] = True
-    assert len(evaluate(rule, tournament=world.t)) == 1
+    assert len(evaluate(rule, tournament=world.t).addresses()) == 1
     from core.forms.mail import MailDirectory
 
     narrowed = MailDirectory(
@@ -239,7 +244,10 @@ def test_sending_now_scheduling_and_refused_posts(world):
     audience = _audience(world)
     audience["sections"].append({"kind": "referees", "discipline": "soccer", "all": True})
     data = _form(
-        world, audience=to_values(audience), handin="any", teams=[world.done.pk, world.gap.pk]
+        world,
+        audience=Audience.from_json(audience).to_values(),
+        handin="any",
+        teams=[world.done.pk, world.gap.pk],
     )
     confirm = world.c.post(_url(world), data)
     assert "Send now" in confirm.content.decode() and "other address" in confirm.content.decode()
@@ -319,12 +327,12 @@ def test_sending_now_scheduling_and_refused_posts(world):
     mailing = _latest_mailing()
     assert not mailing.fixed and mailing.recipient_rule["handin"] == "missing"
     assert mailing.recipient_rule["scope"]["referees"] is True
-    assert "Gap" not in mailing.who and "SE" in mailing.who
+    assert "Gap" not in mailing.who() and "SE" in mailing.who()
     # Gap hands in before the time: the list is checked again and Gap is left out
     SubmissionFactory(team=world.gap, document=world.poster, submitted_at=timezone.now())
-    mailing.send_at = timezone.now() - dt.timedelta(minutes=1)
-    mailing.save()
-    assert outbox.expand_due_mailings(timezone.now()) == 0
+    change(mailing, send_at=timezone.now() - dt.timedelta(minutes=1))
+    assert outbox.expand_due_mailings(timezone.now()) == []
+    assert not mailing.emails.exists()
     mailing.refresh_from_db()
     assert mailing.status == "sent"
 
@@ -344,17 +352,29 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     again = _form(world, action="save_draft", draft=draft.pk, subject="Poster, now")
     world.c.post(_url(world), again)
     assert Mailing.objects.count() == 1 and Mailing.objects.get().subject == "Poster, now"
-    send = _form(world, draft=draft.pk, handin="any", teams=[world.gap.pk])
+    # The page opened before that save neither saves over it nor sends its old text.
+    first = opened.context["draft_token"]
+    for action in ("save_draft", "send_now"):
+        old = _form(world, action=action, draft=draft.pk, draft_token=first, subject="My words")
+        refused = world.c.post(_url(world), old | {"confirm_recipients": "2"})
+        assert refused.status_code == 409 and "My words" in refused.content.decode()
+        assert refused.context["draft_token"] == first
+    assert Mailing.objects.get().subject == "Poster, now" and not mail.outbox
+    now = world.c.get(_url(world), {"draft": draft.pk}).context["draft_token"]
+    send = _form(world, draft=draft.pk, draft_token=now, handin="any", teams=[world.gap.pk])
     send["confirm_recipients"] = "2"
-    world.c.post(_url(world), send)
+    assert world.c.post(_url(world), send).status_code == 302
     assert Mailing.objects.count() == 1 and Mailing.objects.get().status == "sent"
+    # A second click on "Send now", or a save from another tab, finds the draft sent.
+    for action in ("send_now", "save_draft"):
+        assert world.c.post(_url(world), send | {"action": action}).status_code == 409
+    assert Mailing.objects.get().status == "sent"
+    assert len(mail.outbox) == 2  # Gap's member and mentor, once
 
-    # A post without who is refused, and the older team list still works.
+    # A post without who is refused.
     data = _form(world, audience=[], handin="any")
     data["teams"] = []
     assert world.c.post(_url(world), data).status_code == 400  # nobody
-    legacy = {"subject": "Hi", "html_body": "<p>x</p>", "teams": [world.gap.pk]}
-    assert world.c.post(_url(world), legacy).status_code in (200, 302)
     assert world.c.post(_url(world), {"subject": "Hi", "html_body": "<p>x</p>"}).status_code == 400
 
     # A localhost link asks in red before saving and sending.
@@ -372,9 +392,9 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert _latest_mailing().status == "draft" and Mailing.objects.count() == count + 1
     # Sending asks again; another localhost link than the confirmed one asks once more.
     send = _form(world, html_body=body, handin="any", teams=[world.gap.pk])
-    send["audience"] = to_values(
+    send["audience"] = Audience.from_json(
         {"sections": [{"kind": "teams", "discipline": "soccer", "teams": [world.gap.pk]}]}
-    )
+    ).to_values()
     asked = world.c.post(_url(world), send)
     assert "Send with the localhost link" in asked.content.decode() and not mail.outbox
     send["confirm_localhost"] = "http://localhost:9999/"
@@ -398,9 +418,9 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert row.plain_body == ("Hi Gap, read the rules [1].\n\n[1] https://rules.example/soccer")
 
     # "Save as the saved text" writes the purpose row back.
-    url = reverse("tournament:mail_template_save_text", kwargs={"slug": world.t.slug})
+    page_url = url("mail_template_save_text", world.t)
     response = world.c.post(
-        url,
+        page_url,
         {
             "purpose": "handin_reminder",
             "subject": "New subject",
@@ -410,7 +430,17 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert response.status_code == 200
     text = MailTemplate.objects.get(tournament=world.t, purpose="handin_reminder")
     assert text.subject == "New subject" and "<script>" not in text.html_body
-    assert world.c.post(url, {"purpose": "nope", "subject": "x"}).status_code == 400
+    # Two pages with the same text open: the second save is refused, the first saves on.
+    page = world.c.get(_url(world), {"template": "nope"})  # not an id: a plain new message
+    shown = json.loads(page.context["templates_json"])[str(text.pk)]["token"]
+    post = {"purpose": "handin_reminder", "html_body": "<p>x</p>"}
+    saved = world.c.post(page_url, post | {"subject": "First", "token": shown})
+    assert world.c.post(page_url, post | {"subject": "Second", "token": shown}).status_code == 409
+    text.refresh_from_db()
+    assert text.subject == "First"
+    again = world.c.post(page_url, post | {"subject": "Third", "token": saved.json()["token"]})
+    assert again.status_code == 200
+    assert world.c.post(page_url, {"purpose": "nope", "subject": "x"}).status_code == 400
 
 
 @pytest.mark.sweep

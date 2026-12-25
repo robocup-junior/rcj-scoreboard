@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz ui %}
 
 {% block page_title %}Calendar Links · {% endblock %}
 {% block tournament_heading %}Calendar links{% endblock %}
@@ -19,67 +19,56 @@
 <p class="text-muted">Only tournament organizers can rotate or revoke these links, because everyone subscribed loses the old one. Ask an organizer if a link has leaked.</p>
 {% endif %}
 <div class="panel mb-3">
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Calendar links">
-      <thead><tr><th>Calendar</th><th>Link</th><th>Last used</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody>
-        {% for row in rows %}
-          <tr>
-            <td class="stack-title">
-              {{ row.label }}
-              {% if row.scope == "event" %}<span class="pill mute">Staff</span>{% endif %}
-            </td>
-            {% if row.link %}
-              <td>
-                <input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}"
-                       aria-label="Calendar link for {{ row.label }}" onfocus="this.select()" style="min-width:16rem">
-              </td>
-              <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
-              <td class="stack-actions" style="text-align:right">
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ row.url }}">Copy</button>
-                <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
-                {% if row.manage %}
-                {% include "ical/_link_confirm.html" with link=row.link label=row.label %}
-                {% endif %}
-              </td>
-            {% else %}
-              <td colspan="2" class="text-muted">No link yet.</td>
-              <td class="stack-actions" style="text-align:right">
-                <form method="post" action="{% url 'tournament:ical_link_create' slug=tournament.slug %}" class="d-inline">{% csrf_token %}
-                  <input type="hidden" name="scope" value="{{ row.scope }}">
-                  {% if row.league %}<input type="hidden" name="league" value="{{ row.league.pk }}">{% endif %}
-                  <button type="submit" class="btn btn-sm btn-primary">Create link</button>
-                </form>
-              </td>
+  {% table "Calendar" "Link" "Last used" end:"Actions" label="Calendar links" css="table-borderless stack" %}
+    {% for row in rows %}
+      <tr>
+        <td class="stack-title">
+          {{ row.label }}
+          {% if row.scope == "event" %}<span class="pill mute">Staff</span>{% endif %}
+        </td>
+        {% if row.link %}
+          <td>
+            <input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}"
+                   aria-label="Calendar link for {{ row.label }}" onfocus="this.select()" style="min-width:16rem">
+          </td>
+          <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+          <td class="stack-actions" style="text-align:right">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ row.url }}">Copy</button>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
+            {% if row.manage %}
+            {% include "ical/_link_confirm.html" with link=row.link label=row.label %}
             {% endif %}
-          </tr>
-        {% empty %}
-          <tr><td colspan="4" class="text-muted">You can't see any league's schedule here.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+          </td>
+        {% else %}
+          <td colspan="2" class="text-muted">No link yet.</td>
+          <td class="stack-actions" style="text-align:right">
+            <form method="post" action="{% url 'tournament:ical_link_create' slug=tournament.slug %}" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="scope" value="{{ row.scope }}">
+              {% if row.league %}<input type="hidden" name="league" value="{{ row.league.pk }}">{% endif %}
+              <button type="submit" class="btn btn-sm btn-primary">Create link</button>
+            </form>
+          </td>
+        {% endif %}
+      </tr>
+    {% empty %}
+      <tr><td colspan="4" class="text-muted">You can't see any league's schedule here.</td></tr>
+    {% endfor %}
+  {% endtable %}
 </div>
 {% if team_links %}
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Team links</div></div>
+{% card title="Team links" flush=True %}
   <p class="text-muted px-3">Made by the teams' own contacts from their team portal. Listed here so you can print or hand them out; each is private to that team.</p>
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Team calendar links">
-      <thead><tr><th>Team</th><th>League</th><th>Link</th><th>Last used</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody>
-        {% for row in team_links %}
-          <tr>
-            <td class="stack-title">{{ row.link.team.name }}</td>
-            <td>{{ row.link.team.league.abbrev }}</td>
-            <td><input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}" aria-label="Calendar link for {{ row.link.team.name }}" onfocus="this.select()" style="min-width:16rem"></td>
-            <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
-            <td class="stack-actions" style="text-align:right">{% if is_host %}{% include "ical/_link_confirm.html" with link=row.link label=row.link.team.name %}{% endif %}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+  {% table "Team" "League" "Link" "Last used" end:"Actions" label="Team calendar links" css="table-borderless stack" %}
+    {% for row in team_links %}
+      <tr>
+        <td class="stack-title">{{ row.link.team.name }}</td>
+        <td>{{ row.link.team.league.abbrev }}</td>
+        <td><input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}" aria-label="Calendar link for {{ row.link.team.name }}" onfocus="this.select()" style="min-width:16rem"></td>
+        <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+        <td class="stack-actions" style="text-align:right">{% if is_host %}{% include "ical/_link_confirm.html" with link=row.link label=row.link.team.name %}{% endif %}</td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
+{% endcard %}
 {% endif %}
 {% endblock %}

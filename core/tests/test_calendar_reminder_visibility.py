@@ -4,21 +4,20 @@ import datetime
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.team_events.display import public_events
 from core.team_events.writes import publish_events
 from core.tests.factories import TeamFactory
-from tests.helpers import make_caller
+from tests.helpers import at, change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def event(tournament, league):
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(12), datetime.UTC)
+    start = at(tournament, 12)
     row = TeamEvent.objects.create(
         tournament=tournament,
         name="Unannounced jury interview",
@@ -39,7 +38,7 @@ def event(tournament, league):
 
 def panel(client, tournament, event):
     response = client.get(
-        reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),
+        url("calendar_reminders", tournament),
         {"items": f"event:{event.pk}"},
     )
     assert response.status_code == 200
@@ -93,8 +92,6 @@ def test_the_preflight_follows_the_published_boundary_of_the_calendar(
 
     # The category follows the same boundary.
     event.refresh_from_db()
-    event.kind = "briefing"
-    event.categories = ["briefing"]
-    event.save()
+    change(event, kind="briefing", categories=["briefing"])
     data = panel(client, tournament, event)
     assert data["categories"][0]["category"] == ("briefing" if editor else "interview")

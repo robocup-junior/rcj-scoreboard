@@ -11,15 +11,15 @@ import io
 import json
 from datetime import datetime
 from functools import cached_property
+from itertools import cycle
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Max, ProtectedError
-from django.http import Http404, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.http import urlencode
@@ -29,12 +29,14 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.busy import holds
 from core.calendar.component import plan_calendar
 from core.concurrency import Stale, page_submitted, token_for, token_matches
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.ids import parse_pk
+from core.importing import decode_upload
+from core.mixins import CapabilityRequiredMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
 from core.people import seats as people
 from core.roles import Cap
-from core.teams.csv_import import ParsedImport, decode_upload
+from core.web.post_actions import PostActions
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -51,14 +53,13 @@ from rescue.forms import (
     RescueScheduleGeneratorForm,
 )
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRound, RescueRun
+from rescue.models import MAP_STAGE_TYPES, RUN_STAGE_TYPES, RescueRound, RescueRun
 from rescue.rules import rescore
 from rescue.rules.service import time_limit
 from rescue.run_page import STATUS_PILL
 from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
-from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
-from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
+from rescue.views.base import RescueStagePage
 
 PAGE_SIZE = 50
 TABS = (("generate", "Generate"), ("csv", "Import CSV"))
@@ -69,7 +70,7 @@ BULK_ACTIONS = frozenset({"assign_judge", "set_status", "rescore", "delete"})
 
 
 class RescueRunsView(
-    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, TemplateView
+    TournamentLockedPostMixin, PostActions, CapabilityRequiredMixin, RescueStagePage, TemplateView
 ):
     """GET: the page. POST ``action``: ``add_rounds``, ``edit_round``, ``delete_round``,
     ``generate`` and ``import_csv`` (render the preview), ``probe`` (the checks of the posted
@@ -77,21 +78,11 @@ class RescueRunsView(
     runs)."""
 
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
+    stage_types = RUN_STAGE_TYPES
     template_name = "rescue/run_overview.html"
 
-    @property
-    def run_stage(self):
-        return _require_run_stage(_require_rescue_stage(self.stage))
-
     def page_url(self) -> str:
-        return reverse(
-            "rescue:stage_runs",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-                "pk": self.stage.pk,
-            },
-        )
+        return self.url("rescue:stage_runs")
 
     # -- the page --------------------------------------------------------------------
 
@@ -114,29 +105,24 @@ class RescueRunsView(
         """The fields this league plays on, as the generator's Fields list (no test field)."""
         return dict(
             sorted(
-                Field.usable_by(self.run_stage.league)
-                .filter(is_test=False)
-                .values_list("pk", "name"),
+                Field.usable_by(self.league).filter(is_test=False).values_list("pk", "name"),
                 key=lambda row: natural_name_key(row[1]),
             )
         )
 
     @cached_property
     def team_names(self) -> dict[int, str]:
-        return dict(self.run_stage.league.teams.order_by("name").values_list("pk", "name"))
+        return dict(self.league.teams.order_by("name").values_list("pk", "name"))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = self.run_stage
+        stage = self.stage
         judges = plan.judges_of(self.tournament)
         tab = kwargs.get("tab") or self.request.GET.get("tab", "generate")
         tab = tab if tab in dict(TABS) else "generate"
         ctx.update(
-            tournament=self.tournament,
-            league=stage.league,
-            stage=stage,
-            has_maps=_is_map_stage(stage),
-            can_edit=Cap.SCHEDULE_EDIT in self.staff.caps(stage.league)
+            has_maps=stage.stage_type in MAP_STAGE_TYPES,
+            can_edit=Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
             and not self.tournament.is_archived,
             rounds=sorted(
                 stage.rescue_rounds.annotate(run_count=Count("runs")), key=natural_name_key
@@ -236,9 +222,9 @@ class RescueRunsView(
             "page_query": query.urlencode(),
             "runs": page.object_list,
             "bulk_status_choices": BULK_STATUS_CHOICES,
-            "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(stage.league)
+            "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(self.league)
             and not self.tournament.is_archived,
-            "can_rescore": Cap.LEAGUE_CONFIGURE in self.staff.caps(stage.league)
+            "can_rescore": Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
             and not self.tournament.is_archived,
         }
 
@@ -256,7 +242,7 @@ class RescueRunsView(
             "planned": list(zip(planned, items, strict=True)),
             "items_json": json.dumps(items),
             "plan_data": {"items": items, "groups": ["rescue"]},
-            "plan_state": self.stage_state(self.run_stage),
+            "plan_state": self.stage_state(),
             "source": source,
             "warned": sum(1 for p in planned if p.reasons),
         }
@@ -264,39 +250,30 @@ class RescueRunsView(
     # -- POST ------------------------------------------------------------------------
 
     def locked_post(self, request, *args, **kwargs):
-        stage = self.run_stage
         # plan_preview.js posts the Save form with probe=1 to ask for the checks only.
-        action = "probe" if request.POST.get("probe") == "1" else request.POST.get("action")
-        handler = {
-            "add_rounds": self.add_rounds,
-            "edit_round": self.edit_round,
-            "delete_round": self.delete_round,
-            "generate": self.generate,
-            "import_csv": self.import_csv,
-            "probe": self.probe,
-            "save": self.save,
-            "assign_judge": self.assign_judge,
-            "set_status": self.set_status,
-            "rescore": self.rescore,
-            "delete": self.delete_runs,
-        }.get(action)
-        if handler is None:
-            raise Http404
-        if action in BULK_ACTIONS and not request.POST.getlist("run_id"):
+        if request.POST.get("probe") == "1":
+            return self.probe(request)
+        if request.POST.get("action") in BULK_ACTIONS and not request.POST.getlist("run_id"):
             messages.error(request, "Tick at least one run first.")
             return redirect(self.page_url())
-        return handler(request, stage)
+        return PostActions.post(self, request)
 
-    def add_rounds(self, request, stage):
+    def action_args(self, request) -> tuple:
+        _ = self.stage  # a stage of another sport is a 404 whatever the action
+        return ()
+
+    def do_add_rounds(self, request):
         form = RescueRoundsForm(request.POST)
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(rounds_form=form), status=400)
-        added = form.save(stage)
+        added = form.save(self.stage)
         messages.success(request, f"Added {', '.join(r.name for r in added)}.")
         return redirect(self.page_url())
 
-    def edit_round(self, request, stage):
-        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
+    def do_edit_round(self, request):
+        round_ = get_object_or_404(
+            RescueRound, pk=parse_pk(request.POST.get("round")), stage=self.stage
+        )
         form = RescueRoundForm(request.POST, instance=round_)
         if form.is_valid():
             form.save()
@@ -307,8 +284,10 @@ class RescueRunsView(
             messages.error(request, " ".join(e for errs in form.errors.values() for e in errs))
         return redirect(self.page_url())
 
-    def delete_round(self, request, stage):
-        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
+    def do_delete_round(self, request):
+        round_ = get_object_or_404(
+            RescueRound, pk=parse_pk(request.POST.get("round")), stage=self.stage
+        )
         try:
             round_.delete()
         except ProtectedError:
@@ -317,9 +296,9 @@ class RescueRunsView(
             messages.success(request, f"Deleted {round_.name}.")
         return redirect(self.page_url())
 
-    def generate(self, request, stage):
+    def do_generate(self, request):
         judges = plan.judges_of(self.tournament)
-        form = RescueScheduleGeneratorForm(request.POST, stage=stage, judges=judges)
+        form = RescueScheduleGeneratorForm(request.POST, stage=self.stage, judges=judges)
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         data = form.cleaned_data
@@ -331,16 +310,15 @@ class RescueRunsView(
         teams = list(data["teams"])
         try:
             generated = generate_schedule(
-                teams=[t.name for t in teams],
-                rounds=[r.name for r in rounds],
-                fields=[f.name for f in fields],
-                maps=[m.name for m in maps],
+                teams=teams,
+                rounds=rounds,
+                fields=fields,
+                maps=maps,
                 slot_minutes=[r.slot_minutes for r in rounds],
                 break_minutes=data["break_minutes"],
                 start_time=data["start_time"],
                 schedule_mode=data["schedule_mode"],
-                require_maps=_is_map_stage(stage),
-                fit=calendar_fit(stage, teams, fields),
+                fit=plan.calendar_fit(self.stage, teams, fields),
                 map_change_minutes=data["map_change_minutes"],
             )
         except ValueError as exc:
@@ -348,14 +326,14 @@ class RescueRunsView(
             return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         picked = User.objects.in_bulk([int(pk) for pk in data["judges"]])
         seated = [picked[int(pk)] for pk in data["judges"]]
-        by_field = {f.name: seated[i % len(seated)] for i, f in enumerate(fields)} if seated else {}
-        planned = plan.from_generated(stage, generated, by_field)
-        plan.check(stage, planned)
+        by_field = dict(zip(fields, cycle(seated), strict=False))
+        planned = plan.from_generated(self.stage, generated, by_field)
+        plan.check(self.stage, planned)
         # The bound form: the preview keeps what was typed (First run, break, picks).
         ctx = self.get_context_data(planned=planned, source="generated", generator_form=form)
         return self.render_to_response(ctx)
 
-    def import_csv(self, request, stage):
+    def do_import_csv(self, request):
         form = RescueCsvImportForm(request.POST, request.FILES)
 
         def refuse(error):
@@ -367,12 +345,13 @@ class RescueRunsView(
             return self.render_to_response(
                 self.get_context_data(csv_form=form, tab="csv"), status=400
             )
-        raw = decode_upload(request.FILES["file"])
-        if isinstance(raw, ParsedImport):
-            return refuse(" ".join(raw.file_errors))
+        try:
+            raw = decode_upload(request.FILES["file"])
+        except ValidationError as exc:
+            return refuse(exc)
         reader = csv.DictReader(io.StringIO(raw))
         expected = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
-        if _is_map_stage(stage):
+        if self.stage.stage_type in MAP_STAGE_TYPES:
             expected.add("Map")
         if not expected.issubset(set(reader.fieldnames or [])):
             return refuse("CSV must have columns: " + ", ".join(sorted(expected)))
@@ -401,35 +380,35 @@ class RescueRunsView(
                     },
                 )
             )
-        planned, unknown = plan.from_rows(stage, rows)
+        planned, unknown = plan.from_rows(self.stage, rows)
         errors += unknown
         if errors:
             return refuse(" ".join(errors[:5]))
         if not planned:
             return refuse("The CSV has no runs.")
-        plan.check(stage, planned)
+        plan.check(self.stage, planned)
         return self.render_to_response(
             self.get_context_data(planned=planned, source="csv", tab="csv")
         )
 
-    def probe(self, request, stage):
+    def probe(self, request):
         try:
-            planned = plan.parse(stage, request.POST.get("items", ""))
+            planned = plan.parse(self.stage, request.POST.get("items", ""))
         except plan.PlanError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        plan.check(stage, planned)
+        plan.check(self.stage, planned)
         return JsonResponse({"items": plan.to_json(self.tournament, planned)})
 
-    def stage_state(self, stage) -> str:
+    def stage_state(self) -> str:
         """The stage's runs as a preview saw them (how many, the newest): a preview saves only
         while this still holds, so a second post of the same Save (a double click, a reload) or
         a save after the runs changed writes nothing."""
-        seen = RescueRun.objects.filter(stage=stage).aggregate(n=Count("pk"), last=Max("pk"))
+        seen = RescueRun.objects.filter(stage=self.stage).aggregate(n=Count("pk"), last=Max("pk"))
         return f"{seen['n']}:{seen['last'] or 0}"
 
-    def save(self, request, stage):
+    def do_save(self, request):
         source = request.POST.get("source", "")
-        if request.POST.get("plan_state") != self.stage_state(stage):
+        if request.POST.get("plan_state") != self.stage_state():
             messages.error(
                 request,
                 "Nothing was saved: the runs of this stage changed after the preview was made "
@@ -437,15 +416,15 @@ class RescueRunsView(
             )
             return redirect(self.page_url())
         try:
-            planned = plan.parse(stage, request.POST.get("items", ""))
+            planned = plan.parse(self.stage, request.POST.get("items", ""))
         except plan.PlanError as exc:
             messages.error(request, str(exc))
             return redirect(self.page_url())
         try:
-            runs = plan.save(stage, planned, actor=request.user, imported=source == "csv")
+            runs = plan.save(self.stage, planned, actor=request.user, imported=source == "csv")
         except plan.PlanError as exc:
             messages.error(request, f"Nothing was saved. {exc}")
-            plan.check(stage, planned)
+            plan.check(self.stage, planned)
             ctx = self.get_context_data(planned=planned, source=source)
             return self.render_to_response(ctx, status=400)
         unjudged = sum(1 for p in planned if p.judge is None)
@@ -460,8 +439,9 @@ class RescueRunsView(
         )
         return redirect(self.page_url())
 
-    def selected(self, request, stage):
-        return RescueRun.objects.filter(stage=stage, pk__in=request.POST.getlist("run_id"))
+    def selected(self, request):
+        ids = [parse_pk(v) for v in request.POST.getlist("run_id")]
+        return RescueRun.objects.filter(stage=self.stage, pk__in=ids)
 
     @staticmethod
     def _seen(request, run):
@@ -482,7 +462,7 @@ class RescueRunsView(
             status=409,
         )
 
-    def assign_judge(self, request, stage):
+    def do_assign_judge(self, request):
         """Seat the chosen judge (or nobody) on the ticked runs, then say where the judge is
         busy then (another run, a match they referee, a calendar item seat). Not refused."""
         judges = plan.judges_of(self.tournament)
@@ -490,13 +470,14 @@ class RescueRunsView(
             messages.error(request, "Pick a judge (or Nobody yet) to assign.")
             return redirect(self.page_url())
         raw = request.POST["judge"]
-        if raw and (not raw.isdigit() or int(raw) not in judges):
+        picked = parse_pk(raw)
+        if raw and picked not in judges:
             messages.error(request, "Choose a person holding the Rescue judge role.")
             return redirect(self.page_url())
-        user = User.objects.get(pk=int(raw)) if raw else None
-        runs = list(self.selected(request, stage).select_related("round", "map", "team", "field"))
+        user = User.objects.get(pk=picked) if raw else None
+        runs = list(self.selected(request).select_related("round", "map", "team", "field"))
         clashes, stale, invalid = [], [], []
-        limit = time_limit(stage.pk)
+        limit = time_limit(self.stage.pk)
         for run in runs:
             # The version the list showed: a run changed since then is left alone.
             shown = self._seen(request, run)
@@ -533,12 +514,12 @@ class RescueRunsView(
             return self._bulk_conflict(request, stale, f"Judge: {who}")
         return redirect(self.page_url())
 
-    def set_status(self, request, stage):
+    def do_set_status(self, request):
         """Move the ticked runs to the chosen status, each as ``run_writes.plan_status`` allows:
         the run keeps consistent data (a wiped result, the no-show 0, no stale marker) and one
         that may not move is left as it is and named in the message. Needs the right to enter
         results, as the run's edit form does. A run changed since the list showed it is skipped."""
-        if Cap.RESULTS_ENTER not in self.staff.caps(stage.league):
+        if Cap.RESULTS_ENTER not in self.staff.caps(self.league):
             raise PermissionDenied
         target = request.POST.get("status", "")
         if target not in dict(BULK_STATUS_CHOICES):
@@ -546,7 +527,7 @@ class RescueRunsView(
             return redirect(self.page_url())
         moved, left, stale = 0, [], []
         with transaction.atomic():
-            runs = self.selected(request, stage).select_related("round", "team")
+            runs = self.selected(request).select_related("round", "team")
             for run in runs.select_for_update(of=("self",)):
                 if not token_matches(token_for(run), self._seen(request, run)):
                     stale.append(run)
@@ -565,21 +546,18 @@ class RescueRunsView(
             return self._bulk_conflict(request, stale, f"Status: {label}")
         return redirect(self.page_url())
 
-    def rescore(self, request, stage):
+    def do_rescore(self, request):
         """Open the confirm page of re-scoring for the ticked runs (it asks for a reason and
         applies nothing). Needs the right to configure the league, as the Rules page does."""
-        if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
+        if Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league):
             raise PermissionDenied
-        ids = self.selected(request, stage).values_list("pk", flat=True)
-        url = reverse(
-            "rescue:stage_rescore",
-            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        )
+        ids = self.selected(request).values_list("pk", flat=True)
+        url = self.url("rescue:stage_rescore")
         return redirect(f"{url}?{urlencode([('runs', pk) for pk in ids])}")
 
-    def delete_runs(self, request, stage):
+    def do_delete(self, request):
         """Delete the ticked runs that have not been played; played runs carry a result."""
-        selected = self.selected(request, stage)
+        selected = self.selected(request)
         count = selected.count()
         _total, per_model = selected.exclude(status__in=RescueRun.PLAYED_STATUSES).delete()
         deleted = per_model.get(RescueRun._meta.label, 0)

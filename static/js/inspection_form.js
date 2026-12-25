@@ -42,13 +42,13 @@
     var nominal = num(b.nominal);
     if (measured !== null) {
       var tolerance = num(b.tolerance);
-      if (tolerance !== null) return measured <= limit * (1 + tolerance / 100);
-      if (!cell) return null;
+      if (tolerance !== null) return limit === null || measured <= limit * (1 + tolerance / 100);
+      if (!cell || limit === null) return null; // without a limit the server asks for the tolerance
       var packs = Math.floor(limit / cell[0] + 1e-9); // 11.1 / 3.7 is 3 cells, not 2.99...
       return measured <= (packs ? cell[1] * packs : limit);
     }
-    if (cells !== null && cell) return cells * cell[0] <= limit + 1e-9; // 3 x 3.7 is 11.100000000000001
-    if (nominal !== null) return nominal <= limit;
+    if (cells !== null && cell) return limit === null || cells * cell[0] <= limit + 1e-9; // 3 x 3.7 is 11.100000000000001
+    if (nominal !== null) return limit === null || nominal <= limit;
     return null;
   }
 
@@ -56,7 +56,7 @@
   function itemPass(item) {
     if (item.kind === "bool") return item.answer === "pass" ? true : item.answer === "fail" ? false : null;
     if (item.kind === "choice") return item.value ? item.passing.indexOf(item.value) >= 0 : null;
-    if (item.kind === "battery") return item.limit === null ? null : batteryPass(item);
+    if (item.kind === "battery") return batteryPass(item);
     var value = num(item.value);
     if (value === null) return null;
     return item.limit === null ? true : value <= item.limit;
@@ -75,36 +75,11 @@
     return chosen || !suggestion ? current : suggestion;
   }
 
-  /** Counts the running uploads: busy until the last one has ended, however they overlap. */
-  function createUploadTracker() {
-    var running = 0;
-    return {
-      begin: function () { running += 1; },
-      end: function () { running = Math.max(0, running - 1); },
-      count: function () { return running; },
-      busy: function () { return running > 0; },
-    };
-  }
-
-  /** Whether leaving the page loses something: an edited field or an added photo. */
-  function createChangeTracker() {
-    var edits = 0;
-    var photos = 0;
-    return {
-      edited: function () { edits += 1; },
-      photoAdded: function () { photos += 1; },
-      saved: function () { edits = 0; photos = 0; },
-      dirty: function () { return edits > 0 || photos > 0; },
-    };
-  }
-
   var api = {
     limitState: limitState,
     itemPass: itemPass,
     suggestResult: suggestResult,
     nextResult: nextResult,
-    createUploadTracker: createUploadTracker,
-    createChangeTracker: createChangeTracker,
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
@@ -155,14 +130,14 @@
     }
   }
 
-  var tracker = createUploadTracker();
-  var changes = createChangeTracker();
+  var uploads = 0; // running now: Save waits until the last one has ended
+  var changed = false; // leaving loses something: an edited field or an added photo
   var form = doc.querySelector("[data-inspection-form]");
   var saveButton = doc.querySelector("[data-save]");
   var saveStatus = doc.querySelector("[data-save-status]");
 
   function syncSave() {
-    var busy = tracker.busy();
+    var busy = uploads > 0;
     if (form) form.toggleAttribute("data-uploading", busy);
     if (saveButton) saveButton.disabled = busy;
     if (saveStatus) saveStatus.textContent = busy ? "A photo is still uploading\u2026" : "";
@@ -174,38 +149,20 @@
     var box = block.querySelector("[data-photo-older-box]");
     var previous = newest.querySelector("a");
     if (previous && older) {
-      var item = doc.createElement("li");
-      item.className = "photo-item";
-      item.appendChild(previous);
-      older.insertBefore(item, older.firstChild);
+      older.prepend(rcj.el("li", { class: "photo-item" }, previous));
       box.hidden = false;
     }
     if (previous) previous.classList.remove("just-saved");
-    newest.textContent = "";
-    var link = doc.createElement("a");
-    link.href = data.url;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.className = "photo-link just-saved"; // a short highlight of the photo just saved
-    var img = doc.createElement("img");
-    img.src = data.thumb;
-    img.alt = label;
-    img.className = "photo-thumb";
-    link.appendChild(img);
-    if (data.number) {
-      var badge = doc.createElement("span");
-      badge.className = "photo-num";
-      badge.setAttribute("data-photo-number", "");
-      badge.textContent = String(data.number);
-      link.appendChild(badge);
-    }
-    newest.appendChild(link);
+    // just-saved: a short highlight of the photo just saved
+    newest.replaceChildren(rcj.el("a", { class: "photo-link just-saved", href: data.url, target: "_blank", rel: "noopener" },
+      rcj.el("img", { class: "photo-thumb", src: data.thumb, alt: label }),
+      data.number ? rcj.el("span", { class: "photo-num", "data-photo-number": true }, data.number) : null));
   }
 
   async function upload(photoForm, file, input) {
     var status = photoForm.querySelector("[data-photo-status]");
     var block = photoForm.closest("[data-photo-block]");
-    tracker.begin();
+    uploads += 1;
     syncSave();
     status.textContent = "Uploading\u2026";
     try {
@@ -223,18 +180,11 @@
       body.delete("image");
       body.append("image", file, file.name);
       if (reduced) body.append("reduced", "1");
-      var response = await root.fetch(photoForm.action, {
-        method: "POST",
-        body: body,
-        credentials: "same-origin",
-        headers: {"X-Requested-With": "fetch", Accept: "application/json"},
-      });
-      var data = await response.json().catch(function () { return null; });
-      if (!response.ok || !data || !data.ok) {
-        throw new Error((data && data.error) || "Could not upload the photo. If your session ended, sign in again.");
-      }
+      var answer = await rcj.api.post(photoForm.action, body);
+      var data = answer.body;
+      if (!answer.ok) throw new Error(data.error || "Could not upload the photo. If your session ended, sign in again.");
       addPhoto(block, data, block.getAttribute("data-label") || "");
-      changes.photoAdded();
+      changed = true;
       status.textContent = data.message;
       var missing = block.querySelector("[data-slot-missing]");
       if (missing) { // a required slot now has its photo of today
@@ -246,7 +196,7 @@
       status.textContent = error.message;
     } finally {
       input.value = "";
-      tracker.end();
+      uploads -= 1;
       syncSave();
     }
   }
@@ -290,7 +240,7 @@
   });
 
   root.addEventListener("beforeunload", function (event) {
-    if (!changes.dirty()) return;
+    if (!changed) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -313,7 +263,7 @@
       // A pick list: every radio carries data-passing; the ticked one is the value.
       var any = el.querySelector("[data-passing]");
       var passing = any ? (any.getAttribute("data-passing") || "") : "";
-      return {kind: kind, value: field(el, "input[type=radio]:checked"), passing: passing ? passing.split(",") : []};
+      return {kind: kind, value: rcj.picked(el), passing: passing ? passing.split(",") : []};
     }
     if (kind === "battery") {
       return {
@@ -355,22 +305,22 @@
     if (conditions) conditions.hidden = next !== "conditional";
   }
 
-  form.addEventListener("input", function () { changes.edited(); refresh(); });
-  form.addEventListener("change", function () { changes.edited(); refresh(); });
+  form.addEventListener("input", function () { changed = true; refresh(); });
+  form.addEventListener("change", function () { changed = true; refresh(); });
   if (result) {
     result.addEventListener("change", function () {
       chosen = Boolean(resultValue());
-      changes.edited();
+      changed = true;
       refresh();
     });
   }
   form.addEventListener("submit", function (event) {
-    if (tracker.busy()) {
+    if (uploads) {
       event.preventDefault(); // Save waits for the photos: an upload still running would be left out
       syncSave();
       return;
     }
-    changes.saved();
+    changed = false;
   });
   refresh();
 })(typeof window !== "undefined" ? window : this);

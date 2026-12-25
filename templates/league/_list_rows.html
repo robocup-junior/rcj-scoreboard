@@ -1,7 +1,7 @@
 {# One grid row per league; every row shares the columns (grip · code · name · sport · teams · stages · actions), so names and numbers line up. On a phone the stats fold under the name. #}
 <div class="leagues-list leagues-grid{% if manage_leagues %} can-manage{% endif %}" id="league-list"{% if manage_leagues %} data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
   {% for league in leagues %}
-    <div class="league-row league-line" data-pk="{{ league.pk }}">
+    <div class="league-line" data-pk="{{ league.pk }}">
       {% if manage_leagues %}<span class="bi-grip-vertical league-grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{% endif %}
       <span class="league-code"><span class="lg-code">{{ league.abbrev }}</span></span>
       <a class="league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>

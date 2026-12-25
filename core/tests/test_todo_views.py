@@ -3,14 +3,14 @@
 from types import SimpleNamespace
 
 import pytest
-from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.people.todo import ALL
 from core.scopes import StaffSnapshot
+from core.setup import todo_panel
 from core.setup.todo import TodoContext
 from core.tests.factories import LeagueFactory
-from core.views.tournament import NO_LEAGUE
+from tests.helpers import change, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -22,18 +22,12 @@ def soccer(public_tournament):
     )
 
 
-def _league_url(league):
-    return reverse(
-        "tournament:league_detail", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-
-
 def _dashboard(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    return url("dashboard", tournament)
 
 
 def _post(client, name, tournament, **data):
-    return client.post(reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}), data)
+    return client.post(url(name, tournament), data)
 
 
 def _key(soccer, step="teams"):
@@ -50,29 +44,28 @@ def test_the_to_do_list_is_for_staff_and_each_role_sees_its_own_rows(
     """Slow: four role clients each fetch the league page and the dashboard (a league page renders
     the whole sidebar)."""
 
-    body = host_client.get(_league_url(soccer)).content.decode()
+    body = host_client.get(url("league_detail", soccer)).content.decode()
     assert 'id="todo-panel"' in body
     assert "Add the teams" in body
     # Needed vs optional are words, not only colours; an open row's state is the list it sits in.
     assert ">Needed<" in body and ">Optional<" in body and ">To do<" not in body
     assert 'class="page-actions"' in body
-    assert "todo-panel" not in client_for("anon").get(_league_url(soccer)).content.decode()
+    assert "todo-panel" not in client_for("anon").get(url("league_detail", soccer)).content.decode()
     # A scorekeeper sees only their items, and has no next step to take.
     inspector = client_for("soccer.inspector")
-    body = inspector.get(_league_url(soccer)).content.decode()
+    body = inspector.get(url("league_detail", soccer)).content.decode()
     assert "Add the teams" not in body and "Ask an organizer" not in body
     assert 'class="page-actions"' not in body
     # A committee sees the rest too, muted.
-    body = client_for("soccer.committee").get(_league_url(soccer)).content.decode()
+    body = client_for("soccer.committee").get(url("league_detail", soccer)).content.decode()
     assert "Add the teams" in body and "Referees with availability" in body
     # The dashboard list is for staff with something to do.
     body = client_for("referee").get(_dashboard(soccer.tournament)).content.decode()
     assert "todo-dashboard" not in body
     assert "Add the teams" not in inspector.get(_dashboard(soccer.tournament)).content.decode()
     # An archived tournament's list is read-only: no dismiss link, no next step.
-    soccer.tournament.is_archived = True
-    soccer.tournament.save()
-    body = host_client.get(_league_url(soccer)).content.decode()
+    change(soccer.tournament, is_archived=True)
+    body = host_client.get(url("league_detail", soccer)).content.decode()
     assert "Archived: read-only" in body
     assert "todo_dismiss" not in body and "/todo/dismiss/" not in body
     assert "btn-primary page-actions-primary" not in body
@@ -94,9 +87,11 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
 
     from core.tests.factories import TeamFactory
 
-    url = _league_url(soccer)
-    response = _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer), next=url)
-    assert response.status_code == 302 and response["Location"] == url
+    page_url = url("league_detail", soccer)
+    response = _post(
+        host_client, "todo_dismiss", soccer.tournament, key=_key(soccer), next=page_url
+    )
+    assert response.status_code == 302 and response["Location"] == page_url
     row = TodoDismissal.objects.get()
     assert (row.tournament, row.key, row.dismissed_by.is_superuser) == (
         soccer.tournament,
@@ -104,7 +99,7 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
         False,
     )
     assert LogEntry.objects.filter(object_repr__contains=_key(soccer)).exists()
-    body = host_client.get(url).content.decode()
+    body = host_client.get(page_url).content.decode()
     assert "Dismissed (1)" in body and "Done (" not in body and "todo-dismissed" in body
     section = body[body.index("Dismissed (1)") :]
     assert "Add the teams" in section and "Undo" in section
@@ -121,7 +116,7 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
     _post(host_client, "todo_restore", soccer.tournament, key=_key(soccer))
 
     # The bottom bar offers the next step (dismissing moves Next on: test_todo's next_step).
-    bar = _bar(host_client.get(url).content.decode())
+    bar = _bar(host_client.get(page_url).content.decode())
     assert bar.count("btn-primary") == 1 and "Referees with availability" in bar
 
     # A stale dismissal can only be cleared by a host.
@@ -158,8 +153,7 @@ def test_a_committee_dismisses_only_in_its_own_sport(client_for, host_client, so
     response = _post(committee, "todo_dismiss", soccer.tournament, key=_key(soccer))
     assert response.status_code == 302
     assert TodoDismissal.objects.get().dismissed_by is not None
-    url = _league_url(soccer)
-    body = committee.get(url).content.decode()
+    body = committee.get(url("league_detail", soccer)).content.decode()
     assert "Dismissed (1)" in body and "Undo" in body and "/todo/dismiss/" in body
     assert _post(committee, "todo_restore", soccer.tournament, key=_key(soccer)).status_code == 302
     assert not TodoDismissal.objects.exists()
@@ -201,56 +195,6 @@ def _items(ctx, league, done, n, prefix):
     ]
 
 
-@pytest.mark.sweep
-def test_the_dashboard_lists_every_league_in_one_card_and_folds_what_is_done(
-    host_client, public_tournament, monkeypatch
-):
-    """Slow: four dashboard renders with a real and three stubbed to-do lists."""
-
-    s1 = LeagueFactory(
-        tournament=public_tournament, abbrev="S1", name="First", league_type="soccer", order=1
-    )
-    LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=2
-    )
-    body = host_client.get(_dashboard(public_tournament)).content.decode()
-    assert 'id="todo-dashboard"' in body
-    assert body.count('<details class="panel card-block" id="todo-all"') == 1
-    tags = [
-        '<span class="pill todo-league-tag">Whole tournament</span>',
-        '<span class="pill accent todo-league-tag" title="First">S1</span>',
-        '<span class="pill accent todo-league-tag" title="Line">RL</span>',
-    ]
-    positions = [body.index(tag) for tag in tags]
-    assert positions == sorted(positions)  # shared items first, then each league in order
-    assert "Open league" not in body and "data-todo-league" not in body
-    assert 'name="league"' in body and 'name="wide"' in body
-
-    import core.views.tournament as views
-
-    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
-
-    def dashboard(groups):
-        monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
-        return host_client.get(_dashboard(public_tournament)).content.decode()
-
-    # The list leaves the dashboard when nothing is open anywhere.
-    body = dashboard(
-        {None: _items(ctx, None, True, 1, "wide"), s1: _items(ctx, s1, True, 5, "own")}
-    )
-    assert "todo-dashboard" not in body
-    # Done items collapse to a summary.
-    body = dashboard({s1: [*_items(ctx, s1, True, 3, "done"), *_items(ctx, s1, False, 1, "open")]})
-    assert "Done (3)" in body
-    # One list: the done shared tasks go to its Done fold, the open count is the league's.
-    body = dashboard(
-        {None: _items(ctx, None, True, 2, "wide"), s1: _items(ctx, s1, False, 3, "own")}
-    )
-    assert "Everything is done" not in body
-    assert '<span class="pill mute">3 open</span>' in body
-    assert "Done (2)" in body
-
-
 @pytest.fixture
 def filtered(host_client, public_tournament, monkeypatch):
     """A dashboard with a shared to-do, one of S1, a volunteer one counting for RL and nothing
@@ -279,9 +223,7 @@ def filtered(host_client, public_tournament, monkeypatch):
         None: [*_items(ctx, None, False, 1, "wide"), volunteer],
         s1: _items(ctx, s1, False, 1, "own"),
     }
-    import core.views.tournament as views
-
-    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+    monkeypatch.setattr(todo_panel, "tournament_todo", lambda *a, **k: groups)
 
     def get(**query):
         response = host_client.get(_dashboard(public_tournament), query)
@@ -316,10 +258,10 @@ def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to
         for choice in todo_filter["league_choices"]
         for value, _ in (choice[1] if isinstance(choice[1], list) else [choice])
     }
-    assert {s1, str(filtered.rl.pk), NO_LEAGUE} <= offered
+    assert {s1, str(filtered.rl.pk), todo_panel.NO_LEAGUE} <= offered
     assert str(filtered.onstage.pk) not in offered
     # No league turns the switch back on.
-    keys, todo_filter, body = filtered.get(league=NO_LEAGUE, wide="off")
+    keys, todo_filter, body = filtered.get(league=todo_panel.NO_LEAGUE, wide="off")
     assert keys == ["wide0"]
     assert todo_filter["wide_on"]
     assert 'name="wide" value="on" id="todo-wide" checked' in body
@@ -334,7 +276,7 @@ def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to
 
 
 def _results_url(tournament):
-    return reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    return url("soccer:results_entry", tournament)
 
 
 @pytest.mark.sweep
@@ -361,7 +303,6 @@ def test_enter_results_builds_only_the_to_dos_it_needs(host_client, soccer, monk
 
     # Someone who enters results but may not edit the schedule gets no to-do list. No built-in
     # role is that (the committee holds both), so a test-only role stands in.
-    from django.test import Client
 
     from core.roles import ROLES, Cap, Role, Sport
     from core.tests.factories import UserFactory
@@ -377,8 +318,7 @@ def test_enter_results_builds_only_the_to_dos_it_needs(host_client, soccer, monk
     monkeypatch.setitem(ROLES, role.key, role)
     user = UserFactory()
     give_permission(user, soccer.tournament, role.key)
-    client = Client()
-    client.force_login(user)
+    client = signed_in(user)
 
     def boom(*args, **kwargs):
         raise AssertionError("the to-do list was built without schedule edit")

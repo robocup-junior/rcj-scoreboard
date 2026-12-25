@@ -40,10 +40,6 @@
   }
 
   const zone = browserTimezone();
-  const json = (id) => {
-    const el = document.getElementById(id);
-    return el ? JSON.parse(el.textContent) : null;
-  };
   // The lists are PickLists (radios). picklist.js may or may not have set a list up yet
   // (script order), so edit the rows in the DOM and tell the list if it is already running.
   const radio = (name, value) =>
@@ -56,7 +52,7 @@
   // Present only on a fresh form (a re-render keeps the zone the user picked). Browsers may
   // report a legacy name (Asia/Calcutta) that the list lacks; the server sends its canonical
   // name (Asia/Kolkata) in the aliases.
-  const aliases = json("timezone-aliases");
+  const aliases = rcj.data("timezone-aliases");
   if (aliases) {
     const pick = radio("timezone", zone) || radio("timezone", aliases[zone]);
     if (pick) {
@@ -67,7 +63,7 @@
 
   // List the regions of the browser's zone first, in their usual order. No row is dropped and
   // the picked one stays checked; without a match (or without JS) the list is as rendered.
-  const slugs = (json("region-timezones") || {})[zone] || [];
+  const slugs = (rcj.data("region-timezones") || {})[zone] || [];
   const rows = [...document.querySelectorAll('input[type=radio][name="region"]')]
     .filter((r) => r.value !== "")
     .map((r) => r.closest("[data-pl-row]"));

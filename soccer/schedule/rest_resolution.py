@@ -1,4 +1,4 @@
-"""Ranked options for a match that only fits by breaking a team's rest (#388 B4b).
+"""Ranked options for a match that only fits by breaking a team's rest.
 
 Auto-place leaves a match unplaced as ``TEAM_REST`` when the only slots left give one of its
 teams less than the league's rest between two matches. This module lists a few such slots,
@@ -25,7 +25,8 @@ from soccer.schedule.autoplace import _earliest_slot, _pick_referees, predict_au
 from soccer.schedule.dependencies import _dependency_ceiling
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
-from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
+from soccer.schedule.timing import effective_match_duration, referees_needed, rest_gap
+from soccer.stages.intake import cut_receiver, cut_tables
 
 MAX_OPTIONS = 5
 _NUDGE = datetime.timedelta(minutes=1)
@@ -40,7 +41,8 @@ class TeamHit:
     back_to_back: int
     rank: int | None
     of: int | None
-    # Places between the team and the qualification line; ``None`` without a cut.
+    # Places between the team and the qualification line (0: on a place that may qualify);
+    # ``None`` without a cut.
     distance: int | None
 
 
@@ -74,16 +76,24 @@ def _gaps(intervals, start, end):
     return min(before, default=None), min(after, default=None)
 
 
-def _distance(rank, num_qualifiers):
-    if num_qualifiers is None:
-        return None
-    return num_qualifiers - rank + 1 if rank <= num_qualifiers else rank - num_qualifiers
+def _distance(rank, table):
+    if rank <= table.sure:
+        return table.sure - rank + 1
+    return max(rank - table.possible, 0)
 
 
 def _standing_lookup(stage):
-    rows = standings.compute(stage)
-    num_q = standings._num_qualifiers(stage)
-    return {row.team.pk: (row.rank, len(rows), _distance(row.rank, num_q)) for row in rows}
+    """``{team id: (rank, of, distance)}`` in the table the team qualifies from: its group's own,
+    when the next stage takes the groups one by one."""
+    tables = standings.compute_tables(stage)
+    receiver = cut_receiver(stage)
+    if receiver is None:
+        return {row.team.pk: (row.rank, len(tables.overall), None) for row in tables.overall}
+    return {
+        row.team.pk: (row.rank, len(table.rows), _distance(row.rank, table))
+        for table in cut_tables(receiver, tables).values()
+        for row in table.rows
+    }
 
 
 def _hits(match, start, state, standing):
@@ -179,8 +189,7 @@ def _options_for(match, state, template, standing, n_referees, not_before):
 
 def rest_clashes(stage) -> list[RestClash]:
     """The stage's matches auto-place would leave as ``TEAM_REST``, each with ranked options."""
-    n_referees = referees_per_match_for(stage)[0]
-    report = predict_autoplace(stage, n_referees_per_match=n_referees)
+    report = predict_autoplace(stage)
     clashes = [u for u in report.unplaced if u.reason is UnplacedReason.TEAM_REST]
     if not clashes:
         return []
@@ -189,6 +198,7 @@ def rest_clashes(stage) -> list[RestClash]:
         state.add_placement(placed)
     template = stage.league.tournament.schedule_template
     standing = _standing_lookup(stage)
+    n_referees = referees_needed(stage)
     result = []
     for unplaced in clashes:
         iso = unplaced.detail.get("not_before_iso")

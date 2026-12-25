@@ -1,6 +1,5 @@
-/* The tile editor's geometry that has a Python twin: the circle arc through three points, a shape as a
- * polyline, and where a green marker snaps and which way it turns (snapMarker, the twin of
- * rescue/maps/tile_library/markers.py snap_marker; both are proven on
+/* The tile editor's geometry: the circle arc through three points, a shape as a polyline, and where a
+ * green marker snaps and which way it turns (snapMarker, tested on
  * rescue/tests/fixtures/marker_snap.json). Pure: no page, no state. window.RCJTileGeom. */
 (function () {
   'use strict';

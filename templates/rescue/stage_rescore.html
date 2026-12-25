@@ -17,7 +17,8 @@
       <p class="mb-1"><strong>Types of locked maps that changed at their source</strong></p>
       {% for u in map_updates %}
       <div class="mb-2">
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="update-map-{{ u.map.pk }}" name="update_maps" value="{{ u.map.pk }}"{% if u.chosen %} checked{% endif %}><label class="form-check-label" for="update-map-{{ u.map.pk }}">Update this map's types too, for re-scoring: {{ u.map.name }}</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="update-map-{{ u.map.pk }}" name="update_maps" value="{{ u.map.pk }}"{% if u.chosen %} checked{% endif %}{% if u.problem %} disabled aria-describedby="update-map-{{ u.map.pk }}-problem"{% endif %}><label class="form-check-label" for="update-map-{{ u.map.pk }}">Update this map's types too, for re-scoring: {{ u.map.name }}</label></div>
+        {% if u.problem %}<div class="form-text" id="update-map-{{ u.map.pk }}-problem">This map does not fit the changed types: {{ u.problem }}</div>{% endif %}
         <ul class="form-text mb-0">{% for c in u.changes %}<li>{{ c.name }}: {{ c.changes|join:" " }}</li>{% endfor %}</ul>
       </div>
       {% endfor %}

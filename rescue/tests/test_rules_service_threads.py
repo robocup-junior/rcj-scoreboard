@@ -11,7 +11,6 @@ from rescue.rules.service import rule_set_for
 from rescue.tests.rules_helpers import rules_stage
 
 
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs row locks and real threads")
 @pytest.mark.django_db(transaction=True)
 def test_two_first_scorings_at_once_write_one_version():
     rule_set, errors, ready = rule_set_for(rules_stage()), [], threading.Barrier(2)

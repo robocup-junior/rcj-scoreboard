@@ -1,4 +1,5 @@
 {% extends "crud/form.html" %}
+{% load ui %}
 {% comment %}
   A custom qualification's form (core.views.qualifications) with its levels as rows
   (core.forms.qualifications.QualificationForm.level_rows): editing a name renames that level,
@@ -15,23 +16,18 @@
       and the role minimums keep it. Order sets the place of a row; a new row without one goes last.
     </p>
     {{ form.level_rows.management_form }}
-    <div class="table-wrap">
-      <table class="table table-sm table-borderless align-middle mb-0" aria-label="Levels">
-        <thead><tr><th scope="col">Level</th><th scope="col">Order</th><th scope="col">Remove</th></tr></thead>
-        <tbody>
-          {% for row in form.level_rows %}
-            <tr>
-              <td>
-                {{ row.key }}
-                <input type="text" name="{{ row.name.html_name }}" id="{{ row.name.auto_id }}" value="{{ row.name.value|default:'' }}" maxlength="{{ row.name.field.max_length }}" class="form-control form-control-sm{% if row.name.errors %} is-invalid{% endif %}" aria-label="Level {{ forloop.counter }}">
-                {% for err in row.name.errors %}<span class="invalid-feedback d-block">{{ err }}</span>{% endfor %}
-              </td>
-              <td><input type="number" name="{{ row.ORDER.html_name }}" id="{{ row.ORDER.auto_id }}" value="{{ row.ORDER.value|default_if_none:'' }}" class="form-control form-control-sm" style="max-width:6rem" aria-label="Order of level {{ forloop.counter }}"></td>
-              <td>{% if row.DELETE %}<input type="checkbox" name="{{ row.DELETE.html_name }}" id="{{ row.DELETE.auto_id }}" class="form-check-input"{% if row.DELETE.value %} checked{% endif %} aria-label="Remove level {{ forloop.counter }}">{% endif %}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% table "Level" "Order" "Remove" label="Levels" css="table-borderless align-middle mb-0" %}
+      {% for row in form.level_rows %}
+        <tr>
+          <td>
+            {{ row.key }}
+            <input type="text" name="{{ row.name.html_name }}" id="{{ row.name.auto_id }}" value="{{ row.name.value|default:'' }}" maxlength="{{ row.name.field.max_length }}" class="form-control form-control-sm{% if row.name.errors %} is-invalid{% endif %}" aria-label="Level {{ forloop.counter }}">
+            {% for err in row.name.errors %}<span class="invalid-feedback d-block">{{ err }}</span>{% endfor %}
+          </td>
+          <td><input type="number" name="{{ row.ORDER.html_name }}" id="{{ row.ORDER.auto_id }}" value="{{ row.ORDER.value|default_if_none:'' }}" class="form-control form-control-sm" style="max-width:6rem" aria-label="Order of level {{ forloop.counter }}"></td>
+          <td>{% if row.DELETE %}<input type="checkbox" name="{{ row.DELETE.html_name }}" id="{{ row.DELETE.auto_id }}" class="form-check-input"{% if row.DELETE.value %} checked{% endif %} aria-label="Remove level {{ forloop.counter }}">{% endif %}</td>
+        </tr>
+      {% endfor %}
+    {% endtable %}
   </fieldset>
 {% endblock %}

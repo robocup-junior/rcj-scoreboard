@@ -6,12 +6,14 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
-from core.archive import TournamentArchived
+from core.ids import parse_pks
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.publish.bar import match_changes
+from core.publish.state import CHANGED
 from core.roles import Cap
 from soccer.models import Match
 from soccer.publish import matches as publishing
-from soccer.publish.snapshot import CHANGED, published_view
+from soccer.publish.snapshot import published_view
 
 ACTION_LABELS = {
     publishing.PUBLISH: "Published",
@@ -28,15 +30,15 @@ def _row(match, published=None):
         "state": match.publish_state,
         # What teams see now, for a match that differs from it.
         "published": published,
-        "label": match.code.partition(":")[2] or match.code,
+        "label": match.short_code,
         "home": home,
         "away": away,
         # The matchup as the public sees it once published, when it reads differently from the
-        # staff one ("Opponent to be decided" for a match that hides its placeholders, PB-018).
+        # staff one ("Opponent to be decided" for a match that hides its placeholders).
         "public": " vs ".join(public) if public != (home, away) else "",
         "open_slot": match.home_team_id is None or match.away_team_id is None,
         # A cancelled match that is already published stays selectable: its cancellation is an
-        # unpublished change teams must be able to hear about (P-4).
+        # unpublished change teams must be able to hear about.
         "publishable": not match.is_bye
         and (match.status != Match.Status.CANCELLED or match.is_published),
     }
@@ -53,63 +55,57 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
         sections = [
             (title, [_row(m, seen.get(m.pk)) for m in matches]) for title, matches in rounds
         ]
+        by_stage, _waiting = match_changes(self.tournament, self.tournament.leagues.values("pk"))
         flat = [row["match"] for _title, rows in sections for row in rows]
         return super().get_context_data(
             sections=sections,
             changes_count=len(changed),
-            tournament_changes_count=publishing.changed_count(self.tournament),
+            tournament_changes_count=sum(by_stage.values()),
             published_count=sum(1 for m in flat if m.is_published),
             internal_count=sum(1 for m in flat if not m.is_published),
             prompts=publishing.pending_prompts(self.stage),
             **kwargs,
         )
 
-    def _back(self):
-        return redirect(self.url("soccer:stage_publish", pk=self.stage.pk))
-
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
         if action == "selected":  # the split button: the verb dropdown picks what it does
             action = request.POST.get("verb", "")
         # ``match_ids``: a field called ``matches`` would shadow ``form.matches`` in the page's
-        # other scripts (kbar.js and the results desk call it as a function). ``matches`` is
-        # still read, for older callers.
-        raw_ids = [*request.POST.getlist("match_ids"), *request.POST.getlist("matches")]
-        ids = [int(raw) for raw in raw_ids if raw.isdigit()]
-        try:
-            if action in ("prompt_yes", "prompt_no"):
-                result = publishing.answer_prompt(
-                    self.tournament, self.stage, action == "prompt_yes", actor=request.user
-                )
-                if action == "prompt_yes":
-                    messages.success(request, f"Published {result.changed} match(es).")
-                else:
-                    messages.info(request, "Left internal: teams cannot see it yet.")
-            elif action in ("hide_placeholders", "show_placeholders"):
-                if not ids:
-                    messages.error(request, "Select at least one match first.")
-                else:
-                    changed = publishing.set_hide_placeholders(
-                        self.tournament,
-                        ids,
-                        action == "hide_placeholders",
-                        actor=request.user,
-                        stage=self.stage,
-                    )
-                    messages.success(request, f"Placeholder settings saved ({changed} changed).")
-            elif action in publishing.ACTIONS:
-                if not ids:
-                    messages.error(request, "Select at least one match first.")
-                else:
-                    result = publishing.set_visibility(
-                        self.tournament, ids, action, actor=request.user, stage=self.stage
-                    )
-                    text = f"{ACTION_LABELS[action]} {result.changed} match(es)."
-                    if result.skipped:
-                        text += " Skipped: " + "; ".join(result.skipped[:8]) + "."
-                    messages.success(request, text)
-            else:
-                messages.error(request, "Choose Publish, Unpublish or a placeholder setting.")
-        except TournamentArchived:
-            messages.error(request, "This tournament is archived.")
-        return self._back()
+        # other scripts (kbar.js and the results desk call it as a function).
+        ids = parse_pks(request.POST.getlist("match_ids"))
+        if action in ("prompt_yes", "prompt_no"):
+            self._answer_prompt(action == "prompt_yes")
+        elif action not in (*publishing.ACTIONS, "hide_placeholders", "show_placeholders"):
+            messages.error(request, "Choose Publish, Unpublish or a placeholder setting.")
+        elif not ids:
+            messages.error(request, "Select at least one match first.")
+        elif action in publishing.ACTIONS:
+            self._set_visibility(ids, action)
+        else:
+            changed = publishing.set_hide_placeholders(
+                self.tournament,
+                ids,
+                action == "hide_placeholders",
+                actor=request.user,
+                stage=self.stage,
+            )
+            messages.success(request, f"Placeholder settings saved ({changed} changed).")
+        return redirect(self.url("soccer:stage_publish"))
+
+    def _answer_prompt(self, publish: bool):
+        actor = self.request.user
+        result = publishing.answer_prompt(self.tournament, self.stage, publish, actor=actor)
+        if publish:
+            messages.success(self.request, f"Published {result.changed} match(es).")
+        else:
+            messages.info(self.request, "Left internal: teams cannot see it yet.")
+
+    def _set_visibility(self, ids, action):
+        result = publishing.set_visibility(
+            self.tournament, ids, action, actor=self.request.user, stage=self.stage
+        )
+        text = f"{ACTION_LABELS[action]} {result.changed} match(es)."
+        if result.skipped:
+            text += " Skipped: " + "; ".join(result.skipped[:8]) + "."
+        messages.success(self.request, text)

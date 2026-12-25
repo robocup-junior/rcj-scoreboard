@@ -6,13 +6,13 @@ these functions, so the document's shape lives in one place.
 
 from __future__ import annotations
 
-from rescue.maps import floors, line_route, line_zone
 from rescue.maps import format as map_format
+from rescue.maps import grid, line_route, line_zone
 
 #: The item a passage over a tile with a stretch-ending element (the effect) has in a path.
-CHECKPOINT = line_route.CHECKPOINT
-PLACE_ORDER = {side: n for n, side in enumerate(map_format.SIDES)} | {
-    c: 4 + n for n, c in enumerate(map_format.CORNERS)
+CHECKPOINT = "checkpoint"
+PLACE_ORDER = {side: n for n, side in enumerate(grid.SIDES)} | {
+    c: 4 + n for n, c in enumerate(grid.CORNERS)
 }
 
 
@@ -32,25 +32,9 @@ def load(map_row) -> dict:
         )
 
 
-def key(x: int, y: int, z: int) -> str:
-    return f"{x},{y},{z}"
-
-
-def tile_key(spot) -> str:
-    """``"x,y,z"`` of a spot (a ``[x, y, z]`` list or a dict with x, y and z)."""
-    if isinstance(spot, dict):
-        return key(spot["x"], spot["y"], spot["z"])
-    return key(*spot)
-
-
-def size(doc: dict) -> tuple[int, int, int]:
-    s = doc["size"]
-    return s["width"], s["length"], s["floors"]
-
-
 def has_zone(doc: dict) -> bool:
-    """Whether a Line map has an evacuation zone: an entrance is placed (D80)."""
-    return line_zone.has_zone(doc)
+    """Whether a Line map has an evacuation zone: an entrance is placed."""
+    return bool(line_zone.marks(doc, line_zone.ENTRANCE))
 
 
 def victim_counts(doc: dict) -> dict[str, int]:
@@ -72,15 +56,6 @@ def evacuation_lop_index(doc: dict) -> int:
 def types(doc: dict) -> dict[str, dict]:
     """The element types a map document embeds, by id (the only source of truth for what a placement is)."""
     return {t["id"]: t for t in doc["types"]}
-
-
-def floor_links(doc: dict) -> dict[tuple[int, int, int], int]:
-    """Every tile that changes floor and the floor it leads to, partners included."""
-    return floors.floor_links(doc)
-
-
-def holes(doc: dict) -> set[tuple[int, int]]:
-    return {(x, y) for x, y in doc["holes"]}
 
 
 def elements_of(doc: dict, type_id: str) -> list[dict]:
@@ -119,13 +94,13 @@ def line_path(doc: dict, *, entry: bool = False) -> list[dict]:
     passage lists only what it newly scores: a hazard scores once per intended direction through the
     course (a repeat in the same direction lists nothing), and a checkpoint is reached once.
     ``direction`` numbers the directions of the tile (row ids end ``#<direction>``); ``item`` is the
-    older name of the thing (its type id, or its input's id without ``in_``) for the old judge
-    adapters. ``entry``: Line Entry, one ramp per run of ramp tiles."""
+    old judge adapters' name of the thing (the id of the input it feeds without ``in_``; empty: it
+    feeds none). ``entry``: Line Entry, one ramp per run of ramp tiles."""
     path = []
     for p in line_route.scoring(doc["route"]["passages"], entry=entry):
         items = [
             {
-                "item": e["type"] or e["input"].removeprefix("in_"),
+                "item": (e["input"] or "").removeprefix("in_"),
                 "type": e["type"],
                 "input": e["input"],
                 "count": e["count"],
@@ -143,18 +118,5 @@ def line_path(doc: dict, *, entry: bool = False) -> list[dict]:
                     "direction": p["direction"],
                 }
             )
-        path.append({"index": p["n"], "key": key(*p["tile"]), "items": items})
+        path.append({"index": p["n"], "key": grid.tile_key(p["tile"]), "items": items})
     return path
-
-
-def maze_tiles(doc: dict) -> list[tuple[int, int, int]]:
-    """Every tile place of a Maze map (the holes left out), x first, then y, then floor."""
-    width, length, floor_count = size(doc)
-    gone = holes(doc)
-    return [
-        (x, y, z)
-        for x in range(width)
-        for y in range(length)
-        for z in range(floor_count)
-        if (x, y) not in gone
-    ]

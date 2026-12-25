@@ -1,4 +1,4 @@
-"""The referee planner pages (#382 S4): set up a run, preview the draft, apply it."""
+"""The referee planner pages: set up a run, preview the draft, apply it."""
 
 from __future__ import annotations
 
@@ -14,18 +14,24 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 from soccer.models import RefereePlanDraft
-from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import SCOPE_DAY, SCOPE_STAGE, default_plan_day
-from soccer.refplan.solve import MAX_SCOPE_MATCHES, PlanBusy, PlanTooBig, run_plan
+from soccer.refplan.solve import (
+    MAX_SCOPE_MATCHES,
+    PlanBusy,
+    PlannerUnavailable,
+    PlanTooBig,
+    run_plan,
+    why_unavailable,
+)
 from soccer.schedule import warnings as registry
 
 
 class PlanForm(forms.Form):
     scope = forms.ChoiceField(
-        # Whole-event planning waits for the background worker (#184): a solve has to fit in
+        # Whole-event planning waits for the background worker: a solve has to fit in
         # one request, so the host plans a day or a stage at a time.
         choices=[(SCOPE_DAY, "One day"), (SCOPE_STAGE, "One stage")],
         initial=SCOPE_DAY,
@@ -38,7 +44,7 @@ class PlanForm(forms.Form):
         queryset=Stage.objects.none(),
         required=False,
         blank=True,  # keeps the none row (Django drops empty_label for a radio widget)
-        widget=PickList(single=True, label="Stage"),
+        widget=PickOne("Stage"),
     )
     mode = forms.ChoiceField(
         choices=[
@@ -73,9 +79,7 @@ class PlanForm(forms.Form):
         kind = self.cleaned_data["scope"]
         if kind == SCOPE_DAY:
             return {"kind": kind, "date": self.cleaned_data["date"].isoformat()}
-        if kind == SCOPE_STAGE:
-            return {"kind": kind, "stage_id": self.cleaned_data["stage"].pk}
-        raise ValueError(kind)
+        return {"kind": kind, "stage_id": self.cleaned_data["stage"].pk}
 
 
 class _PlanMixin(CapabilityRequiredMixin):
@@ -103,7 +107,7 @@ class RefereePlanView(_PlanMixin, View):
             {
                 "tournament": self.tournament,
                 "form": form,
-                "solver": quick_solver_status(),
+                "unavailable": why_unavailable(),
                 "max_matches": MAX_SCOPE_MATCHES,
                 # ``result`` is the whole proposal (per match, per referee): the list needs none of it.
                 "drafts": RefereePlanDraft.objects.filter(tournament=self.tournament).defer(
@@ -118,11 +122,7 @@ class RefereePlanView(_PlanMixin, View):
         return self.render_page(request, PlanForm(tournament=self.tournament, initial=initial))
 
     def post(self, request, *args, **kwargs):
-        status = solver_status()
         form = PlanForm(request.POST, tournament=self.tournament)
-        if not status.available:
-            messages.error(request, status.reason)
-            return self.render_page(request, form, status=503)
         if not form.is_valid():
             return self.render_page(request, form, status=400)
         try:
@@ -132,6 +132,9 @@ class RefereePlanView(_PlanMixin, View):
                 form.cleaned_data["mode"],
                 actor=request.user,
             )
+        except PlannerUnavailable as exc:
+            messages.error(request, str(exc))
+            return self.render_page(request, form, status=503)
         except PlanBusy as exc:
             messages.error(request, str(exc))
             return self.render_page(request, form, status=409)

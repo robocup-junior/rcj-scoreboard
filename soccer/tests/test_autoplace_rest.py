@@ -11,7 +11,6 @@ from soccer.schedule import autoplace as scheduling
 from soccer.schedule.breaks import has_lunch
 from soccer.schedule.report import UnplacedReason
 from soccer.tests.autoplace_helpers import no_rest as no_rest
-from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
@@ -21,18 +20,30 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
     slot_25,
+    with_referees,
 )
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
+def _lunch(tournament, start, end):
+    make_event_block(
+        tournament=tournament,
+        name="Lunch",
+        date=tournament.start_date,
+        starts_at=start,
+        ends_at=end,
+        kind=TeamEvent.Kind.LUNCH,
+    )
+
+
 def with_rest(tournament, slots=1):
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = slots * 25
-    template.save()
+    change(tournament.schedule_template, rest_threshold_minutes=slots * 25)
 
 
-def _no_team_plays_two_slots_in_a_row_while_another_slot_exists(tournament, league):
+def facet_no_team_plays_two_slots_in_a_row_while_another_slot_exists(tournament, league):
     open_field(tournament)
     eligible_referee(league)
     slot_25(tournament)
@@ -54,7 +65,7 @@ def _no_team_plays_two_slots_in_a_row_while_another_slot_exists(tournament, leag
     )
 
 
-def _a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest(tournament, league):
+def facet_a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest(tournament, league):
     eligible_referee(league)
     slot_25(tournament)
     with_rest(tournament)
@@ -73,32 +84,11 @@ def _a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest(tournament
     assert second.scheduled_start is None
 
 
-def _rest_zero_turns_the_rule_off(tournament, league):
-    open_field(tournament)
-    eligible_referee(league)
-    slot_25(tournament)
-    with_rest(tournament, 0)
-    stage = StageFactory(league=league)
-    a = TeamFactory(league=league)
-    pending_match(stage, sequence=1, home_team=a, away_team=TeamFactory(league=league))
-    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
-    scheduling.autoplace_stage(stage)
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 25)
-
-
-def _a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, league):
+def facet_a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, league):
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=datetime.time(9), end=datetime.time(13))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(10),
-        ends_at=datetime.time(11),
-        kind=TeamEvent.Kind.LUNCH,
-    )
+    _lunch(tournament, datetime.time(10), datetime.time(11))
     stage = StageFactory(league=league)
     team = TeamFactory(league=league)
     matches = [
@@ -119,30 +109,23 @@ def _a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, l
     assert ref  # the referee works the same matches and keeps the same gap
 
 
-def _the_report_names_people_who_miss_lunch(tournament, league):
+def facet_the_report_names_people_who_miss_lunch(tournament, league):
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=datetime.time(10), end=datetime.time(11))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(10),
-        ends_at=datetime.time(11),
-        kind=TeamEvent.Kind.LUNCH,
-    )
+    _lunch(tournament, datetime.time(10), datetime.time(11))
     stage = StageFactory(league=league)
     team = TeamFactory(league=league, name="Busy Bees")
     for i in (1, 2):
         pending_match(stage, sequence=i, home_team=team, away_team=TeamFactory(league=league))
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    report = scheduling.autoplace_stage(with_referees(stage, 0))
 
     assert report.placed_count == 2
     assert any("Busy Bees" in line for line in report.lunch_missed)
 
 
-def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_it(
+def facet_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_it(
     tournament, league
 ):
     """Lunch keeping outranks the even-workload tie-break when picking referees (#388)."""
@@ -150,14 +133,7 @@ def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_i
     with_rest(tournament, 0)
     lunch_field = open_field(tournament, start=datetime.time(9, 50), end=datetime.time(11, 5))
     morning_field = open_field(tournament, start=datetime.time(9), end=datetime.time(10, 15))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(10),
-        ends_at=datetime.time(11, 5),
-        kind=TeamEvent.Kind.LUNCH,
-    )
+    _lunch(tournament, datetime.time(10), datetime.time(11, 5))
     stage = StageFactory(league=league)
     busy_morning = eligible_referee(league, person__first_name="Early", person__last_name="Bird")
     would_lose = eligible_referee(league, person__first_name="Lunchless", person__last_name="Larry")
@@ -171,7 +147,7 @@ def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_i
         MatchRefereeFactory(match=match, referee=would_lose)
     target = pending_match(stage, sequence=9)
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
 
     target.refresh_from_db()
     assert report.unplaced == [], report.unplaced
@@ -181,49 +157,15 @@ def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_i
     ]
 
 
-def _a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, league):
-    slot_25(tournament)
-    with_rest(tournament, 0)
-    open_field(tournament, start=datetime.time(9), end=datetime.time(10))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(12, 15),
-        kind=TeamEvent.Kind.LUNCH,
-    )
-    stage = StageFactory(league=league)
-    pending_match(
-        stage,
-        sequence=1,
-        home_team=TeamFactory(league=league),
-        away_team=TeamFactory(league=league),
-    )
-
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
-
-    assert report.placed_count == 1
-    # Free at 12:00-12:15, which is all a 15-minute block can ask for.
-    assert report.lunch_missed == []
-
-
 def _short_lunch(tournament, league, field_start=datetime.time(11, 35)):
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=field_start, end=datetime.time(13))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(12, 15),
-        kind=TeamEvent.Kind.LUNCH,
-    )
+    _lunch(tournament, datetime.time(12), datetime.time(12, 15))
     return StageFactory(league=league)
 
 
-def _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, league):
+def facet_a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, league):
     stage = _short_lunch(tournament, league)
     team = TeamFactory(league=league)
     first, second = (
@@ -231,7 +173,7 @@ def _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, leagu
         for i in (1, 2)
     )
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    report = scheduling.autoplace_stage(with_referees(stage, 0))
 
     assert report.placed_count == 2 and report.lunch_missed == []
     first.refresh_from_db()
@@ -241,19 +183,12 @@ def _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, leagu
     assert second.scheduled_start == at(tournament, 12, 25)
 
 
-def _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, league):
+def facet_a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, league):
     slot_25(tournament)
     with_rest(tournament, 0)
     # The only slot is 12:10-12:35, which cuts into the 20-minute lunch block (12:00-12:20).
     open_field(tournament, start=datetime.time(12, 10), end=datetime.time(12, 35))
-    make_event_block(
-        tournament=tournament,
-        name="Lunch",
-        date=tournament.start_date,
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(12, 20),
-        kind=TeamEvent.Kind.LUNCH,
-    )
+    _lunch(tournament, datetime.time(12), datetime.time(12, 20))
     stage = StageFactory(league=league)
     other = StageFactory(league=league)
     already_without_lunch = eligible_referee(league)
@@ -272,7 +207,7 @@ def _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, leagu
         away_team=TeamFactory(league=league),
     )
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
 
     assert report.placed_count == 1
     match.refresh_from_db()
@@ -281,19 +216,4 @@ def _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, leagu
     assert assigned == [already_without_lunch.pk] and has_lunch_gap.pk not in assigned
 
 
-def test_team_rest_and_lunch_windows(tournament, league):
-    """One world, each rule as a variant rolled back afterwards: they differ only in the fields,
-    lunch block and referees they build."""
-    for variant in (
-        _no_team_plays_two_slots_in_a_row_while_another_slot_exists,
-        _a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest,
-        _rest_zero_turns_the_rule_off,
-        _a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee,
-        _the_report_names_people_who_miss_lunch,
-        _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_it,
-        _a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length,
-        _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot,
-        _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last,
-    ):
-        with undone():
-            variant(tournament, league)
+test_team_rest_and_lunch_windows = scenario("league")

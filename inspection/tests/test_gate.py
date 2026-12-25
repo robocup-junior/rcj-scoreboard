@@ -12,6 +12,7 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -36,15 +37,13 @@ def test_the_gate_follows_the_leagues_points_and_on_missing(match):
     home, away = KIND.block(match)  # on_missing block is the default
     assert home.blocked and away.blocked
 
-    setup.on_missing = LeagueInspection.OnMissing.WARN
-    setup.save()
+    change(setup, on_missing=LeagueInspection.OnMissing.WARN)
     blocks = KIND.block(match)
     assert blocks and not any(block.blocked for block in blocks)
     assert all(block.warns and "cannot play" not in block.message for block in blocks)
     assert all("blocked" not in block.label.lower() for block in blocks)
 
-    setup.on_missing = LeagueInspection.OnMissing.IGNORE
-    setup.save()
+    change(setup, on_missing=LeagueInspection.OnMissing.IGNORE)
     assert KIND.block(match) == []
 
 
@@ -65,9 +64,7 @@ def test_defaults_soccer_block_rescue_warn():
 
 
 def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, client):
-    from django.urls import reverse
-
-    from inspection.service import team_inspection_statuses
+    from inspection.rules import day_clearances
     from inspection.tests.factories import InspectionFactory, RobotFactory
     from soccer.tests.referee_api_helpers import mint_scorer_token
 
@@ -85,17 +82,12 @@ def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, cli
     assert home.can_play and away.can_play  # nothing is enforced for either
     assert not (away.blocked or away.warns) and away.cant_play == () and away.label == ""
     assert KIND.block(match) == []
-    teams_page = team_inspection_statuses(
-        [(match.home_team.pk, home.date), (match.away_team.pk, home.date)],
-        {match.home_team.pk: setup, match.away_team.pk: setup},
-    )
-    assert teams_page == {
-        (match.home_team.pk, home.date): "ok",
-        (match.away_team.pk, home.date): "missing",
-    }
+    teams_page = day_clearances([match.home_team, match.away_team], setup, home.date)
+    assert teams_page[match.home_team.pk].status == "ok"
+    assert teams_page[match.away_team.pk].status == "missing"
 
     _token, raw, _ = mint_scorer_token(match)
-    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    body = client.get(url("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
     assert body["inspection_mode"] == "daily"
     assert body["home_inspection_status"] == "ok" and body["away_inspection_status"] == "missing"
     assert [r["robot"] for r in body["home_inspection_robots"]] == [1]

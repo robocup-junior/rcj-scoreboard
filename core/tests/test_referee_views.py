@@ -1,11 +1,7 @@
 import datetime
-import zoneinfo
 
 import pytest
-from django.urls import reverse
 
-from core.roles import Cap
-from core.scopes import can
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import RefereeLeagueEligibility
@@ -16,22 +12,12 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from tests.helpers import give_permission
+from tests.helpers import at, change, give_permission, url
 
 pytestmark = pytest.mark.django_db
 
 BACK = "/back/to/autoplace/"
 BACK_ENCODED = "next=%2Fback%2Fto%2Fautoplace%2F"
-
-
-def _url(name, tour, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
-
-
-def _local(tour, day, hour, minute=0):
-    return datetime.datetime.combine(
-        day, datetime.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
-    )
 
 
 @pytest.fixture
@@ -55,7 +41,7 @@ def assigned_league(tour, referee):
     league = LeagueFactory(tournament=tour, abbrev="IR")
     match = MatchFactory(
         stage=StageFactory(league=league),
-        scheduled_start=_local(tour, tour.start_date, 9),
+        scheduled_start=at(tour, 9),
         duration=datetime.timedelta(minutes=25),
     )
     MatchRefereeFactory(match=match, referee=referee)
@@ -95,23 +81,12 @@ def test_the_person_page_saves_a_referee_and_refuses_to_strand_an_assigned_one(
         response = host_client.post(person_url(tour, referee.person), data)
         assert response.status_code == 400, expected
         assert expected in response.content
+        assert b"Referee card not saved" in response.content
         referee.refresh_from_db()
         assert referee.active is True
         assert RefereeLeagueEligibility.objects.filter(
             referee=referee, league=assigned_league
         ).exists()
-
-
-@pytest.mark.sweep
-def test_the_referee_role_gives_no_results_entry_whatever_active_says(host_client, tour):
-    """The referee role has no permission set: the card's Active switch never grants (or takes
-    away) results entry; a referee edits only their assigned matches (can_edit_match)."""
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tour, person__user=user, person__email=user.email)
-    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
-    referee.active = False  # all the card's Active switch does
-    referee.save()
-    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
 
 
 @pytest.fixture
@@ -127,8 +102,7 @@ def rated(tour):
 
 @pytest.mark.sweep
 def test_the_referee_pages_for_staff(host_client, tour, referee, window, rated):
-    referee.person.notes = "SECRET-internal-note"
-    referee.person.save()
+    change(referee.person, notes="SECRET-internal-note")
     RefereeFactory(tournament=tour, experience_level="4.0", person__last_name="Zzz")
     RefereeFactory(tournament=tour, experience_level=None, person__last_name="Aaa")
 
@@ -144,14 +118,14 @@ def test_the_referee_pages_for_staff(host_client, tour, referee, window, rated):
     assert 'name="first_name"' in page  # the person's own form is the page
     assert "data-referee-card" in page  # with the Referee card in it
     assert "Delete referee record" not in page
-    assert _url("referee_matches", tour, pk=referee.pk) in page
+    assert url("referee_matches", referee) in page
     assert 'id="conflicts"' in page
     card = page[page.index('id="referee"') : page.index('id="about"')]
     assert "First availability" not in card
     assert 'type="time"' not in card and 'type="datetime-local"' not in card
 
     # Experience is shown to staff, and orders the list: most experienced first, unrated last.
-    listing = host_client.get(_url("referee_list", tour)).content
+    listing = host_client.get(url("referee_list", tour)).content
     assert b"Experience" in listing and b"2.5" in listing and b">Windows<" not in listing
     assert listing.index(b"Zzz") < listing.index(b"Aaa")
     detail = host_client.get(person_url(tour, rated.person)).content
@@ -159,28 +133,27 @@ def test_the_referee_pages_for_staff(host_client, tour, referee, window, rated):
     assert b"2.5" in detail and b'value="7"' in detail
 
     # "next" is carried from the list to the person page and back.
-    response = host_client.get(_url("referee_list", tour), {"next": BACK})
+    response = host_client.get(url("referee_list", tour), {"next": BACK})
     assert response.context["next_url"] == BACK
     assert f"{person_url(tour, referee.person)}?next={BACK}#referee".encode() in response.content
 
     # The old referee urls forward to the person page, keep next and save nothing.
     for name in ("referee_edit", "referee_detail"):
-        response = host_client.get(_url(name, tour, pk=referee.pk), {"next": BACK})
+        response = host_client.get(url(name, referee), {"next": BACK})
         assert response.status_code == 302
         assert response.url == f"{person_url(tour, referee.person)}?{BACK_ENCODED}#referee"
     data = {"first_name": "Renamed", "last_name": "Person", "active": "on"}
-    assert host_client.post(_url("referee_detail", tour, pk=referee.pk), data).status_code == 405
+    assert host_client.post(url("referee_detail", referee), data).status_code == 405
     referee.person.refresh_from_db()
     assert referee.person.first_name == "Ada"
 
     # A referee of another tournament is a 404.
     foreign = RefereeFactory(tournament=TournamentFactory(is_public=True))
-    assert host_client.get(_url("referee_detail", tour, pk=foreign.pk)).status_code == 404
+    assert host_client.get(url("referee_detail", tour, foreign)).status_code == 404
 
 
 def test_the_referee_pages_for_everyone_else(client, client_for, tour, referee, window, rated):
-    referee.person.notes = "SECRET-internal-note"
-    referee.person.save()
+    change(referee.person, notes="SECRET-internal-note")
     RefereeLeagueEligibilityFactory(
         referee=referee, league=LeagueFactory(tournament=tour, abbrev="IR")
     )
@@ -188,20 +161,20 @@ def test_the_referee_pages_for_everyone_else(client, client_for, tour, referee, 
     RefereeFactory(tournament=tour, experience_level=None, person__last_name="Aaa")
     # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the lowest caller.
     other = client_for("referee")
-    response = other.get(_url("referee_detail", tour, pk=referee.pk))
+    response = other.get(url("referee_detail", referee))
     assert response.status_code == 200
     page = response.content.decode()
     assert b"<code>IR</code>" in response.content and "Lovelace" in page
     assert b"SECRET-internal-note" not in response.content
     assert "Show in the People view" not in page, "availability is for managers"
     assert 'name="first_name"' not in page and "Delete" not in page
-    assert _url("referee_matches", tour, pk=referee.pk) in page
+    assert url("referee_matches", referee) in page
     # Experience is staff only, and the order does not reveal it.
-    listing = other.get(_url("referee_list", tour)).content
+    listing = other.get(url("referee_list", tour)).content
     assert b"Rated" in listing and b"Lovelace" in listing and b">Windows<" not in listing
     assert b"Experience" not in listing and b"2.5" not in listing
     assert listing.index(b"Aaa") < listing.index(b"Zzz")
-    detail = other.get(_url("referee_detail", tour, pk=rated.pk)).content
+    detail = other.get(url("referee_detail", rated)).content
     assert b"Rated" in detail
     assert b"data-referee-card" not in detail and b"2.5" not in detail
     assert b'value="7"' not in detail
@@ -211,10 +184,9 @@ def test_the_referee_pages_for_everyone_else(client, client_for, tour, referee, 
         user = UserFactory()
         give_permission(user, tour, role)
         client.force_login(user)
-        page = client.get(_url("referee_detail", tour, pk=referee.pk), follow=True).content
+        page = client.get(url("referee_detail", referee), follow=True).content
         assert (b"Show in the People view" in page) is sees, role
-    referee.person.user = UserFactory()
-    referee.person.save(update_fields=["user"])
+    change(referee.person, user=UserFactory())
     client.force_login(referee.person.user)
-    own = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    own = client.get(url("referee_detail", referee)).content.decode()
     assert "Show in the People view" in own

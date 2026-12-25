@@ -1,7 +1,8 @@
 """Helpers shared between tests, moved out of ``test_join_link_discipline_boundary``."""
 
 from core.models import JoinLink
-from core.people.join_links import discipline_label, discipline_roles
+from core.models.joining import discipline_label
+from core.people.join_links import discipline_roles
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,

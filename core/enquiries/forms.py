@@ -10,18 +10,15 @@ from core.enquiries.access import assignment_scopes
 from core.enquiries.mailboxes import accounts_for
 from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.models import League
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 #: The longest text a form takes. An e-mail may be longer (``service.MAX_BODY``).
 MESSAGE_MAX = 5000
 
 
-def _message_field(label: str, help_text: str = "", rows: int = 6) -> forms.CharField:
+def _message_field(label: str) -> forms.CharField:
     return forms.CharField(
-        label=label,
-        max_length=MESSAGE_MAX,
-        widget=forms.Textarea(attrs={"rows": rows}),
-        help_text=help_text,
+        label=label, max_length=MESSAGE_MAX, widget=forms.Textarea(attrs={"rows": 6})
     )
 
 
@@ -57,10 +54,10 @@ class ContactForm(forms.Form):
             (Enquiry.Category.GENERAL, "Something else"),
         ],
         initial=Enquiry.Category.GENERAL,
-        widget=PickList(single=True, label="What is it about?"),
+        widget=PickOne("What is it about?"),
     )
     sport = forms.ChoiceField(
-        label="Which league?", required=False, widget=PickList(single=True, label="Which league?")
+        label="Which league?", required=False, widget=PickOne("Which league?")
     )
     subject = forms.CharField(label="Subject", max_length=200)
     message = _message_field("Your message")
@@ -94,7 +91,7 @@ class AskForm(forms.Form):
 class MessageForm(forms.Form):
     """What the staff write on an enquiry: a reply to the asker, or a note for the staff."""
 
-    body = _message_field("Text", rows=6)
+    body = _message_field("Text")
 
 
 class EnquiryUpdateForm(ModelForm):
@@ -105,10 +102,10 @@ class EnquiryUpdateForm(ModelForm):
         fields = ("status", "assignee", "category", "sport")
         labels = {"assignee": "Assigned to", "sport": "League"}
         widgets = {
-            "status": PickList(single=True, label="Status"),
-            "assignee": PickList(single=True, label="Assigned to"),
-            "category": PickList(single=True, label="Category"),
-            "sport": PickList(single=True, label="League"),
+            "status": PickOne("Status"),
+            "assignee": PickOne("Assigned to"),
+            "category": PickOne("Category"),
+            "sport": PickOne("League"),
         }
 
     def __init__(self, *args, **kwargs):
@@ -177,7 +174,7 @@ class EnquiryMailboxForm(ModelForm):
             label="Read this mailbox",
             required=False,
             choices=[("", "None: e-mails are not read"), *((a, a) for a in known)],
-            widget=PickList(single=True, label="Read this mailbox"),
+            widget=PickOne("Read this mailbox"),
             help_text="E-mails sent to this address become enquiries. Replies name it as the "
             "address to answer to.",
         )

@@ -3,27 +3,23 @@
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.models import Field, TeamEvent
 from core.tests.factories import FieldFactory
 from rescue.tests.factories import RescueFieldFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
 
 
 def _add(client, tournament, **form):
     day = tournament.start_date.isoformat()
     item = {"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}
     return client.post(
-        _url("team_event_create", tournament),
+        url("team_event_create", tournament),
         {
             "name": "Interview",
-            "kind": "interview",
+            "categories": ["interview"],
             "when": "once",
             "length": 30,
             "audience": ["everyone"],
@@ -34,14 +30,14 @@ def _add(client, tournament, **form):
 
 
 def _column(client, tournament, location_id):
-    data = client.get(_url("calendar_data", tournament)).json()
+    data = client.get(url("calendar_data", tournament)).json()
     column = next(t for t in data["tables"] if t["id"] == location_id)
     held = [e["name"] for e in data["events"] if location_id in e["held"]]
     return column, held
 
 
 def _event(client, tournament, name):
-    data = client.get(_url("calendar_data", tournament)).json()
+    data = client.get(url("calendar_data", tournament)).json()
     return next(e for e in data["events"] if e["name"] == name)
 
 
@@ -55,7 +51,7 @@ def test_calendar_items_hold_their_locations_and_never_create_one(host_client, t
 
     # A room set up from a calendar item is a column under Rooms.
     response = host_client.post(
-        _url("locations_add", tournament),
+        url("locations_add", tournament),
         {"from": "item", "group": "room", "prefix": "  Room   B ", "count": "1"},
     )
     assert response.status_code == 200
@@ -79,7 +75,9 @@ def test_calendar_items_hold_their_locations_and_never_create_one(host_client, t
     cafeteria = FieldFactory(
         tournament=tournament, group="room", name="Cafeteria", short_name="Cafeteria"
     )
-    response = _add(host_client, tournament, name="Lunch", kind="lunch", tables=[cafeteria.pk])
+    response = _add(
+        host_client, tournament, name="Lunch", categories=["lunch"], tables=[cafeteria.pk]
+    )
     assert response.status_code == 302
     assert TeamEvent.objects.latest("pk").field_ids == {cafeteria.pk}
     lunch = _event(host_client, tournament, "Lunch")
@@ -104,7 +102,7 @@ def test_a_band_without_a_location_covers_the_groups_of_its_leagues(host_client,
         ("Soccer lunch", [f"l:teams:{soccer.pk}"], {"Pitch"}),
         ("Lunch for all", ["everyone"], {"Pitch", "Line 1", "Room A"}),
     ]:
-        response = _add(host_client, tournament, name=name, kind="lunch", audience=who)
+        response = _add(host_client, tournament, name=name, categories=["lunch"], audience=who)
         assert response.status_code == 302
         lunch = _event(host_client, tournament, name)
         assert {columns[t] for t in lunch["tables"]} == banded, name
@@ -114,14 +112,14 @@ def test_a_band_without_a_location_covers_the_groups_of_its_leagues(host_client,
 
 
 def _locations_post(client, tournament, location, **data):
-    return client.post(_url("locations", tournament), {"pk": location.pk, **data}, follow=True)
+    return client.post(url("locations", tournament), {"pk": location.pk, **data}, follow=True)
 
 
 @pytest.mark.sweep
 def test_the_fields_page_renames_and_deletes_rooms(host_client, tournament):
     room = FieldFactory(tournament=tournament, group="room", name="Rom B", short_name="Rom B")
     other = FieldFactory(tournament=tournament, group="other", name="Stage", short_name="Stage")
-    page = host_client.get(_url("locations", tournament))
+    page = host_client.get(url("locations", tournament))
     names = {loc["name"] for loc in page.context["panel_data"]["locations"]}
     assert {"Rom B", "Stage"} <= names
 

@@ -1,12 +1,12 @@
 """Checklist notices at the table (#403): the match page and the referee payload show them."""
 
 import pytest
-from django.urls import reverse
 
 from inspection.models import ChecklistItem, InspectionPoint
 from inspection.tests.factories import LeagueInspectionFactory
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -19,15 +19,10 @@ class TestNotices:
 
     def payload(self, client, match):
         _t, raw, _ = mint_scorer_token(match)
-        return client.get(
-            reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
-        ).json()
+        return client.get(url("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
 
     def match_url(self, match):
-        return reverse(
-            "soccer:match_edit",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        return url("soccer:match_edit", match)
 
     def test_notices_reach_the_match_page_and_the_payload(self, client, scorer_client, match):
         checklist = InspectionPoint.objects.get(league=match.stage.league).checklist

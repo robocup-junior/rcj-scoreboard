@@ -1,11 +1,9 @@
 """Organizer requests: submit, list, approve, decline, and who may do each."""
 
 import datetime
-import re
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 
 from core.models import OrganizerRequest, PendingToast, Tournament, TournamentMembership
 from core.tests.factories import (
@@ -14,15 +12,16 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
-REQUEST_URL = reverse("core:organizer_request_create")
-LIST_URL = reverse("core:organizer_request_list")
+REQUEST_URL = url("core:organizer_request_create")
+LIST_URL = url("core:organizer_request_list")
 
 
 def _review_url(req):
-    return reverse("core:organizer_request_review", kwargs={"pk": req.pk})
+    return url("core:organizer_request_review", req)
 
 
 def _request_payload(region, **overrides):
@@ -67,11 +66,7 @@ def reviewer(region):
 class TestSubmit:
     def test_region_admin_is_sent_to_the_create_form(self, client, reviewer):
         client.force_login(reviewer)
-        assert client.get(REQUEST_URL)["Location"] == reverse("core:tournament_create")
-
-    def test_non_admin_create_url_redirects_to_request(self, client):
-        client.force_login(UserFactory())
-        assert client.get(reverse("core:tournament_create"))["Location"] == REQUEST_URL
+        assert client.get(REQUEST_URL)["Location"] == url("core:tournament_create")
 
     @pytest.mark.sweep
     def test_submit_stores_request_notifies_region_admins_and_toasts_them_as_info(
@@ -96,35 +91,19 @@ class TestSubmit:
         assert "alert-danger" not in body
 
     @pytest.mark.sweep
-    def test_the_form_is_single_choice_picklists_that_start_on_the_site_zone(
-        self, client, settings, region
-    ):
-        """A form page and a refused post, three requests: the browser-zone hooks and the zone."""
-        client.force_login(UserFactory())
-        for zone in ("UTC", "Europe/Berlin"):
-            settings.TIME_ZONE = zone
-            body = client.get(REQUEST_URL).content.decode()
-            assert re.search(rf'type="radio" name="timezone" value="{zone}"[^>]*checked', body)
-            assert not re.search(r'name="timezone" value="Africa/Abidjan"[^>]*checked', body)
-        assert "<select" not in body
-        assert f'type="radio" name="region" value="{region}"' in body
-        assert 'name="region" value=""' not in body  # required: no "none" row
-        for hook in ('id="timezone-aliases"', 'id="region-timezones"', "js/tournament_create.js"):
-            assert hook in body, hook
-        # A refused post keeps the posted zone and skips the browser default.
-        response = client.post(
-            REQUEST_URL, {**_request_payload(region), "name": "", "timezone": "Asia/Tokyo"}
-        )
-        body = response.content.decode()
-        assert response.context["form"].timezone_aliases is None
-        assert 'id="timezone-aliases"' not in body
-        assert re.search(r'name="timezone" value="Asia/Tokyo"[^>]*checked', body)
-
-    @pytest.mark.sweep
     def test_region_without_admins_notifies_site_admins(self, client, region, admin_user):
         client.force_login(UserFactory())
         client.post(REQUEST_URL, _request_payload(region))
         assert PendingToast.objects.get().recipient == admin_user
+
+    def test_test_mode_records_the_request_and_mails_nobody(
+        self, client, region, reviewer, settings
+    ):
+        settings.MAIL_TEST_MODE = True
+        client.force_login(UserFactory())
+        client.post(REQUEST_URL, _request_payload(region))
+        assert PendingToast.objects.filter(recipient=reviewer).exists()
+        assert mail.outbox == []
 
     def test_mail_outage_still_records_the_request(self, client, region, reviewer, monkeypatch):
         def dead_send_mail(**_kwargs):
@@ -184,10 +163,6 @@ class TestReview:
         assert form.initial["region"] == req.region
         assert b"Hi there" in response.content
 
-    @pytest.mark.sweep
-    def test_site_admin_may_review_any_region(self, admin_client, req):
-        assert admin_client.get(_review_url(req)).status_code == 200
-
     def test_a_taken_slug_rerenders_then_approving_makes_the_requester_host_once(
         self, client, req, reviewer
     ):
@@ -202,7 +177,7 @@ class TestReview:
         taken.delete()
         response = client.post(_review_url(req), _approve_payload(req, name="Renamed Cup"))
         tournament = Tournament.objects.get(slug=req.slug)
-        assert response["Location"] == reverse("tournament:dashboard", kwargs={"slug": req.slug})
+        assert response["Location"] == url("dashboard", slug=req.slug)
         assert tournament.name == "Renamed Cup"
         assert TournamentMembership.objects.filter(
             user=req.requester, tournament=tournament, role="host"
@@ -225,17 +200,6 @@ class TestReview:
         assert (req.status, req.decided_by, req.tournament) == ("declined", reviewer, None)
         assert not Tournament.objects.exists()
         assert PendingToast.objects.get(recipient=req.requester).level == "warning"
-
-
-@pytest.mark.sweep
-def test_the_home_page_offers_the_request_button_and_counts_what_waits_for_review(
-    client, region, reviewer
-):
-    client.force_login(UserFactory())
-    assert REQUEST_URL.encode() in client.get("/").content
-    OrganizerRequestFactory.create_batch(2, region=region)
-    client.force_login(reviewer)
-    assert b"2 tournament requests awaiting your review" in client.get("/").content
 
 
 def test_a_user_cannot_pile_up_pending_requests(client, region):

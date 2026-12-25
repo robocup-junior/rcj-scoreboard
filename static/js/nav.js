@@ -64,10 +64,10 @@
   const PREFIX = "rcj.nav.";
 
   function remembered(node) {
-    return window.rcj.local.get(PREFIX + node);
+    return rcj.local.get(PREFIX + node);
   }
   function remember(node, open) {
-    window.rcj.local.set(PREFIX + node, open ? "1" : "0");
+    rcj.local.set(PREFIX + node, open ? "1" : "0");
   }
   function setOpen(toggle, open) {
     const body = document.getElementById(toggle.getAttribute("aria-controls"));

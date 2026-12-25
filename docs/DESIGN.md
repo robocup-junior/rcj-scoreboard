@@ -1,7 +1,6 @@
 # RCJ Scoreboard — Design language
 
 > Linear Light · RoboCup palette (cms.robocup.org).
-> Source-of-truth mockups: [`docs/redesign-mockups/v3/linear-light/`](redesign-mockups/v3/linear-light/).
 > All tokens and primitives live in `static/css/rcj-theme.css` and the parts linked after it
 > (`rcj-elements.css`, `rcj-pages.css`, `rcj-map-editors.css`, `rcj-components.css`).
 
@@ -61,8 +60,8 @@ roll your own layout.
 
 - **Signed-out users:** shell renders with `.app.nosidebar` (single
   column); the sidebar is hidden.
-- **Mobile (≤760 px):** sidebar is hidden; single-column layout. No
-  hamburger yet — tracked for future work.
+- **Mobile (≤760 px):** single-column layout. The sidebar is a drawer that
+  the menu button in the topbar (`.nav-toggle`, `static/js/nav.js`) opens.
 
 ### Blocks base.html exposes
 
@@ -132,16 +131,16 @@ Empty states inside panels: `<div class="panel-empty">…</div>`.
 
 ### `.start-grid`
 A responsive row of equal-height `.panel`s, each a short explanation plus
-one call to action pinned to the bottom. Used for the landing page's
-"what do you want to do?" choices; not a general card grid.
+one call to action pinned to the bottom. Used for the choices on the map
+builders' start page (`/service/`); not a general card grid.
 
 ```html
 <div class="start-grid">
   <section class="panel">
-    <div class="panel-head"><div class="panel-title">Organize a tournament</div></div>
+    <div class="panel-head"><h2 class="panel-title">Rescue Maze map builder</h2></div>
     <div class="panel-body">
-      <p>Set up leagues, fields, referees and the schedule.</p>
-      <a class="btn btn-primary" href="…">Create tournament</a>
+      <p>Draw walls and floors and place victims, checkpoints and tiles.</p>
+      <a class="btn btn-primary" href="…">Build a Maze map</a>
     </div>
   </section>
 </div>
@@ -153,7 +152,7 @@ Property lists on detail pages. Use for tournament/league/stage meta.
 ```html
 <dl class="kv">
   <dt>Region</dt><dd>Central Europe</dd>
-  <dt>Dates</dt><dd class="mono">2026-05-22 → 2026-05-24</dd>
+  <dt>Dates</dt><dd class="mono">22 May 2026 – 24 May 2026</dd>
   <dt>Visibility</dt><dd><span class="pill ok">public</span></dd>
 </dl>
 ```
@@ -304,7 +303,17 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 
 ### Filter bar
 
-`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template of `<div><label for=…>…</label><control></div>` cells) and `live=1`. A control that is not a `<label>`able input (the League pick list, `_league_filter.html`) takes `<span class="fbar-label">`, which looks the same as the labels and is as tall as the other controls.
+`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template with one tag per control, from `{% load picklist_tags %}`) and `live=1`. The League pick list alone is `controls="_league_filter.html" filter_id="…"`.
+
+```django
+{% include "_league_filter.html" with filter_id="f-league" %}
+{% filter_pick "Status" "status" status_choices|with_none:"All" selected=status single=True id="f-status" %}
+{% filter_input "Team" "q" q id="f-q" placeholder="Search by name" %}
+{% filter_input "Day" "day" day|date:"Y-m-d" id="f-day" type="date" %}
+```
+
+- `filter_pick` takes the options of `{% picklist %}`; `popover` names the button when that is not the label.
+- A control with more to it is written by hand as `<div><label for=…>…</label><control></div>`; one that is not a `<label>`able input takes `<span class="fbar-label">`, which looks the same as the labels.
 
 ### `{% card %}`
 
@@ -323,10 +332,10 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 
 | Argument | Meaning |
 |---|---|
-| `title`, `subtitle`, `count` | Head: title, a muted second text, `· count` |
+| `title`, `subtitle`, `count` | Head: title (may hold `{{ … }}`), a muted second text, `· count` |
 | `id` | `id` of the card; its title gets `{id}-title` (`aria-labelledby`) |
 | `collapsible`, `collapsed` | A `<details>` with the chevron; open unless `collapsed` |
-| `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/cards_remember.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
+| `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/page_behaviours.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
 | `flush` | No body padding: for a table or `.card-intro` that runs edge to edge |
 | `muted` | A quiet card (a one-line summary such as the leagues without a ranking) |
 | `heading` | `2`, `3` or `4`: the title is that heading (`<h2 class="panel-title">`) instead of a `<div>`; give every card a page lists a heading, so the page has an outline |
@@ -336,16 +345,62 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 - A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
 - Do not nest a `{% card %}` in another.
 
+### `{% table %}`
+
+A table with a plain head. The tag writes the scrolling wrapper, the head and the empty state; the body is the rows. Write the table by hand only when a column is conditional or its heading holds a control.
+
+```django
+{% table "Name" "Sport" end:"Versions" hidden:"Actions" label="Checklists" css="table-borderless stack" empty="No checklists match." %}
+  {% for row in rows %}<tr>…</tr>{% endfor %}
+{% endtable %}
+```
+
+- One argument per column, so each can be translated on its own (`end:_("Versions")`). Quoted texts may hold `{{ … }}`.
+- Before a column's name: `end:` aligns it right, `hidden:` leaves the name to screen readers. In a sortable table `text:` sorts by name and `nosort:` not at all.
+
+| Argument | Meaning |
+|---|---|
+| `label` | The table's name for screen readers |
+| `empty` | What shows instead of the table when no row is rendered |
+| `css` | Classes besides `table table-sm` |
+| `id`, `sortable` | The table's `id`; `sortable="…"` gives it that `id` and makes it sortable (§ Filters and tables) |
+| `wrap` | The classes of the element around it (`table-wrap`), blank for none |
+
+### `{% crumbs %}`
+
+What a page adds to the breadcrumb, in `{% block topbar_crumbs_extra %}`: a label and its address in turn, then the page itself, `{% crumbs "Runs" runs_url "Edit" %}`. A blank page adds nothing.
+
+### `{% post_button %}`
+
+A form that posts one button. The tag writes the form, the CSRF token, the hidden inputs, the button and its question; write a form by hand only when it has other controls or a Cancel link.
+
+```django
+{% post_button "Copy" action="copy" checklist=c.pk %}
+{% post_button "Delete" "inspection:library_delete" row.pk confirm="Delete {{ row.name }}?" confirm_label="Delete the template" danger=True %}
+```
+
+- After the label: the route and its arguments, in the order of its path. `url=` takes an address worked out elsewhere. Without either, the form posts to its own page.
+- Every keyword that is not in the table is a hidden input. Quoted texts may hold `{{ … }}`.
+
+| Argument | Meaning |
+|---|---|
+| `confirm`, `confirm_label` | The question asked first, and the name of its action (default: the label) |
+| `danger=True` | A red button, and a red action in the question |
+| `toolbar=True` | The button stands in a filter bar: as tall as the fields, and the form has the label as its name |
+| `send="name=value"` | What the button itself posts |
+| `aria_label` | The button's name for screen readers, when the label alone does not say which row it is |
+| `css`, `form_css` | Other classes than the small outlined button and the inline form |
+
 ### Template library tab (documents Templates, inspection Checklists, interview Templates, Rescue rule sets)
 
-A tab that lists a tournament's own copies of a site library, with the library under them. Rescue rule sets (`rescue/rules/views.py`, `templates/rescue/stage_rules.html`, `_rule_set_list.html`) are not a tab of the sport: the list is part of a run stage's Rules page, one page with three cards and no tabs ("In use", "From this tournament", "From the library"), narrowed to the stage's league, so it has no filter bar. Its New card and "Copy to tournament" make a rule set for that league and return to the stage. The site page ("Rescue rule sets" under Settings) adds a "Library tools" card with "Load the bundled rule sets", and each library row has Edit and **Copy** (the shared `LibraryCopyView`, see below: a new library row "Copy of <name>" with the same rules, linked to no tournament copy and independent of the original; it is never the bundled row, because the bundled file and the stage defaults are matched by name, so loading the bundled rule sets leaves a copy alone and no stage starts with it). Its editor is the graph canvas (see Graph canvas below); Save, Cancel and the unsaved-changes note work as on the other editors. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`), Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`) and Interviews → Templates (`interviews/editor_views.py`, `templates/interviews/templates.html`; its filter bar has only the League pick list). Top to bottom: The **Scoring graphs** library (`documents/graphs/views.py`, `templates/documents/scoring_graphs.html`) is a site page under Settings: New, Load the bundled graphs, Edit, Copy and Delete (always allowed: a league's graph keeps its content and loses only Update from library). A league's own graph is a **Scoring graph** tab of its sport's Ranking page (`documents/graphs/tab.py`): it is made from the library graph of the league's kind when the league is created, and its "Update from library" and "Start from" copy a library graph in again. The same applies to the site Rescue rule sets: Delete is always allowed there too.
+A tab that lists a tournament's own copies of a site library, with the library under them. Rescue rule sets (`rescue/rules/views.py`, `templates/rescue/stage_rules.html`, `_rule_set_list.html`) are not a tab of the sport: the list is part of a run stage's Rules page, one page with three cards and no tabs ("In use", "From this tournament", "From the library"), narrowed to the stage's league, so it has no filter bar. Its New card and "Copy to tournament" make a rule set for that league and return to the stage. The site page ("Rescue rule sets" under Settings) adds a "Library tools" card with "Load the bundled rule sets", and each library row has Edit and **Copy** (the shared `LibraryCopyView`, see below: a new library row "Copy of <name>" with the same rules, linked to no tournament copy and independent of the original; it is never the bundled row, because the bundled file and the stage defaults are matched by name, so loading the bundled rule sets leaves a copy alone and no stage starts with it). Its editor is the graph canvas (see Graph canvas below); Save, Cancel and the unsaved-changes note work as on the other editors. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`), Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_filter_controls.html`) and Interviews → Templates (`interviews/editor_views.py`, `templates/interviews/templates.html`; its filter bar has only the League pick list). Top to bottom: The **Scoring graphs** library (`documents/graphs/views.py`, `templates/documents/scoring_graphs.html`) is a site page under Settings: New, Load the bundled graphs, Edit, Copy and Delete (always allowed: a league's graph keeps its content and loses only Update from library). A league's own graph is a **Scoring graph** tab of its sport's Ranking page (`documents/graphs/tab.py`): it is made from the library graph of the league's kind when the league is created, and its "Update from library" and "Start from" copy a library graph in again. The same applies to the site Rescue rule sets: Delete is always allowed there too.
 
 1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
 2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.
 3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. On Documents, Delete is disabled with the reason beside it while something uses the row. On Checklists, Delete of a checklist that leagues use opens a red box in a row directly under it (`_checklist_delete.html`): it names the leagues and their inspection points and asks what they switch to, "No inspections" or another checklist of the same sport, in a choose-one pick list. A `data-confirm` dialog guards the rest.
 4. **Library card**: the site library rows (narrowed to the page's sport) with "Copy to tournament", or "Copied · Open the copy" once copied, and "Edit original" for site admins. Its intro says that nothing changes by itself: editing the library never changes a copy, and "Update from library" pulls the new version in.
 
-The **site library page** (`documents:types`, `inspection:library`, site admins only, no tournament) has the same shape with a "Library tools" card (new template, load the bundled templates) instead of the New card, a Name + For/Sport select in the filter bar, and one "Site library" card. Both pages share one list template for the two modes (`type_scope` is the tournament, or None on the site page). Each site row has Edit, **Copy** and Delete (a `data-confirm` dialog; no point or recorded inspection belongs to a library row, so it is never disabled: tournament copies stay as they are and only lose their "Update from library", their source being cleared, and are not re-linked if the template is loaded again; a rulebook category resolves to its bundled row, so deleting it makes the next league of that category rebuild it from the bundle (see below)): Copy is a plain POST (`core/web/library_copy.py`, `LibraryCopyView`; the row button is `templates/_library_copy_form.html`, one include with the route and the row's pk) that makes a new library row "Copy of <name>" ("Copy of <name> (2)" when taken) with every item, photo slot, rubric and setting, linked to no tournament copy, and opens its editor. It is harmless, so no confirm dialog. A checklist copy has no rulebook category (`template_key` is empty), so it can never become what a category resolves to (`library_row`: the oldest library row with the key, in practice the bundled template); a league needing a category with no row loads only that category's missing bundled templates (`load_missing`: a hand-made row of the same name and no category is taken over, its own items kept), never overwriting an edited row, and the checks an inspection without a checklist is read against come from the bundled file while the category has no row. A new library adds a `copy_in_library(row)` to its own module, a three-line `LibraryCopyView` subclass and the include.
+The **site library page** (`documents:types`, `inspection:library`, site admins only, no tournament) has the same shape with a "Library tools" card (new template, load the bundled templates) instead of the New card, a Name + For/Sport select in the filter bar, and one "Site library" card. Every site library page but the documents one (whose list serves both modes, `type_scope` None on the site page) extends `templates/library/site.html`; the Library card of a tournament's list is `templates/library/_source_card.html`. Each site row has Edit, **Copy** and Delete (a `data-confirm` dialog; no point or recorded inspection belongs to a library row, so it is never disabled: tournament copies stay as they are and only lose their "Update from library", their source being cleared, and are not re-linked if the template is loaded again; a rulebook category resolves to its bundled row, so deleting it makes the next league of that category rebuild it from the bundle (see below)): Copy is a plain POST (`core/web/library_views.py`, `LibraryCopyView`; the row button is `{% post_button %}` with the route and the row's pk) that makes a new library row "Copy of <name>" ("Copy of <name> (2)" when taken) with every item, photo slot, rubric and setting, linked to no tournament copy, and opens its editor. It is harmless, so no confirm dialog. A checklist copy has no rulebook category (`template_key` is empty), so it can never become what a category resolves to (`library_row`: the oldest library row with the key, in practice the bundled template); a league needing a category with no row loads only that category's missing bundled templates (`load_missing`: a hand-made row of the same name and no category is taken over, its own items kept), never overwriting an edited row, and the checks an inspection without a checklist is read against come from the bundled file while the category has no row. A new library adds its `LIBRARY` (`core/library.py`), a three-line `LibraryCopyView` subclass and the row button.
 
 **The editor under a row** (`documents/editor.html`, `inspection/_checklist_editor.html`, `static/js/checklist_editor.js`): one `<form>` with a "General" card (name, sport, the "Update from library" dialog, the "used by / recorded inspections keep the old version" note as card intro; the inspection editor adds a "Photos" part: a Team photo box and a list of robot photo rows, label + required, with the same Add / ↑ ↓ / Remove behaviour as items) and an "Items" card whose rows are edited in place, a Django formset with DELETE and a hidden position. "Add item" appends a blank row in the browser, ↑ ↓ move rows and Remove hides the row at once; nothing reaches the server until the single bar at the bottom: `Save` (`btn-primary`) and `Cancel` (`btn-outline-secondary`, back to the list, keeping `?sport=`). Errors show on the row and keep every input. No header action and no per-row Save.
 
@@ -372,7 +427,7 @@ The graph editor (`templates/rule_graph/editor.html`, extended by `rescue/rule_s
 
 ### Two-pane review layout (`.review-panes`)
 
-The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/review_form.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
+The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/_review_page.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
 
 ### Calendar
 
@@ -399,8 +454,8 @@ One calendar for every sport (`templates/calendar/_component.html`; its script i
 
 - **Dashboard** (`templates/tournament/dashboard.html`, `_dashboard_staff.html`, `_dashboard_public.html`): no buttons in the header; the sidebar links Schedule, Calendar and Fields & rooms. Committee and hosts get the workspace in one column at every width: the Tournament card (Edit settings, visibility, the public link), then Leagues, then what is waiting (setup banner, applications notice, requests, one folding to-do card per league), then Invite people (the join links as QR codes with the link and Copy below, while the host shows the links to members: organizers see every live link; staff, referees and volunteers who may accept applications see the links of their own sport and links with no sport (`shown_join_links`); a tool for the day, so after the work), the next calendar items and the reminders switch. One column keeps the reading order the same on a phone and a wide screen, and nothing hides below a side column; the join links are edited on People > Join links. A to-do card is open while something *needed* is left for the viewer and folded otherwise (`TodoPanel.needed_count`); each card remembers its state (`card remember`). Everyone else gets the hero, then what is theirs (tasks, requests they may decide), then Invite people (same rule, when they may hand the links out), finder, calendar and leagues. Tables that manage people (Approved volunteers) are folded cards, never the first thing.
 - **Venue screen** (`templates/calendar/screen.html`) is the screen of the ad hoc link `/t/<slug>/screen/?…`. It opens from a league page (one league), from the host's Tournament card (every league), for a room door, as a display's preview and as what a visitor's Show opens. The quick chooser (leagues, mode, panels and sizes in the sidebar and on the public page) is gone: a person who wants to pick leagues and panels creates a display. The address holds the setting (`?leagues=SIR,SV&mode=rotate&size=42&orient=portrait`; `?league=SIR` is one league; `core/calendar/screen_setting.py` reads it), so a TV reopens it with no clicks. An unknown league is a 404 and an empty pick is refused. The panels are Up next, Interviews, Results (finished matches and published Rescue runs) and Standings (off by default; the table of the latest stage with results, or a knockout's places). The screen fills a grid sized for its shape (15", 27" or 42-60", widescreen or portrait, Full HD and up; text scales with the viewport) and continues a long panel in the next column under its heading before it starts a new page; every row is one line, and a text too long for its place slides sideways to its end and back by itself (`static/js/venue_marquee.js`), never cut off with "…". NOW tags what is playing. Under the page: the QR code to the tournament or league page, links to All and to each panel on its own, and "Page N of M · Every N s"; the page turns after those seconds. The host can copy links and scan QR codes for the public page and the screen in the Tournament card. They use an existing short link if it targets that exact address.
-- **Displays** (`templates/screens/list.html`, `core/views/screens.py`; the sidebar item Displays in Tournament management; hosts, and each committee for the displays that show only its own leagues: it picks from its leagues, its displays and the TV groups showing only those): the page runs top to bottom in three steps, each a card with its own primary button: **Create display**, **Create TV** and **Save** (step 3; each is primary for its own card, see Buttons). Create TV works before any display exists: the TV then shows "Shows nothing" and its link says it has nothing to show yet. A line under the intro counts the displays visitors can pick and links the public tournament page. **1. What a display shows**: a table of displays (leagues, panels, a Public or Not public pill, Open, Edit, Delete). **2. Which TVs show it**: a table of TVs, each with its link under its name (Copy link, Open), what it shows ("Shows nothing" when empty, "from TV group …" when it follows a group) and its shape; below it a closed fold, "Show the same on several TVs at once", holds the TV groups and Create TV group (it opens after a TV group is made, saved or deleted). **3. Ready-made displays**: Next matches (all Soccer leagues, then each Soccer league) and Room doors, each with its link and a Public tick; a line under the Room doors heading says a room door reaches the public tournament page only once its room has a public interview (the visitors' list leaves it out until then, as the door hides the room's name too). The ticks belong to one form under the table (`form="ready-public"`), saved by its **Save** in a bar that sticks to the window's bottom (`.bulk-bar`); a tick alone never submits (WCAG 3.2.2). A committee ticks only the rows whose leagues it all sets up; the others stay pills, are not posted and are never changed by its Save. Tables run edge to edge in their cards (`flush=True`), the Actions column is right-aligned, and on a phone each row's buttons are two pairs. A display is what a TV shows (a `ScreenConfig`); a TV is one screen with its own link (`/t/<slug>/screen/<code>/`) and a size and orientation; a TV group holds TVs that show the same. **The three forms** (display, TV, TV group) are laid out like the Settings page: a page `screens/_form_page.html` with one `{% card %}` per group of fields in `.settings-cards` (`tournament_settings.css`, loaded by the page; the same classes, no second convention), at most 760 px wide, short fields side by side in a `.field-row`, and the sticky `_page_actions.html` bar (Cancel, and the one primary, "Create …" or "Save"; none once the tournament is archived). The TV form has two cards: **TV** (name; size and orientation side by side) and **What it shows**, one choice, Shows: its own displays or the same as a TV group (`tv_form.html`, `reveal_when.js` shows the pick list of the chosen one; the displays a TV had wait while it follows a group; with no TV group the choice is hidden). The TV group form has **TV group** (name) and **What it shows**. The display form (`config_form.html`) has three cards: **What it shows** (name, leagues, mode, panels), **Pages** (seconds per page, up next, results and standings rows in two `.field-row`s, the NOW mark, the QR code) and **Visitors** (the tick "Show on the public tournament page", on for a new display); the live preview (`static/js/screen_preview.js`) is its own card in a right column that sticks below the page head from 1400 px, and comes after the fields on narrower screens: the TV itself in a frame at 1920×1080 or 1080×1920, scaled down, for the shape or TV chosen under Preview as. A TV picks its page from the clock (pages run back to back from local midnight), so every TV of a group shows the same display at the same moment: each display stays on for the most pages any TV of the group needs for it. TVs show only public data and only while the tournament is public; the preview also works on a private tournament for those who may manage displays. **The public Displays card** (`_dashboard_public.html`): on a public tournament's overview a visitor picks one of the public displays (the ticked displays, then the ticked ready-made ones) from a pick list (headings Displays, Next matches, Room doors) and presses **Show**, a GET form that opens it in the same tab (Show with nothing picked says "Pick a display first." through `form_checks.js`); picking alone never moves the page (WCAG 3.2.2). With nothing public there is no card. A tick that is off only removes the display from that list: the links of its TVs keep working without signing in.
-- **Settings** (`templates/tournament/edit.html`, `_settings_fields.html`, shared with create): one `{% card %}` per section of `TournamentSettingsForm.sections`, at most 760 px wide; short fields (dates, hours) share a `.field-row`; the Save bar is the sticky `_page_actions.html`; Archive and Delete are the last card, away from Save. A field that only matters for one choice (the Slot manager season) is rendered hidden and revealed by `static/js/reveal_when.js` (`data-reveal-when`, `data-reveal-value`); a `<noscript>` rule shows it without the script, the server ignores it for any other choice, and a validation error keeps it open.
+- **Displays** (`templates/screens/list.html`, `core/views/screens.py`; the sidebar item Displays in Tournament management; hosts, and each committee for the displays that show only its own leagues: it picks from its leagues, its displays and the TV groups showing only those): the page runs top to bottom in three steps, each a card with its own primary button: **Create display**, **Create TV** and **Save** (step 3; each is primary for its own card, see Buttons). Create TV works before any display exists: the TV then shows "Shows nothing" and its link says it has nothing to show yet. A line under the intro counts the displays visitors can pick and links the public tournament page. **1. What a display shows**: a table of displays (leagues, panels, a Public or Not public pill, Open, Edit, Delete). **2. Which TVs show it**: a table of TVs, each with its link under its name (Copy link, Open), what it shows ("Shows nothing" when empty, "from TV group …" when it follows a group) and its shape; below it a closed fold, "Show the same on several TVs at once", holds the TV groups and Create TV group (it opens after a TV group is made, saved or deleted). **3. Ready-made displays**: Next matches (all Soccer leagues, then each Soccer league) and Room doors, each with its link and a Public tick; a line under the Room doors heading says a room door reaches the public tournament page only once its room has a public interview (the visitors' list leaves it out until then, as the door hides the room's name too). The ticks belong to one form under the table (`form="ready-public"`), saved by its **Save** in a bar that sticks to the window's bottom (`.bulk-bar`); a tick alone never submits (WCAG 3.2.2). A committee ticks only the rows whose leagues it all sets up; the others stay pills, are not posted and are never changed by its Save. Tables run edge to edge in their cards (`flush=True`), the Actions column is right-aligned, and on a phone each row's buttons are two pairs. A display is what a TV shows (a `ScreenConfig`); a TV is one screen with its own link (`/t/<slug>/screen/<code>/`) and a size and orientation; a TV group holds TVs that show the same. **The three forms** (display, TV, TV group) are laid out like the Settings page: a page `screens/_form_page.html` with one `{% card %}` per group of fields in `.settings-cards` (`tournament_settings.css`, loaded by the page; the same classes, no second convention), at most 760 px wide, short fields side by side in a `.field-row`, and the sticky `_page_actions.html` bar (Cancel, and the one primary, "Create …" or "Save"; none once the tournament is archived). The TV form has two cards: **TV** (name; size and orientation side by side) and **What it shows**, one choice, Shows: its own displays or the same as a TV group (`tv_form.html`, `page_behaviours.js` shows the pick list of the chosen one; the displays a TV had wait while it follows a group; with no TV group the choice is hidden). The TV group form has **TV group** (name) and **What it shows**. The display form (`config_form.html`) has three cards: **What it shows** (name, leagues, mode, panels), **Pages** (seconds per page, up next, results and standings rows in two `.field-row`s, the NOW mark, the QR code) and **Visitors** (the tick "Show on the public tournament page", on for a new display); the live preview (`static/js/screen_preview.js`) is its own card in a right column that sticks below the page head from 1400 px, and comes after the fields on narrower screens: the TV itself in a frame at 1920×1080 or 1080×1920, scaled down, for the shape or TV chosen under Preview as. A TV picks its page from the clock (pages run back to back from local midnight), so every TV of a group shows the same display at the same moment: each display stays on for the most pages any TV of the group needs for it. TVs show only public data and only while the tournament is public; the preview also works on a private tournament for those who may manage displays. **The public Displays card** (`_dashboard_public.html`): on a public tournament's overview a visitor picks one of the public displays (the ticked displays, then the ticked ready-made ones) from a pick list (headings Displays, Next matches, Room doors) and presses **Show**, a GET form that opens it in the same tab (Show with nothing picked says "Pick a display first." through `form_checks.js`); picking alone never moves the page (WCAG 3.2.2). With nothing public there is no card. A tick that is off only removes the display from that list: the links of its TVs keep working without signing in.
+- **Settings** (`templates/tournament/edit.html`, `_settings_fields.html`, shared with create): one `{% card %}` per section of `TournamentSettingsForm.sections`, at most 760 px wide; short fields (dates, hours) share a `.field-row`; the Save bar is the sticky `_page_actions.html`; Archive and Delete are the last card, away from Save. A field that only matters for one choice (the Slot manager season) is rendered hidden and revealed by `static/js/page_behaviours.js` (`data-reveal-when`, `data-reveal-value`); a `<noscript>` rule shows it without the script, the server ignores it for any other choice, and a validation error keeps it open.
 
 ---
 
@@ -556,7 +611,7 @@ A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPi
 `RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
 driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
 
-The days someone can help (`core.forms.availability.AvailabilityFieldsMixin`,
+The days someone can help (`core.forms.person_fields.AvailabilityFieldsMixin`,
 `people/_availability_times.html`) are a row per day, not a pick list: a tick, then Whole day or
 From–to, then the two times only for From–to (`static/js/availability.js`). A pick list cannot
 hold a choice and times per row.
@@ -606,7 +661,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
   `core.models.tournament_tz(tournament)` in Python.
 - Every time names its zone, in the same cell (`|date:"D j M H:i T"`,
   `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
-  `core.notifications.planner.fmt_when(value, tz)` prints
+  `core.notifications.message.fmt_when(value, tz)` prints
   `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
   `23 Oct 2026 14:20 CET`; `{{ value|time }}` prints `14:20 CET`. A daily
   hour (a `datetime.time`) has no zone: write `|time:"H:i"`. For
@@ -622,24 +677,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 
 ---
 
-## 10. Pages to rewrite next (in priority order)
-
-The following templates still render through Bootstrap overrides. They
-work, but don't yet use the full primitive set:
-
-1. `templates/team/list.html` — mirror the entries table pattern
-2. `templates/team/import_preview.html` — mockup 05 diff UI
-3. `templates/league/list.html` — reorderable list, use table like `league/detail.html`
-4. `templates/locations/page.html` + `field/types.html`
-5. `templates/stage/form.html` + `templates/tournament/create.html` + sibling form pages — minor polish: wrap in `.panel`, add eyebrow + tighter actions row
-6. Delete-confirm pages — one shared pattern
-
-Page rewrites should reference this doc + the matching mockup under
-`docs/redesign-mockups/v3/linear-light/` when available.
-
----
-
-## 11. What NOT to do
+## 10. What NOT to do
 
 - Do not introduce new colors. Pick from the token list above.
 - Do not roll your own card / panel / pill — use the primitive.

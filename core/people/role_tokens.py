@@ -13,6 +13,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 
+from core.ids import parse_pks
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import (
     assignable_roles,
@@ -24,7 +25,7 @@ from core.people.service import (
     refused_message,
     take_role,
 )
-from core.roles import ROLES, SPORTS_ORDERED
+from core.roles import ROLES, Sport
 
 GENERAL_GROUP_LABEL = "General Volunteers"
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
@@ -138,7 +139,7 @@ def group_options(options, leagues) -> list[RoleGroup]:
         groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
     groups += [
         RoleGroup(sport.label, None, by_group[sport.value], sport=sport.value)
-        for sport in SPORTS_ORDERED
+        for sport in Sport.ordered()
         if sport.value in by_group
     ]
     groups += [
@@ -242,8 +243,8 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     wanted_keys = tokens & ROLES.keys()
     add_keys = sorted((wanted_keys - shown) - held_keys)
     drop_keys = sorted((shown - wanted_keys) & held_keys)
-    wanted_pks = {int(t) for t in tokens if t.isdigit()}
-    held_pks = {int(t) for t in held if t.isdigit()}
+    wanted_pks = set(parse_pks(tokens))
+    held_pks = set(parse_pks(held))
     custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
     gone = {pk for pk, r in custom.items() if r.is_referee and str(pk) in shown}
     add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks - gone) if pk in custom]
@@ -272,7 +273,7 @@ def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
 
     For a custom role that means one of the app's own (an earlier "RL Judge" for Rescue
     judge). The custom role is deleted. Returns ``(person, newly granted keys)`` pairs for
-    the caller to mail. No gate: only organizers reach it (:func:`may_edit_roles`).
+    the caller to mail. No gate: only organizers reach it.
     """
     holders = list(Person.objects.filter(assignments__role=role))
     granted = [(person, [key] if _grant_staff(person, key, by) else []) for person in holders]

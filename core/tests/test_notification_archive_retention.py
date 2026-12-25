@@ -5,7 +5,6 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.models import OutboundEmail, Team, TeamFollow
 from core.notifications import optin as optins
@@ -20,7 +19,7 @@ from core.tests.factories import (
 from core.tests.notification_retention_helpers import _request_follow
 from core.tests.notification_retention_helpers import world as world
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 # Archive retention: what archiving deletes with the site switch archive_deletes_data on.
 pytestmark = [
@@ -90,6 +89,7 @@ def test_archive_clears_visitor_addresses_from_real_rows_and_keeps_ordinary_hist
     ordinary = {
         "contact@example.test": "contact",
         "referee@example.test": "referee",
+        "optin@example.test": "optin",  # an opt-in alone, no role
     }
     match = _follower_with_history(client, world, {**dict.fromkeys(visitors, ""), **ordinary})
     _plan_the_history(world, match)
@@ -138,8 +138,8 @@ def test_archive_clears_visitor_addresses_from_real_rows_and_keeps_ordinary_hist
 
 def _host_posts(client, actor, world, row, do):
     client.force_login(actor)
-    url = reverse("tournament:mail_outgoing_action", kwargs={"slug": world.tournament.slug})
-    assert client.post(url, {"row": row, "do": do}).status_code == 302
+    page_url = url("mail_outgoing_action", world.tournament)
+    assert client.post(page_url, {"row": row, "do": do}).status_code == 302
 
 
 def test_archive_preserves_the_action_trail_without_retaining_the_visitor_address(client, world):
@@ -233,20 +233,13 @@ def test_reconfirmation_and_a_deleted_team_leave_no_visitor_address_behind(clien
         before[kind] = LogEntry.objects.values().get(pk=entry.pk)
         assert email in before[kind]["object_repr"] and before[kind]["actor_id"] == actor.pk
         if kind == "inactive_contact":
-            assert optins.opt_out(optins_by_kind[kind])
+            optins.opt_out(optins_by_kind[kind])
         subscription = TeamFollow.objects.get(team=world.team, email=email)
-        stop = reverse("core:notify_follow", args=[subscription.token])
+        stop = url("core:notify_follow", token=subscription.token)
         assert client.post(stop).status_code == 200
-        follow = reverse(
-            "tournament:team_follow",
-            kwargs={
-                "slug": world.tournament.slug,
-                "abbrev": world.league.abbrev,
-                "team_pk": world.team.pk,
-            },
-        )
+        follow = url("team_follow", world.team)
         assert client.post(follow, {"email": email}).status_code == 302
-        confirm = reverse("core:notify_confirm", args=[subscription.token])
+        confirm = url("core:notify_confirm", token=subscription.token)
         assert client.post(confirm).status_code == 200
         assert OutboundEmail.objects.filter(pk=reminder.pk).exists() == (kind == "active_contact")
 
@@ -263,15 +256,7 @@ def test_reconfirmation_and_a_deleted_team_leave_no_visitor_address_behind(clien
     }
     assert not world.team.stage_entries.exists()
     client.force_login(actor)
-    url = reverse(
-        "tournament:team_delete",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "pk": world.team.pk,
-        },
-    )
-    assert client.post(url).status_code == 302
+    assert client.post(url("team_delete", world.team)).status_code == 302
     assert not Team.objects.filter(pk=world.team.pk).exists()
     assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
     for delivery in gone.values():
@@ -280,7 +265,7 @@ def test_reconfirmation_and_a_deleted_team_leave_no_visitor_address_behind(clien
 
     # Audit rows deliberately outlive their mail object; archiving must not leave its
     # visitor identity behind even when re-confirmation removed that mail first.
-    archive = reverse("tournament:archive", kwargs={"slug": world.tournament.slug})
+    archive = url("archive", world.tournament)
 
     assert client.post(archive, {"archive": "1"}).status_code == 302
 

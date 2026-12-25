@@ -3,33 +3,20 @@
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import ReminderRule
 from core.notifications import reminders
-from core.setup import setup_templates, wizard
-from core.setup.apply_template import apply_template
+from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.notification_settings_helpers import post_reminders
-from tests.helpers import picked
+from tests.helpers import change, picked, post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def started(tournament):
-    apply_template(tournament, setup_templates.load("rcj-standard"))
-    wizard.enable(tournament, steps={"basics": wizard.DONE})
-    return tournament
-
-
-def _api(t):
-    return reverse("tournament:setup_reminders", kwargs={"slug": t.slug})
-
-
 def _get(client, t, **params):
-    return client.get(_api(t), params).json()
+    return client.get(url("setup_reminders", t), params).json()
 
 
 def _rule(t, **sel):
@@ -44,9 +31,7 @@ def test_the_panel_names_the_level_and_counts_what_it_covers(host_client, starte
         tournament=started, abbrev="SE", name="Soccer Entry", league_type="soccer"
     )
     wizard.go(started, wizard.Position("remind"))
-    html = host_client.get(
-        reverse("tournament:notification_settings", kwargs={"slug": started.slug})
-    ).content.decode()
+    html = host_client.get(url("notification_settings", started)).content.decode()
     assert "data-reminder-step" in html and "1. Calendar item category" in html
     picker = html.split("data-rem-category>", 1)[1].split("data-rem-tree", 1)[0]
     assert picker.index("Match") < picker.index("Lunch")
@@ -192,10 +177,9 @@ def test_each_level_saves_on_its_own_and_a_stale_or_bad_save_writes_nothing(host
 
     # an old tab without a reminder token cannot replace the current rows
     top = _rule(started, category="match", league=None, team=None, discipline="", item_key="")
-    top.reminders = reminders.as_entries([23])
-    top.save()
+    change(top, reminders=reminders.as_entries([23]))
     payload = {"category": "match", "level": "everyone", "verb": "replace", "rows": [{"before": 7}]}
-    response = host_client.post(_api(started), payload, content_type="application/json")
+    response = post_json(host_client, url("setup_reminders", started), payload)
     assert response.status_code == 409 and response.json()["stale"]
     top.refresh_from_db()
     assert [entry["before"] for entry in top.reminders] == [23]

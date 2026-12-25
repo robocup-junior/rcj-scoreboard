@@ -4,7 +4,6 @@ download; inline serving only ever uses an allowlisted Content-Type."""
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -18,9 +17,9 @@ from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
     hand_in,
-    login_host,
     set_mentor,
 )
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -83,17 +82,8 @@ def _store(world, question_id, name, data):
     )
 
 
-def _kwargs(world):
-    return {
-        "slug": world["tournament"].slug,
-        "abbrev": world["league"].abbrev,
-        "pk": world["config"].pk,
-        "team_pk": world["team"].pk,
-    }
-
-
 def _file_url(world, question_id):
-    return reverse("documents:review_file", kwargs={**_kwargs(world), "question_id": question_id})
+    return url("documents:review_file", world["config"], world["team"], question_id=question_id)
 
 
 def _body(response):
@@ -105,8 +95,8 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
     reviewer_user = world["reviewer"].user
     client.force_login(reviewer_user)
     _store(world, "q_pdf", "poster.pdf", PDF)
-    url = _file_url(world, "q_pdf") + "?inline=1"
-    assert client.get(url).status_code == 404, "never submitted: only a draft"
+    page_url = _file_url(world, "q_pdf") + "?inline=1"
+    assert client.get(page_url).status_code == 404, "never submitted: only a draft"
     _store(world, "q_pdf", "second.pdf", PDF)
     _store(world, "q_movie", "demo.mp4", VIDEO)
     _store(world, "q_picture", "photo.png", PNG)
@@ -119,7 +109,7 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
     _store(world, "q_two", "b.pdf", PDF + b"b")
     hand_in(world["submission"])
 
-    inline = client.get(url)
+    inline = client.get(page_url)
     plain = client.get(_file_url(world, "q_pdf"))
     assert inline.status_code == 200 and _body(inline) == PDF
     assert inline["Content-Type"] == "application/pdf"
@@ -171,7 +161,7 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
     for bad in ("2", "-1", "x"):
         assert client.get(f"{two}?i={bad}").status_code == 404
 
-    html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
+    html = client.get(url("documents:review_team", world["config"], world["team"])).content.decode()
     base = _file_url(world, "q_pdf")
     assert f'href="{base}?i=0"' in html and f'href="{base}?i=1"' in html
     assert f"{base}?i=1&inline=1" in html
@@ -185,7 +175,7 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
     assert "inline=1" not in html.split("code.zip")[0].rsplit("<a ", 1)[-1]
 
     set_mentor(world["team"], reviewer_user.email)
-    assert client.get(url).status_code == 403, "a conflicted reviewer"
+    assert client.get(page_url).status_code == 403, "a conflicted reviewer"
 
 
 @pytest.mark.sweep
@@ -200,26 +190,26 @@ def test_reviewer_sees_only_the_newest_version_and_a_file_only_under_its_own_doc
     _store(world, "q_pdf", "new.pdf", PDF + b"-new")
     world["submission"].record_version(at=timezone.now())
     client.force_login(world["reviewer"].user)
-    url = _file_url(world, "q_pdf")
+    page_url = _file_url(world, "q_pdf")
 
-    served = client.get(f"{url}?inline=1&version={first.pk}")
+    served = client.get(f"{page_url}?inline=1&version={first.pk}")
     html = client.get(
-        reverse("documents:review_team", kwargs=_kwargs(world)) + f"?version={first.pk}"
+        url("documents:review_team", world["config"], world["team"]) + f"?version={first.pk}"
     ).content.decode()
 
     assert _body(served) == PDF + b"-new"
     assert "old.pdf" not in html and "new.pdf" in html
     assert "?version=" not in html and "&version=" not in html and "Versions (" not in html
 
-    login_host(client, world["tournament"])
-    served = client.get(url)
+    client.force_login(make_caller("host", world["tournament"]))
+    served = client.get(page_url)
     assert served.status_code == 200
     # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
     # the test's database connection (PostgreSQL then fails the next request).
     for closer in served._resource_closers:
         closer()
-    wrong = url.replace(f"/{world['config'].pk}/", f"/{other.pk}/")
-    assert wrong != url and client.get(wrong).status_code == 404
+    wrong = page_url.replace(f"/{world['config'].pk}/", f"/{other.pk}/")
+    assert wrong != page_url and client.get(wrong).status_code == 404
 
 
 @pytest.mark.parametrize(

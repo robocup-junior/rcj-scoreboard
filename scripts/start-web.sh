@@ -5,7 +5,7 @@ set -euo pipefail
 # CMD stays migration-free for one-off containers.
 
 # Portainer CE deletes .git and the image has no git, so ask the Portainer API for
-# the deployed commit (read by core.web.context_processors). Best-effort only.
+# the deployed commit (read by core.web.footer). Best-effort only.
 if [ -n "${PORTAINER_URL:-}" ] && [ -n "${PORTAINER_API_KEY:-}" ] && [ -n "${PORTAINER_STACK_ID:-}" ]; then
   export GIT_COMMIT="$(python -c "
 import urllib.request, json, os
@@ -34,6 +34,5 @@ python manage.py migrate --noinput
 # Creates the CACHE_URL table for dbcache:// (rate-limit counters); idempotent, no-op otherwise.
 python manage.py createcachetable
 
-# --no-control-socket: its default path under /app is not writable by `app`.
-exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
-  --no-control-socket rcj_scoreboard.wsgi
+# Options: gunicorn.conf.py.
+exec gunicorn rcj_scoreboard.wsgi

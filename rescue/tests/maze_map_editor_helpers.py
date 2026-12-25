@@ -5,8 +5,6 @@ import json
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
-from rescue.rules import library
-from rescue.rules.models import RescueStageRules
 from rescue.tests.views_helpers import _run_stage
 
 
@@ -80,13 +78,3 @@ def _document_post_data(document, **overrides):
     }
     data.update(overrides)
     return data
-
-
-def use_rule_set(stage, name):
-    """Link the bundled rule set ``name`` to ``stage``; returns it."""
-    library.load_bundled()
-    copy = library.copy_to_tournament(
-        [library.library_rows().get(name=name)], stage.league.tournament
-    )[0]
-    RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": copy})
-    return copy

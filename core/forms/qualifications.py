@@ -1,10 +1,10 @@
-"""The Qualifications page's form (#683). A person's values: ``core.forms.qualification_fields``."""
+"""The Qualifications page's form. A person's values: ``core.forms.person_fields``."""
 
 from django import forms
 
 from core.forms.volunteer import _TournamentPinnedForm
 from core.people.qualifications import Qualification
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 _LEVEL_LENGTH = Qualification._meta.get_field("name").max_length
 
@@ -28,7 +28,7 @@ class QualificationForm(_TournamentPinnedForm):
     class Meta:
         model = Qualification
         fields = ["name", "kind", "position"]
-        widgets = {"kind": PickList(single=True, label="Kind")}
+        widgets = {"kind": PickOne("Kind")}
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)

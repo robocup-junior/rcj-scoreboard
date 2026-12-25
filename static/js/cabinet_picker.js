@@ -10,19 +10,7 @@
 (function () {
   "use strict";
 
-  function cookie(name) {
-    var match = document.cookie.match("(^|;)\\s*" + name + "=([^;]+)");
-    return match ? decodeURIComponent(match[2]) : "";
-  }
-
-  function el(tag, attrs, text) {
-    var node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach(function (key) {
-      node.setAttribute(key, attrs[key]);
-    });
-    if (text) node.textContent = text;
-    return node;
-  }
+  var el = rcj.el;
 
   function size(bytes) {
     if (bytes < 1024) return bytes + " B";
@@ -40,11 +28,11 @@
       dialog.remove();
     });
 
-    function render(data) {
+    function render(folders) {
       body.textContent = "";
       body.appendChild(el("h2", { class: "h5" }, "Attach a file from the Cabinet"));
       body.appendChild(message);
-      data.folders.forEach(function (folder) {
+      folders.forEach(function (folder) {
         var section = el("section", { class: "mb-3" });
         section.appendChild(el("h3", { class: "h6" }, folder.label));
         if (!folder.files.length) section.appendChild(el("p", { class: "muted" }, "No files yet."));
@@ -69,20 +57,14 @@
             var form = new FormData();
             form.append("folder", folder.key);
             form.append("file", input.files[0]);
-            fetch(url, { method: "POST", body: form, headers: { "X-CSRFToken": cookie("csrftoken") }, credentials: "same-origin" })
-              .then(function (res) {
-                return res.json().then(function (json) {
-                  if (!res.ok) throw new Error(json.error || "Upload failed.");
-                  return json;
-                });
-              })
-              .then(function (file) {
-                onPick({ id: file.id, name: file.name });
-                dialog.close();
-              })
-              .catch(function (err) {
-                message.textContent = err.message;
-              });
+            rcj.api.post(url, form).then(function (answer) {
+              if (!answer.ok) {
+                message.textContent = answer.message;
+                return;
+              }
+              onPick({ id: answer.body.id, name: answer.body.name });
+              dialog.close();
+            });
           });
           section.appendChild(input);
           section.appendChild(upload);
@@ -96,11 +78,10 @@
       body.appendChild(close);
     }
 
-    fetch(url, { credentials: "same-origin" })
-      .then(function (res) {
-        return res.json();
-      })
-      .then(render);
+    rcj.api.get(url).then(function (answer) {
+      if (!answer.ok) message.textContent = answer.message;
+      render(answer.body.folders || []);
+    });
     dialog.showModal();
   }
 

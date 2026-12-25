@@ -12,26 +12,16 @@
   {% if card.no_rubric %}
     <p class="mb-0 muted">No rubric yet: this interview gives no points.</p>
   {% elif card.rows %}
-  <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-interviews-{{ pk }}" aria-label="{{ interview.name }}, {{ card.league.abbrev }}">
-      <thead><tr>
-        <th scope="col" data-sort-type="text">Team</th>
-        <th scope="col" class="text-end">Scored</th>
-        <th scope="col" class="text-end">Points</th>
-        <th scope="col" class="text-end">Result (0&ndash;100)</th>
-      </tr></thead>
-      <tbody>
-      {% for row in card.rows %}
-        <tr>
-          <th scope="row"><a href="{% url 'interviews:team' slug=tournament.slug pk=interview.pk team_pk=row.team.pk %}?sport={{ sport }}">{{ row.team.name }}</a></th>
-          <td class="text-end" data-sort-value="{{ row.scored }}">{{ row.scored }} <span class="muted">/ {{ row.expected }}</span></td>
-          <td class="text-end" data-sort-value="{{ row.score|default_if_none:'-1'|floatformat:'4u' }}">{% if row.score is None %}&mdash;{% else %}{{ row.score|floatformat:"-2" }}{% endif %} <span class="muted">/ {{ row.max_points|floatformat:"-2" }}</span></td>
-          <td class="text-end" data-sort-value="{{ row.value|default_if_none:'-1'|floatformat:'4u' }}">{% if row.value is None %}<span class="pill warn">no score</span>{% else %}<strong>{{ row.value|floatformat:2 }}</strong>{% endif %}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% table text:"Team" end:"Scored" end:"Points" end:"Result (0&ndash;100)" label="{{ interview.name }}, {{ card.league.abbrev }}" sortable="rank-interviews-{{ pk }}" wrap="table-responsive" %}
+    {% for row in card.rows %}
+      <tr>
+        <th scope="row"><a href="{% url 'interviews:team' slug=tournament.slug pk=interview.pk team_pk=row.team.pk %}?sport={{ sport }}">{{ row.team.name }}</a></th>
+        <td class="text-end" data-sort-value="{{ row.scored }}">{{ row.scored }} <span class="muted">/ {{ row.expected }}</span></td>
+        <td class="text-end" data-sort-value="{{ row.score|default_if_none:'-1'|floatformat:'4u' }}">{% if row.score is None %}&mdash;{% else %}{{ row.score|floatformat:"-2" }}{% endif %} <span class="muted">/ {{ row.max_points|floatformat:"-2" }}</span></td>
+        <td class="text-end" data-sort-value="{{ row.value|default_if_none:'-1'|floatformat:'4u' }}">{% if row.value is None %}<span class="pill warn">no score</span>{% else %}<strong>{{ row.value|floatformat:2 }}</strong>{% endif %}</td>
+      </tr>
+    {% endfor %}
+  {% endtable %}
   {% else %}
     {% card_empty "This league has no teams." %}
   {% endif %}

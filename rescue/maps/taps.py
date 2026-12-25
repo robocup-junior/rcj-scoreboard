@@ -22,14 +22,14 @@ def _read_on_map(spec: dict, node: dict) -> bool:
     return spec.get("enter") == "map" or (node["type"] == "list" and spec.get("rows") == "element")
 
 
-def _count(doc: dict, input_id: str, league: str) -> int:
+def _count(doc: dict, input_id: str) -> int:
     """How many placements feed ``input_id`` (a count stands for that many; Line: the links of the
     placed tiles' designs too)."""
-    placed = sum(map_model.count_of(e) for e in map_model.elements_for(doc, input_id))
-    if league != elements.LINE:
-        return len(map_model.elements_for(doc, input_id))
+    placed = map_model.elements_for(doc, input_id)
+    if doc["league"] != elements.LINE:
+        return len(placed)
     designs = doc["tile_set"]["designs"]
-    return placed + sum(
+    return sum(map(map_model.count_of, placed)) + sum(
         link["count"]
         for t in doc["tiles"]
         for link in designs[t["design"]]["links"]
@@ -37,7 +37,7 @@ def _count(doc: dict, input_id: str, league: str) -> int:
     )
 
 
-def tapped_inputs(doc: dict, layout: dict, graph: dict, league: str) -> list[dict]:
+def tapped_inputs(doc: dict, layout: dict, graph: dict) -> list[dict]:
     """The inputs a judge taps on the map (entered on it), each with how many placements feed it:
     ``{"id", "name", "symbol", "colour", "count"}`` in the graph's order."""
     types = map_model.types(doc)
@@ -54,7 +54,7 @@ def tapped_inputs(doc: dict, layout: dict, graph: dict, league: str) -> list[dic
                 "name": name,
                 "symbol": "".join(c for c in name.upper() if c.isalnum())[:3],
                 "colour": feeding[0]["colour"] if feeding else TAPPED_COLOUR,
-                "count": _count(doc, node["id"], league),
+                "count": _count(doc, node["id"]),
             }
         )
     return out
@@ -120,7 +120,7 @@ def judge_taps(
 ) -> dict:
     """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}`` of a map
     document."""
-    types = tapped_inputs(definition, layout, graph, kind)
+    types = tapped_inputs(definition, layout, graph)
     zoned, zone_stretch = map_model.has_zone(definition), map_model.evacuation_lop_index(definition)
     if kind == elements.MAZE:
         return {

@@ -39,7 +39,7 @@
       a.tile[2] - b.tile[2] || a.tile[1] - b.tile[1] || a.tile[0] - b.tile[0] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  // Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map (D104).
+  // Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map.
   function expectsExit(doc) {
     return doc.league_type !== "entry" && doc.types.some((t) => D.effect(t, EXIT));
   }
@@ -288,7 +288,7 @@
     const start = doc.start;
     let tile = start ? course.tiles.get(D.key(start.x, start.y, start.z)) || null : null;
     let enter = tile ? course.startEntry(tile) : null;
-    // Entry (D104): the run ends in the zone, the line never begins again.
+    // Entry: the run ends in the zone, the line never begins again.
     const exits = course.zoneTiles.size && expectsExit(doc) ? marks(doc, EXIT) : [];
     const restart = exits.length ? course.tiles.get(D.key(...exits[0].tile)) || null : null;
     const reached = new Set();
@@ -357,5 +357,5 @@
     return found;
   }
 
-  E.route = { turnPoint, turned, turnedRoutes, neighboursMatch, Course, route, directions, mismatches, isGoal, marks, zoneTiles };
+  E.route = { turned, neighboursMatch, route, directions, mismatches, marks, zoneTiles };
 })(this);

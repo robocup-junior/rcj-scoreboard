@@ -4,12 +4,8 @@ referee role."""
 from core.models import Person
 from core.people.service import referee_role
 from core.tests.factories import RoleAssignmentFactory
-from core.tests.people_views_helpers import _url
-from tests.facets import run_facets
-
-
-def _delete_url(tournament, person):
-    return _url("person_delete", tournament, pk=person.pk)
+from tests.facets import scenario
+from tests.helpers import url
 
 
 def _referee_person(tournament):
@@ -43,9 +39,9 @@ def facet_delete_refuses_a_person_whose_referee_has_a_calendar_seat(host_client,
     referee = _referee_person(tournament)
     seat = _seat(tournament, referee)
 
-    url = _delete_url(tournament, referee.person)
-    assert "calendar feed link" not in host_client.get(url).content.decode()
-    refusal = host_client.post(url).content.decode()
+    page_url = url("person_delete", referee.person)
+    assert "calendar feed link" not in host_client.get(page_url).content.decode()
+    refusal = host_client.post(page_url).content.decode()
     assert "1 calendar item(s) (Interviews), so they cannot be deleted: take them off" in refusal
     assert "taken away" not in refusal
     assert TeamEventReferee.objects.filter(pk=seat.pk).exists()
@@ -57,7 +53,7 @@ def facet_delete_names_the_loss_of_a_referee_without_a_referee_role(host_client,
 
     referee = RefereeFactory(tournament=tournament)
 
-    html = host_client.get(_delete_url(tournament, referee.person)).content.decode()
+    html = host_client.get(url("person_delete", referee.person)).content.decode()
 
     assert "Deleting them deletes" in html and "calendar feed link" in html
 
@@ -73,7 +69,7 @@ def facet_delete_names_the_matches_before_the_seats(host_client, tournament):
     match = soccer_match(tournament, referee).match
     seat = _seat(tournament, referee)
 
-    refusal = host_client.post(_delete_url(tournament, referee.person)).content.decode()
+    refusal = host_client.post(url("person_delete", referee.person)).content.decode()
 
     assert f"1 match(es), played or still to play ({match}), so they cannot be deleted" in refusal
     assert "can be unassigned first" in refusal and "calendar item(s)" not in refusal
@@ -81,11 +77,4 @@ def facet_delete_names_the_matches_before_the_seats(host_client, tournament):
     assert Person.objects.filter(pk=referee.person.pk).exists()
 
 
-def test_deleting_a_person_names_what_it_takes_with_it(host_client, tournament, client, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_delete_refuses_a_person_whose_referee_has_a_calendar_seat,
-        facet_delete_names_the_loss_of_a_referee_without_a_referee_role,
-        facet_delete_names_the_matches_before_the_seats,
-    )
+test_deleting_a_person_names_what_it_takes_with_it = scenario("host_client")

@@ -1,25 +1,31 @@
-"""Primitives shared by every match-result write path (edit form, grid, referee API, reopen)."""
+"""Saving a match result: the one path of the match page, the results desk and the referee app.
+
+``save_result`` does all of it. The referee app commits under its token's lock, so it calls the two
+halves itself: ``commit_result`` (validate, version check, audit entry), then ``follow_up`` (what a
+saved result sets off: the bracket, the next Swiss round). Reading a submitted result is
+``soccer.services.result_requests``.
+"""
 
 from __future__ import annotations
 
 import copy
-import datetime
-import json
 import logging
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from auditlog.diff import model_instance_diff
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
-from django.http import JsonResponse
 from django.utils import timezone
 from prometheus_client import Counter
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.models import Stage
-from soccer.fixtures import resolve_downstream_placeholders
+from core.models import StageRound
+from soccer.fixtures.common import DependentAlreadyPlayed
+from soccer.fixtures.resolve import refill_from_feeders, resolve_downstream_placeholders
 from soccer.models import Match
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 
 logger = logging.getLogger(__name__)
 MATCH_WRITES = Counter("rcj_match_writes_total", "Committed soccer result writes and reopens.")
@@ -46,25 +52,85 @@ MATCH_RESULT_AUDIT_FIELDS = (
 # PostgreSQL int4 upper bound: larger binds fail at the driver, so clamp before any query.
 MAX_INT4 = 2_147_483_647
 
-# CAS guard for the grid and the referee API, which may only complete a playable match.
-SCHEDULED_WITH_TEAMS = {
-    "status": Match.Status.SCHEDULED,
-    "home_team__isnull": False,
-    "away_team__isnull": False,
-}
+
+class InvalidResult(Exception):
+    """The match would break its own rules with this result; ``errors`` is ``{field: [messages]}``."""
+
+    def __init__(self, errors):
+        super().__init__(str(errors))
+        self.errors = errors
 
 
-def resolve_downstream_placeholders_best_effort(
-    match, *, actor, expected_feeder_version: int, unlocked: list | None = None
-) -> bool:
-    """Propagate a committed result to dependent bracket rows.
+@dataclass(frozen=True)
+class FollowUp:
+    """What a saved result set off."""
 
-    False on an exception, or when the tournament was archived after the feeder write
-    committed: the dependent rows are then left as they are (#213).
-    ``unlocked``, if given, receives the codes of matches the write made playable (both teams
-    now set); it stays empty when propagation fails or rolls back.
+    #: Bracket rows that wait for this match were left as they are.
+    propagation_failed: bool
+    #: Codes of the matches the result made playable (both teams now set).
+    unlocked: list[str]
+    #: The Swiss round that was paired automatically.
+    paired_round: StageRound | None
+
+
+def save_result(match, payload, *, version, actor, confirmed=()) -> FollowUp | None:
+    """Save the result and everything that follows from it; None when the row changed since
+    ``version``. ``confirmed``: codes of the warnings the user confirmed, for the audit entry.
+    Raises like ``commit_result``."""
+    audit = {"confirmed_warnings": sorted(confirmed)} if confirmed else None
+    if not commit_result(match, payload, version=version, actor=actor, audit=audit):
+        return None
+    return follow_up(match, actor=actor)
+
+
+def commit_result(match, payload, *, version, actor, audit=None) -> bool:
+    """Validate and write; False when the row changed since ``version``.
+
+    Raises ``InvalidResult``, or ``core.archive.TournamentArchived`` (see
+    ``commit_match_result_cas``).
     """
-    placed_codes: list[str] = []
+    # ``update()`` bypasses ``save()``: the model's rules run on a copy, so the caller's instance
+    # stays untouched for the audit diff.
+    shadow = copy.copy(match)
+    for key, value in payload.items():
+        if key != "version":
+            setattr(shadow, key, value)
+    if errors := shadow._validation_errors(shadow._stored_values()):
+        raise InvalidResult(errors)
+    return commit_match_result_cas(
+        match=match, payload=payload, submitted_version=version, actor=actor, audit_extra=audit
+    )
+
+
+def follow_up(match, *, actor) -> FollowUp:
+    """What the committed result of ``match`` sets off. Best effort: the result stands."""
+    propagated = propagate_result(match, actor=actor)
+    return FollowUp(
+        propagation_failed=not propagated.complete,
+        unlocked=propagated.unlocked,
+        paired_round=auto_pair_next_round(match, actor=actor),
+    )
+
+
+class Propagation(NamedTuple):
+    """What reached the bracket rows that wait for a match."""
+
+    #: False when a row that should have changed was left as it was.
+    complete: bool
+    #: Codes of the matches it made playable (both teams now set).
+    unlocked: list[str]
+
+
+def propagate_result(match, *, actor) -> Propagation:
+    """Put the committed result of ``match`` into the bracket rows that wait for it.
+
+    Nothing is written on an exception, or when the tournament was archived after the feeder write
+    committed. A dependent that is already played keeps its teams; the others are written, and the
+    propagation is not complete. A match that is scheduled again (reopened) first takes its own
+    teams from its feeders.
+    """
+    unlocked: list[str] = []
+    complete = True
     try:
         with transaction.atomic():
             # Tournament before match rows, the order every referee assignment write takes:
@@ -76,43 +142,32 @@ def resolve_downstream_placeholders_best_effort(
                     "Tournament archived before propagation from feeder %s; skipped.",
                     match.code,
                 )
-                return False
-            try:
-                fresh = Match.objects.select_for_update().get(pk=match.pk)
-            except Match.DoesNotExist:
-                logger.exception("Feeder match pk=%s disappeared before propagation.", match.pk)
-                return False
+                return Propagation(False, [])
+            fresh = Match.objects.get(pk=match.pk)
             # A newer write already owns the downstream state; skipping is not a failure.
-            if fresh.version != expected_feeder_version:
+            if fresh.version != match.version:
                 logger.info(
                     "Feeder match %s version moved %s→%s; skipping propagation.",
                     match.code,
-                    expected_feeder_version,
+                    match.version,
                     fresh.version,
                 )
-                return True
-            resolve_downstream_placeholders(fresh, actor=actor, unlocked=placed_codes)
+                return Propagation(True, [])
+            if fresh.status == Match.Status.SCHEDULED:
+                refill_from_feeders(fresh, actor=actor)
+            try:
+                resolve_downstream_placeholders(fresh, actor=actor, unlocked=unlocked)
+            except DependentAlreadyPlayed as exc:
+                # Caught inside the transaction, so the dependents still to play are committed.
+                logger.warning("%s", exc.messages[0])
+                complete = False
     except Exception:
         logger.exception(
             "Downstream placeholder resolution failed for feeder %s; feeder write stood.",
             match.code,
         )
-        return False
-    if unlocked is not None:
-        unlocked.extend(placed_codes)
-    return True
-
-
-def shadow_validate_match_payload(match, payload):
-    """``Match._validation_errors()`` for ``payload`` applied to a copy of ``match``.
-
-    ``update()`` bypasses ``save()``; the caller's instance stays untouched for the audit diff.
-    """
-    shadow = copy.copy(match)
-    for key, value in payload.items():
-        if key != "version":
-            setattr(shadow, key, value)
-    return shadow._validation_errors()
+        return Propagation(False, [])
+    return Propagation(complete, unlocked)
 
 
 def snapshot(match):
@@ -137,32 +192,25 @@ def log_result_change(match, before, actor, *, additional_data=None):
         )
         or {}
     )
-    log_change(
-        match,
-        action=LogEntry.Action.UPDATE,
-        actor=actor,
-        changes=changes,
-        extra=additional_data,
-    )
+    log_change(match, actor=actor, changes=changes, extra=additional_data)
 
 
-def commit_match_result_cas(
-    *, match, payload, submitted_version, actor, extra_filters=None, audit_extra=None
-):
+def commit_match_result_cas(*, match, payload, submitted_version, actor, audit_extra=None) -> bool:
     """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
 
+    The row must also still have the status ``match`` was loaded with, and both teams for a result:
+    not every write of those moves the version.
     Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
-    lock, is archived: the view's dispatch check ran before that lock (#213).
+    lock, is archived: the view's dispatch check ran before that lock.
     Markers for the log entry come from the caller's ``core.activity.audit.audit_context``.
     """
     before = snapshot(match)
-    filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
+    rows = Match.objects.filter(pk=match.pk, version=submitted_version, status=match.status)
+    if payload["status"] in Match.REPORTED_STATUSES:
+        rows = rows.filter(home_team__isnull=False, away_team__isnull=False)
     with transaction.atomic():
         lock_tournament(match.stage.league.tournament_id)
-        # Same lock as stage-level destructive operations (unfreeze, fixture generation),
-        # so they cannot wipe the row between the CAS and the "Saved" response.
-        Stage.objects.select_for_update().filter(pk=match.stage_id).get()
-        if Match.objects.filter(**filters).update(**payload) != 1:
+        if rows.update(**payload) != 1:
             return False
         match.refresh_from_db()
         log_result_change(match, before, actor, additional_data=audit_extra)
@@ -192,7 +240,7 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
 
 
 def comment_marks(match, comment, team_ids) -> dict:
-    """Payload fields marking which of the match's teams ``comment`` is about (#141). Ids of
+    """Payload fields marking which of the match's teams ``comment`` is about. Ids of
     other teams are ignored; an empty comment marks no team."""
     ids = set(team_ids) if (comment or "").strip() else set()
     return {
@@ -218,7 +266,7 @@ def completion_payload(
     """CAS payload completing ``match`` with a score.
 
     Points follow the league's scheme from the ACTUAL goals unless both are given (a result
-    awarded by hand; ``result_warnings`` asks for a confirmation when they disagree, #433).
+    awarded by hand; ``result_warnings`` asks for a confirmation when they disagree).
     """
     if home_points is None or away_points is None:
         home_points, away_points = Match.auto_points_for(
@@ -241,54 +289,6 @@ def completion_payload(
     return payload
 
 
-def current_state(match):
-    """The row fields a 409 body reports back so the client can reconcile."""
-    return {
-        "status": match.status,
-        "home_goals": match.home_goals,
-        "away_goals": match.away_goals,
-        "version": match.version,
-    }
-
-
-def invalid_response(errors):
-    return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
-
-
-def result_body(match, propagation_failed, *, confirmations=False):
-    """The 200 body of a JSON result submit (the referee API also echoes confirmations)."""
-    body = {
-        "ok": True,
-        "code": match.code,
-        "home_goals": match.home_goals,
-        "away_goals": match.away_goals,
-        "home_points": match.home_points,
-        "away_points": match.away_points,
-    }
-    if confirmations:
-        body.update(home_confirmed=match.home_confirmed, away_confirmed=match.away_confirmed)
-    body.update(version=match.version, propagation_failed=propagation_failed)
-    return body
-
-
-def coerce_nonneg_int(value, field, errors):
-    """A non-negative int4, else None with a field error; rejects bools, floats and signs."""
-    if value is None or value == "":
-        errors[field] = ["required"]
-        return None
-    if isinstance(value, int) and not isinstance(value, bool):
-        number = value
-    elif isinstance(value, str) and value.isdecimal():
-        number = int(value)
-    else:
-        errors[field] = ["must be a non-negative integer"]
-        return None
-    if not 0 <= number <= MAX_INT4:
-        errors[field] = ["must be a non-negative integer in range"]
-        return None
-    return number
-
-
 def parse_version(post) -> int | None:
     """The optimistic-lock ``version`` off a form POST; None for garbage or out-of-range."""
     try:
@@ -296,80 +296,3 @@ def parse_version(post) -> int | None:
     except TypeError, ValueError:
         return None
     return value if 0 <= value <= MAX_INT4 else None
-
-
-def parse_json_body(request):
-    """A JSON (or form-encoded) POST as a mapping; None when malformed."""
-    if request.content_type != "application/json":
-        return request.POST
-    try:
-        raw = json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
-        return None
-    return raw if isinstance(raw, dict) else None
-
-
-def parse_score_fields(body, errors):
-    """``(home_goals, away_goals, version, comment)``, filling ``errors``.
-
-    Only a missing/``None`` comment becomes ``""``; a falsy non-string is an error.
-    """
-    home = coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
-    away = coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
-    version = coerce_nonneg_int(body.get("version"), "version", errors)
-    comment = body.get("comment", "")
-    if comment is None:
-        comment = ""
-    elif not isinstance(comment, str):
-        errors["comment"] = ["must be a string"]
-        comment = ""
-    elif "\x00" in comment:
-        errors["comment"] = ["must not contain NUL bytes"]
-    return home, away, version, comment.strip()[:2000]
-
-
-def parse_device_time(raw):
-    """The submitting device's clock as an aware UTC datetime, or None.
-
-    Optional and advisory: a missing, non-string, naive (no offset) or unparseable value is
-    ignored, never an error. ISO-8601 with an offset, e.g. ``2026-11-03T14:05:09+01:00`` or ``...Z``.
-    """
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > 64:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(raw.strip())
-        if parsed.tzinfo is None or parsed.utcoffset() is None:
-            return None
-        return parsed.astimezone(datetime.UTC)
-    except ValueError, OverflowError:
-        return None
-
-
-def parse_optional_points(body, errors):
-    """``(home_points, away_points)``: both absent -> ``(None, None)``; one alone is an error."""
-    raw = [body.get("home_points"), body.get("away_points")]
-    if all(v in (None, "") for v in raw):
-        return None, None
-    if any(v in (None, "") for v in raw):
-        errors["__all__"] = ["home_points and away_points must be given together"]
-        return None, None
-    home = coerce_nonneg_int(raw[0], "home_points", errors)
-    away = coerce_nonneg_int(raw[1], "away_points", errors)
-    return home, away
-
-
-def parse_confirmed(body) -> list[str]:
-    """Warning codes the caller says it confirmed (``confirm`` list, or comma-separated)."""
-    raw = body.get("confirm") if hasattr(body, "get") else None
-    if isinstance(raw, str):
-        raw = raw.split(",")
-    if hasattr(body, "getlist") and not isinstance(raw, list):
-        raw = body.getlist("confirm")
-    if not isinstance(raw, list):
-        return []
-    return [c.strip() for c in raw if isinstance(c, str) and c.strip()]
-
-
-def confirmation_audit(codes):
-    """The audit-log extra recording which warnings the user explicitly confirmed."""
-    return {"confirmed_warnings": sorted(codes)} if codes else None

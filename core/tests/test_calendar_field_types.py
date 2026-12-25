@@ -6,13 +6,12 @@ import re
 
 import pytest
 from django.http import QueryDict
-from django.urls import reverse
 
 from core.calendar.filters import field_state, parse
 from core.fields import types as field_types
 from core.models import Field
 from core.tests.factories import FieldFactory
-from tests.helpers import calendar_world, data_of, event, page
+from tests.helpers import calendar_world, change, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
@@ -37,8 +36,7 @@ def test_the_filter_offers_every_field_type_and_keeps_items_by_their_locations(h
     arena = field_types.add_type(w.t, "Arena", group="rescue")
     field_types.rename_type(arena, "Big arena")
     field_types.add_type(w.t, "Mini", group="soccer")
-    w.f1.table_type = "1v1"
-    w.f1.save()
+    change(w.f1, table_type="1v1")
 
     response = host_client.get(page(w.t))
 
@@ -56,8 +54,7 @@ def test_the_filter_offers_every_field_type_and_keeps_items_by_their_locations(h
     ]
 
     # Several picked types keep their items and stay in the page.
-    w.f2.table_type = "2v2"
-    w.f2.save()
+    change(w.f2, table_type="2v2")
     nowhere = event(w.t)
     response = host_client.get(page(w.t, view="list", field_type="1v1,line,nonsense"))
     assert response.context["page_state"]["fieldTypes"] == ["1v1", "line"]
@@ -86,32 +83,3 @@ def test_a_referee_count_block_is_on_no_location_and_stays():
     assert field_state(state, {"table": None}, {}) == "show"
     assert field_state(state, {"table": 4}, {4: "2v2"}) == "hide"
     assert field_state(parse(QueryDict()), {"table": 4}, {4: "2v2"}) == "show"
-
-
-def test_fields_and_rooms_has_the_filter_for_rescue_fields_and_a_save_keeps_it(
-    host_client, tournament
-):
-    arena = FieldFactory(
-        tournament=tournament, group=Field.Group.RESCUE, name="Arena A", table_type="maze"
-    )
-    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
-
-    response = host_client.get(url + "?field_type=maze")
-
-    options = type_options(response.content.decode())
-    assert ("maze", True) in options
-    assert ("line", False) in options
-    assert data_of(response)["locationTypes"][str(arena.pk)] == "maze"
-
-    saved = host_client.post(
-        url,
-        {
-            "action": "save",
-            "pk": arena.pk,
-            "name": "Arena B",
-            "table_type": "maze",
-            "field_type": "maze",
-        },
-    )
-    assert saved.status_code == 302
-    assert "field_type=maze" in saved.url

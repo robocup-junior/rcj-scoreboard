@@ -7,12 +7,10 @@ import zoneinfo
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.join import VolunteerForm, wish_label
+from core.forms.join import ApplicationForm, wish_label
 from core.models import VolunteerEvent
-from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
 from core.people.models import Person, Role
@@ -20,6 +18,7 @@ from core.people.referee_answers import NOTE_HEADING, answer_names, describe, ke
 from core.people.role_tokens import group_options, role_options
 from core.people.service import ensure_referee, permission_role, referee_role
 from core.people.updates import referee_rows, referee_updated_ids, shown_state
+from core.people.wishes import role_wish
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
@@ -30,7 +29,6 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import person_page_data, person_url
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import Referee
 from soccer.models.referee import EXPERIENCED_LEVEL, VERY_EXPERIENCED_LEVEL
@@ -43,7 +41,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     StageFactory,
 )
-from tests.helpers import decide_data, make_caller
+from tests.helpers import at, change, decide_data, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -119,7 +117,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert 'data-search-label="Find a team"' in html
     assert "Only the organizers and the Soccer committee see these answers." in html
 
-    form = VolunteerForm(tournament=public_tournament)
+    form = ApplicationForm(tournament=public_tournament)
     assert form.card_role_ids == [role.pk]
     assert isinstance(role, Role) and role.sport == "soccer"
 
@@ -157,9 +155,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert names[-2:] == ["Aardvark", "Desk"]
 
     # The wished-role filter of the applications page is grouped the same way.
-    page = client_for("host").get(
-        reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
-    )
+    page = client_for("host").get(url("applications", public_tournament))
     filter_groups = dict(page.context["role_choices"])
     assert next(iter(filter_groups)) == "General Volunteers"
     filter_names = {label: [name for name, _ in pairs] for label, pairs in filter_groups.items()}
@@ -176,7 +172,7 @@ def test_the_card_is_validated_with_the_referee_wish_only(
 
     def errors(**extra):
         data = {"first_name": "Grace", "last_name": "Hopper", **TICK, **wishes(role), **extra}
-        form = VolunteerForm(data, tournament=public_tournament)
+        form = ApplicationForm(data, tournament=public_tournament)
         form.is_valid()
         return form.errors
 
@@ -223,8 +219,7 @@ def test_the_answers_go_from_the_application_to_the_referee_record(
     client, client_for, volunteer, public_tournament, setup, django_assert_num_queries
 ):
     """Application, the committees' view of the answers, approval and the record it fills."""
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
+    change(public_tournament, volunteers_may_decide_requests=False)
     rescue_judge = permission_role(public_tournament, "rescue.judge")
     role = referee_role(public_tournament)
     _post(client, public_tournament, rescue_judge, role, **_card(setup))
@@ -264,9 +259,9 @@ def test_the_answers_go_from_the_application_to_the_referee_record(
 
     # Only organizers and the Soccer committee see the answers: a Rescue committee that decides
     # the same applicant (they also wished a Rescue role) reads the application, not the card.
-    url = reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
+    page_url = url("applications", public_tournament)
     for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
-        page = client_for(kind).get(url)
+        page = client_for(kind).get(page_url)
         assert [p.full_name for p in page.context["people"]] == ["Grace Hopper"], kind
         html = page.content.decode()
         assert ("Gymnasium Nord; Robo Club" in html) is sees, kind
@@ -278,11 +273,7 @@ def test_the_answers_go_from_the_application_to_the_referee_record(
     ]
     person.save(update_fields=["preferred_roles"])
     response = client_for("host").post(
-        reverse(
-            "tournament:application_decide",
-            kwargs={"slug": public_tournament.slug, "pk": person.pk},
-        ),
-        decide_data(person, "approve"),
+        url("application_decide", person), decide_data(person, "approve")
     )
     assert response.status_code == 302
     referee = public_tournament.referees.get(person=person)
@@ -358,8 +349,7 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
     leveled.experience.set(_events(public_tournament, 3))
     referee = ensure_referee(leveled)
     assert referee.experience_level == Decimal("3.0")
-    referee.experience_level = Decimal("1.5")
-    referee.save(update_fields=["experience_level"])
+    change(referee, experience_level=Decimal("1.5"))
     leveled.experience.set(_events(public_tournament, 8))
     ensure_referee(leveled)
     referee.refresh_from_db()
@@ -367,18 +357,16 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
 
     # A referee without a level follows later ticks, and the person's page prefills it.
     blank = RefereeFactory(tournament=public_tournament)
-    assert fill_level_if_blank(blank) is False  # nothing ticked: not assessed
+    fill_level_if_blank(blank)
+    assert blank.experience_level is None  # nothing ticked: not assessed
     blank.person.experience.set(_events(public_tournament, 5))
-    assert fill_level_if_blank(blank) is True
+    fill_level_if_blank(blank)
     assert blank.experience_level == Decimal("4.0")
     other = RefereeFactory(tournament=public_tournament)
     other.person.experience.set(_events(public_tournament, 3))
     assert Referee.objects.get(pk=other.pk).experience_level is None
-    url = reverse(
-        "tournament:person_edit",
-        kwargs={"slug": public_tournament.slug, "pk": other.person_id},
-    )
-    form = host_client.get(url).context["referee_form"]
+    page_url = url("person_edit", public_tournament, pk=other.person_id)
+    form = host_client.get(page_url).context["referee_form"]
     assert form.initial["experience_level"] == Decimal("3.0")
     assert "Prefilled with 3.0" in form.fields["experience_level"].help_text
 
@@ -416,13 +404,11 @@ def reapplied(public_tournament, setup):
         person__referee_answers_decided={"can": [setup["se"].pk]},
     )
     RefereeLeagueEligibilityFactory(referee=referee, league=setup["se"])
-    tz = zoneinfo.ZoneInfo(public_tournament.timezone)
+    zoneinfo.ZoneInfo(public_tournament.timezone)
     match = MatchFactory(
         stage=StageFactory(league=setup["se"]),
         home_team=setup["alpha"],
-        scheduled_start=datetime.datetime.combine(
-            public_tournament.start_date, datetime.time(10), tzinfo=tz
-        ),
+        scheduled_start=at(public_tournament, 10),
         duration=datetime.timedelta(minutes=25),
     )
     MatchRefereeFactory(match=match, referee=referee)
@@ -461,13 +447,11 @@ def _rows(referee):
 
 def _unsettle(referee, setup):
     """Back to the state of ``reapplied``: the answers differ from the last decision."""
-    person = referee.person
-    person.referee_answers_decided = {"can": [setup["se"].pk]}
-    person.wishes_changed_at = None
-    person.save(update_fields=["referee_answers_decided", "wishes_changed_at"])
+    change(
+        referee.person, referee_answers_decided={"can": [setup["se"].pk]}, wishes_changed_at=None
+    )
     referee.league_eligibilities.exclude(league=setup["se"]).delete()
-    referee.organizations = []
-    referee.save(update_fields=["organizations"])
+    change(referee, organizations=[])
     assert set(_rows(referee)) == {"leagues", "organizations", "conflict_teams", "conflict_note"}
 
 
@@ -477,13 +461,10 @@ def test_a_new_application_shows_as_rows_the_committee_decides_on(
 ):
     """The rows a new application adds to an approved referee, who sees them, and that looking
     or saving the page as it stands changes nothing about the record."""
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
+    change(public_tournament, volunteers_may_decide_requests=False)
     referee, match = reapplied
     person = referee.person
-    page_url = reverse(
-        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": person.pk}
-    )
+    page_url = url("person_edit", person)
 
     rows = _rows(referee)
     # Only what the application changed since the last decision and the record lacks.
@@ -496,13 +477,7 @@ def test_a_new_application_shows_as_rows_the_committee_decides_on(
     for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
         staff = staff_snapshot(make_caller(kind, public_tournament), public_tournament)
         assert (person.pk in referee_updated_ids(staff, [person])) is sees, kind
-    page = client_for("host").get(
-        reverse(
-            "tournament:referee_detail",
-            kwargs={"slug": public_tournament.slug, "pk": referee.pk},
-        ),
-        follow=True,
-    )
+    page = client_for("host").get(url("referee_detail", referee), follow=True)
     html = page.content.decode()
     assert page.redirect_chain[-1][0].startswith(page_url)
     assert html.count("data-field-update") >= 4 and "Go to the first" in html
@@ -530,8 +505,7 @@ def test_a_new_application_shows_as_rows_the_committee_decides_on(
     assert not referee.league_eligibilities.filter(league=setup["sl"]).exists()
     assert _rows(referee) == {}
     # A dropped organization shows as a row, and a longer note in full.
-    referee.organizations = ["Robo Club", "Nord"]
-    referee.save(update_fields=["organizations"])
+    change(referee, organizations=["Robo Club", "Nord"])
     person.referee_answers = {**person.referee_answers, "organizations": ["Robo Club", "Nord"]}
     person.save(update_fields=["referee_answers"])
     keep_decided(person)
@@ -553,8 +527,7 @@ def test_saving_the_persons_page_settles_the_updated_rows(
 ):
     """Each save of the person's page is the decision: "Use this" fills the record, a
     referee-only update is cleared, and a Rescue committee settles only its own wishes."""
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
+    change(public_tournament, volunteers_may_decide_requests=False)
     referee, _match = reapplied
     person = referee.person
 
@@ -581,7 +554,7 @@ def test_saving_the_persons_page_settles_the_updated_rows(
     # Approved tab marks her with no Decide button, and the person's page clears the marker.
     _unsettle(referee, setup)
     assert person.wishes_changed_at is None
-    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
+    approved = url("applications_approved", public_tournament)
     page = client_for("soccer.committee").get(approved)
     [row] = page.context["people"]
     html = page.content.decode()
@@ -596,12 +569,15 @@ def test_saving_the_persons_page_settles_the_updated_rows(
     # A Rescue committee takes its own wishes and leaves the referee side for Soccer.
     _unsettle(referee, setup)
     person.refresh_from_db()
-    person.wishes_changed_at = timezone.now()  # they sent the form again
-    person.preferred_roles = [
-        {**role_wish(permission_role(public_tournament, "rescue.judge")), "rank": 1},
-        {**role_wish(referee_role(public_tournament)), "rank": 2},
-    ]
-    person.save(update_fields=["wishes_changed_at", "preferred_roles"])
+    # they sent the form again
+    change(
+        person,
+        wishes_changed_at=timezone.now(),
+        preferred_roles=[
+            {**role_wish(permission_role(public_tournament, "rescue.judge")), "rank": 1},
+            {**role_wish(referee_role(public_tournament)), "rank": 2},
+        ],
+    )
     response = post_person_page(
         client_for("rescue.committee"), public_tournament, person, assigned_roles=[]
     )

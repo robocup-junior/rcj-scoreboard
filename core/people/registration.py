@@ -22,7 +22,7 @@ from django.db.models import Prefetch, Q
 from django.utils import timezone
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, claim, send_claimed, volunteer_mail
+from core.mail.volunteer_texts import address, send_on_commit, volunteer_mail
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.models import Person, RoleAssignment
 from core.people.registration_models import RegistrationCase
@@ -242,8 +242,7 @@ def _send_on_commit(person, then) -> None:
         to=address(person),
         applicant=person,
     )
-    claimed = claim(mail)
-    transaction.on_commit(lambda: then(claimed and send_claimed(mail)))
+    send_on_commit(mail, then)
 
 
 def _registered_mails(tournament):

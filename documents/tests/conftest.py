@@ -1,10 +1,9 @@
 """Fixtures most documents tests share; a module overrides one by defining its own."""
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from documents.tests.factories import login_host
+from tests.helpers import make_caller, url
 
 
 @pytest.fixture
@@ -19,9 +18,11 @@ def league(tournament):
 
 @pytest.fixture
 def host(client, tournament):
-    return login_host(client, tournament)
+    user = make_caller("host", tournament)
+    client.force_login(user)
+    return user
 
 
 @pytest.fixture
 def hub_url(tournament):
-    return reverse("documents:hub", kwargs={"slug": tournament.slug})
+    return url("documents:hub", tournament)

@@ -4,8 +4,8 @@ It is what ``RescueMap.definition`` stores, what the builders write and read, an
 imports. Plain JSON, never executable, size-limited. :func:`read` validates and canonicalizes (the
 same map always gives the same text, so a file exports, imports and exports unchanged);
 :func:`export` writes it. A document that breaks the shape is refused with
-:class:`MapFormatError`, whose message is a plain sentence naming the first problem. Version 1 is
-not read any more (nothing is deployed): a v1 file says to redraw the map.
+:class:`MapFormatError`, whose message is a plain sentence naming the first problem; a version 1 file
+is refused with "redraw it".
 
 Coordinates are tile indexes: ``x`` and ``y`` count from 0 at the north-west corner, ``z`` is the
 floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se``, ``sw``, ``nw``.
@@ -17,9 +17,9 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
     holes       [[x, y]]   tiles taken out of the map (on every floor); no start, tile, element
                 or wall may use one; the border runs round them
     start       (Line only) {x, y, z} | null      the start tile. A Maze map has no such field: its
-                start is an element of a type with the role ``start`` (D86), which the Maze
+                start is an element of a type with the role ``start``, which the Maze
                 algorithms read (:func:`rescue.elements.schema.role_tiles`)
-    league_type "standard" | "entry" (Line Entry: the route ends in the evacuation zone, D104)
+    league_type "standard" | "entry" (Line Entry: the route ends in the evacuation zone)
     types       [element type]  every type the map uses (:mod:`rescue.elements.schema`): what a
                 placement is, what it links to, its effects and role. The built-in ``floor_change``
                 is always present. The map's types are the only source of truth for scoring,
@@ -27,7 +27,7 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
     walls       [{x, y, z, side: "north" | "west"}]  ``north`` is the edge above tile (x, y),
                 ``west`` the edge left of it, so every edge has one name. The border (and the edges
                 round a hole) is implicit and never stored. Line: walls may be drawn on any edge
-                (the evacuation zone is just walls, D80).
+                (the evacuation zone is just walls).
     elements    [{id, type, tile: [x, y, z], wall?, corner?, attrs}]  what the organizer set on a
                 placement, never what is computed (the linear / floating kind of a tile is not
                 stored). ``wall`` (north, east, south, west) for a type placed on a wall,
@@ -46,7 +46,7 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 (a gap, an intersection); ``role`` normal, start or end (the route ends at an end tile).
                 The evacuation zone's entrance and exit are not tile roles but elements of types with
                 the ``zone_entrance`` and ``zone_exit`` effects, placed on the tile edge that is their
-                door (D101, :mod:`rescue.maps.line_zone`).
+                door (:mod:`rescue.maps.line_zone`).
     path        {count, evacuation_lop_index}   worked out from the route on every read
     victims     {live, dead}
     route       {end, passages}  worked out on every read from the start tile and the designs
@@ -64,14 +64,14 @@ import re
 
 from rescue.elements import schema
 from rescue.maps import line_route
+from rescue.maps.elements import tile_label
+from rescue.maps.grid import CORNERS, SIDES
 from rescue.maps.tile_library import connections, drawing, sets
 
 FORMAT = "rcj-rescue-map"
 VERSION = 2
 LEAGUES = ("line", "maze")
-SIDES = ("north", "east", "south", "west")
 WALL_SIDES = ("north", "west")
-CORNERS = ("ne", "se", "sw", "nw")
 LEAGUE_TYPES = ("standard", "entry")
 OLDER = "This map is in an older format; redraw it."
 
@@ -105,6 +105,8 @@ def _int(value, what, low, high):
 def _text(value, what, *, empty=False):
     if not isinstance(value, str) or len(value) > MAX_TEXT or (not value and not empty):
         raise MapFormatError(f"{what} must be text of at most {MAX_TEXT} characters.")
+    if not schema.storable(value):
+        raise MapFormatError(f"{what} has a character that can't be stored.")
     return value
 
 
@@ -134,15 +136,10 @@ def _spot(value, size, what):
     return x, y, z
 
 
-def _name(spot):
-    x, y, z = spot
-    return f"({x}, {y})" + (f" on floor {z}" if z else "")
-
-
 def _scalar(value) -> bool:
     return value is None or (
         isinstance(value, (bool, int, float, str))
-        and (not isinstance(value, str) or len(value) <= MAX_TEXT)
+        and (not isinstance(value, str) or (len(value) <= MAX_TEXT and schema.storable(value)))
         and (not isinstance(value, float) or math.isfinite(value))
     )
 
@@ -163,9 +160,7 @@ def _attrs(value, what):
     return out
 
 
-def _side(value, what, *, allowed=SIDES, none=True):
-    if value is None and none:
-        return None
+def _side(value, what, *, allowed=SIDES):
     if value not in allowed:
         raise MapFormatError(f"{what} must be one of {', '.join(allowed)}.")
     return value
@@ -230,10 +225,6 @@ def canonical_design(key, design) -> dict:
     if role not in connections.ROLES:
         raise MapFormatError(f"Design {key}: the role is normal, start or end.")
     read = {"role": role, "shapes": shapes}
-    paths = {  # the sides the line joins, worked out from the shapes
-        connections.FROM_LEGACY[a]: connections.FROM_LEGACY[b]
-        for a, b in connections.design_paths(read).items()
-    }
     return {
         "name": _text(design.get("name", ""), f"Design {key}: the name", empty=True),
         "kind": "drawing",
@@ -241,7 +232,7 @@ def canonical_design(key, design) -> dict:
         "shapes": shapes,
         "edges": connections.design_edges(read),
         "links": links,
-        "paths": paths,
+        "paths": connections.design_paths(read),
         "source": _text(design.get("source", ""), f"Design {key}: the source", empty=True),
     }
 
@@ -261,10 +252,10 @@ def _line_tiles(data, size, designs, holes):
     for i, raw in enumerate(_list(data, "tiles", MAX_TILES, "tiles"), 1):
         _dict(raw, f"Tile {i}")
         spot = _spot(raw, size, f"Tile {i}")
-        where = f"Tile {_name(spot)}"
+        where = f"Tile {tile_label(*spot)}"
         _not_hole(spot, holes, where)
         design = raw.get("design")
-        if design not in designs:
+        if not isinstance(design, str) or design not in designs:
             raise MapFormatError(
                 f"{where} uses design {design!r}, which the tile set does not have."
             )
@@ -292,7 +283,7 @@ def _walls(data, size, holes):
     for i, raw in enumerate(_list(data, "walls", MAX_WALLS, "walls"), 1):
         _dict(raw, f"Wall {i}")
         spot = _spot(raw, size, f"Wall {i}")
-        side = _side(raw.get("side"), f"Wall {i}: side", allowed=WALL_SIDES, none=False)
+        side = _side(raw.get("side"), f"Wall {i}: side", allowed=WALL_SIDES)
         x, y, z = spot
         bx, by = (x, y - 1) if side == "north" else (x - 1, y)
         if bx < 0 or by < 0 or (x, y) in holes or (bx, by) in holes:
@@ -355,22 +346,20 @@ def _elements(data, size, types, holes):
         element = {"id": id_, "type": type_id, "tile": list(spot)}
         placement = element_type["placement"]
         if placement == "wall":
-            element["wall"] = _side(raw.get("wall"), f"Element {id_}: wall", none=False)
+            element["wall"] = _side(raw.get("wall"), f"Element {id_}: wall")
         elif placement == "corner":
-            element["corner"] = _side(
-                raw.get("corner"), f"Element {id_}: corner", allowed=CORNERS, none=False
-            )
+            element["corner"] = _side(raw.get("corner"), f"Element {id_}: corner", allowed=CORNERS)
         element["attrs"] = _attrs(raw.get("attrs"), f"Element {id_}")
         _check_attrs(element, element_type, f"Element {id_}")
         if type_id == schema.FLOOR_CHANGE:
             to = element["attrs"].get("to")
-            where = f"The floor change at {_name(spot)}"
+            where = f"The floor change at {tile_label(*spot)}"
             if isinstance(to, bool) or not isinstance(to, int) or not 0 <= to < size[2]:
                 raise MapFormatError(f"{where} leads to a floor this map does not have.")
             if to == spot[2]:
                 raise MapFormatError(f"{where} leads to its own floor.")
             if spot in floor_changes:
-                raise MapFormatError(f"{_name(spot)} has two floor changes.")
+                raise MapFormatError(f"{tile_label(*spot)} has two floor changes.")
             floor_changes.add(spot)
         out.append(element)
     return out
@@ -396,7 +385,7 @@ def read(data) -> dict:
         raise MapFormatError(OLDER)
     if isinstance(version, bool) or not isinstance(version, int) or version != VERSION:
         raise MapFormatError(
-            f"This map file is version {version}; this site reads version {VERSION}."
+            f"This map file is version {version!r}; this site reads version {VERSION}."
         )
     league = data.get("league")
     if league not in LEAGUES:

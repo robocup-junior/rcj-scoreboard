@@ -1,5 +1,5 @@
-"""Is the path of a map possible? The route checks of the map builders (spec D58), as
-:class:`rescue.maps.checks.MapProblem` lists: a Must fix (the map cannot be judged as it is), a To do
+"""Is the path of a map possible? The route checks of the map builders, as
+:class:`MapProblem` lists: a Must fix (the map cannot be judged as it is), a To do
 or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile`` is the first).
 
 * :func:`line_path_problems`: the route (:mod:`rescue.maps.line_route`) reaches the end tile (or,
@@ -7,7 +7,7 @@ or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile
   tile), loops nowhere, leaves no dead end without a way out, and every placed tile is on it or
   joined to it; the zone (:mod:`rescue.maps.line_zone`) has one entrance, at most one exit, and is
   closed by walls. A map with no entrance has no zone and no zone check. An **Entry** map
-  (``league_type``, D104) ends its route at the zone and may have no exit: an exit is a Must fix
+  (``league_type``) ends its route at the zone and may have no exit: an exit is a Must fix
   (as a Maze Entry map's refused elements are: the map says one thing and the league another, and
   the exit would silently do nothing).
 * :func:`maze_path_problems`: from the start every checkpoint and every victim is reachable
@@ -22,9 +22,11 @@ Pure; messages are plain sentences.
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass
 
 from rescue.elements.schema import effect, role_tiles
-from rescue.maps import floors, line_route, line_zone
+from rescue.maps import grid, line_route, line_zone
+from rescue.maps.elements import tile_label
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST, NOTE, TODO
@@ -32,16 +34,23 @@ from rescue.rules.layout.check import MUST, NOTE, TODO
 SHOWN = 4  # tiles named in a message; the problem's ``tiles`` has them all
 
 
-def _problem(level: str, code: str, message: str, tiles: list[tuple]):
-    from rescue.maps.checks import MapProblem  # late: checks calls these checks
+@dataclass
+class MapProblem:
+    level: str
+    code: str
+    message: str
+    tile: str = ""  # "x,y,z": the tile the button selects
+    element: str = ""  # the placed element's id, when one is meant
+    tiles: tuple[str, ...] = ()  # every tile the problem is about, the first one is ``tile``
 
-    keys = tuple(dict.fromkeys(",".join(map(str, t)) for t in tiles))
+
+def _problem(level: str, code: str, message: str, tiles: list[tuple]) -> MapProblem:
+    keys = tuple(dict.fromkeys(grid.tile_key(t) for t in tiles))
     return MapProblem(level, code, message, tile=keys[0] if keys else "", tiles=keys)
 
 
 def _name(spot) -> str:
-    x, y, z = spot  # counted from 1, column first, as the Checks card names tiles
-    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
+    return tile_label(*spot)
 
 
 def _names(spots: list[tuple]) -> str:
@@ -49,22 +58,16 @@ def _names(spots: list[tuple]) -> str:
     return shown + (", …" if len(spots) > SHOWN else "")
 
 
-def _spot(key: str) -> tuple[int, int, int]:
-    x, y, z = (int(part) for part in key.split(","))
-    return x, y, z
-
-
 # --- Line -----------------------------------------------------------------------------------
 
 
-def line_path_problems(doc: dict, designs: dict | None = None) -> list:
-    """The problems of the route of a Line map (``designs``: the tile designs by id when not the
-    map's own). A map with no start tile has no route problems (the Checks card says so); the zone's
-    and the tiles that do not meet are a problem all the same."""
+def line_path_problems(doc: dict) -> list:
+    """The problems of the route of a Line map. A map with no start tile has no route problems (the
+    Checks card says so); the zone's and the tiles that do not meet are a problem all the same."""
     if doc.get("start") is None:
-        return _zone_problems(doc, []) + _mismatched(doc, designs)
+        return _zone_problems(doc, []) + _mismatched(doc)
     found = []
-    walk = line_route.route(doc, designs)
+    walk = line_route.route(doc)
     passages = walk["passages"]
     end = walk["end"]
     last = [tuple(passages[-1]["tile"])] if passages else [_xyz(doc["start"])]
@@ -100,15 +103,15 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
         )
     found += _zone_route(doc, passages, end, last)
     found += _dead_ends(passages)
-    found += _strays(doc, designs, passages)
+    found += _strays(doc, passages)
     found += _zone_problems(doc, passages)
-    found += _mismatched(doc, designs)
+    found += _mismatched(doc)
     return found
 
 
 def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
-    """Where the route must end: at the entrance when the zone has no exit (always on an Entry map,
-    D104: the line ends at the zone); at the exit and then the end tile when it has one; at the end
+    """Where the route must end: at the entrance when the zone has no exit (always on an Entry map:
+    the line ends at the zone); at the exit and then the end tile when it has one; at the end
     tile when the map has no zone."""
     entrances = line_zone.marks(doc, line_zone.ENTRANCE)
     exits = line_zone.marks(doc, line_zone.EXIT) if line_zone.expects_exit(doc) else []
@@ -139,7 +142,7 @@ def _marked(code: str, message: str, marks: list[dict]) -> list:
 
 
 def _zone_problems(doc: dict, passages: list[dict]) -> list:
-    """The checks of the evacuation zone itself (D80): an exit needs an entrance, one entrance and
+    """The checks of the evacuation zone itself: an exit needs an entrance, one entrance and
     one exit at most, walls that close the zone, and a Note for walls that enclose nothing."""
     entrances, exits = (
         line_zone.marks(doc, line_zone.ENTRANCE),
@@ -212,38 +215,35 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
     return found
 
 
-def mismatched_pairs(doc: dict, designs: dict | None = None) -> list[tuple]:
+def mismatched_pairs(doc: dict) -> list[tuple]:
     """``[((x, y, z), (x, y, z), "east" | "south")]``: the placed tiles whose edge points do not meet
-    the ones of the tile beside them on the edge they share (the turned points of both, spec D68). A
+    the ones of the tile beside them on the edge they share (the turned points of both). A
     tile inside the evacuation zone is left out: the line ends at the zone and begins again at its
     exit."""
-    designs = doc["tile_set"]["designs"] if designs is None else designs
+    designs = doc["tile_set"]["designs"]
     zone = line_zone.tiles(doc)
     tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
     found = []
     for spot, t in sorted(tiles.items(), key=lambda kv: kv[0][::-1]):
         for side in ("east", "south"):
-            dx, dy = line_route.STEP[side]
-            other = tiles.get((spot[0] + dx, spot[1] + dy, spot[2]))
-            if other is None:
-                continue
-            a, b = designs[t["design"]], designs[other["design"]]
-            if spot in zone or (other["x"], other["y"], other["z"]) in zone:
+            beside = grid.step(spot, side)
+            other = tiles.get(beside)
+            if other is None or spot in zone or beside in zone:
                 continue
             if not connections.neighbours_match(
-                connections.document_design(a),
+                connections.document_design(designs[t["design"]]),
                 t["rotation"],
                 t["mirror"],
-                connections.document_design(b),
+                connections.document_design(designs[other["design"]]),
                 other["rotation"],
                 other["mirror"],
                 side,
             ):
-                found.append((spot, (other["x"], other["y"], other["z"]), side))
+                found.append((spot, beside, side))
     return found
 
 
-def _mismatched(doc: dict, designs: dict | None) -> list:
+def _mismatched(doc: dict) -> list:
     """A Must fix for each pair of neighbouring tiles whose line points do not meet."""
     return [
         _problem(
@@ -253,7 +253,7 @@ def _mismatched(doc: dict, designs: dict | None) -> list:
             "share at different places.",
             [a, b],
         )
-        for a, b, _side in mismatched_pairs(doc, designs)
+        for a, b, _side in mismatched_pairs(doc)
     ]
 
 
@@ -283,9 +283,9 @@ def _dead_ends(passages: list[dict]) -> list:
     return found
 
 
-def _strays(doc: dict, designs: dict | None, passages: list[dict]) -> list:
+def _strays(doc: dict, passages: list[dict]) -> list:
     """Tiles that are not on the route and whose line is joined to none that is."""
-    course = line_route.Course(doc, designs)
+    course = line_route.Course(doc)
     tiles = course.tiles
     on_route = {tuple(p["tile"]) for p in passages}
     zone = {s for s in tiles if course.zone(s)}
@@ -316,29 +316,12 @@ def _strays(doc: dict, designs: dict | None, passages: list[dict]) -> list:
 def _open_edges(doc: dict) -> dict[tuple, list[tuple]]:
     """Where a robot can go from each tile of a Maze map: across an edge with no wall (the border and
     the edges along holes are walls), and through a floor change (both ways: the partner leads back)."""
-    width, length, floor_count = (doc["size"][k] for k in ("width", "length", "floors"))
-    walls = {(w["side"], w["x"], w["y"], w["z"]) for w in doc["walls"]}
-    holes = {(x, y) for x, y in doc["holes"]}
-    changes = floors.floor_links(doc)
+    walls, changes = grid.walls(doc), grid.floor_links(doc)
     out = {}
-    for z in range(floor_count):
-        for y in range(length):
-            for x in range(width):
-                if (x, y) in holes:
-                    continue
-                here = []
-                for side, (dx, dy) in line_route.STEP.items():
-                    nx, ny = x + dx, y + dy
-                    if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
-                        continue
-                    edge = (side, x, y, z) if side in ("north", "west") else None
-                    if edge is None:
-                        edge = ("north" if side == "south" else "west", nx, ny, z)
-                    if edge not in walls:
-                        here.append((nx, ny, z))
-                if (x, y, z) in changes:
-                    here.append((x, y, changes[x, y, z]))
-                out[x, y, z] = here
+    for spot in grid.tiles(doc):
+        out[spot] = [grid.step(spot, s) for s in grid.SIDES if grid.edge(spot, s) not in walls]
+        if spot in changes:
+            out[spot].append((*spot[:2], changes[spot]))
     return out
 
 
@@ -362,7 +345,7 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
         return []
     found = []
     types = {t["id"]: t for t in doc["types"]}
-    reachable = {_spot(k) for k in analyse(doc).reachable}
+    reachable = {grid.parse_tile(k) for k in analyse(doc).reachable}
     origin = starts[0]
     for what, wanted in (
         (

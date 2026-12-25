@@ -1,7 +1,8 @@
-"""The editor core's browser half answers what the Python answers, on the Python's own fixtures
-(``rescue/tests/fixtures``): the same placement refusals and results, the same Line route, evacuation
-zone and neighbour check, the same linear and floating tiles, the same ring states. A rule is tested once in
-Python (``rescue/tests/``); here only that the JavaScript twin agrees."""
+"""The editor core's browser half on the shared fixtures (``rescue/tests/fixtures``). Where the server
+has the same rule (the Line route, evacuation zone and neighbour check, the linear and floating tiles,
+the ring states) the rule is tested in Python (``rescue/tests/``) and here only that the JavaScript
+agrees. Placing on a map and the snap of a marker exist in the browser alone: their rules are tested
+here, on hand-written cases."""
 
 import itertools
 import json
@@ -17,7 +18,6 @@ from rescue.tests import fixture_io
 SCRIPTS = [
     "rescue_tile_geom",
     "rescue_cognitive_rings",
-    "rescue_maze_linear",
     "rescue_editor_doc",
     "rescue_editor_place",
     "rescue_editor_line",
@@ -32,34 +32,32 @@ FIXTURES = json.loads(
     (Path(__file__).parents[2] / "rescue/tests/fixtures/maze_linear.json").read_text("utf-8")
 )
 
-# Draws each fixture map as the CMS tests do (walls, start tile flag, black tiles, elevators), runs the
-# port and returns the names of the cases whose linear or reachable rows differ.
+# Draws each fixture map as the CMS tests do (walls, start tile, black tiles, elevators), works it out
+# and returns the names of the cases whose linear or reachable rows differ.
 DIFFERENT_CASES = """
 (cases) => cases.filter((c) => {
-  const cells = {};
   const width = (c.floors[0][0].length - 1) / 2, length = (c.floors[0].length - 1) / 2;
+  const maze = {width, length, walls: new Set(), tiles: new Map(), start: undefined};
   c.floors.forEach((rows, z) => {
     rows.forEach((row, y) => [...row].forEach((ch, x) => {
-      if (ch === '-' || ch === '|') cells[`${x},${y},${z}`] = {isWall: true};
-    }));
-    for (let y = 1; y < 2 * length; y += 2) for (let x = 1; x < 2 * width; x += 2) {
       const key = `${x},${y},${z}`;
-      cells[key] = {isTile: true, tile: {black: rows[y][x] === 'B', start: rows[y][x] === 'S', changeFloorTo: c.elevators[key] ?? z}};
-    }
+      if (ch === '-' || ch === '|') maze.walls.add(key);
+      if (x % 2 && y % 2) maze.tiles.set(key, {walled: ch === 'B', floor: c.elevators[key] ?? z});
+      if (ch === 'S') maze.start = key;
+    }));
   });
-  const state = {cells, width, length, height: c.floors.length};
-  window.MazeLinear.recalculate(state);
+  const found = window.RCJMazeOverlay.solve(maze);
   const rows = (mark) => c.floors.map((_, z) => {
     const out = [];
     for (let y = 1; y < 2 * length; y += 2) {
       let row = '';
-      for (let x = 1; x < 2 * width; x += 2) row += mark(state.cells[`${x},${y},${z}`]);
+      for (let x = 1; x < 2 * width; x += 2) row += mark(`${x},${y},${z}`);
       out.push(row);
     }
     return out;
   });
-  const linear = rows((cell) => (cell.isLinear ? 'L' : '.'));
-  const reachable = rows((cell) => (cell.tile.reachable ? 'R' : '.'));
+  const linear = rows((k) => (found.linear.has(k) ? 'L' : '.'));
+  const reachable = rows((k) => (found.reachable.has(k) ? 'R' : '.'));
   return JSON.stringify([linear, reachable]) !== JSON.stringify([c.linear, c.reachable]);
 }).map((c) => c.name)
 """
@@ -88,6 +86,7 @@ PLACEMENT = (
   let error = null;
   try {
     if (palette) {
+      doc.league = 'line'; // the fixture's documents leave it out
       if (c.op === 'place_tile') E.line.ops.place_tile(doc, palette, ...c.args);
       else E.line.ops[c.op](doc, ...c.args);
     } else E.place.maze[c.op](doc, ...c.args);
@@ -103,12 +102,12 @@ PLACEMENT = (
 )
 
 
-def check_maze_placement_gives_the_pythons_results_and_sentences(twin):
+def check_maze_placement_gives_the_fixtures_results_and_sentences(twin):
     data = fixture("maze_placement")
     assert twin.evaluate(PLACEMENT, {"cases": data["cases"]}) == []
 
 
-def check_line_placement_gives_the_pythons_results_and_sentences(twin):
+def check_line_placement_gives_the_fixtures_results_and_sentences(twin):
     data = fixture("line_placement")
     assert twin.evaluate(PLACEMENT, {"cases": data["cases"], "palette": data["palette"]}) == []
 
@@ -200,7 +199,7 @@ def check_every_ring_pattern_gives_the_pythons_state(twin):
     assert wrong == 0
 
 
-def check_the_marker_snap_is_the_pythons_on_every_case(twin):
+def check_the_marker_snap_is_the_fixtures_on_every_case(twin):
     wrong = twin.evaluate(
         """(cases) => cases.filter((c) => {
           const got = window.RCJTileGeom.snapMarker(c.shapes, c.pointer);
@@ -215,21 +214,21 @@ def check_the_marker_snap_is_the_pythons_on_every_case(twin):
 
 
 def check_the_browser_port_of_the_cms_linear_calculation_matches_on_every_fixture(twin):
-    """static/js/rescue_maze_linear.js gives what the CMS's own mazeLinear.js computes, on the maps
+    """static/js/rescue_maze_overlay.js gives what the CMS's own mazeLinear.js computes, on the maps
     ``rescue/tests/test_maze_linear.py`` checks the Python port with (the same fixtures file)."""
     assert len(FIXTURES["cases"]) >= 70
     assert twin.evaluate(DIFFERENT_CASES, FIXTURES["cases"]) == []
 
 
 CHECKS = [
-    check_maze_placement_gives_the_pythons_results_and_sentences,
-    check_line_placement_gives_the_pythons_results_and_sentences,
+    check_maze_placement_gives_the_fixtures_results_and_sentences,
+    check_line_placement_gives_the_fixtures_results_and_sentences,
     check_the_line_route_is_the_pythons_on_every_case,
     check_the_evacuation_zone_is_the_pythons_flood_on_every_case,
     check_neighbours_meet_where_the_python_says_they_do,
     check_linear_and_reachable_tiles_are_the_pythons_on_the_walls_of_a_document,
     check_every_ring_pattern_gives_the_pythons_state,
-    check_the_marker_snap_is_the_pythons_on_every_case,
+    check_the_marker_snap_is_the_fixtures_on_every_case,
     check_the_browser_port_of_the_cms_linear_calculation_matches_on_every_fixture,
 ]
 

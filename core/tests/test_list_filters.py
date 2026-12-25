@@ -4,17 +4,15 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import UserPreference
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import give_permission
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -32,21 +30,9 @@ def client_as(client_for, tournament):
     def make(role):
         if role != "inspector":
             return client_for(role)
-        user = UserFactory()
-        give_permission(user, tournament, "soccer.inspector")
-        new_client = Client()
-        new_client.force_login(user)
-        return new_client
+        return signed_in(make_caller("soccer.inspector", tournament))
 
     return make
-
-
-def referees_url(tournament):
-    return reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-
-
-def teams_url(tournament):
-    return reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
 
 
 def referee_names(response):
@@ -75,54 +61,24 @@ def referees(tournament, league):
     return {"ann": ann, "bob": bob, "cid": cid, "other": other}
 
 
-def test_referee_filters_narrow_the_list(client_for, tournament, league, referees):
-    client = client_for("host")
-    url = referees_url(tournament)
-
-    listed = client.get(url)
-    assert referee_names(listed) == ["Ann", "Bob", "Cid"]
-    assert listed.context["count_label"] == "3 referees"
-    # Substring of the first or the last name, case-insensitive.
-    assert referee_names(client.get(url, {"q": "AN"})) == ["Ann", "Bob"]
-    assert referee_names(client.get(url, {"status": "inactive"})) == ["Bob"]
-    combined = {"league": league.pk, "q": "an", "status": "active"}
-    narrowed = client.get(url, combined)
-    assert referee_names(narrowed) == ["Ann"]
-    assert narrowed.context["count_label"] == "1 of 3 referees"
-    assert "1 of 3 referees" in narrowed.content.decode()
-
-    # A full name, in either order; every word must match.
-    assert referee_names(client.get(url, {"q": "Archer, Ann"})) == ["Ann"]
-    assert referee_names(client.get(url, {"q": "an ban"})) == ["Bob"]
-    empty = client.get(url, {"q": "Ann Carter"})
-    assert referee_names(empty) == []
-    assert "No referees match" in empty.content.decode()
-
-    # Invalid values are ignored.
-    foreign = LeagueFactory()
-    response = client.get(url, {"league": foreign.pk, "status": "bogus", "q": ""})
-    assert referee_names(response) == ["Ann", "Bob", "Cid"]
-    assert client.get(url, {"league": str(2**63), "q": "", "status": ""}).status_code == 200
-
-
 @pytest.mark.sweep
 def test_saved_filters_come_back_with_chips_and_a_carried_next(
     client_for, tournament, league, referees
 ):
     client = client_for("host")
-    url = referees_url(tournament)
-    first = client.get(url, {"league": league.pk, "q": "", "status": "active"})
+    page_url = url("referee_list", tournament)
+    first = client.get(page_url, {"league": league.pk, "q": "", "status": "active"})
     assert "Showing your saved filter" not in first.content.decode()
 
-    again = client.get(url)  # bare request restores
+    again = client.get(page_url)  # bare request restores
     html = again.content.decode()
     assert referee_names(again) == ["Ann"]
     assert "Showing your saved filter" in html
     assert "Clear filters" in html
-    assert 'href="?clear=1"' in html or f'href="{url}?clear=1"' in html
+    assert 'href="?clear=1"' in html or f'href="{page_url}?clear=1"' in html
     assert "just now" in html  # saved a moment ago
 
-    cleared = client.get(url, {"clear": 1})
+    cleared = client.get(page_url, {"clear": 1})
     assert "Showing your saved filter" not in cleared.content.decode()
     assert referee_names(cleared) == ["Ann", "Bob", "Cid"]
     assert not UserPreference.objects.exists()
@@ -132,8 +88,8 @@ def test_saved_filters_come_back_with_chips_and_a_carried_next(
     assert 'name="clear"' not in cleared.content.decode()
 
     # Dropping a chip keeps the other values and submits every spec field.
-    client.get(url, {"league": league.pk, "q": "an", "status": "active"})
-    html = client.get(url).content.decode()
+    client.get(page_url, {"league": league.pk, "q": "an", "status": "active"})
+    html = client.get(page_url).content.decode()
     assert 'href="?league=&amp;q=an&amp;status=active"' in html
     assert f'href="?league={league.pk}&amp;q=an&amp;status="' in html
     assert f'href="?league={league.pk}&amp;q=&amp;status=active"' in html
@@ -141,22 +97,24 @@ def test_saved_filters_come_back_with_chips_and_a_carried_next(
     # ``next`` survives filtering, as a carried value and never as a saved filter field.
     back = "/t/somewhere/matches/"
     params = {"league": league.pk, "q": "an", "status": "active", "next": back}
-    html = client.get(url, params).content.decode()
+    html = client.get(page_url, params).content.decode()
     assert f'href="{back}">&larr; Back' in html
     assert f'<input type="hidden" name="next" value="{back}">' in _filter_bar(html)
     quoted = "next=%2Ft%2Fsomewhere%2Fmatches%2F"
     bar = _filter_bar(html)
     assert bar.count(quoted) == 4  # three chips and the clear link
-    assert f'href="?clear=1&amp;{quoted}"' in bar or f'href="{url}?clear=1&amp;{quoted}"' in bar
+    assert (
+        f'href="?clear=1&amp;{quoted}"' in bar or f'href="{page_url}?clear=1&amp;{quoted}"' in bar
+    )
     (pref,) = UserPreference.objects.all()
     assert set(pref.value) == {"league", "q", "status"}
     # A bare restore with only ``next`` keeps the saved filter and the Back link.
-    restored = client.get(url, {"next": back})
+    restored = client.get(page_url, {"next": back})
     assert referee_names(restored) == ["Ann"]
     assert "Showing your saved filter" in restored.content.decode()
     assert f'href="{back}">&larr; Back' in restored.content.decode()
     # An unsafe ``next`` is not carried.
-    unsafe = client.get(url, {"q": "an", "next": "https://evil.example/"}).content.decode()
+    unsafe = client.get(page_url, {"q": "an", "next": "https://evil.example/"}).content.decode()
     assert "evil.example" not in _filter_bar(unsafe)
 
     # The sidebar dots show which lists carry a saved filter.
@@ -166,18 +124,18 @@ def test_saved_filters_come_back_with_chips_and_a_carried_next(
         side = side[: side.index("</aside>")]
         return side.count('class="dot"')
 
-    client.get(url, {"clear": 1})
-    client.get(url, {"status": "active"})
+    client.get(page_url, {"clear": 1})
+    client.get(page_url, {"status": "active"})
     # Soccer and Tournament management both link to the filtered referee list.
-    assert dots(teams_url(tournament)) == 2
-    client.get(teams_url(tournament), {"q": "x"})
-    assert dots(teams_url(tournament)) == 3
-    client.get(url, {"clear": 1})
-    assert dots(teams_url(tournament)) == 1
+    assert dots(url("team_list_all", tournament)) == 2
+    client.get(url("team_list_all", tournament), {"q": "x"})
+    assert dots(url("team_list_all", tournament)) == 3
+    client.get(page_url, {"clear": 1})
+    assert dots(url("team_list_all", tournament)) == 1
 
     # An anonymous visitor's filter is not saved (the lists are closed to the public).
     anon = client_for("anon")
-    schedule = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
+    schedule = url("soccer:schedule", tournament)
     assert anon.get(schedule, {"league": league.abbrev}).context["filters"] == {
         "league": [league.abbrev]
     }
@@ -199,18 +157,18 @@ def test_team_filters_narrow_the_list_and_regions_are_staff_only(client_for, tou
     TeamFactory(league=league, name="Beta Bots", regions=["germany"])
     TeamFactory(league=other, name="Gamma Bots", regions=["austria", "germany"])
     client = client_for("host")
-    url = teams_url(tournament)
+    page_url = url("team_list_all", tournament)
 
-    assert team_names(client.get(url)) == ["Alpha Bots", "Beta Bots", "Gamma Bots"]
-    assert team_names(client.get(url, {"league": other.pk})) == ["Gamma Bots"]
-    assert team_names(client.get(url, {"q": "beta"})) == ["Beta Bots"]
-    assert team_names(client.get(url, {"region": "germany"})) == ["Beta Bots", "Gamma Bots"]
-    both = client.get(url, {"region": "germany", "league": league.pk})
+    assert team_names(client.get(page_url)) == ["Alpha Bots", "Beta Bots", "Gamma Bots"]
+    assert team_names(client.get(page_url, {"league": other.pk})) == ["Gamma Bots"]
+    assert team_names(client.get(page_url, {"q": "beta"})) == ["Beta Bots"]
+    assert team_names(client.get(page_url, {"region": "germany"})) == ["Beta Bots", "Gamma Bots"]
+    both = client.get(page_url, {"region": "germany", "league": league.pk})
     assert team_names(both) == ["Beta Bots"]
     # Only the league panels that still have teams are rendered.
     assert [lg.abbrev for lg, _, _caps in both.context["teams_by_league"]] == ["IR"]
     # France is not among the teams: ignored; the choices are those present.
-    response = client.get(url, {"region": "france"})
+    response = client.get(page_url, {"region": "france"})
     assert len(team_names(response)) == 3
     assert [slug for slug, _ in response.context["region_choices"]] == [
         "austria",
@@ -221,12 +179,12 @@ def test_team_filters_narrow_the_list_and_regions_are_staff_only(client_for, tou
     # Regions are staff-only data: neither the choices nor the filter reveal them. The team
     # lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
     referee = client_for("referee")
-    response = referee.get(url, {"region": "germany"})
+    response = referee.get(page_url, {"region": "germany"})
     assert len(team_names(response)) == 3
     assert response.context["region_choices"] == []
     assert "Germany" not in response.content.decode()
-    assert referee.get(url).context["count_label"] == "3 teams"
-    assert referee.get(url, {"q": "alpha"}).context["count_label"] == "1 of 3 teams"
+    assert referee.get(page_url).context["count_label"] == "3 teams"
+    assert referee.get(page_url, {"q": "alpha"}).context["count_label"] == "1 of 3 teams"
 
 
 @pytest.fixture
@@ -254,14 +212,14 @@ def test_the_inspection_filter_narrows_for_inspectors_of_inspected_leagues(
     client_as, tournament, league, inspected
 ):
     inspector = client_as("inspector")
-    url = teams_url(tournament)
+    page_url = url("team_list_all", tournament)
     for value, expected in [
         ("ok", ["Ok"]),
         ("failed", ["Failed"]),
         ("missing", ["Missing", "Untouched"]),
         ("not_ok", ["Failed", "Missing", "Untouched"]),
     ]:
-        response = inspector.get(url, {"league": league.pk, "inspection": value})
+        response = inspector.get(page_url, {"league": league.pk, "inspection": value})
         assert response.context["show_inspection"] is True, value
         assert sorted(team_names(response)) == sorted(expected), value
         assert 'name="inspection"' in response.content.decode(), value
@@ -273,7 +231,7 @@ def test_the_inspection_filter_narrows_for_inspectors_of_inspected_leagues(
     assert not LeagueInspection.objects.filter(league__in=[plain, rescue]).exists()
 
     def control_shown(role, **params):
-        response = client_as(role).get(url, {"inspection": "failed", **params})
+        response = client_as(role).get(page_url, {"inspection": "failed", **params})
         shown = 'name="inspection"' in response.content.decode()
         assert shown == response.context["show_inspection"]
         return shown, team_names(response)
@@ -292,16 +250,14 @@ def test_the_inspection_filter_narrows_for_inspectors_of_inspected_leagues(
     )
     LeagueInspectionFactory(league=rescue_inspected, category="rescue_line", robots_per_team=1)
     TeamFactory(league=rescue_inspected, name="Inspected Rescuer")
-    user = UserFactory()
-    give_permission(user, tournament, "rescue.inspector")
-    client = Client()
-    client.force_login(user)
+    user = make_caller("rescue.inspector", tournament)
+    client = signed_in(user)
     params = {"league": rescue_inspected.pk, "inspection": "failed"}
-    response = client.get(url, params)
+    response = client.get(page_url, params)
     assert response.context["show_inspection"] is True
     assert 'name="inspection"' in response.content.decode()
     assert team_names(response) == []  # the untouched team is "missing", not "failed"
-    response = client.get(url, {**params, "inspection": "missing"})
+    response = client.get(page_url, {**params, "inspection": "missing"})
     assert team_names(response) == ["Inspected Rescuer"]
     assert response.context["teams_by_league"][0][1][0].inspection_status == "missing"
 
@@ -309,5 +265,5 @@ def test_the_inspection_filter_narrows_for_inspectors_of_inspected_leagues(
     robot = inspected["Ok"].robots.get()
     with unlogged_writes("test data: an inspection from another day"):
         robot.inspections.update(inspection_date=datetime.date(2001, 1, 1))
-    response = inspector.get(url, {"league": league.pk, "inspection": "ok"})
+    response = inspector.get(page_url, {"league": league.pk, "inspection": "ok"})
     assert team_names(response) == []

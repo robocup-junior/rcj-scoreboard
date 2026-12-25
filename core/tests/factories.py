@@ -4,6 +4,7 @@ import io
 import factory
 from django.utils import timezone
 
+from core.people.models import league_picks
 from core.regions import RCJ_REGIONS
 
 
@@ -200,7 +201,7 @@ def make_applicant(*, leagues=(), referee=True, **fields):
     if fields["status"] != "applied":
         fields.setdefault("decided_at", fields["applied_at"])
     person = PersonFactory(**fields)
-    person.set_referee_wishes(leagues, offer=referee)
+    person.set_wishes([*person.wishes, *league_picks(leagues, offer=referee)])
     person.save(update_fields=["preferred_roles"])
     return person
 

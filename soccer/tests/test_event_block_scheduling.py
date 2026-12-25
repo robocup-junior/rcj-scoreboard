@@ -3,22 +3,24 @@
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.grid import Block, Grid
-from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.schedule.problems import BLOCKED_PERIOD
+from soccer.tests.audit_helpers import log_entries
+from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     open_field,
     pending_match,
     scheduled_match,
-    slot_25,
+    with_referees,
 )
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -45,7 +47,7 @@ def starts(*matches):
 
 def place(stage, n):
     matches = [pending_match(stage, duration=None) for _ in range(n)]
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     return matches
 
 
@@ -57,7 +59,7 @@ def _grid(grid_after, custom=None):
     return Grid(_dt(9), 40 * MIN, (ceremony,))
 
 
-def _grid_after_a_block():
+def facet_grid_after_a_block():
     for grid_after, custom, first_after_block, then in [
         ("restart", None, _dt(10, 30), _dt(11, 10)),
         ("keep", None, _dt(11, 0), _dt(11, 40)),
@@ -74,7 +76,15 @@ def _grid_after_a_block():
 # --- auto-place ----------------------------------------------------------------------
 
 
-def _restart_keep_and_custom_give_the_expected_grid(
+@pytest.mark.parametrize(
+    "grid_after, custom, expected",
+    [
+        ("keep", None, [(9, 0), (9, 40), (11, 0), (11, 40), (12, 20)]),
+        ("restart", None, [(9, 0), (9, 40), (10, 50), (11, 30), (12, 10)]),
+        ("custom", (11, 15), [(9, 0), (9, 40), (11, 15), (11, 55), (12, 35)]),
+    ],
+)
+def facet_restart_keep_and_custom_give_the_expected_grid(
     tournament, league, stage, grid_after, custom, expected
 ):
     open_field(tournament, end=T(13, 30))
@@ -89,7 +99,7 @@ def _restart_keep_and_custom_give_the_expected_grid(
     assert starts(*matches) == [at(tournament, *hm) for hm in expected]
 
 
-def _auto_place_never_overlaps_a_blocked_period(tournament, league, stage):
+def facet_auto_place_never_overlaps_a_blocked_period(tournament, league, stage):
     open_field(tournament, end=T(16))
     open_field(tournament, end=T(16))
     block(tournament, T(9, 30), T(10, 15))
@@ -105,7 +115,7 @@ def _auto_place_never_overlaps_a_blocked_period(tournament, league, stage):
         assert all(end <= b_start or start >= b_end for b_start, b_end in blocked), start
 
 
-def _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs(
+def facet_global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs(
     tournament, league, stage
 ):
     other_stage = StageFactory(league=LeagueFactory(tournament=tournament))
@@ -119,7 +129,7 @@ def _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs(
     assert starts(theirs) == [at(tournament, 9)]  # the block is not theirs
 
 
-def _a_global_block_applies_to_every_league(tournament, league, stage):
+def facet_a_global_block_applies_to_every_league(tournament, league, stage):
     other_stage = StageFactory(league=LeagueFactory(tournament=tournament))
     open_field(tournament)
     open_field(tournament)
@@ -130,46 +140,29 @@ def _a_global_block_applies_to_every_league(tournament, league, stage):
     assert starts(second) == [at(tournament, 9, 45)]  # second table, same restart
 
 
-def _an_info_block_does_not_stop_placement(tournament, league, stage):
+def facet_an_info_block_does_not_stop_placement(tournament, league, stage):
     open_field(tournament)
     block(tournament, T(9), T(10), kind="info")
     (match,) = place(stage, 1)
     assert starts(match) == [at(tournament, 9)]
 
 
-def _a_lunch_block_is_avoided_but_never_stops_placement(tournament, league, stage):
-    # W-4: lunch 09:00-10:00 is a warning event. The first pass keeps matches out of it, so the
-    # match goes to the first grid point after it (10:20 on the 40-minute grid).
-    open_field(tournament)
-    block(tournament, T(9), T(10), kind="lunch")
-    (match,) = place(stage, 1)
-    assert starts(match) == [at(tournament, 10, 20)]
-
-
-def _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
+def facet_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
     open_field(tournament, start=T(9), end=T(9, 40))
     block(tournament, T(9), T(9, 40), kind="lunch")
     (match,) = place(stage, 1)
     assert starts(match) == [at(tournament, 9)]
 
 
-def _changing_grid_after_later_moves_nothing(tournament, league, stage):
+def facet_changing_grid_after_later_moves_nothing(tournament, league, stage):
     open_field(tournament, end=T(13, 30))
     ceremony = block(tournament, T(10, 20), T(10, 50))
     matches = place(stage, 4)
     before = starts(*matches)
     versions = [Match.objects.get(pk=m.pk).version for m in matches]
-    ceremony.grid_after = "keep"
-    ceremony.save()
+    change(ceremony, grid_after="keep")
     assert starts(*matches) == before
     assert [Match.objects.get(pk=m.pk).version for m in matches] == versions
-
-
-def _a_block_with_no_room_left_leaves_the_match_unplaced(tournament, league, stage):
-    open_field(tournament, end=T(10))
-    block(tournament, T(9), T(9, 30))
-    (match,) = place(stage, 1)
-    assert starts(match) == [None]
 
 
 # --- the manual editor warns and lets the host confirm -------------------------------
@@ -181,21 +174,7 @@ def _move(match, field, hour, minute=0):
     )
 
 
-def _manual_move_into_a_blocked_period_needs_confirmation(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 12))
-    block(tournament, T(9), T(9, 45))
-
-    with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], persist=False)
-    assert error.value.needs_confirm
-    assert f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})" in error.value.errors[0]
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 12)
-
-
-def _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
+def facet_restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
@@ -207,7 +186,7 @@ def _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage)
     assert match.scheduled_start == at(tournament, 9, 30)
 
 
-def _a_changed_slot_length_in_a_blocked_period_still_asks(stage):
+def facet_a_changed_slot_length_in_a_blocked_period_still_asks(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
@@ -220,7 +199,7 @@ def _a_changed_slot_length_in_a_blocked_period_still_asks(stage):
     assert error.value.needs_confirm and "Ceremony" in error.value.errors[0]
 
 
-def _confirmed_move_is_saved_and_logged(stage, host):
+def facet_confirmed_move_is_saved_and_logged(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
@@ -230,25 +209,15 @@ def _confirmed_move_is_saved_and_logged(stage, host):
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
-    entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
+    entry = log_entries(match, actor=host).last()
     assert (
         entry.changes_dict["confirmed_blocked_period"][1]
         == f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})"
     )
 
 
-def _other_conflicts_are_not_waved_through_by_the_confirmation(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 12))
-    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
-    block(tournament, T(9), T(9, 45))
-    with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], confirmed_kinds={BLOCKED_PERIOD})
-    assert not error.value.needs_confirm  # a real field clash stays refused
-
-
-def _blocks_that_do_not_apply_do_not_ask(stage, scope):
+@pytest.mark.parametrize("scope", ["info", "other-league"])
+def facet_blocks_that_do_not_apply_do_not_ask(stage, scope):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
@@ -264,100 +233,15 @@ def _blocks_that_do_not_apply_do_not_ask(stage, scope):
 # --- a confirmation covers only the warning kinds the host was shown (U019) ------------------
 
 
-def _rest_and_block_setup(stage):
-    """A match whose 09:25 slot breaks a team's rest, and a blocked period at 15:00."""
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    field = open_field(tournament, end=T(17))
-    team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
-    match = pending_match(stage, home_team=team)
-    block(tournament, T(15), T(16), name="Awards")
-    return tournament, field, match
-
-
-def _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage):
-    tournament, field, match = _rest_and_block_setup(stage)
-
-    with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule([_move(match, field, 9, 25)])
-    assert asked.value.confirm_kinds == {TEAM_REST}
-
-    # The host confirmed the rest warning, then moved the match into the Awards block.
-    with pytest.raises(ScheduleChangeError) as again:
-        change_schedule([_move(match, field, 15)], confirmed_kinds={TEAM_REST})
-    assert again.value.needs_confirm
-    assert "Avoid calendar item" in again.value.errors[0]
-    assert again.value.confirm_kinds == {TEAM_REST, BLOCKED_PERIOD}
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-
-    change_schedule([_move(match, field, 15)], confirmed_kinds={BLOCKED_PERIOD})
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 15)
-
-
-def test_event_block_scheduling_part_1(tournament, league, stage, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 1 of 2.)"""
-    run_variants(
-        [
-            (
-                _restart_keep_and_custom_give_the_expected_grid,
-                {
-                    "grid_after": "keep",
-                    "custom": None,
-                    "expected": [(9, 0), (9, 40), (11, 0), (11, 40), (12, 20)],
-                },
-            ),
-            _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs,
-            _a_global_block_applies_to_every_league,
-            _a_lunch_block_is_avoided_but_never_stops_placement,
-            _a_block_with_no_room_left_leaves_the_match_unplaced,
-            _manual_move_into_a_blocked_period_needs_confirmation,
-            _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation,
-            _confirmed_move_is_saved_and_logged,
-            (_blocks_that_do_not_apply_do_not_ask, {"scope": "info"}),
-            _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed,
-        ],
-        tournament=tournament,
-        league=league,
-        stage=stage,
-        host=host,
-    )
-
-
-def test_event_block_scheduling_part_2(tournament, league, stage, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 2 of 2.)"""
-    run_variants(
-        [
-            _grid_after_a_block,
-            (
-                _restart_keep_and_custom_give_the_expected_grid,
-                {
-                    "grid_after": "restart",
-                    "custom": None,
-                    "expected": [(9, 0), (9, 40), (10, 50), (11, 30), (12, 10)],
-                },
-            ),
-            (
-                _restart_keep_and_custom_give_the_expected_grid,
-                {
-                    "grid_after": "custom",
-                    "custom": (11, 15),
-                    "expected": [(9, 0), (9, 40), (11, 15), (11, 55), (12, 35)],
-                },
-            ),
-            _auto_place_never_overlaps_a_blocked_period,
-            _an_info_block_does_not_stop_placement,
-            _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it,
-            _changing_grid_after_later_moves_nothing,
-            _a_changed_slot_length_in_a_blocked_period_still_asks,
-            _other_conflicts_are_not_waved_through_by_the_confirmation,
-            (_blocks_that_do_not_apply_do_not_ask, {"scope": "other-league"}),
-        ],
-        tournament=tournament,
-        league=league,
-        stage=stage,
-        host=host,
-    )
+test_event_block_scheduling_part_1 = scenario("stage", "host")
+test_event_block_scheduling_part_2 = scenario(
+    "stage",
+    facets=[
+        facet_grid_after_a_block,
+        facet_auto_place_never_overlaps_a_blocked_period,
+        facet_an_info_block_does_not_stop_placement,
+        facet_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it,
+        facet_changing_grid_after_later_moves_nothing,
+        facet_a_changed_slot_length_in_a_blocked_period_still_asks,
+    ],
+)

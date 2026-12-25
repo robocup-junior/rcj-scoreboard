@@ -47,7 +47,7 @@ table in step with that test's expectations by hand when either changes.
   One exception: a soccer knockout stage's ranking (its places) stays internal until the
   league's final ranking is published; until then the public pages say it shows once published,
   and only the people who may publish it see it (decided 2026-12-11, S08b).
-- **Stage completion is derived** from the matches (`core.stage_summary`, the award ranking).
+- **Stage completion is derived** from the matches (`soccer.stages.summary`, the award ranking).
   `Stage.status` is no longer read for Soccer. Rescue still reads it (V6), so the column stays.
 - **Staff** (organizers and committees) see everything on their pages.
   **Referees** see their own assignments on their pages whatever the visibility (an internal
@@ -84,9 +84,8 @@ Columns, and the reader each one runs:
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
   `core.team_events.notify`). Notifications only ever concern published items.
-- **Team iCal:** the team's calendar feed (`core.ical.team`, `core.ical.team_events`,
-  `core.ical.blocks`).
-- **Referee iCal:** a referee's own feed (`soccer.calendar.ical`, `core.ical.team_events`). It follows
+- **Team iCal:** the team's calendar feed (`core.ical.items`).
+- **Referee iCal:** a referee's own feed (`soccer.calendar.entries`, `core.ical.items`). It follows
   the published version, `hide_placeholders` included (V8-9); the referee notices do the same.
 - **Public pages:** what an anonymous visitor sees of a public tournament: the league page's
   "Up next", the big-screen display, standings, and the read-only calendar of the dashboard and
@@ -94,7 +93,7 @@ Columns, and the reader each one runs:
   not drafts, published public calendar items that are not cancelled; no people).
 
 Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6). Teams and
-the public never see the runs of a draft stage (`core.calendar.public.published_runs`). Hosts
+the public never see the runs of a draft stage (`rescue.publishing.published_runs`). Hosts
 and the Rescue committee set a stage's status (Draft, Open, Complete) on its Rescue stage page.
 Teams get no reminders for the runs of a draft stage, but the staff Reminders panels count them,
 marked as draft: "every Match of Rescue Line (12, 8 in draft stages)"

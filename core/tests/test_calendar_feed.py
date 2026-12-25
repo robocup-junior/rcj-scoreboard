@@ -3,8 +3,8 @@ from their providers into one dataset; the classic page and its slot list are go
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.urls import reverse
 
+from core import league_apps
 from core.calendar import feed as calendar_feed
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
@@ -16,13 +16,10 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
+from soccer.tests.scheduling_helpers import eligible_referee, open_field, scheduled_match
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 @pytest.fixture
@@ -38,8 +35,7 @@ def world(tournament, league, stage):
     RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
 
     category = EventCategory.objects.get(tournament=tournament, key="interview")
-    category.needs = [{"role": "interviewer", "label": "Interviewer", "count": 2}]
-    category.save(update_fields=["needs"])
+    change(category, needs=[{"role": "interviewer", "label": "Interviewer", "count": 2}])
     interview = TeamEvent.objects.create(
         tournament=tournament,
         name="Interviews",
@@ -56,9 +52,11 @@ def world(tournament, league, stage):
     return match, run, interview
 
 
-def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tournament, world):
+def test_matches_runs_and_calendar_items_come_with_their_people(
+    host_client, tournament, league, world, monkeypatch
+):
     match, run, interview = world
-    data = host_client.get(_url("calendar_data", tournament)).json()
+    data = host_client.get(url("calendar_data", tournament)).json()
     items = {(m["kind"], m["id"]): m for m in data["matches"]}
     assert items[("match", match.pk)]["people"] == [
         {"role": "referee", "label": "Referee", "names": ["Rita Ref"], "missing": 0}
@@ -82,8 +80,8 @@ def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tou
     assert "Ida Asker" not in str(plain)
 
     # The old classic and pick links open the same calendar, nothing picked.
-    page = host_client.get(_url("calendar", tournament))
-    old = host_client.get(_url("calendar", tournament) + "?classic=1&view=day&pick=5")
+    page = host_client.get(url("calendar", tournament))
+    old = host_client.get(url("calendar", tournament) + "?classic=1&view=day&pick=5")
     assert old.status_code == 200
     assert old.context["data"] == page.context["data"]
     shown = {(m["kind"], m["id"]) for m in old.context["data"]["matches"]}
@@ -91,12 +89,9 @@ def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tou
 
     # A second keeper of a league type's grid is refused.
     class Rival:
-        key = "rival"
         grid_league_types = ("soccer",)
 
-        def items(self, ctx):
-            return []
-
+    rival = league_apps.LeagueApp(key="rival", calendar=Rival())
+    monkeypatch.setitem(league_apps._apps, "rival", rival)
     with pytest.raises(ImproperlyConfigured):
-        calendar_feed.register(Rival())
-    assert "rival" not in {p.key for p in calendar_feed.providers()}
+        calendar_feed.league_grid(league, {})

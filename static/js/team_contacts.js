@@ -29,10 +29,7 @@
     addresses.forEach(inputs => {
       if (inputs.length < 2) return;
       inputs.forEach(input => {
-        const error = document.createElement('span');
-        error.id = `${input.id}_duplicate`;
-        error.className = 'team-field-error';
-        error.textContent = 'This email address appears more than once.';
+        const error = rcj.el('span', { id: `${input.id}_duplicate`, class: 'team-field-error' }, 'This email address appears more than once.');
         input.after(error);
         input.setAttribute('aria-invalid', 'true');
         input.setAttribute('aria-describedby', [serverErrors.get(input).description, error.id].filter(Boolean).join(' '));

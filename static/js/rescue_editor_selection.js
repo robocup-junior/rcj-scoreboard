@@ -48,9 +48,15 @@
     return out;
   }
 
-  // Take everything in the block off the document (the start tile too).
+  // The types whose element is the start of a Maze map (a Line map has `doc.start`).
+  function startTypes(doc) {
+    return new Set(doc.types.filter((t) => t.role === "start").map((t) => t.id));
+  }
+
+  // Take everything in the block off the document (the start tile too, unless `keepStart`).
   function clearBlock(doc, r, keepStart) {
-    doc.elements = doc.elements.filter((e) => !(e.tile[2] === r.z && within(r, e.tile[0], e.tile[1])));
+    const starts = startTypes(doc);
+    doc.elements = doc.elements.filter((e) => !(e.tile[2] === r.z && within(r, e.tile[0], e.tile[1])) || (keepStart && starts.has(e.type)));
     doc.walls = doc.walls.filter((w) => !wallInside(r, w));
     if (doc.tiles) doc.tiles = doc.tiles.filter((t) => !(t.z === r.z && within(r, t.x, t.y)));
     if (!keepStart && doc.start && doc.start.z === r.z && within(r, doc.start.x, doc.start.y)) doc.start = null;
@@ -69,11 +75,16 @@
   }
 
   // Put a collected block down with its top left tile at (px, py) on floor z. What was in the way is
-  // taken off first. A tile that falls off the map, or into a hole, refuses the whole paste.
+  // taken off first. A tile that falls off the map, or into a hole, refuses the whole paste. A floor
+  // change that would lead to its own floor, or to a floor the map lacks, is left out.
   function put(doc, clip, px, py, z, withStart) {
     const rect = { z, x0: px, y0: py, x1: px + clip.w - 1, y1: py + clip.h - 1 };
     const spots = [];
-    clip.elements.forEach((e) => spots.push(e.tile));
+    const starts = startTypes(doc);
+    const elements = clip.elements.filter((e) => (e.type === D.FLOOR_CHANGE
+      ? e.attrs.to !== z && e.attrs.to < doc.size.floors
+      : withStart || !starts.has(e.type)));
+    elements.forEach((e) => spots.push(e.tile));
     clip.tiles.forEach((t) => spots.push([t.dx, t.dy]));
     spots.forEach(([dx, dy]) => {
       if (!D.inside(doc, px + dx, py + dy, z)) {
@@ -85,7 +96,7 @@
     Object.keys(clip.designs).forEach((k) => { doc.tile_set.designs[k] = D.clone(clip.designs[k]); });
     clip.tiles.forEach((t) => doc.tiles.push({ x: px + t.dx, y: py + t.dy, z, design: t.design, rotation: t.rotation, mirror: t.mirror }));
     if (doc.tiles) doc.tiles.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
-    clip.elements.forEach((e) => {
+    elements.forEach((e) => {
       const c = D.clone(e);
       c.tile = [px + e.tile[0], py + e.tile[1], z];
       doc.elements.push(c);
@@ -118,5 +129,5 @@
     clearBlock(doc, r, true);
   }
 
-  E.selection = { rectOf, within, collect, put, move, wipe, clearBlock, reid };
+  E.selection = { rectOf, within, collect, put, move, wipe };
 })(this);

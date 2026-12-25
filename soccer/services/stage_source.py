@@ -1,4 +1,4 @@
-"""Where a stage's teams come from, and whether its entries still match (#374).
+"""Where a stage's teams come from, and whether its entries still match.
 
 The first stage of a league takes the league's teams. A later stage takes the teams that
 advanced from the stage before it, seeded by that stage's ranking (its ``seed_source_stage``,
@@ -7,17 +7,9 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 
 from dataclasses import dataclass
 
-from core.models import League, Stage, StageEntry, StageRound
+from core.models import Stage, StageEntry, StageRound
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.services.auto_seed import (
-    AutoSeedError,
-    candidate_rows,
-    capacity_for,
-    preview_auto_seed,
-    source_played_matches,
-    source_ranking,
-)
-from soccer.stages.intake import take
+from soccer.services.auto_seed import AutoSeedError, selection_plan, source_played_matches
 
 
 @dataclass(frozen=True)
@@ -27,14 +19,13 @@ class SourceStatus:
     source_name: str
     notice: str | None
     can_reset: bool
-    is_league_source: bool
     label: str
 
 
 def reset_label(
     source_name: str, count: int | None, *, filled: bool, league_source: bool = False
 ) -> str:
-    """The name of the Fixtures action that fills the stage from its source (#374).
+    """The name of the Fixtures action that fills the stage from its source.
 
     An empty stage adds its teams; a filled one replaces them with the top ``count``. The
     league source never replaces: it only adds the league teams that are missing.
@@ -55,13 +46,10 @@ def previous_stage(stage: Stage) -> Stage | None:
 
 
 def default_source(stage: Stage) -> Stage | None:
-    """The stage seeding ``stage``: its linked source, else the stage before it. A Rescue
-    stage has no implied source: its teams come from the league."""
+    """The stage seeding ``stage``: its linked source, else the stage before it."""
     config = getattr(stage, "soccer_config", None)
     if config is not None and config.seed_source_stage_id is not None:
         return config.seed_source_stage
-    if stage.league.league_type == League.Type.RESCUE:
-        return None
     return previous_stage(stage)
 
 
@@ -83,14 +71,6 @@ def source_is_complete(source: Stage) -> bool:
     return True
 
 
-def _planned_count(stage: Stage, source: Stage) -> int | None:
-    """How many teams the reset would seed, as its confirmation page lists them."""
-    try:
-        return len(preview_auto_seed(stage, source).seeded_rows)
-    except AutoSeedError:
-        return None
-
-
 def source_status(stage: Stage) -> SourceStatus | None:
     """The source notice for the Fixtures page, or ``None`` for a stage without teams to source."""
     source = default_source(stage)
@@ -106,38 +86,36 @@ def source_status(stage: Stage) -> SourceStatus | None:
             notice = f"{len(league_ids) - len(missing)} of {len(league_ids)} teams from "
             notice += f"{stage.league.abbrev} are entered."
         label = reset_label(stage.league.abbrev, len(league_ids), filled=filled, league_source=True)
-        return SourceStatus(stage.league.abbrev, notice, True, True, label)
+        return SourceStatus(stage.league.abbrev, notice, True, label)
 
     can_reset = source_has_results(source)
     if not source_is_complete(source):
         notice = f"Teams come from {source.name} once it's complete (Advance fills this list)."
         label = reset_label(source.name, None, filled=filled)
-        return SourceStatus(source.name, notice, can_reset, False, label)
+        return SourceStatus(source.name, notice, can_reset, label)
 
-    rows = source_ranking(source, stage)
-    candidates = candidate_rows(stage.stage_type, source, rows)
-    config = getattr(stage, "soccer_config", None)
-    capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, config, candidates
-    )
-    expected_rows = take(config, candidates, capacity)
-    label = reset_label(source.name, _planned_count(stage, source), filled=filled)
-    if len(expected_rows) < capacity:
+    try:
+        plan = selection_plan(stage, source)
+    except AutoSeedError as exc:  # the stage cannot be seeded as it is set up; Reset says the same
+        label = reset_label(source.name, None, filled=filled)
+        return SourceStatus(source.name, str(exc), can_reset, label)
+    expected = set(plan.suggested_ids)
+    present = set(entered)
+    label = reset_label(source.name, len(expected), filled=filled)
+    notice = None
+    if present == expected:
+        pass
+    elif plan.capacity and len(expected) < plan.capacity:
         notice = (
-            f"Fewer qualify than planned: {source.name} has {len(expected_rows)} team"
-            f"{'s' if len(expected_rows) != 1 else ''} for the {capacity} places this stage "
+            f"Fewer qualify than planned: {source.name} has {len(expected)} team"
+            f"{'s' if len(expected) != 1 else ''} for the {plan.capacity} places this stage "
             "takes. Review them before you continue."
         )
-        return SourceStatus(source.name, notice, can_reset, False, label)
-    expected = {row.team.pk for row in expected_rows}
-    present = set(entered)
-    notice = None
-    if present != expected:
-        if present < expected:
-            notice = f"{len(present)} of {capacity} teams from {source.name} are entered."
-        else:
-            notice = f"Teams differ from the {capacity} that qualified from {source.name}."
-    return SourceStatus(source.name, notice, can_reset, False, label)
+    elif present < expected:
+        notice = f"{len(present)} of {len(expected)} teams from {source.name} are entered."
+    else:
+        notice = f"Teams differ from the {len(expected)} that qualified from {source.name}."
+    return SourceStatus(source.name, notice, can_reset, label)
 
 
 @dataclass(frozen=True)
@@ -167,8 +145,8 @@ def league_reset_diff(stage: Stage) -> ResetDiff:
 def stage_reset_diff(stage: Stage, plan) -> ResetDiff:
     """Later stage: the entries are replaced wholesale by the plan's seeded rows."""
     entries = {e.team_id: e for e in stage.entries.select_related("team")}
-    seeded = {row.team.pk: seed for seed, row in enumerate(plan.seeded_rows, start=1)}
-    names = {row.team.pk: row.team.name for row in plan.seeded_rows}
+    seeded = {row.team.pk: seed for seed, row in enumerate(plan.suggested, start=1)}
+    names = {row.team.pk: row.team.name for row in plan.suggested}
     added = [names[pk] for pk in seeded if pk not in entries]
     removed = sorted(e.team.name for pk, e in entries.items() if pk not in seeded)
     reactivated = sorted(
@@ -192,14 +170,11 @@ def stage_reset_diff(stage: Stage, plan) -> ResetDiff:
 
 def expected_team_ids(stage: Stage):
     """Ids of the teams that qualified for ``stage`` from its source, or ``None`` when unknown
-    (no source, or the source is not complete)."""
+    (no source, the source is not complete, or the stage cannot be seeded from it)."""
     source = default_source(stage)
     if source is None or not source_is_complete(source):
         return None
-    rows = source_ranking(source, stage)
-    candidates = candidate_rows(stage.stage_type, source, rows)
-    config = getattr(stage, "soccer_config", None)
-    capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, config, candidates
-    )
-    return {row.team.pk for row in take(config, candidates, capacity)}, source
+    try:
+        return set(selection_plan(stage, source).suggested_ids), source
+    except AutoSeedError:
+        return None

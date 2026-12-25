@@ -1,6 +1,8 @@
 import pytest
 from django.db import connection
 
+from tests.helpers import change
+
 pytestmark = pytest.mark.django_db
 
 
@@ -22,8 +24,7 @@ def test_healthz_db_failure_returns_503(client, monkeypatch):
 
 
 def test_staff_scrape_exposes_prometheus_metrics(client, user):
-    user.is_staff = True
-    user.save(update_fields=["is_staff"])
+    change(user, is_staff=True)
     client.force_login(user)
     response = client.get("/metrics/")
     assert response.status_code == 200

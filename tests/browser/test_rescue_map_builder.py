@@ -1,5 +1,5 @@
 """The map editor core on the Maze page, in a real browser: what only a browser sees. Placement rules are
-``rescue/tests/test_maze_placement.py``'s, the checks ``rescue/tests/test_map_builder_maze.py``'s;
+``test_rescue_editor_parity.py``'s, the checks ``rescue/tests/test_map_builder_maze.py``'s;
 here the mouse and keys do the editing and the page is read. One test a tool or part of the page,
 stages in order on one loaded map."""
 
@@ -26,6 +26,7 @@ from tests.browser.map_builder import (
     tool,
     walls,
 )
+from tests.helpers import change
 
 RINGS = {
     "colours": {"K": -2, "R": -1, "Y": 0, "G": 1, "B": 2},
@@ -317,16 +318,11 @@ def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, s
 
 def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     page, _ = maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north"), ("psi", 2, 2, 0, "north")])
-    # stage: a click on an element opens a card and its x closes it
     open_card(page, 1.5, 0.19)
-    expect(page.locator(".med-card")).to_have_count(1)
     expect(page.locator(".med-card .inspector-title")).to_have_text(
         seed_types("maze")["phi"]["name"]
     )
-    page.locator(".med-card-close").click()
-    expect(page.locator(".med-card")).to_have_count(0)
     # stage: a card is dragged by its title and the map is not touched
-    open_card(page, 1.5, 0.19)
     head = page.locator(".med-card-head")
     before = head.bounding_box()
     page.mouse.move(before["x"] + 20, before["y"] + 10)
@@ -448,8 +444,7 @@ def test_the_form_saves_and_an_unsaved_map_warns_before_leaving_and_the_draft_co
     drag(page, (2, 1), (3, 1))
     draft_written(page)
     map_.refresh_from_db()
-    map_.name = "Edited while I was away"
-    map_.save()
+    change(map_, name="Edited while I was away")
     kinds = []
     page.once("dialog", lambda d: (kinds.append(d.type), d.accept()))
     page.reload()

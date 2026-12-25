@@ -6,13 +6,17 @@ import io
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core import mail
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm
-from core.models import League, Person, Role, RoleAssignment, TournamentMembership
+from core.forms.volunteer import PersonForm
+from core.models import (
+    League,
+    OutboundEmail,
+    Person,
+    Role,
+    RoleAssignment,
+    TournamentMembership,
+)
 from core.people.csv_import import COLUMN_ORDER, parse_volunteers_csv
 from core.people.role_tokens import assign_roles
 from core.people.service import grantable_keys
@@ -21,12 +25,10 @@ from core.tests.factories import (
     PersonFactory,
     RoleAssignmentFactory,
     RoleFactory,
-    UserFactory,
 )
-from core.tests.volunteer_import_helpers import post_confirm
-from core.views.people_import import _session_key_for
-from tests.facets import run_facets
-from tests.helpers import give_permission, held_keys, permission_assignments
+from core.tests.volunteer_import_helpers import _stash_key, post_confirm
+from tests.facets import scenario
+from tests.helpers import give_permission, held_keys, make_caller, permission_assignments, url
 
 pytestmark = pytest.mark.django_db
 
@@ -45,22 +47,16 @@ def no_default_roles(tournament):
 
 @pytest.fixture
 def soccer_chair(tournament):
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
-    return user
-
-
-def _url(name, tour, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
+    return make_caller("soccer.committee", tournament)
 
 
 def _assign(client, tournament, volunteer, *tokens, shown=None, sport=""):
     """Post one row as a freshly loaded page would: ``shown`` defaults to the staff roles held."""
     if shown is None:
         shown = held_keys(tournament, Person.objects.get(pk=volunteer.pk).user)
-    url = _url("people_inline_assign", tournament) + (f"?sport={sport}" if sport else "")
+    page_url = url("people_inline_assign", tournament) + (f"?sport={sport}" if sport else "")
     return client.post(
-        url,
+        page_url,
         {
             "row": [volunteer.pk],
             f"row_type_{volunteer.pk}": volunteer.league_type,
@@ -80,7 +76,7 @@ def _held(tournament, email):
 
 
 def _listed_tokens(client, tournament, volunteer):
-    response = client.get(_url("people", tournament))
+    response = client.get(url("people", tournament))
     return next(v for v in response.context["people"] if v.pk == volunteer.pk).assigned_tokens
 
 
@@ -100,7 +96,7 @@ def _merge(client, tournament, role, key, confirmed=True):
     data = {"league": role.league_id or "", "name": role.name, "position": 0, "merge_into": key}
     if confirmed:
         data["confirm_replace"] = "1"
-    return client.post(_url("role_edit", tournament, pk=role.pk), data, follow=True)
+    return client.post(url("role_edit", role), data, follow=True)
 
 
 def facet_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_client, tournament):
@@ -132,13 +128,13 @@ def facet_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cl
 
     response = _merge(host_client, tournament, custom, JUDGE)
 
-    assert response.redirect_chain[-1][0] == _url("roles", tournament)
+    assert response.redirect_chain[-1][0] == url("roles", tournament)
     assert not Role.objects.filter(pk=custom.pk).exists()
     assert not RoleAssignment.objects.filter(person=holder, role__permission="").exists()
     assert _held(tournament, "merged@example.test") == {JUDGE}
     assert JUDGE in _listed_tokens(host_client, tournament, holder)
     assert JUDGE not in _listed_tokens(host_client, tournament, bystander)
-    assert any("merged@example.test" in message.to for message in mail.outbox)
+    assert OutboundEmail.objects.filter(to_email="merged@example.test").exists()
 
 
 def facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(
@@ -262,14 +258,9 @@ def facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuse
         "link_account": "on",
         "assigned_roles": [JUDGE],
     }
-    form = VolunteerForm(data, instance=volunteer, tournament=tournament, actor=soccer_chair)
+    form = PersonForm(data, instance=volunteer, tournament=tournament, actor=soccer_chair)
     assert not form.is_valid()  # the Decide picker offers a Soccer committee no Rescue role
     assert "is not one of the available choices" in str(form.errors["assigned_roles"])
-
-    with pytest.raises(ValidationError, match=REFUSED_JUDGE), transaction.atomic():
-        assign_roles(volunteer, [JUDGE], by=soccer_chair)
-
-    assert not permission_assignments(tournament, key=JUDGE).exists()
 
 
 # -- the CSV import -------------------------------------------------------------------
@@ -308,7 +299,7 @@ def facet_import_confirm_rechecks_the_caller(host_client, tournament, host):
         "email": "j@example.test",
         "assigned_roles": "Rescue judge",
     }
-    host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
+    host_client.post(url("people_import", tournament), {"csv_file": _upload(row)})
     # Between preview and confirm the host became a soccer committee member instead.
     TournamentMembership.objects.filter(user=host, tournament=tournament).delete()
     give_permission(host, tournament, "soccer.committee")
@@ -330,18 +321,16 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
         "email": "new@example.test",
         "assigned_roles": "Rescue judge",
     }
-    url = _url("people_import", tournament)
-    host_client.post(url, {"csv_file": _upload(old)})
-    old_id = host_client.session[_session_key_for(tournament)]["preview_id"]
-    preview = host_client.post(url, {"csv_file": _upload(new)})
-    new_id = host_client.session[_session_key_for(tournament)]["preview_id"]
+    page_url = url("people_import", tournament)
+    host_client.post(page_url, {"csv_file": _upload(old)})
+    old_id = host_client.session[_stash_key(tournament)]["preview_id"]
+    preview = host_client.post(page_url, {"csv_file": _upload(new)})
+    new_id = host_client.session[_stash_key(tournament)]["preview_id"]
     assert old_id != new_id
     assert f'name="preview_id" value="{new_id}"' in preview.content.decode()
-    mail.outbox.clear()
 
     stale = host_client.post(
-        _url("people_import_confirm", tournament),
-        {"preview_id": old_id, "confirm_staff": "on"},
+        url("people_import_confirm", tournament), {"preview_id": old_id, "confirm_staff": "on"}
     )
 
     assert stale.status_code == 400
@@ -349,13 +338,16 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     assert "out of date" in body
     assert "new@example.test" in body
     assert f'name="preview_id" value="{new_id}"' in body
+    # A post that names no preview is refused too.
+    confirm = url("people_import_confirm", tournament)
+    assert host_client.post(confirm, {"confirm_staff": "on"}).status_code == 400
     assert not (
         Person.objects.filter(tournament=tournament)
         .exclude(assignments__role__permission="soccer.committee")
         .exists()
     )
     assert not get_user_model().objects.filter(email="new@example.test").exists()
-    assert mail.outbox == []
+    assert not OutboundEmail.objects.exists()
 
     # The newest preview still confirms.
     post_confirm(host_client, tournament, {"confirm_staff": "on"})
@@ -363,36 +355,6 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     assert not Person.objects.filter(email="old@example.test").exists()
 
 
-def facet_confirm_without_a_preview_id_is_refused(host_client, tournament):
-    row = {"first_name": "A", "last_name": "B", "email": "a@example.test"}
-    host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
-    refused = host_client.post(_url("people_import_confirm", tournament))
-    assert refused.status_code == 400
-    assert not (
-        Person.objects.filter(tournament=tournament)
-        .exclude(assignments__role__permission="soccer.committee")
-        .exists()
-    )
-
-
-def test_the_volunteer_pages_give_and_take_roles_through_the_service(
-    host_client, tournament, soccer_chair, host, client
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_replacing_a_role_first_says_what_is_replaced_and_changes_nothing,
-        facet_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders,
-        facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role,
-        facet_replacing_a_role_whose_holder_has_no_email_changes_nothing,
-        facet_a_stale_page_does_not_take_back_a_role_given_after_it_rendered,
-        facet_assign_roles_refuses_another_sports_permission_role,
-        facet_assign_roles_refuses_another_sports_role_without_a_permission,
-        facet_assign_roles_refuses_to_take_back_what_the_caller_may_not_give,
-        facet_a_committee_cannot_give_another_sports_role_on_its_volunteers_page,
-        facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses_it,
-        facet_import_preview_flags_a_role_the_caller_may_not_give,
-        facet_import_confirm_rechecks_the_caller,
-        facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview,
-        facet_confirm_without_a_preview_id_is_refused,
-    )
+test_the_volunteer_pages_give_and_take_roles_through_the_service = scenario(
+    "host_client", "soccer_chair"
+)

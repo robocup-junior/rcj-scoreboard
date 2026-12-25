@@ -1,9 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {# One soccer stage's standings (soccer.views.standings.StageStandingsView): the stage's card. #}
 
 {% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">{% if card.is_final_table %}Final ranking{% else %}Standings{% endif %}</span>
+  {% if card.is_final_table %}{% crumbs "Final ranking" %}{% else %}{% crumbs "Standings" %}{% endif %}
 {% endblock %}
 
 {% block page_title %}{{ league.abbrev }} Standings · {% endblock %}

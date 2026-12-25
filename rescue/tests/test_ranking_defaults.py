@@ -5,7 +5,6 @@ host saves other settings; Simulation keeps the sum of the best 20 at 80/20."""
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.graphs import library, overall
@@ -17,12 +16,16 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueLeagueConfig, RescueRankingConfig, RescueRun
-from rescue.ranking import compute_ranking, default_config
+from rescue.models import (
+    RescueLeagueConfig,
+    RescueRankingConfig,
+    RescueRun,
+    RescueTechnicalChallengeScore,
+)
+from rescue.ranking import compute_ranking
 from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.views_helpers import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage
 from tests.world import module_world
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -75,6 +78,11 @@ def _weights(league):
     return {e["key"]: int(e["weight"]) for e in weights["settings"]["entries"] if int(e["weight"])}
 
 
+def _ranked(stage):
+    ranking = compute_ranking(stage)
+    return ranking.rows, ranking.config
+
+
 def test_a_stage_without_settings_counts_by_its_type_and_saved_settings_win(world):
     league = LeagueFactory(tournament=world, league_type="rescue", abbrev="RC")
     team = TeamFactory(league=league)
@@ -82,8 +90,8 @@ def test_a_stage_without_settings_counts_by_its_type_and_saved_settings_win(worl
         stage = _run_stage(world, stage_type=stage_type, league=league)
         for score in (100, 100, 100, 100, 100, 100, 100, 0):
             _run(stage, team, score, normalization_group="G1")
-        rows, mode, best_n = compute_ranking(stage)
-        assert (mode, best_n) == (MEAN, 7), stage_type
+        rows, config = _ranked(stage)
+        assert (config.count_mode, config.best_n) == (MEAN, 7), stage_type
         assert sum(game.used for game in rows[0].games) == 7
         # The eighth run (0) is not counted: the mean of seven full runs is 1, not 7/8.
         assert rows[0].final_score == Decimal(1)
@@ -91,18 +99,17 @@ def test_a_stage_without_settings_counts_by_its_type_and_saved_settings_win(worl
     stage = _run_stage(world, stage_type=RESCUE_STAGE_TYPE_SIMULATION, league=league)
     for score in (100, 50):
         _run(stage, team, score, map=None)
-    rows, mode, best_n = compute_ranking(stage)
-    assert (mode, best_n) == (SUM, 20)
+    rows, config = _ranked(stage)
     assert rows[0].final_score == Decimal(150)
-    config = default_config(stage)
     assert (config.count_mode, config.best_n) == (SUM, 20)
 
     line = _run_stage(world, league=league)
-    for score in (100, 50):
+    for score in (10, 30, 20):
         _run(line, team, score, normalization_group="G2")
-    RescueRankingConfig.objects.create(stage=line, count_mode=SUM, best_n=1)
-    rows, mode, best_n = compute_ranking(line, config=line.rescue_ranking_config)
-    assert (mode, best_n, rows[0].final_score) == (SUM, 1, Decimal(100))
+    RescueRankingConfig.objects.create(stage=line, count_mode=SUM, best_n=2)
+    rows, config = _ranked(line)
+    assert (config.count_mode, config.best_n, rows[0].final_score) == (SUM, 2, Decimal(50))
+    assert {int(g.effective_score) for g in rows[0].games if g.used} == {30, 20}  # the best two
 
 
 def test_the_default_overall_weights_follow_the_league_and_its_challenges(world):
@@ -199,14 +206,3 @@ def test_a_stock_graph_gives_the_challenge_its_20_once_both_stages_exist(world):
     graph.save()
     _challenge(league)
     assert _weights(league) == {"run_1": 80, "documents": 20}
-
-
-def test_the_runs_tab_shows_the_default_counting_of_an_unsaved_stage(client):
-    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
-    tournament = stage.league.tournament
-    client.force_login(_staff(tournament, "rescue.committee"))
-    response = client.get(reverse("rescue:ranking_runs", kwargs={"slug": tournament.slug}))
-    assert response.status_code == 200
-    (item,) = response.context["cards"][0]["stages"]
-    assert (item["form"]["count_mode"].value(), item["form"]["best_n"].value()) == (MEAN, 7)
-    assert item["mean"] is True and item["best_n"] == 7

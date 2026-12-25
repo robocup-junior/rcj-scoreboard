@@ -7,13 +7,11 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.apps import apps
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import ApplicationMarker, PendingToast, User
 from core.people.models import Person, PersonAvailability, RoleAssignment
 from core.people.retract import (
-    BLOCKS_DELETION,
     DELETED_WITH_APPLICATION,
     RetractRefused,
     delete_application,
@@ -38,7 +36,7 @@ from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, report_match
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -58,12 +56,8 @@ def host(tour):
     return signed_in(make_caller("host", tour))
 
 
-def _url(tour, person):
-    return reverse("tournament:application_delete", kwargs={"slug": tour.slug, "pk": person.pk})
-
-
 def _delete(client, tour, person, kind="retracted", reason=""):
-    return client.post(_url(tour, person), {"kind": kind, "reason": reason})
+    return client.post(url("application_delete", tour, person), {"kind": kind, "reason": reason})
 
 
 def _messages(response) -> str:
@@ -77,8 +71,7 @@ def _messages(response) -> str:
 def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour, volunteer, host):
     kind, verb = "retracted", "Retracted an application"
     user, referee = volunteer.user, volunteer.referee
-    volunteer.email = "Mixed.Case@Example.org"
-    volunteer.save(update_fields=["email"])
+    change(volunteer, email="Mixed.Case@Example.org")
     seat = soccer_match(tour, referee)
     rescue_league = LeagueFactory(tournament=tour, league_type="rescue")
     run = RescueRunFactory(stage=StageFactory(league=rescue_league, league_app="rescue"))
@@ -88,11 +81,13 @@ def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour
     interview = InterviewFactory(league=rescue_league)
     InterviewAssignment.objects.create(interview=interview, team=submission.team, interviewer=user)
 
-    volunteer.retraction_requested_at = timezone.now()
-    volunteer.retraction_reason = "My flight was cancelled."
-    volunteer.save()
+    change(
+        volunteer,
+        retraction_requested_at=timezone.now(),
+        retraction_reason="My flight was cancelled.",
+    )
     pk = volunteer.pk
-    page = host.get(_url(tour, volunteer)).content.decode()
+    page = host.get(url("application_delete", tour, volunteer)).content.decode()
     assert "This cannot be undone." in page and "Did not show up" in page
     assert "My flight was cancelled." in page  # the form starts from the volunteer's reason
     response = _delete(host, tour, volunteer, kind=kind, reason="  Found another event.  ")
@@ -140,7 +135,9 @@ def test_only_organizers_delete_an_application(tour, volunteer):
     for kind in ("soccer.committee", "volunteer"):
         caller = volunteer.user if kind == "volunteer" else make_caller(kind, tour)
         client = signed_in(caller)
-        assert client.get(_url(tour, volunteer)).status_code in (403, 404), kind
+        assert client.get(url("application_delete", tour, volunteer)).status_code in (403, 404), (
+            kind
+        )
         assert _delete(client, tour, volunteer).status_code in (403, 404), kind
         assert Person.objects.filter(pk=volunteer.pk).exists()
         assert not ApplicationMarker.objects.exists()
@@ -248,7 +245,10 @@ def test_recorded_work_refuses_the_deletion_with_the_reason(tour, volunteer, hos
     work(tour, volunteer)
 
     assert helped(volunteer)
-    assert "has already helped" in host.get(_url(tour, volunteer)).content.decode()
+    assert (
+        "has already helped"
+        in host.get(url("application_delete", tour, volunteer)).content.decode()
+    )
     response = _delete(host, tour, volunteer)
 
     assert response.status_code == 302
@@ -267,8 +267,7 @@ def test_a_seat_is_helping_once_its_match_has_started_a_cancelled_item_is_not(to
 
     started = make_volunteer(tour)
     seat = soccer_match(tour, started.referee)
-    seat.match.scheduled_start = timezone.now() - datetime.timedelta(hours=1)
-    seat.match.save()
+    change(seat.match, scheduled_start=timezone.now() - datetime.timedelta(hours=1))
     assert helped(started)
     assert _delete(host, tour, started).status_code == 302
     assert Person.objects.filter(pk=started.pk).exists()
@@ -333,8 +332,7 @@ def test_seats_are_released_and_a_match_that_refuses_refuses_the_deletion(
     # calendar items still to come are released.
     seat = MatchReferee.objects.get(referee=volunteer.referee)
     match = seat.match
-    match.status = Match.Status.CANCELLED
-    match.save()
+    change(match, status=Match.Status.CANCELLED)
     version = Match.objects.get(pk=match.pk).version
     start = timezone.now() + datetime.timedelta(days=1)
     event = TeamEvent.objects.create(
@@ -351,8 +349,7 @@ def test_seats_are_released_and_a_match_that_refuses_refuses_the_deletion(
 
 @pytest.mark.sweep
 def test_an_archived_tournament_refuses(tour, volunteer, host):
-    tour.is_archived = True
-    tour.save(update_fields=["is_archived"])
+    change(tour, is_archived=True)
     assert _delete(host, tour, volunteer).status_code in (403, 404, 423)
     assert Person.objects.filter(pk=volunteer.pk).exists()
 
@@ -382,7 +379,7 @@ def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in
 
     page = host.get(person_url(tour, again)).content.decode()
     assert "Did not show up on" in page and "Never came to the field." in page
-    listed = host.get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
+    listed = host.get(url("applications", tour))
     assert "Did not show up on" in listed.content.decode()
 
     chair = signed_in(make_caller("soccer.committee", tour))
@@ -394,14 +391,14 @@ def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in
     second = make_volunteer(tour)
     _delete(host, tour, second, kind="no_show")
     _reapply(tour, second.user, "")
-    listed = host.get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
+    listed = host.get(url("applications", tour))
     assert listed.content.decode().count("Did not show up on") == 2
 
     # The marker stays in its tournament.
     other = TournamentFactory(is_public=True)
     _reapply(other, user, email)
     other_host = signed_in(make_caller("host", other))
-    listed = other_host.get(reverse("tournament:applications", kwargs={"slug": other.slug}))
+    listed = other_host.get(url("applications", other))
     assert "Did not show up on" not in listed.content.decode()
 
 
@@ -421,6 +418,14 @@ def test_the_collector_labels_name_the_models_it_would_null_out(tour):
 
 
 # -- every table that points at a person or a referee is classified -------------------------------
+
+
+#: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
+#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
+#: cancelled one too) are released first, one on a played match stays and the collector refuses
+#: (it is ``PROTECT``). For a check-in on site and a collected food voucher ``helped`` refuses
+#: first, the collector would too.
+BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
 
 
 def _tables_below(*roots):
@@ -444,12 +449,12 @@ def _tables_below(*roots):
 def test_every_table_pointing_at_a_person_or_referee_is_classified():
     """A new table that points at a person or a referee must say whether deleting an application
     deletes it (``DELETED_WITH_APPLICATION``) or whether it is recorded work that blocks the
-    deletion (``BLOCKS_DELETION``): ``core.people.retract`` decides from these two lists."""
+    deletion (``BLOCKS_DELETION``)."""
     person, referee = apps.get_model("core.Person"), apps.get_model("soccer.Referee")
     unclassified = _tables_below(person, referee) - DELETED_WITH_APPLICATION - BLOCKS_DELETION
     assert not unclassified, (
-        f"classify {sorted(unclassified)} in core/people/retract.py: deleted with the "
-        "application, or blocks it"
+        f"classify {sorted(unclassified)}: deleted with the application "
+        "(core/people/retract.py), or blocks it (BLOCKS_DELETION)"
     )
     for label in DELETED_WITH_APPLICATION | BLOCKS_DELETION:
         assert apps.get_model(label)
@@ -463,18 +468,16 @@ def test_the_two_lists_do_not_overlap():
 # -- Everyone's row Delete --------------------------------------------------------------------------
 
 
-def _row_delete_url(tour, person):
-    return reverse("tournament:person_delete", kwargs={"slug": tour.slug, "pk": person.pk})
-
-
 @pytest.mark.sweep
 def test_the_row_delete_of_an_applicant_ends_in_delete_application(tour, volunteer, host):
-    listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
-    assert _row_delete_url(tour, volunteer) in listed  # the view sends an applicant on
+    listed = host.get(url("people", tour)).content.decode()
+    assert url("person_delete", tour, volunteer) in listed  # the view sends an applicant on
 
     for method in (host.get, host.post):
-        response = method(_row_delete_url(tour, volunteer))
-        assert response.status_code == 302 and response.url == _url(tour, volunteer)
+        response = method(url("person_delete", tour, volunteer))
+        assert response.status_code == 302 and response.url == url(
+            "application_delete", tour, volunteer
+        )
     assert Person.objects.filter(pk=volunteer.pk).exists()  # the plain delete did not run
 
     response = host.post(response.url, {"kind": "retracted", "reason": ""})
@@ -485,10 +488,10 @@ def test_the_row_delete_of_an_applicant_ends_in_delete_application(tour, volunte
 
 def test_the_row_delete_of_an_added_person_stays_a_plain_delete(tour, host):
     person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
-    listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
-    assert _row_delete_url(tour, person) in listed
+    listed = host.get(url("people", tour)).content.decode()
+    assert url("person_delete", tour, person) in listed
 
-    response = host.post(_row_delete_url(tour, person))
+    response = host.post(url("person_delete", tour, person))
 
     assert response.status_code == 302
     assert not Person.objects.filter(pk=person.pk).exists()

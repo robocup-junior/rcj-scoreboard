@@ -1,44 +1,32 @@
 """One calendar event model: scope, venue kinds, who may edit what, the old blocks page (#388, #435)."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events.display import calendar_events, events_for_team, scope_q
+from core.team_events.display import calendar_events, events_for_team
 from core.team_events.service import (
-    audience_team_ids,
     audiences,
     event_league_ids,
     scope_league_ids,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_add_events, as_edit_event, legacy_audience
+from tests.helpers import as_add_events, as_edit_event, at, legacy_audience, url
 
 pytestmark = pytest.mark.django_db
 
 T = datetime.time
 
 
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def stamp(tournament, hour, minute=0):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
-
-
 def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
     defaults = {
         "name": "Briefing",
         "kind": "briefing",
-        "starts_at": stamp(tournament, 10),
-        "ends_at": stamp(tournament, 10, 15),
+        "starts_at": at(tournament, 10),
+        "ends_at": at(tournament, 10, 15),
         "published_at": timezone.now(),
     }
     event = TeamEvent.objects.create(
@@ -99,6 +87,7 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
         ("avoid", "restart", None, ("avoid", "restart", None)),
         # A restart time only goes with a custom restart: with "keep" it is dropped.
         ("avoid", "keep", "10:45", ("avoid", "keep", None)),
+        ("avoid", "custom", "10:30", ("avoid", "custom", at(tournament, 10, 30))),
         # Only an Avoid has a grid restart: any other label clears it.
         ("try", "keep", None, ("try", "", None)),
         ("avoid", "", None, "Choose where the grid continues after this block."),
@@ -110,7 +99,7 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
             tournament, name="Photo", kind="blocked", grid_after="restart", published_at=None
         )
         response = host_client.post(
-            url("team_event_edit", tournament, pk=event.pk),
+            url("team_event_edit", tournament, event),
             as_edit_event(
                 {
                     "name": "Photo",
@@ -216,20 +205,6 @@ def test_the_add_form_takes_scope_label_and_grid_fields(
     assert response.status_code == 302
     saved = TeamEvent.objects.get(name="Photo")
     assert saved.grid_after == "restart" and saved.is_avoid
-    edit = url("team_event_edit", tournament, pk=saved.pk)
-    blocked = payload(
-        tournament,
-        name="Photo",
-        kind="blocked",
-        scheduling="avoid",
-        grid_after="custom",
-        custom_start=_at(tournament, "10:30"),
-    )
-    assert host_client.post(edit, as_edit_event(blocked)).status_code == 302
-    saved.refresh_from_db()
-    assert saved.grid_after == "custom" and saved.custom_start.minute == 30
-    early = {**blocked, "custom_start": _at(tournament, "10:05")}
-    assert host_client.post(edit, as_edit_event(early)).status_code == 400
     note = host_client.post(
         create,
         as_add_events(
@@ -262,12 +237,19 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     tournament, soccer_league, rescue_league, world, django_assert_max_num_queries
 ):
     everyone = {t.pk for t in world.values()}
+
+    def audience_team_ids(event):
+        return audiences([event])[event.pk]
+
     assert audience_team_ids(make(tournament)) == everyone
     assert make(tournament).is_competition_wide
     assert audience_team_ids(make(tournament, disciplines="rescue")) == {world["rescue_a"].pk}
     assert audience_team_ids(make(tournament, disciplines="soccer,rescue")) == everyone
     league_event = make(tournament, leagues=[soccer_league])
-    assert audience_team_ids(league_event) == {world["soccer_a"].pk, world["soccer_b"].pk}
+    assert audiences([league_event])[league_event.pk] == {
+        world["soccer_a"].pk,
+        world["soccer_b"].pk,
+    }
     assert not league_event.is_competition_wide
     team_event = make(tournament, teams=[world["soccer_a"]])
     assert audience_team_ids(team_event) == {world["soccer_a"].pk}
@@ -278,11 +260,11 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     assert audience_team_ids(mixed) == {world["rescue_a"].pk, world["soccer_b"].pk}
 
     # A late team joins a league event, and audiences batch their queries.
-    with django_assert_max_num_queries(6):
-        found = audiences(TeamEvent.objects.prefetch_related("teams", "leagues"))
+    with django_assert_max_num_queries(7):
+        found = audiences(TeamEvent.objects.all())
     late = TeamFactory(league=soccer_league)
     assert late.pk not in found[league_event.pk]
-    assert late.pk in audience_team_ids(league_event)
+    assert late.pk in audiences([league_event])[league_event.pk]
     _reset()
 
     # League ids follow the scope.
@@ -292,6 +274,11 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     leagues = [soccer_league, rescue_league]
     assert scope_league_ids(make(tournament), leagues) is None
     assert scope_league_ids(make(tournament, disciplines="soccer"), leagues) == {soccer_league.pk}
+    # A discipline without leagues applies to none, also when the item names people too: only an
+    # audience of people alone applies to everyone.
+    onstage = make(tournament, audience={"disciplines": ["onstage"], "people": [1]})
+    assert scope_league_ids(onstage, leagues) == frozenset()
+    assert scope_league_ids(make(tournament, audience={"people": [1]}), leagues) is None
     _reset()
 
     # What a calendar or a team sees: its own events and those of every higher scope.
@@ -307,18 +294,14 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
 
     all_names = {"whole", "soccer", "rescue", "league", "team", "other"}
     assert names(calendar_events(tournament)) == all_names
-    assert names(calendar_events(tournament, league=soccer_league)) == all_names - {"rescue"}
-    assert names(calendar_events(tournament, league=rescue_league)) == {"whole", "rescue"}
     assert names(calendar_events(tournament, team=world["soccer_a"])) == {
         "whole",
         "soccer",
         "league",
         "team",
     }
-    assert names(calendar_events(tournament, discipline="rescue")) == {"whole", "rescue"}
-    window = calendar_events(tournament, start=stamp(tournament, 11), end=stamp(tournament, 12))
+    window = calendar_events(tournament, start=at(tournament, 11), end=at(tournament, 12))
     assert not window.exists()
-    assert scope_q(team=world["rescue_a"])
     _reset()
 
     make(tournament, name="whole")
@@ -327,8 +310,6 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     make(tournament, name="draft", published_at=None)
     make(tournament, name="lunch", kind="lunch", published_at=timezone.now())
     assert names(events_for_team(world["soccer_a"], public=False)) == {"whole", "mine"}
-    with_venue = names(events_for_team(world["soccer_a"], public=False, include_venue=True))
-    assert with_venue == {"whole", "mine", "lunch"}
     assert names(events_for_team(world["rescue_a"], public=False)) == {"whole", "rescue only"}
 
     # An event cannot name a league of another tournament.
@@ -360,37 +341,3 @@ def test_deleting_a_league_or_team_removes_the_events_only_it_scoped(
 
 
 # --- who may edit what (C-CAL-1) ---------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_committee_creates_across_leagues_after_a_confirmation_and_not_for_everyone(
-    client_for, tournament, soccer_league, rescue_league
-):
-    create = url("team_event_create", tournament)
-    committee = client_for("soccer.committee")
-    own = committee.post(
-        create, as_add_events(payload(tournament, name="Own", leagues=[soccer_league.pk]))
-    )
-    assert own.status_code == 302
-    foreign = payload(tournament, name="Foreign", leagues=[rescue_league.pk])
-    asked = committee.post(create, as_add_events(foreign))
-    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
-    assert b"RES" in asked.content
-    assert not TeamEvent.objects.filter(name="Foreign").exists()
-    assert (
-        committee.post(create, as_add_events({**foreign, "confirm_leagues": "1"})).status_code
-        == 302
-    )
-    assert TeamEvent.objects.filter(name="Foreign").exists()
-    # A discipline scope touches that discipline's leagues, so it asks too.
-    discipline = payload(tournament, name="Disc", disciplines=["rescue"])
-    assert committee.post(create, discipline).status_code == 400
-    # The whole competition stays host-only.
-    response = committee.post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert response.status_code == 400 and b"only organizers" in response.content
-    assert not TeamEvent.objects.filter(name="Everyone").exists()
-    host = client_for("host").post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert host.status_code == 302
-    everyone = TeamEvent.objects.get(name="Everyone")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
-    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403

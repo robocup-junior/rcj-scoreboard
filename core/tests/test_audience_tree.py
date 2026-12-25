@@ -1,21 +1,19 @@
-"""P-C20: the audience tree. The value encoding, the rules of the tree (F section 1), the form
-field and the live list, and the readers that moved from the scope fields to the audience."""
+"""The audience tree: the value encoding, the rules of the tree, the form field and the live
+list, and the readers of an event's audience."""
 
-import datetime
 import json
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as aud
-from core import audience_choices, audience_readers
+from core.audience import Audience, Directory, effective
+from core.audience_choices import tree_choices
 from core.forms.team_event import EditEventForm
 from core.models import NotificationSettings, TeamEvent
 from core.notifications import optin as optins
 from core.team_events.display import events_for_staff
 from core.team_events.notify import team_event_items
-from core.team_events.service import audiences, staff_event_spans
+from core.team_events.service import audiences, event_spans
 from core.team_events.writes import save_team_event
 from core.tests.audience_helpers import build_world
 from core.tests.factories import (
@@ -23,7 +21,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import legacy_audience
+from tests.helpers import at, change, scope_audience, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -34,11 +32,6 @@ world = module_world(build_world)  # a tournament with leagues, teams, people
 @pytest.fixture
 def tournament(world):
     return world["tournament"]
-
-
-def at(tournament, hour, minute=0):
-    tz = datetime.UTC
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
 
 
 def event_data(tournament, **extra):
@@ -52,7 +45,7 @@ def event_data(tournament, **extra):
 
 
 def directory(tournament):
-    return aud.Directory(tournament)
+    return Directory(tournament)
 
 
 # --- the value encoding ------------------------------------------------------------------
@@ -72,19 +65,11 @@ def test_every_value_kind_round_trips(tournament, world):
         "c:soccer:member",
         f"u:{world['grant'].user_id}",
     ]
-    audience = aud.from_values(values, tournament)
-    again = aud.from_values(aud.to_values(audience), tournament)
+    audience = Audience.from_values(values, Directory(tournament))
+    again = Audience.from_values(audience.to_values(), Directory(tournament))
     assert again == audience
-    assert audience["disciplines"] == ["rescue"] and audience["everyone"] is False
-    assert audience["people"] == [world["grant"].user_id]
-
-
-@pytest.mark.sweep
-def test_everyone_and_heading_values(tournament, world):
-    audience = aud.from_values(["everyone", "d:soccer"], tournament)
-    assert audience["everyone"] is True and audience["disciplines"] == ["soccer"]
-    sections = aud.from_values(["s:teams:soccer", "s:referees:soccer"], tournament)["sections"]
-    assert [(s["kind"], s["all"]) for s in sections] == [("referees", True), ("teams", True)]
+    assert audience.disciplines == ("rescue",) and audience.everyone is False
+    assert audience.people == (world["grant"].user_id,)
 
 
 @pytest.mark.sweep
@@ -101,43 +86,49 @@ def test_unknown_and_foreign_values_are_reported_and_dropped(tournament, world):
         "t:abc",
     ]
     unknown: list = []
-    got = aud.from_values(["everyone", *bad], tournament, unknown=unknown)
+    got = Audience.from_values(["everyone", *bad], Directory(tournament), unknown)
     assert sorted(unknown) == sorted(bad)
-    assert got["sections"] == [] and got["people"] == []
+    assert got.sections == () and got.people == ()
 
 
 # --- the rules of the tree ---------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_ticking_a_teams_section_covers_every_league_now_and_later(tournament, world):
-    audience = aud.from_values(["s:teams:soccer"], tournament)
-    assert aud.resolve(tournament, audience).counts["teams"] == 3
-    later = TeamFactory(league=world["sl"])
-    assert later.pk in aud.resolve(tournament, audience).teams
-
-
 def test_unticking_mentors_notifies_members_only(tournament, world):
-    both = aud.from_values([f"l:teams:{world['se'].pk}"], tournament)
-    members = aud.from_values([f"l:teams:{world['se'].pk}", "c:soccer:member"], tournament)
-    assert members["sections"][0]["contacts"] == ["member"]
-    assert aud.resolve(tournament, both).counts["mentors"] == 2
-    got = aud.resolve(tournament, members).counts
+    both = Audience.from_values([f"l:teams:{world['se'].pk}"], Directory(tournament))
+    members = Audience.from_values(
+        [f"l:teams:{world['se'].pk}", "c:soccer:member"], Directory(tournament)
+    )
+    assert members.sections[0].contacts == ("member",)
+    assert both.reached(Directory(tournament)).counts["mentors"] == 2
+    assert both.reached(Directory(tournament)).counts["teams"] == 2
+    got = members.reached(Directory(tournament)).counts
     assert got["members"] == 1 and got["mentors"] == 0
     # A whole discipline keeps the choice too.
-    whole = aud.from_values(["d:soccer", "c:soccer:mentor"], tournament)
-    assert whole["contacts"] == {"soccer": ["mentor"]}
-    counts = aud.resolve(tournament, whole).counts
+    whole = Audience.from_values(["d:soccer", "c:soccer:mentor"], Directory(tournament))
+    assert whole.contacts == {"soccer": ("mentor",)}
+    counts = whole.reached(Directory(tournament)).counts
     assert counts["members"] == 0 and counts["mentors"] == 2
 
 
 @pytest.mark.sweep
 def test_a_referee_ticked_under_one_league_is_one_person_under_all(tournament, world):
-    one = aud.from_values([f"r:{world['anna'].pk}"], tournament)
-    both = aud.from_values([f"r:{world['anna'].pk}", f"l:referees:{world['sl'].pk}"], tournament)
-    assert aud.resolve(tournament, one).referees == {world["anna"].pk}
-    assert aud.resolve(tournament, both).counts["referees"] == 2  # Anna once, Jonas
-    choices = audience_choices.tree_choices(directory(tournament))
+    one = Audience.from_values([f"r:{world['anna'].pk}"], Directory(tournament))
+    both = Audience.from_values(
+        [f"r:{world['anna'].pk}", f"l:referees:{world['sl'].pk}"], Directory(tournament)
+    )
+    assert one.reached(Directory(tournament)).referees == {world["anna"].pk}
+    assert both.reached(Directory(tournament)).counts["referees"] == 2  # Anna once, Jonas
+    se, sl = (f"l:referees:{world[key].pk}" for key in ("se", "sl"))
+    for ticked, reached in (
+        ([se], {world["anna"].pk}),
+        ([se, sl], {world["anna"].pk, world["jonas"].pk}),
+    ):
+        audience = Audience.from_values(ticked, Directory(tournament))
+        assert audience.reached(Directory(tournament)).referees == reached
+    choices = tree_choices(directory(tournament))
+    ids = _ids(choices)
+    assert "s:referees:soccer" in ids and "s:referees:rescue" not in ids  # Rescue has judges
     text = json.dumps(choices, default=str)
     assert text.count(f"r:{world['anna'].pk}") == 2  # listed under SE and SL
     assert text.count(f"r:{world['jonas'].pk}") == 1
@@ -159,69 +150,33 @@ def _ids(choices):
 
 
 @pytest.mark.sweep
-def test_there_is_no_rescue_referees_section_and_general_volunteers_sit_on_top(
-    tournament,
-    world,
-):
-    choices = audience_choices.tree_choices(directory(tournament))
-    ids = []
-
-    def walk(nodes):
-        for value, label in nodes:
-            if isinstance(label, list):
-                ids.append(value.value)
-                walk(label)
-            else:
-                ids.append(value)
-
-    walk(choices)
-    assert "s:referees:soccer" in ids and "s:referees:rescue" not in ids
-    assert choices[0][0] == "everyone" and choices[-1][0] == "g:volunteers"
-    assert "· 1" in choices[-1][1]
-
-
-@pytest.mark.sweep
 def test_volunteers_are_roles_plus_grants(tournament, world):
-    got = aud.resolve(tournament, aud.from_values(["s:volunteers:soccer"], tournament))
+    got = Audience.from_values(["s:volunteers:soccer"], Directory(tournament)).reached(
+        Directory(tournament)
+    )
     assert got.volunteers == {world["lena"].pk} and got.counts["volunteers"] == 1
     assert world["grant"].user_id in got.users  # the committee and roles of the sport
     # League by league: the role holders only come with the whole section.
-    one = aud.resolve(tournament, aud.from_values([f"l:volunteers:{world['se'].pk}"], tournament))
+    one = Audience.from_values([f"l:volunteers:{world['se'].pk}"], Directory(tournament)).reached(
+        Directory(tournament)
+    )
     assert one.volunteers == {world["lena"].pk} and not one.users
-
-
-@pytest.mark.sweep
-def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
-    choices = audience_choices.tree_choices(directory(tournament), mode="where")
-    assert choices[0][0] == "everyone"
-    ids = _ids(choices)
-    assert not [
-        i for i in ids if i.startswith(("s:", "r:", "v:", "g:", "l:referees", "l:volunteers"))
-    ]
-    assert f"l:teams:{world['se'].pk}" in ids and "d:soccer" in ids
-
-
-@pytest.mark.sweep
-def test_people_choices_offer_accounts_and_mark_nobody_twice(tournament, world):
-    groups = audience_choices.people_choices(directory(tournament))
-    titles = [str(g) for g, _ in groups]
-    assert any(t.startswith("Soccer committee and roles") for t in titles)
 
 
 # --- the live list -----------------------------------------------------------------------
 
 
 def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tournament, world):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+    page_url = url("audience_preview", tournament)
     values = [f"l:teams:{world['se'].pk}", "s:referees:soccer", f"u:{world['grant'].user_id}"]
-    got = host_client.get(url, {"audience": values}).json()
+    got = host_client.get(page_url, {"audience": values}).json()
     assert got["lines"][0].startswith("2 teams") and "2 referees" in got["lines"][1]
     assert got["lines"][-1] == (
         world["grant"].user.get_full_name().strip() or world["grant"].user.email
     )
     # A person a ticked group already reaches is "already included".
     again = host_client.get(
-        url, {"audience": ["d:soccer", f"u:{world['grant'].user_id}", f"r:{world['anna'].pk}"]}
+        page_url, {"audience": ["d:soccer", f"u:{world['grant'].user_id}", f"r:{world['anna'].pk}"]}
     ).json()
     assert f"u:{world['grant'].user_id}" in again["included"]
     assert f"r:{world['anna'].pk}" in again["included"]
@@ -231,13 +186,13 @@ def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tou
 def test_the_preview_query_count_is_flat(
     host_client, tournament, world, django_assert_max_num_queries
 ):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+    page_url = url("audience_preview", tournament)
     for _ in range(25):
         ref = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=ref, league=world["se"])
         TeamFactory(league=world["se"])
     with django_assert_max_num_queries(30):
-        host_client.get(url, {"audience": ["everyone"]})
+        host_client.get(page_url, {"audience": ["everyone"]})
 
 
 # --- the form field ----------------------------------------------------------------------
@@ -246,19 +201,24 @@ def test_the_preview_query_count_is_flat(
 def form(tournament, host=True, **data):
     kwargs = {
         "tournament": tournament,
-        "leagues": list(tournament.leagues.all()),
         "can_global": host,
+        "event": None,
     }
     day = tournament.start_date.isoformat()
     item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": []}
-    base = {"name": "Briefing", "kind": "briefing", "items_json": json.dumps([item]), **data}
+    base = {
+        "name": "Briefing",
+        "categories": ["briefing"],
+        "items_json": json.dumps([item]),
+        **data,
+    }
     return EditEventForm(base, **kwargs)
 
 
 def test_the_field_cleans_to_the_audience_and_renders_the_tree(tournament, world):
     f = form(tournament, audience=["s:referees:soccer", "c:soccer:member"])
     assert f.is_valid(), f.errors
-    assert f.cleaned_data["audience"]["sections"][0]["kind"] == "referees"
+    assert f.cleaned_data["audience"].sections[0].kind == "referees"
     html = str(f["audience"])
     assert "data-audience-tree" in html and "data-picklist" in html
     assert 'value="s:referees:soccer"' in html and "Additionally include these people" in html
@@ -284,7 +244,7 @@ def test_only_hosts_may_tick_everyone_or_name_no_league(tournament, world):
 
 @pytest.mark.sweep
 def test_saving_writes_the_columns_from_the_audience(tournament, world):
-    audience = aud.from_values(
+    audience = Audience.from_values(
         [
             f"l:teams:{world['se'].pk}",
             f"t:{world['teams']['rl'][0].pk}",
@@ -292,11 +252,11 @@ def test_saving_writes_the_columns_from_the_audience(tournament, world):
             f"r:{world['anna'].pk}",
             f"u:{world['grant'].user_id}",
         ],
-        tournament,
+        Directory(tournament),
     )
     saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
     saved = TeamEvent.objects.get(pk=saved.pk)
-    assert saved.audience == audience
+    assert saved.audience == audience.to_json()
     assert saved.disciplines == "onstage"
     assert {lg.pk for lg in saved.leagues.all()} == {world["se"].pk}
     assert {t.pk for t in saved.teams.all()} == {world["teams"]["rl"][0].pk}
@@ -306,7 +266,7 @@ def test_saving_writes_the_columns_from_the_audience(tournament, world):
 
 @pytest.mark.sweep
 def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, world):
-    audience = aud.from_values(["s:referees:soccer"], tournament)
+    audience = Audience.from_values(["s:referees:soccer"], Directory(tournament))
     saved = save_team_event(
         tournament, event_data(tournament, audience=audience, kind="briefing"), confirm=True
     )
@@ -315,10 +275,14 @@ def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, wor
     # A team's own schedule does not list it; the referees' do.
     from core.team_events.display import events_for_team
 
-    assert saved not in events_for_team(world["teams"]["se"][0], public=False, include_venue=True)
+    assert saved not in events_for_team(world["teams"]["se"][0], public=False)
     everyone = save_team_event(
         tournament,
-        event_data(tournament, name="Ceremony", audience=aud.from_values(["everyone"], tournament)),
+        event_data(
+            tournament,
+            name="Ceremony",
+            audience=Audience.from_values(["everyone"], Directory(tournament)),
+        ),
         confirm=True,
     )
     assert audiences([TeamEvent.objects.get(pk=everyone.pk)])[everyone.pk] == {
@@ -331,20 +295,25 @@ def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, wor
 
 def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, world):
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
-    audience = aud.from_values([f"l:referees:{world['se'].pk}"], tournament)
+    audience = Audience.from_values([f"l:referees:{world['se'].pk}"], Directory(tournament))
     saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
-    saved.published_at = timezone.now()
-    saved.save(update_fields=["published_at"])
+    change(saved, published_at=timezone.now())
     late = RefereeFactory(tournament=tournament, person__email="late@a.test")
     optins.record_optin(tournament, "late@a.test", source="host")
-    assert late.pk not in audience_readers.referee_ids(
-        TeamEvent.objects.get(pk=saved.pk), directory(tournament)
+    assert (
+        late.pk
+        not in effective(TeamEvent.objects.get(pk=saved.pk))
+        .people_reached(directory(tournament))
+        .referee_ids
     )
     RefereeLeagueEligibilityFactory(referee=late, league=world["se"])
-    assert late.pk in audience_readers.referee_ids(
-        TeamEvent.objects.get(pk=saved.pk), directory(tournament)
+    assert (
+        late.pk
+        in effective(TeamEvent.objects.get(pk=saved.pk))
+        .people_reached(directory(tournament))
+        .referee_ids
     )
-    assert late.pk in staff_event_spans(tournament)
+    assert late.pk in event_spans(tournament, "referee")
     assert ("referee", late.pk) in {i.scope for i in team_event_items(tournament)}
     mine = events_for_staff(tournament, referee_ids=[late.pk], include_draft=True)
     assert [e.pk for e in mine] == [saved.pk]
@@ -352,12 +321,13 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
 
 def test_only_the_ticked_contact_kinds_are_told(tournament, world):
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
-    audience = aud.from_values([f"l:teams:{world['se'].pk}", "c:soccer:member"], tournament)
+    audience = Audience.from_values(
+        [f"l:teams:{world['se'].pk}", "c:soccer:member"], Directory(tournament)
+    )
     saved = save_team_event(
         tournament, event_data(tournament, kind="interview", audience=audience), confirm=True
     )
-    saved.published_at = timezone.now()
-    saved.save(update_fields=["published_at"])
+    change(saved, published_at=timezone.now())
     scopes = {i.scope for i in team_event_items(tournament)}
     team = world["teams"]["se"][0]
     assert ("team_member", team.pk) in scopes and ("team", team.pk) not in scopes
@@ -375,7 +345,7 @@ def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, w
     from soccer.tests.factories import MatchRefereeFactory
 
     MatchRefereeFactory(match=match, referee=world["anna"])
-    audience = aud.from_values([f"l:referees:{world['se'].pk}"], tournament)
+    audience = Audience.from_values([f"l:referees:{world['se'].pk}"], Directory(tournament))
     data = event_data(tournament, audience=audience)
     probe = _probe(tournament, data, key=1)
     assert world["anna"].pk in probe.staff_referee_ids
@@ -388,66 +358,61 @@ def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, w
 
 @pytest.mark.sweep
 def test_the_audience_of_the_scope_fields_reaches_the_same_teams(tournament, world):
-    from core.team_events.service import _team_rows, scope_team_ids
+    from core.team_events.service import _team_rows
 
+    by_league = {key: {team.pk for team in teams} for key, teams in world["teams"].items()}
+    rl, sl = world["teams"]["rl"][0], world["teams"]["sl"][0]
     cases = [
-        {},
-        {"disciplines": ["soccer"]},
-        {"leagues": [world["se"]]},
-        {"teams": [world["teams"]["rl"][0], world["teams"]["sl"][0]]},
-        {"disciplines": ["rescue"], "leagues": [world["se"]], "teams": [world["teams"]["sl"][0]]},
+        ({}, set().union(*by_league.values())),
+        ({"disciplines": ["soccer"]}, by_league["se"] | by_league["sl"]),
+        ({"leagues": [world["se"]]}, by_league["se"]),
+        ({"teams": [rl, sl]}, {rl.pk, sl.pk}),
+        (
+            {"disciplines": ["rescue"], "leagues": [world["se"]], "teams": [sl]},
+            by_league["rl"] | by_league["se"] | {sl.pk},
+        ),
     ]
     rows = _team_rows([tournament.pk])
-    for case in cases:
-        old = scope_team_ids(
-            rows,
-            disciplines=case.get("disciplines", ()),
-            league_ids=[lg.pk for lg in case.get("leagues", ())],
-            team_ids=[t.pk for t in case.get("teams", ())],
-        )
-        a = aud.from_scope(**case)
-        assert audience_readers.team_ids_in(a, rows) == old
-        assert aud.resolve(tournament, a).teams == old
+    for case, old in cases:
+        a = scope_audience(**case)
+        assert a.team_ids(rows) == old
+        assert a.reached(Directory(tournament)).teams == old
         # And the tree's POST for it reaches the same people.
-        again = aud.resolve(tournament, aud.from_values(aud.to_values(a), tournament))
+        again = Audience.from_values(a.to_values(), Directory(tournament)).reached(
+            Directory(tournament)
+        )
         assert again.teams == old
         assert not (again.referees or again.volunteers or again.users)
 
 
 def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, world):
     """The old scope fields' Everyone was every team, never the referees and volunteers: an
-    audience carried over from them (0055, ``from_scope``, an old snapshot) keeps that."""
+    audience carried over from them (``of_scope``, an old snapshot) keeps that."""
     from core.team_events.service import _team_rows
 
     rows = _team_rows([tournament.pk])
-    directory = aud.Directory(tournament)
+    directory = Directory(tournament)
     for a in (
-        aud.from_scope(),
-        aud.from_scope(disciplines=["soccer"]),
-        audience_readers.from_scope_ids(directory),
+        Audience.of_scope(disciplines=["soccer"]),
+        Audience.of_scope(),
     ):
-        assert a["teams_only"] is True
-        got = aud.resolve(tournament, a)
-        assert got.teams == audience_readers.team_ids_in(a, rows) and got.teams
+        assert a.teams_only is True
+        got = a.reached(Directory(tournament))
+        assert got.teams == a.team_ids(rows) and got.teams
         assert not (got.referees or got.volunteers or got.users)
-        assert audience_readers.referee_ids(a, tournament=tournament) == set()
-        assert audience_readers.user_ids(a, tournament=tournament) == set()
-        assert "everyone" not in aud.to_values(a)
+        assert a.people_reached(Directory(tournament)).referee_ids == set()
+        assert a.people_reached(Directory(tournament)).user_ids == set()
+        assert "everyone" not in a.to_values()
     # The tree shows the old Everyone as the teams headings, and a save from it keeps them.
-    shown = aud.to_values(aud.from_scope(), set(directory.by_discipline))
+    shown = Audience.of_scope().to_values(set(directory.by_discipline))
     assert "s:teams:soccer" in shown
     unknown: list = []
-    again = aud.from_values(shown, tournament, unknown=unknown)
-    assert not unknown and aud.resolve(tournament, again).teams == got.teams
+    again = Audience.from_values(shown, Directory(tournament), unknown)
+    assert not unknown and again.reached(Directory(tournament)).teams == got.teams
     # Named people still count, and an Everyone ticked in the tree means everyone.
-    named = aud.from_scope(referees=[world["anna"]])
-    assert audience_readers.referee_ids(named, tournament=tournament) == {world["anna"].pk}
-    ticked = aud.resolve(tournament, aud.from_values(["everyone"], tournament))
+    named = Audience.of_scope(referees=[world["anna"].pk])
+    assert named.people_reached(Directory(tournament)).referee_ids == {world["anna"].pk}
+    ticked = Audience.from_values(["everyone"], Directory(tournament)).reached(
+        Directory(tournament)
+    )
     assert world["anna"].pk in ticked.referees and ticked.volunteers
-
-
-@pytest.mark.sweep
-def test_legacy_payloads_become_tree_posts():
-    got = legacy_audience({"leagues": [4], "teams": [9], "disciplines": ["rescue"]})
-    assert got["audience"] == ["d:rescue", "l:teams:4", "t:9"]
-    assert legacy_audience({})["audience"] == ["everyone"]

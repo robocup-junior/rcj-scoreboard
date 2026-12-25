@@ -185,7 +185,6 @@
     const delaySelect = form.querySelector("[data-autosave-delay]");
     const submitButton = form.querySelector("[data-submit-button]");
     let delay = parseInt(form.dataset.delay, 10) || 5;
-    let leaving = false;
     let lastSaved = "";
 
     // ---- outline: ticks and counts
@@ -269,7 +268,7 @@
 
     const saver = Autosave.createAutosave({
       send: function (qid, value, base) {
-        return Autosave.postJson(form.dataset.answerUrl, { question_id: qid, value: value, base_revision: base }, { keepalive: leaving });
+        return rcj.api.post(form.dataset.answerUrl, { question_id: qid, value: value, base_revision: base }, { keepalive: leaving() });
       },
       getDelay: function () { return delay; },
       setTimer: function (fn, ms) { return setTimeout(fn, ms); },
@@ -313,12 +312,7 @@
       showCopy: function (text) {
         const box = form.querySelector("[data-copy-box]");
         if (!box || !text) return;
-        const area = document.createElement("textarea");
-        area.className = "form-control";
-        area.rows = 8;
-        area.readOnly = true;
-        area.value = text;
-        area.setAttribute("aria-label", "Answers that were not saved");
+        const area = rcj.el("textarea", { class: "form-control", rows: 8, readonly: true, "aria-label": "Answers that were not saved" }, text);
         box.querySelector("[data-copy-slot]").replaceChildren(area);
         box.hidden = false;
         box.scrollIntoView({ block: "center" });
@@ -451,10 +445,8 @@
       delaySelect.addEventListener("change", function (e) {
         if (e.target.type !== "radio") return; // the delay is a pick list
         delay = parseInt(e.target.value, 10);
-        Autosave.postJson(form.dataset.settingUrl, { seconds: delay }).then(function (res) {
-          if (res.status < 200 || res.status >= 300) setStatus("failed", "⚠ Could not keep the autosave delay.");
-        }, function () {
-          setStatus("failed", "⚠ Could not keep the autosave delay.");
+        rcj.api.post(form.dataset.settingUrl, { seconds: delay }).then(function (res) {
+          if (!res.ok) setStatus("failed", "⚠ Could not keep the autosave delay.");
         });
       });
     }
@@ -475,21 +467,7 @@
     function uploading() {
       return form.querySelector("[data-uploading]") !== null;
     }
-    document.addEventListener("visibilitychange", function () {
-      // Hidden: any save from now on, also one chained after a running save, may outlive the page.
-      leaving = document.visibilityState === "hidden";
-      if (leaving) saver.flushAll();
-    });
-    window.addEventListener("pagehide", function () {
-      leaving = true;
-      saver.flushAll();
-    });
-    window.addEventListener("beforeunload", function (e) {
-      if (saver.pending() || uploading()) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    });
+    const leaving = Autosave.saveOnLeave(saver, { pending: uploading });
 
     refreshAllBlocks();
     return { flushAll: saver.flushAll, pending: saver.pending, uploading: uploading, close: closePage };
@@ -497,7 +475,7 @@
 
   const api = {
     createNotes: createNotes, createCloser: createCloser, isBlank: isBlank,
-    formatUnsaved: formatUnsaved, plainText: plainText, preview: preview, init: init,
+    formatUnsaved: formatUnsaved, preview: preview, init: init,
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
@@ -505,9 +483,5 @@
   }
   root.PortalForm = api;
   const form = document.querySelector("[data-portal-form]");
-  if (form) {
-    const start = function () { root.portalForm = init(form); };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-    else start();
-  }
+  if (form) rcj.ready(function () { root.portalForm = init(form); });
 })(typeof window !== "undefined" ? window : globalThis);

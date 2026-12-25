@@ -21,7 +21,7 @@
         {% if req.hold and not req.can_approve %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
         {% include "people/_approval_actions.html" with person=req %}
         {% if req.comment_list or req.comment_choices %}
-          <details class="w-100" data-application-comments>
+          <details class="w-100">
             <summary><small>{% if req.comment_list %}{{ req.comment_list|length }} comment{{ req.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
             {% include "people/_application_comments.html" with person=req comments=req.comment_list choices=req.comment_choices idp=req.pk %}
           </details>
@@ -29,12 +29,11 @@
       </div>
     {% endfor %}
   {% endcard %}
-  <script src="{% static 'js/dialogs.js' %}"></script>
 {% endif %}
 {% if liftable_vetoes %}
   {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
     {% for req in liftable_vetoes %}
-      <div class="dash-request" data-liftable-veto>
+      <div class="dash-request">
         <div class="dash-request-who">
           <strong>{{ req.full_name }}</strong>
           <span class="muted">Lifting the veto puts the application back to {% if req.held_side %}Held, with a fresh hold{% else %}Waiting{% endif %}.</span>

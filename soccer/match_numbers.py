@@ -42,11 +42,6 @@ def reserve_numbers(tournament_id, count: int = 1) -> int:
     return first
 
 
-def next_number(tournament_id) -> int:
-    """The next free number of the tournament (see ``reserve_numbers``)."""
-    return reserve_numbers(tournament_id, 1)
-
-
 def assign_numbers(matches, tournament_id) -> None:
     """Number the unsaved ``matches`` that need one, in order, before a ``bulk_create``;
     the counter advances by the whole batch."""

@@ -4,15 +4,14 @@ acceptance sends, and the mail record."""
 import datetime
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.texts import VOLUNTEER_DEFAULTS, ensure_texts
 from core.mail.volunteer_texts import (
     Purpose,
     acceptance_mails,
-    ensure_volunteer_texts,
+    notify_grant,
     queue,
     send_now,
     volunteer_mail,
@@ -31,7 +30,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_form_helpers import TICK
 from tests.audit_guard import unlogged_writes
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, signed_in, url
 
 VOLUNTEER_PURPOSES = {
     Purpose.APPLICATION_RECEIVED,
@@ -49,19 +48,18 @@ VOLUNTEER_PURPOSES = {
 
 
 def _set_text(tournament, purpose, subject, html):
-    text = ensure_volunteer_texts(tournament)[purpose]
-    text.subject, text.html_body = subject, html
-    text.save()
-    return text
+    return change(
+        ensure_texts(tournament, VOLUNTEER_DEFAULTS)[purpose], subject=subject, html_body=html
+    )
 
 
 @pytest.mark.django_db
 class TestSavedTexts:
     @pytest.mark.sweep
     def test_each_purpose_gets_one_saved_text(self, tournament):
-        texts = ensure_volunteer_texts(tournament)
+        texts = ensure_texts(tournament, VOLUNTEER_DEFAULTS)
         assert set(texts) == VOLUNTEER_PURPOSES
-        ensure_volunteer_texts(tournament)
+        ensure_texts(tournament, VOLUNTEER_DEFAULTS)
         saved = MailTemplate.objects.filter(tournament=tournament, purpose__in=VOLUNTEER_PURPOSES)
         assert saved.count() == len(VOLUNTEER_PURPOSES)
 
@@ -71,7 +69,7 @@ class TestSavedTexts:
                 is_archived=True, archived_at=datetime.datetime.now(datetime.UTC)
             )
         tournament.refresh_from_db()
-        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ACCEPTED]
         assert text.pk is None
         assert text.subject
         assert not MailTemplate.objects.filter(
@@ -91,17 +89,15 @@ class TestSavedTexts:
         monkeypatch.setitem(ROLES, mailer_role.key, mailer_role)
         mailer = UserFactory()
         give_permission(mailer, tournament, mailer_role.key)
-        client = Client()
-        client.force_login(mailer)
-        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        client = signed_in(mailer)
+        text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ACCEPTED]
         own = MailTemplateFactory(tournament=tournament, name="Own", subject="Before")
 
         def edit(who, template):
-            url = reverse(
-                "tournament:mail_template_edit",
-                kwargs={"slug": tournament.slug, "pk": template.pk},
+            page_url = url("mail_template_edit", template)
+            who.post(
+                page_url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"}
             )
-            who.post(url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"})
             template.refresh_from_db()
             return template.subject
 
@@ -165,11 +161,11 @@ class TestAcceptanceMail:
         person = make_applicant(tournament=tournament)
 
         (accepted,) = acceptance_mails(person, [])
-        form = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+        form = url("volunteer_form", tournament)
         assert f"{site}{form}" in accepted.html_body
 
         (given,) = acceptance_mails(person, [helper, runner])
-        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        dashboard = url("dashboard", tournament)
         assert "Helper and Runner" in given.html_body
         assert f"{site}{dashboard}" in given.html_body
 
@@ -221,9 +217,7 @@ class TestMailRecord:
         code = JoinLink.create_for(tournament, label="Helpers Saturday").code
         joiner = UserFactory()
         client.force_login(joiner)
-        client.post(
-            reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H", **TICK}
-        )
+        client.post(url("core:join_code", code=code), {"first_name": "G", "last_name": "H", **TICK})
         # The same text as an application from the volunteer form, sent at once.
         [received] = OutboundEmail.objects.filter(tournament=tournament)
         assert Purpose.APPLICATION_RECEIVED in received.types
@@ -237,6 +231,15 @@ class TestMailRecord:
         to_approvers = {Purpose.APPROVAL_WAITING, Purpose.PENDING_APPROVALS, Purpose.NEW_COMMENT}
         logged = {kind for row in volunteer_mail_log(tournament) for kind in row.types[1:]}
         assert logged == {purpose.value for purpose in VOLUNTEER_PURPOSES - to_approvers}
+
+    def test_a_role_mail_waits_for_the_grant_to_commit(
+        self, tournament, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        person, role = make_applicant(tournament=tournament), RoleFactory(tournament=tournament)
+        with django_capture_on_commit_callbacks(execute=True):
+            notify_grant(person, tournament, [role])
+            assert mailoutbox == []  # a slow mail server holds up no write, a rollback mails nobody
+        assert [m.to for m in mailoutbox] == [[person.user.email]]
 
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
         row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")

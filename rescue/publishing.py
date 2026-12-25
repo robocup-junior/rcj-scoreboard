@@ -11,10 +11,10 @@ publishing them is built.
 
 from dataclasses import dataclass
 
-from auditlog.models import LogEntry
 from django.utils import timezone
 
-from core.activity.audit import created_changes, log_bulk
+from core.activity.audit import log_created
+from core.ids import parse_pk
 from core.models import Stage
 from core.numbering import natural_name_key
 from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, RescueRun
@@ -43,14 +43,14 @@ def stage_rounds(stage) -> list:
 
 def save_published_rounds(stage, round_ids) -> None:
     """Make exactly ``round_ids`` (those with a run in ``stage``) the published rounds of it."""
-    wanted = {r.pk for r in stage_rounds(stage)} & {int(i) for i in round_ids if str(i).isdigit()}
+    wanted = {r.pk for r in stage_rounds(stage)} & {parse_pk(i) for i in round_ids}
     held = set(RescuePublishedRound.objects.filter(stage=stage).values_list("round_id", flat=True))
     RescuePublishedRound.objects.filter(stage=stage, round_id__in=held - wanted).delete()
     created = RescuePublishedRound.objects.bulk_create(
         RescuePublishedRound(stage=stage, round_id=pk) for pk in wanted - held
     )
     # bulk_create skips auditlog: one CREATE entry per published round.
-    log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    log_created(created)
 
 
 def published_stages(leagues) -> dict[int, list]:
@@ -113,3 +113,9 @@ def set_overall_published(league, published: bool) -> None:
 def public_overall(league):
     """The Overall ranking rows (``rescue.ranking_overall``) while published, else ``None``."""
     return compute_overall(league).rows if overall_published(league) else None
+
+
+def published_runs(rows):
+    """The runs teams and the public may see: the runs of a draft stage are hidden (Soccer reads no
+    stage status)."""
+    return rows.exclude(stage__status=Stage.Status.DRAFT)

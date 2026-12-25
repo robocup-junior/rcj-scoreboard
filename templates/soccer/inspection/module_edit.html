@@ -5,10 +5,7 @@
   bar, like the checklist editor. Context from core.web.crud.FormPageMixin plus next_url.
 {% endcomment %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Edit</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Edit" %}{% endblock %}
 
 {% block page_title %}{{ form_title }} · {% endblock %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}

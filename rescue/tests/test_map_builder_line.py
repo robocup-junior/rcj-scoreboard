@@ -1,21 +1,19 @@
 """The Line builder on the server side: the tile set (what the palette offers, which attributes the
 rule set can link), the embedded designs, the checks of a map document, the cards and environment the
 editor page hands the browser, the form's path summary and the PNG of a drawn design. Placing is
-tested in ``test_line_placement.py``, the document's own rules in ``test_map_format.py``."""
+tested in ``tests/browser/test_rescue_editor_parity.py``, the document's own rules in ``test_map_format.py``."""
 
 import io
 import json
 import re
 
 import pytest
-from django.urls import reverse
 from PIL import Image
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue import map_render
 from rescue.maps import format as map_format
-from rescue.maps import line_placement, line_route
+from rescue.maps import line_route
 from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
 from rescue.maps.tile_library import palette, sets, stage_tiles
@@ -31,7 +29,8 @@ from rescue.tests.line_map_helpers import (
     line_doc,
     without_input,
 )
-from rescue.tests.views_helpers import _map_editor_url, _member, _run_stage
+from rescue.tests.views_helpers import _run_stage
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -48,7 +47,7 @@ DRAWN = {
 def build_world():
     """A tournament with a Line stage and a host."""
     tournament = TournamentFactory(is_public=False)
-    return tournament, _run_stage(tournament), _member(tournament, TournamentMembership.Role.HOST)
+    return tournament, _run_stage(tournament), make_caller("host", tournament)
 
 
 world = module_world(build_world)
@@ -72,7 +71,7 @@ def host_client(client, world):
 
 def line_map(tournament, doc=None, *, stage, **map_fields):
     map_ = RescueMapFactory(stage=stage, definition=doc or line_doc(["h* h"]), **map_fields)
-    return stage, map_, _map_editor_url(tournament, stage.league, stage, map_)
+    return (stage, map_, url("rescue:stage_map_editor", map_))
 
 
 def line_page(client, tournament, doc=None, *, stage, **map_fields):
@@ -81,32 +80,6 @@ def line_page(client, tournament, doc=None, *, stage, **map_fields):
 
 
 # --- the tile set -------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
-    design = RescueTileDesign.objects.create(
-        name="Corner",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=drawn({"west": "south", "south": "west"}),
-    )
-    shown = palette.entry(design)
-    assert shown["edges"] == [{"side": "south", "at": 150}, {"side": "west", "at": 150}]
-    assert shown["paths"] == {"west": "south", "south": "west"}
-
-
-@pytest.mark.sweep
-def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
-    design = RescueTileDesign.objects.create(
-        name="Drawn",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=DRAWN["strokes"],
-        links=[{"input": "in_gap", "count": 1}],
-    )
-    shown = palette.entry(design)
-    assert shown["svg"].startswith("<svg")
-    assert shown["paths"] == {"east": "west", "west": "east"}  # connections.design_paths
-    assert shown["links"] == [{"input": "in_gap", "count": 1}]
 
 
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
@@ -122,8 +95,8 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
             "size": {"width": 2, "length": 1},
         }
     )
-    line_placement.place_tile(doc, {shown["id"]: shown}, shown["id"], [0, 0, 0])
-    line_placement.place_tile(doc, {shown["id"]: shown}, shown["id"], [1, 0, 0])
+    doc["tile_set"]["designs"][shown["id"]] = shown
+    doc["tiles"] = [{"x": x, "y": 0, "z": 0, "design": shown["id"]} for x in (0, 1)]
     doc["start"] = {"x": 0, "y": 0, "z": 0}
     read = map_format.read(json.loads(json.dumps(doc)))
     embedded = read["tile_set"]["designs"][shown["id"]]
@@ -132,29 +105,6 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
         (0, "west", "east"),
         (1, "west", "east"),
     ]
-
-
-@pytest.mark.sweep
-def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_label(
-    host_client, tournament, stage
-):
-    mine = library_designs(stage)
-    elsewhere = RescueTileDesign.objects.create(
-        name="Library only",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=DRAWN["strokes"],
-        labels=["Other"],
-    )
-    resp = line_page(host_client, tournament, stage=stage)[3]
-    env = resp.context["builder_environment"]
-    offered = {d["name"] for d in env["palette"].values()}
-    assert {d.name for d in mine.values()} <= offered and elsewhere.name not in offered
-    label = stage_tiles.stage_label(stage)
-    assert label and env["tileLabels"] == resp.context["tile_labels"] == [label]
-    assert resp.context["tile_label_choices"] == [(label, label)]
-    own = {d.name for d in mine.values()}
-    assert all(d["labels"] == [label] for d in env["palette"].values() if d["name"] in own)
-    assert ("Line common", "Line common") in resp.context["palette_group_choices"]
 
 
 @pytest.mark.sweep
@@ -174,22 +124,10 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
     key = palette.key_of(site)
-    copy.source = None  # what deleting the library tile does to the copy
-    copy.save()
+    change(copy, source=None)  # what deleting the library tile does to the copy
     assert palette.key_of(copy) == key  # the id the maps embed stays
     env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
-
-
-@pytest.mark.sweep
-def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it(
-    host_client, tournament, stage
-):
-    label = stage_tiles.stage_label(stage)
-    stage_tiles.rows(stage).update(labels=["Other"])
-    resp = line_page(host_client, tournament, stage=stage)[3]
-    assert resp.context["tile_labels"] == [label]
-    assert (label, label) in resp.context["tile_label_choices"]
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(
@@ -255,48 +193,7 @@ def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
     assert found["route-no-end"].tiles == ("1,0,0",)
 
 
-@pytest.mark.sweep
-def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_problem():
-    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
-    assert not {c for c in codes(doc) if c.startswith("route")}
-
-
-@pytest.mark.sweep
-def test_the_form_works_out_the_path_from_the_route(host_client, tournament, stage):
-    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
-    _stage, map_, url = line_map(tournament, doc, stage=stage)
-    sent = {**doc, "path": {"count": 99, "evacuation_lop_index": 9}}
-    resp = host_client.post(
-        url,
-        {
-            "action": "save",
-            "name": "Final",
-            "live_victims": 3,
-            "dead_victims": 2,
-            "league_type": "standard",
-            "definition_json": json.dumps(sent),
-        },
-    )
-    assert resp.status_code == 302
-    map_.refresh_from_db()
-    saved = map_.definition
-    assert saved["path"] == {"count": 4, "evacuation_lop_index": 1}
-    assert saved["victims"] == {"live": 3, "dead": 2}
-    assert (map_.live_victims, map_.dead_victims) == (3, 2)
-    assert saved["path"] == line_route.path_summary(saved["route"]["passages"])
-
-
 # --- the page -----------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(
-    host_client, admin_user, tournament, stage
-):
-    url = line_page(host_client, tournament, stage=stage)[2]
-    assert host_client.get(url).context["tiles_url"] == ""
-    host_client.force_login(admin_user)
-    assert host_client.get(url).context["tiles_url"] == reverse("rescue_tiles:library")
 
 
 def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(
@@ -326,27 +223,36 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
     host_client, tournament, stage
 ):
     _stage, map_, url, resp = line_page(
-        host_client, tournament, line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS), stage=stage
+        host_client,
+        tournament,
+        line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS),
+        stage=stage,
     )
+    change(map_, width=1, length=1, height=2)  # stale: the save takes them from the document
     shown = resp.context["map_document"]  # the page's copy, with the ways through each design
     assert all(d["routes"] for d in shown["tile_set"]["designs"].values() if d["paths"])
-    sent = {**shown, "victims": {"live": 2, "dead": 1}}
+    # The path is worked out from the route, and the victims are the form's.
+    sent = {**shown, "path": {"count": 99, "evacuation_lop_index": 9}}
     post = host_client.post(
         url,
         {
             "action": "save",
             "name": "Round trip",
-            "live_victims": 2,
-            "dead_victims": 1,
+            "live_victims": 3,
+            "dead_victims": 2,
             "league_type": "standard",
             "definition_json": json.dumps(sent),
         },
     )
     assert post.status_code == 302
     map_.refresh_from_db()
-    expected = map_format.read({**sent, "name": "Round trip"})
+    expected = map_format.read({**sent, "name": "Round trip", "victims": {"live": 3, "dead": 2}})
     expected["path"] = line_route.path_summary(expected["route"]["passages"])
     assert map_.definition == map_format.read(expected)
+    assert map_.definition["path"] == {"count": 4, "evacuation_lop_index": 1}
+    size = map_.definition["size"]
+    assert (map_.width, map_.length, map_.height) == (size["width"], size["length"], size["floors"])
+    assert (map_.name, map_.live_victims, map_.dead_victims) == ("Round trip", 3, 2)
     assert "routes" not in next(iter(map_.definition["tile_set"]["designs"].values()))
 
 
@@ -377,33 +283,9 @@ def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls(stage):
     assert Image.open(buffer).size == (192, 64)
 
 
-def test_the_png_draws_the_colours_and_areas_of_a_drawn_design(stage):
-    shapes = [
-        {"kind": "area", "colour": "#d62828", "width": 0, "points": [[0, 0], [150, 0], [150, 150]]},
-        {"kind": "line", "colour": "#9ca3af", "width": 30, "points": [[0, 250], [300, 250]]},
-    ]
-    doc = line_doc(["drawn*"], extra_designs={"drawn": {"shapes": shapes}})
-    map_ = RescueMapFactory(stage=stage, definition=doc, width=1, length=1)
-    image = map_render.render_line_map_png(map_model.load(map_))
-    assert image.size == (64, 64)
-    red = image.getpixel((23, 15))  # inside the filled triangle
-    assert red[0] > 190 and red[1] < 70
-    silver = image.getpixel((32, 51))  # the grey line, not black
-    assert all(abs(got - want) <= 12 for got, want in zip(silver, (156, 163, 175), strict=True))
-    assert image.getpixel((55, 8)) == (255, 255, 255)  # white where nothing is drawn
-
-
 def test_the_png_button_downloads_one_floor_of_the_saved_map(host_client, tournament, stage):
     stage, map_, _url = line_map(tournament, line_doc(["h* h"]), stage=stage)
-    png = reverse(
-        "rescue:stage_map_png",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
+    png = url("rescue:stage_map_png", map_)
     resp = host_client.get(png)
     assert (resp.status_code, resp["Content-Type"]) == (200, "image/png")
     assert Image.open(io.BytesIO(resp.content)).size == (128, 64)

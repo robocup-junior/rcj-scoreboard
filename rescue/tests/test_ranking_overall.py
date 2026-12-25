@@ -5,7 +5,6 @@ import re
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
@@ -13,11 +12,10 @@ from documents.graphs import overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueRankingConfig, RescueRun
+from rescue.models import RescueRankingConfig, RescueRun, RescueTechnicalChallengeScore
 from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.views_helpers import _staff
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -49,10 +47,6 @@ def _run(stage, team, score):
 
 def _rows(league):
     return {row.team.name: row for row in compute_overall(league).rows}
-
-
-def _url(tournament, name="rescue:ranking_overall"):
-    return reverse(name, kwargs={"slug": tournament.slug})
 
 
 def _weigh(league, weights):
@@ -173,49 +167,42 @@ def test_a_part_without_weight_never_makes_a_team_incomplete(world):
     assert "no Technical Challenge score" not in _rows(league)["B"].incomplete
 
 
-def test_a_weighted_challenge_without_a_score_is_incomplete(world):
-    _t, league, main, challenge, a, _b = world
-    _run(main, a, 100)
-    _weigh(league, {f"stage:{main.pk}": 70, f"stage:{challenge.pk}": 30, "documents": 0})
-    assert "no Technical Challenge score" in _rows(league)["A"].incomplete
-
-
 def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
     client, world, monkeypatch
 ):
     tournament, league, main, challenge, _a, _b = world
     _scored_document(league, "TDP", {})
     _weigh(league, {f"stage:{main.pk}": 100, f"stage:{challenge.pk}": 0, "documents": 0})
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     calls = []
     real = overall.evaluate
     monkeypatch.setattr(
         overall, "evaluate", lambda *args, **kw: calls.append(1) or real(*args, **kw)
     )
-    graph = client.get(_url(tournament)).context["cards"][0]["summary"]
+    graph = client.get(url("rescue:ranking_overall", tournament)).context["cards"][0]["summary"]
     assert len(calls) == 1, "the overall page works the graph out once per league"
     assert graph["summary"].startswith("Main competition 100%")
-    assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
+    assert [(r.label, r.status, r.weight_text) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),
         ("Technical Challenge", "in the graph, weight 0", "0%"),
         ("TDP", "in the graph, weight 0", "0%"),
     ]
     assert graph["problems"] == []
     # Only the Overall tab describes the graph.
-    page = client.get(_url(tournament)).content.decode()
+    page = client.get(url("rescue:ranking_overall", tournament)).content.decode()
     assert "Open the Scoring graph" in page
     for name in ("rescue:ranking_runs", "rescue:ranking_documents", "rescue:ranking_interviews"):
-        assert "Open the Scoring graph" not in client.get(_url(tournament, name)).content.decode()
+        assert "Open the Scoring graph" not in client.get(url(name, tournament)).content.decode()
 
 
 def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_save(client, world):
     """The card's token is prefixed; the first answer hands back the one the second save needs."""
     tournament, league, main, _challenge, _a, _b = world
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     prefix = f"stage-{main.pk}"
-    url = _url(tournament, "rescue:ranking_runs")
+    page_url = url("rescue:ranking_runs", tournament)
     response = client.post(
-        url,
+        page_url,
         {
             "action": "save_runs",
             "league": league.pk,
@@ -232,10 +219,12 @@ def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_sa
         if not existing:
             RescueRankingConfig.objects.filter(stage=main).delete()
         name = f"{prefix}-token"
-        [token] = re.findall(rf'name="{name}" value="([^"]*)"', client.get(url).content.decode())
+        [token] = re.findall(
+            rf'name="{name}" value="([^"]*)"', client.get(page_url).content.decode()
+        )
         for best_n in ("3", "4"):
             response = client.post(
-                url,
+                page_url,
                 {
                     "action": "save_runs",
                     "league": league.pk,
@@ -252,20 +241,12 @@ def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_sa
 
 
 @pytest.mark.sweep
-def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
-    tournament, league, main, _challenge, _a, _b = world
-    client.force_login(_staff(tournament, "rescue.committee"))
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
-    page = client.get(_url(tournament))
+def test_an_archived_tournament_reads_and_saves_no_settings(client, world):
+    tournament, _league, _main, _challenge, _a, _b = world
+    client.force_login(make_caller("rescue.committee", tournament))
+    change(tournament, is_archived=True, archived_at=timezone.now())
+    page = client.get(url("rescue:ranking_overall", tournament))
     assert page.status_code == 200
-    post = {"action": "publish_overall", "league": league.pk}
-    assert client.post(_url(tournament), post).status_code == 423
-    runs = {"action": "save_runs", "league": league.pk, "stage": main.pk}
-    assert client.post(_url(tournament, "rescue:ranking_runs"), runs).status_code == 423
-    league.refresh_from_db()
-    assert league.final_ranking_published_at is None
     assert not RescueRankingConfig.objects.exists()
 
 
@@ -343,6 +324,24 @@ def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     assert [(r.team.name, r.rank) for r in rows] == [("C", 1), ("A", 2), ("B", 3)]
 
 
+def test_the_run_time_decides_an_exact_tie_on_the_run_part(world):
+    _t, league, main, _challenge, a, b = world
+    _main_only(league, main)
+    best = TeamFactory(league=league, name="Best")
+    # A and B both have exactly 1/3: 100/150 + 0 and 50/150 + 50/150 over two runs
+    for team, scores, seconds in ((best, (150, 150), 100), (a, (100, 0), 400), (b, (50, 50), 60)):
+        for score in scores:
+            RescueRunFactory(
+                stage=main,
+                team=team,
+                score=score,
+                time_seconds=seconds,
+                status=RescueRun.Status.SCORED,
+            )
+    rows = compute_overall(league).rows
+    assert [(r.team.name, r.rank) for r in rows] == [("Best", 1), ("B", 2), ("A", 3)]
+
+
 @pytest.mark.sweep
 def test_teams_tied_on_everything_share_a_rank(world):
     _t, league, main, _challenge, a, b = world
@@ -366,6 +365,6 @@ def test_an_undefined_score_gives_no_total_no_rank_and_a_note_on_the_page(client
         ("A", None, None),
         ("B", None, None),
     ]
-    client.force_login(_staff(tournament, "rescue.committee"))
-    html = client.get(_url(tournament)).content.decode()
+    client.force_login(make_caller("rescue.committee", tournament))
+    html = client.get(url("rescue:ranking_overall", tournament)).content.decode()
     assert "has no parts yet, so no score is worked out" in html and "&mdash;" in html

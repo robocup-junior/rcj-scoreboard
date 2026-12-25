@@ -84,6 +84,10 @@ class RescueRuleSet(models.Model):
         return self.name
 
     @property
+    def kind_label(self) -> str:
+        return "Competition" if self.kind == self.Kind.STANDARD else self.get_kind_display()
+
+    @property
     def is_library(self) -> bool:
         return self.tournament_id is None
 

@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.models import TeamEvent
 from core.tests.factories import StageFactory, TeamFactory, make_event_block
@@ -14,7 +13,7 @@ from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.schedule.report import UnplacedReason
 from soccer.schedule.rest_resolution import rest_clashes
-from soccer.tests.calendar_moves_helpers import Group, run_variants
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -23,7 +22,8 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from soccer.views.rest_clashes import rest_clashes_url
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -37,14 +37,15 @@ def _rest(tournament, **flags):
 
 
 def _url(stage):
-    return rest_clashes_url(stage)
+    return url("soccer:stage_rest_clashes", stage)
 
 
-def _clash(tournament, league, *, window_end=datetime.time(9, 50)):
+@pytest.fixture
+def clash_world(tournament, league):
     """Team ``a`` plays 09:00 and has a second match that fits only at 09:25 or later, no rest."""
     slot_25(tournament)
     _rest(tournament)
-    open_field(tournament, start=datetime.time(9), end=window_end)
+    open_field(tournament, start=datetime.time(9), end=datetime.time(9, 50))
     eligible_referee(league)
     stage = StageFactory(league=league)
     a = TeamFactory(league=league)
@@ -54,7 +55,7 @@ def _clash(tournament, league, *, window_end=datetime.time(9, 50)):
     return stage, a, second
 
 
-def _lists_the_clash_with_options_and_places_nothing(tournament, clash_world):
+def facet_lists_the_clash_with_options_and_places_nothing(tournament, clash_world):
     stage, a, second = clash_world
 
     [clash] = rest_clashes(stage)
@@ -68,7 +69,10 @@ def _lists_the_clash_with_options_and_places_nothing(tournament, clash_world):
     assert Match.objects.filter(stage=stage, scheduled_start__isnull=False).count() == 1
 
 
-def _knockout_final_can_offer_short_rest_without_preceding_its_feeders(
+@pytest.mark.parametrize(
+    "room_for_rest, winners_known", [(False, False), (False, True), (True, False)]
+)
+def facet_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
     tournament, league, room_for_rest, winners_known
 ):
     slot_25(tournament)
@@ -124,7 +128,8 @@ def _knockout_final_can_offer_short_rest_without_preceding_its_feeders(
     assert final.scheduled_start is None
 
 
-def _unknown_feeder_keeps_rest_before_its_saved_final(
+@pytest.mark.parametrize("final_minute", [25, 50])
+def facet_unknown_feeder_keeps_rest_before_its_saved_final(
     host_client, tournament, league, final_minute
 ):
     slot_25(tournament)
@@ -168,7 +173,8 @@ def _unknown_feeder_keeps_rest_before_its_saved_final(
     assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
-def _unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
+@pytest.mark.parametrize("window_start", [datetime.time(9), datetime.time(9, 25)])
+def facet_unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
     host_client, tournament, league, window_start
 ):
     slot_25(tournament)
@@ -226,7 +232,7 @@ def _unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
     assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
-def _spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
+def facet_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
     slot_25(tournament)
     _rest(tournament, rest_spread_evenly=True, rest_suggest_candidates=True)
     field = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
@@ -287,7 +293,7 @@ def _multi(tournament, league):
     return stage, a, pending_match(stage, sequence=9, home_team=a)
 
 
-def _suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournament, league):
+def facet_suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournament, league):
     stage, _a, _match = _multi(tournament, league)
     options = rest_clashes(stage)[0].options
     assert [o.start for o in options] == [
@@ -303,16 +309,17 @@ def _suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournament, l
     assert len(clash.options) == 1
 
 
-def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tournament, clash_world):
+def facet_confirming_places_the_match_and_logs_the_accepted_rest(
+    host_client, tournament, clash_world
+):
     stage, _a, second = clash_world
     [clash] = rest_clashes(stage)
     option = clash.options[0]
-    client.force_login(host)
 
-    page = client.get(_url(stage))
+    page = host_client.get(_url(stage))
     assert page.status_code == 200 and b"Schedule it anyway" in page.content
 
-    response = client.post(
+    response = host_client.post(
         _url(stage),
         {
             "match": second.pk,
@@ -326,7 +333,7 @@ def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tourna
     assert response.status_code == 302
     second.refresh_from_db()
     assert second.scheduled_start == option.start
-    entry = LogEntry.objects.filter(object_pk=str(second.pk)).latest("timestamp")
+    entry = log_entries(second).last()
     assert "confirmed_team_rest" in entry.changes
     from soccer.models import MatchReferee
 
@@ -334,22 +341,27 @@ def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tourna
     assert rows.count() == 1 and not rows.get().pinned  # a machine pick, so re-plan may move it
 
 
-def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, clash_world):
+def facet_a_refused_placement_leaves_the_match_unplaced(host_client, tournament, clash_world):
     stage, _a, second = clash_world
     [clash] = rest_clashes(stage)
     option = clash.options[0]
-    client.force_login(host)
 
     unconfirmed = _place_post(stage, second, option)
     del unconfirmed["confirm"]
-    response = client.post(_url(stage), unconfirmed)
+    response = host_client.post(_url(stage), unconfirmed)
     assert response.status_code == 200 and b"Nothing was scheduled" in response.content
 
-    stale = client.post(_url(stage), _place_post(stage, second, option, version=second.version + 5))
+    stale = host_client.post(
+        _url(stage), _place_post(stage, second, option, version=second.version + 5)
+    )
     assert stale.status_code == 409
 
+    for field, status in (("match", 404), ("field", 400)):
+        bad_id = host_client.post(_url(stage), _place_post(stage, second, option, **{field: "x"}))
+        assert bad_id.status_code == status, field
+
     # A slot the page never offered is refused too.
-    forged = client.post(
+    forged = host_client.post(
         _url(stage), _place_post(stage, second, option, start=at(tournament, 9, 5).isoformat())
     )
     assert forged.status_code == 409
@@ -357,8 +369,8 @@ def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, cla
     assert second.scheduled_start is None
 
 
-def _short_notice_on_an_offered_rest_option_can_be_confirmed(
-    client, host, tournament, monkeypatch, clash_world
+def facet_short_notice_on_an_offered_rest_option_can_be_confirmed(
+    host_client, host, tournament, monkeypatch, clash_world
 ):
     from soccer.schedule import changes as schedule_changes
 
@@ -367,7 +379,7 @@ def _short_notice_on_an_offered_rest_option_can_be_confirmed(
     monkeypatch.setattr(
         schedule_changes.timezone, "now", lambda: option.start - datetime.timedelta(minutes=10)
     )
-    client.force_login(host)
+    host_client.force_login(host)  # signed in on the patched day
     body = {
         "match": second.pk,
         "version": second.version,
@@ -376,13 +388,13 @@ def _short_notice_on_an_offered_rest_option_can_be_confirmed(
         "confirm": "1",
     }
 
-    refused = client.post(_url(stage), body)
+    refused = host_client.post(_url(stage), body)
 
     assert refused.status_code == 400
     assert b'name="confirm_kinds" value="short_notice"' in refused.content
     second.refresh_from_db()
     assert second.scheduled_start is None
-    accepted = client.post(
+    accepted = host_client.post(
         _url(stage), {**body, "confirm_blocked": "1", "confirm_kinds": ["short_notice"]}
     )
     assert accepted.status_code == 302
@@ -390,7 +402,7 @@ def _short_notice_on_an_offered_rest_option_can_be_confirmed(
     assert second.scheduled_start == option.start
 
 
-def _accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage):
+def facet_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage):
     slot_25(tournament)
     _rest(tournament)
     field = open_field(tournament)
@@ -428,8 +440,8 @@ def _place_post(stage, second, option, **extra):
     }
 
 
-def _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
-    client, host, tournament, league, clash_world
+def facet_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
+    host_client, tournament, league, clash_world
 ):
     from soccer.models import MatchReferee
     from soccer.referees.assignments import assign_referee
@@ -440,16 +452,15 @@ def _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
     [clash] = rest_clashes(stage)
     option = clash.options[0]
     second.refresh_from_db()
-    client.force_login(host)
 
-    assert client.post(_url(stage), _place_post(stage, second, option)).status_code == 302
+    assert host_client.post(_url(stage), _place_post(stage, second, option)).status_code == 302
 
     [row] = MatchReferee.objects.filter(match=second)
     assert row.referee == chosen and row.pinned
 
 
-def _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
-    client, host, tournament, league, clash_world
+def facet_v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
+    host_client, tournament, league, clash_world
 ):
     from soccer.models import MatchReferee
     from soccer.referees.assignments import assign_referee
@@ -460,9 +471,8 @@ def _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
     [clash] = rest_clashes(stage)
     option = clash.options[0]
     second.refresh_from_db()
-    client.force_login(host)
 
-    response = client.post(_url(stage), _place_post(stage, second, option), follow=True)
+    response = host_client.post(_url(stage), _place_post(stage, second, option), follow=True)
 
     second.refresh_from_db()
     assert second.scheduled_start == option.start
@@ -471,55 +481,16 @@ def _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
     assert any("is not available at this time" in t and "Early" in t for t in texts)
 
 
-def test_rest_resolution(tournament, league, client, host, host_client, stage, monkeypatch):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            Group(
-                "clash_world",
-                [
-                    _lists_the_clash_with_options_and_places_nothing,
-                    _confirming_places_the_match_and_logs_the_accepted_rest,
-                    _a_refused_placement_leaves_the_match_unplaced,
-                    _short_notice_on_an_offered_rest_option_can_be_confirmed,
-                    _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned,
-                    _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it,
-                ],
-            ),
-            (
-                _knockout_final_can_offer_short_rest_without_preceding_its_feeders,
-                {"room_for_rest": False, "winners_known": False},
-            ),
-            (
-                _knockout_final_can_offer_short_rest_without_preceding_its_feeders,
-                {"room_for_rest": False, "winners_known": True},
-            ),
-            (
-                _knockout_final_can_offer_short_rest_without_preceding_its_feeders,
-                {"room_for_rest": True, "winners_known": False},
-            ),
-            *[
-                (_unknown_feeder_keeps_rest_before_its_saved_final, {"final_minute": m})
-                for m in (25, 50)
-            ],
-            *[
-                (
-                    _unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final,
-                    {"window_start": t},
-                )
-                for t in (datetime.time(9), datetime.time(9, 25))
-            ],
-            _spread_evenly_ranks_the_team_with_fewest_back_to_back_first,
-            _suggestions_list_several_slots_ranked_earliest_first_on_a_tie,
-            _accepting_a_rest_clash_does_not_wave_a_blocked_period,
-        ],
-        tournament=tournament,
-        league=league,
-        client=client,
-        host=host,
-        host_client=host_client,
-        stage=stage,
-        monkeypatch=monkeypatch,
-        lazy={"clash_world": _clash},
-    )
+test_rest_resolution = scenario("host_client", "stage")
+test_rest_resolution_clash_world = scenario(
+    "host_client",
+    "clash_world",
+    facets=[
+        facet_lists_the_clash_with_options_and_places_nothing,
+        facet_confirming_places_the_match_and_logs_the_accepted_rest,
+        facet_a_refused_placement_leaves_the_match_unplaced,
+        facet_short_notice_on_an_offered_rest_option_can_be_confirmed,
+        facet_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned,
+        facet_v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it,
+    ],
+)

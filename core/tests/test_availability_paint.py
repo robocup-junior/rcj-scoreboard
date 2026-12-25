@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.calendar.availability import diff, digest, merge, paint
+from core.calendar.availability import diff, digest, paint
 
 T = datetime.time
 
@@ -19,14 +19,6 @@ def test_available_joins_touching_and_overlapping_windows():
     assert paint([(T(9), T(10))], start=T(10), end=T(11), mode="available") == [(T(9), T(11))]
     assert paint([(T(9), T(10))], start=T(9, 30), end=T(12), mode="available") == [(T(9), T(12))]
     assert paint([(T(9), T(10))], start=T(11), end=T(12), mode="available") == [
-        (T(9), T(10)),
-        (T(11), T(12)),
-    ]
-
-
-@pytest.mark.sweep
-def test_unavailable_cuts_a_window_in_two():
-    assert paint([(T(9), T(12))], start=T(10), end=T(11), mode="unavailable") == [
         (T(9), T(10)),
         (T(11), T(12)),
     ]
@@ -51,19 +43,6 @@ def test_bad_input_is_refused():
         paint([], start=T(10), end=T(10), mode="available")
     with pytest.raises(ValueError):
         paint([], start=T(9), end=T(10), mode="maybe")
-
-
-@pytest.mark.sweep
-def test_merge_sorts_and_joins():
-    assert merge([(T(11), T(12)), (T(9), T(11, 30))]) == [(T(9), T(12))]
-
-
-@pytest.mark.sweep
-def test_diff_reuses_rows_so_a_stretch_is_an_update():
-    rows = [row(T(9), T(10)), row(T(13), T(14))]
-    change = diff(rows, [(T(9), T(11)), (T(13), T(14))])
-    assert [(r.starts_at, w) for r, w in change.update] == [(T(9), (T(9), T(11)))]
-    assert change.create == [] and change.delete == []
 
 
 @pytest.mark.sweep

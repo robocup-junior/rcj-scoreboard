@@ -6,24 +6,33 @@ from django.contrib import messages
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.utils.text import slugify
 from django.views import View
 
+from core import league_apps
 from core.archive import lock_tournament
 from core.artwork_files import read
 from core.concurrency import posted_token_matches, snapshot_token
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import Field, StandingsTemplate
 from core.roles import Cap
-from core.standings_pdf.render import render_pdf, template_png, validate_box
+from core.standings_pdf.render import Table, render_pdf, template_png, validate_box
 from core.standings_pdf.signs import SIGN_FONTS, Sign, render_signs
-from core.standings_pdf.tables import standings_tables
 from core.web.nav import NextUrlMixin, append_next
+from core.web.responses import attachment
 
 DEFAULT_BOX = (8, 18, 84, 74)
 COORDINATES = ("Left", "Top", "Width", "Height")
 STALE = "The tournament template changed since you opened this page."
+
+
+def standings_tables(league, stage, caps, *, overall=False) -> list[Table]:
+    """The printable league standings, one stage, or the staff-only Overall tab of Ranking."""
+    if stage and stage.league_app != league.league_type:
+        return []
+    sport = league_apps.sport_app(league.league_type)
+    return [t for t in sport.standings_tables(league, stage, caps, overall=overall) if t.rows]
 
 
 def _fractions(box):
@@ -93,7 +102,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
     def get(self, request, **kwargs):
         ctx = self.get_context_data()
         mode = request.GET.get("download")
-        saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
+        saved = _saved(self.tournament)
         if mode == "artwork" and saved:
             return _artwork_response(saved)
         tables = standings_tables(
@@ -114,11 +123,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
                 return redirect(append_next(request.path, ctx["next_url"]))
             label = self.stage.name if self.stage else ("overall" if self.overall else "standings")
             name = slugify(f"{self.league.abbrev}-{label}") or "standings"
-            return HttpResponse(
-                document,
-                content_type="application/pdf",
-                headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
-            )
+            return attachment(document, "application/pdf", f"{name}.pdf")
         ctx.update(
             saved=saved,
             tables=tables,
@@ -132,11 +137,10 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         # Resolve the full scope before changing the tournament-wide template.
         self.scope_context()
         action = request.POST.get("action")
-        templates = StandingsTemplate.objects.filter(tournament=self.tournament)
         if action == "remove":
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
-                templates.delete()
+                StandingsTemplate.objects.filter(tournament=self.tournament).delete()
             messages.success(request, "Removed the tournament's standings template.")
             return redirect(request.get_full_path())
         if action not in ("preview", "save"):
@@ -144,7 +148,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         if action == "save" and not self._current(request):
             return _stale_reply()
         try:
-            name, image, digest, pdf = _template_data(request, templates.first())
+            name, image, digest, pdf = _template_data(request, _saved(self.tournament))
             if action == "preview":
                 return HttpResponse(image, content_type="image/png")
             box = _read_box(request, image)
@@ -155,7 +159,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             # Checked again under the lock: another host may have saved since the read above.
             if not self._current(request):
                 return _stale_reply()
-            saved = templates.first() or StandingsTemplate(tournament=self.tournament)
+            saved = _saved(self.tournament) or StandingsTemplate(tournament=self.tournament)
             if pdf is not None:  # new files beside the old ones, which Activity still links
                 saved.background.save("artwork.png", ContentFile(image), save=False)
                 saved.original.save("original.pdf", ContentFile(pdf), save=False)
@@ -197,10 +201,11 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
     allow_when_archived = True  # POST renders a preview or a download, never a write.
 
     def get(self, request, **kwargs):
-        templates = StandingsTemplate.objects.filter(tournament=self.tournament)
+        saved = _saved(self.tournament)
         if request.GET.get("download") == "artwork":
-            return _artwork_response(get_object_or_404(templates))
-        saved = templates.first()
+            if saved is None:
+                raise Http404("The tournament has no saved template.")
+            return _artwork_response(saved)
         groups = _sign_groups(self.tournament)
         ctx = self.get_context_data(
             saved=saved,
@@ -222,7 +227,7 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
         try:
             options = {}
             if action != "plain":
-                saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
+                saved = _saved(self.tournament)
                 current = _token(self.tournament, saved, placement=False)
                 if "artwork" not in request.FILES and not posted_token_matches(
                     current, request.POST
@@ -244,8 +249,4 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             document = render_signs(self.tournament.name, batch, **options)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        return HttpResponse(
-            document,
-            content_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="venue-signs.pdf"'},
-        )
+        return attachment(document, "application/pdf", "venue-signs.pdf")

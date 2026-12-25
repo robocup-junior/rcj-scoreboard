@@ -15,6 +15,7 @@ from inspection.tests.factories import (
     RobotFactory,
 )
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -44,11 +45,9 @@ def test_the_todo_counts_the_robots_not_inspected_for_their_next_match(stage, ho
     assert item.due == start
 
     # A league that ignores a missing inspection asks for none.
-    setup.on_missing = "ignore"
-    setup.save()
+    change(setup, on_missing="ignore")
     assert inspection_items(league) == []
-    setup.on_missing = "block"
-    setup.save()
+    change(setup, on_missing="block")
 
     # A robot under two before-each points is counted once.
     extra = InspectionPointFactory(league=league, name="Weigh-in", moment="before_each")

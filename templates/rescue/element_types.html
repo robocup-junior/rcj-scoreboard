@@ -1,5 +1,5 @@
 {% extends base_template %}
-{% load ui picklist_tags %}
+{% load ui %}
 {# The element types: the site library (scope None) or the Element types tab of a map builder (scope the stage). #}
 {% block page_title %}Element types · {% endblock %}
 {% block topbar_crumbs_extra %}{% if scope %}<span class="sep">/</span><a href="{{ maps_url }}">Maps</a><span class="sep">/</span><a href="{{ builder_url }}">{{ map.name }}</a><span class="sep">/</span><span class="cur">Element types</span>{% endif %}{% endblock %}
@@ -11,10 +11,7 @@
 {% card title="Library tools" %}
   <div class="d-flex flex-wrap gap-2">
     {% for league, url in new_links %}<a class="btn btn-primary btn-field" href="{{ url }}">New {{ league }} type</a>{% endfor %}
-    <form method="post" class="d-inline" aria-label="Load the bundled types">{% csrf_token %}
-      <input type="hidden" name="action" value="load">
-      <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled types</button>
-    </form>
+    {% post_button "Load the bundled types" action="load" toolbar=True %}
   </div>
   <p class="muted mt-3 mb-0">"Load the bundled types" adds the committee's types that ship with the app (the victims of 2026 and 2027, the Maze and Line common types) and restores the ones you changed. Types you added or copied are never touched. Every Line and Maze stage gets its own copies; editing a type here never changes a copy, and nothing here changes a map or a score.</p>
 {% endcard %}
@@ -49,27 +46,15 @@
               <a class="btn btn-sm btn-outline-secondary" href="{{ e.edit_url }}">Edit</a>
               {% if not archived %}
               {% if e.changed or e.newer %}
-              <form method="post" class="d-inline" data-confirm="Replace {{ e.row.name }} with the library's current type?{% if e.changed %} It was changed here; its edits are lost.{% endif %} Maps are not changed." data-confirm-label="Update from library">{% csrf_token %}
-                <input type="hidden" name="action" value="update"><input type="hidden" name="type" value="{{ e.row.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
-              </form>
+              {% post_button "Update from library" action="update" type=e.row.pk confirm="Replace {{ e.row.name }} with the library's current type?{{ e.changed|yesno:' It was changed here; its edits are lost.,' }} Maps are not changed." %}
               {% endif %}
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="copy"><input type="hidden" name="type" value="{{ e.row.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
-              </form>
-              <form method="post" class="d-inline" data-confirm="Delete {{ e.row.name }}? Maps keep the types they embed." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
-                <input type="hidden" name="action" value="delete"><input type="hidden" name="type" value="{{ e.row.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-              </form>
+              {% post_button "Copy" action="copy" type=e.row.pk %}
+              {% post_button "Delete" action="delete" type=e.row.pk confirm="Delete {{ e.row.name }}? Maps keep the types they embed." confirm_label="Delete the type" danger=True %}
               {% endif %}
             {% else %}
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_elements:library_edit' pk=e.row.pk %}">Edit</a>
-              {% include "_library_copy_form.html" with route="rescue_elements:library_copy" pk=e.row.pk %}
-              <form method="post" action="{% url 'rescue_elements:library_edit' pk=e.row.pk %}" class="d-inline" data-confirm="Delete {{ e.row.name }} from the library? Stage copies stay as they are." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
-                <input type="hidden" name="action" value="delete">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-              </form>
+              {% post_button "Copy" "rescue_elements:library_copy" e.row.pk %}
+              {% post_button "Delete" "rescue_elements:library_edit" e.row.pk action="delete" confirm="Delete {{ e.row.name }} from the library? Stage copies stay as they are." confirm_label="Delete the type" danger=True %}
             {% endif %}
           </td>
         </tr>

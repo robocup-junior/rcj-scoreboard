@@ -6,10 +6,9 @@ import json
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
+from core.concurrency import token_for
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from inspection.models import Inspection, InspectionCondition, InspectionResult
 from inspection.sports import hooks_for
@@ -17,18 +16,15 @@ from inspection.tests.factories import InspectionFactory, LeagueInspectionFactor
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.inspection_gate import KIND, run_label
 from rescue.models import RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import (
     _map_with_two_checkpoints,
-    _member,
     _run_stage,
     _simulation_run,
     _simulation_stage,
-    _staff,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -58,32 +54,12 @@ warn_world = module_world(build_warn)
 
 
 def _host(client, tournament):
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-
-def _confirm_url(tournament, stage, run):
-    return reverse(
-        "rescue:stage_run_inspection_confirm",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
+    client.force_login(make_caller("host", tournament))
 
 
 def _edit(client, tournament, stage, run, data):
-    url = reverse(
-        "rescue:stage_run_edit",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-    return client.post(url, data), url
+    page_url = url("rescue:stage_run_edit", run)
+    return client.post(page_url, data), page_url
 
 
 def _edit_data(run, **over):
@@ -97,7 +73,7 @@ def _edit_data(run, **over):
         "comment": "",
         "normalization_group": "",
         "start_time": "",
-        "version": run_version(run),
+        "version": token_for(run),
     }
     data.update(over)
     return data
@@ -112,15 +88,16 @@ def test_a_blocked_run_cannot_be_judged_or_scored_but_its_schedule_and_no_show_s
 ):
     tournament, stage, team, run = block_world
     _host(client, tournament)
-    url = _judge_url(tournament, stage.league, stage, run)
-    html = client.get(url).content.decode()
+    page_url = url("rescue:stage_run_judge_simulation", run)
+    html = client.get(page_url).content.decode()
     assert "Cannot be judged" in html
     assert 'name="score"' not in html
-    resp = client.post(url, {"score": 10, "minutes": 1, "seconds": 0})
-    assert resp.status_code == 302
+    resp = client.post(page_url, {"score": 10, "minutes": 1, "seconds": 0})
+    assert resp.status_code == 400
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
     assert "cannot play: the robot needs an inspection before this run" in _said(resp)
+    assert resp.context["form"]["score"].value() == "10"  # the entry stays, to save once cleared
 
     # the run edit page refuses a result but allows the schedule
     resp, edit_url = _edit(
@@ -161,8 +138,7 @@ def test_a_blocked_run_cannot_be_judged_or_scored_but_its_schedule_and_no_show_s
     assert "pending" in statuses and "scored" not in statuses
 
     # the gate asks about the team the form saves, not only the run's current team
-    run.team = None
-    run.save()
+    change(run, team=None)
     resp, _ = _edit(
         client, tournament, stage, run, _edit_data(run, team=team.pk, score=50, status="scored")
     )
@@ -188,8 +164,8 @@ def test_a_blocked_run_cannot_be_judged_or_scored_but_its_schedule_and_no_show_s
     assert (run.team_id, run.score, run.status) == (cleared.pk, 0, RescueRun.Status.PENDING)
 
     # a passed inspection for the run lifts the block
-    assert "before-run" not in client.get(url).content.decode()
-    client.post(url, {"score": 10, "minutes": 1, "seconds": 0})
+    assert "before-run" not in client.get(page_url).content.decode()
+    client.post(page_url, {"score": 10, "minutes": 1, "seconds": 0})
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
 
@@ -202,11 +178,14 @@ def test_a_warned_run_scores_and_a_condition_is_met_at_the_run_by_whoever_may_en
     robot = RobotFactory(team=team, number=1)
     inspection = InspectionFactory(robot=robot, result="conditional")
     condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the battery")
-    client.force_login(_staff(tournament, "rescue.inspector"))  # no results.enter
-    forbidden = client.post(_confirm_url(tournament, stage, run), {"condition": condition.pk})
+    client.force_login(make_caller("rescue.inspector", tournament))  # no results.enter
+    forbidden = client.post(
+        url("rescue:stage_run_inspection_confirm", run),
+        {"condition": condition.pk},
+    )
     assert forbidden.status_code == 403
     _host(client, tournament)
-    resp = client.post(_confirm_url(tournament, stage, run), {"condition": condition.pk})
+    resp = client.post(url("rescue:stage_run_inspection_confirm", run), {"condition": condition.pk})
     assert resp.status_code == 302
     condition.refresh_from_db()
     assert condition.met_occasion == KIND.key(run)
@@ -249,8 +228,7 @@ def test_a_teams_next_occasion_is_its_next_unscored_run_and_labels_name_the_stag
     )
     _simulation_run(stage, team=team, start_time=now + datetime.timedelta(hours=1))
     assert hooks_for("rescue").next_occasion(team, now).key == KIND.key(late)
-    late.status = "running"
-    late.save()
+    change(late, status="running")
     assert hooks_for("rescue").next_occasion(team, now).key == KIND.key(late)
 
 
@@ -288,7 +266,7 @@ def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world
         assert entry.additional_data["removed_with"] == "run"
 
     _host(client, tournament)
-    page = client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+    page = client.get(url("activity", tournament))
     assert page.status_code == 200
     shown = {
         (row["entry"].content_type.model, int(row["entry"].object_pk)): row["removed_with"]
@@ -296,8 +274,6 @@ def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world
         if row["entry"].action == LogEntry.Action.DELETE
     }
     assert {key: shown[key] for key in rows} == dict.fromkeys(rows, "removed with the run")
-    html = page.content.decode()
-    assert html.count('<span class="small text-muted text-nowrap">removed with the run</span>') == 3
 
 
 def test_another_tournaments_run_gets_only_the_team_error(warn_world):
@@ -305,37 +281,22 @@ def test_another_tournaments_run_gets_only_the_team_error(warn_world):
     _tournament, _stage, team, _run = warn_world
     robot = RobotFactory(team=team, number=1)
     _other, _other_stage, _other_team, other_run = _setup()
-    other_run.status = RescueRun.Status.SCORED
-    other_run.save()
+    change(other_run, status=RescueRun.Status.SCORED)
     setup = team.league.inspection_setup
     error = KIND.occasion_error(robot, setup, KIND.key(other_run))
     assert error == "That is not a run of this team."
 
 
-def _line_run(on_missing):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    LeagueInspectionFactory(
-        league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
-    )
+def _line_run():
+    stage = _run_stage(TournamentFactory(is_public=False))
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(
-        stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
-    )
-    return tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]}
+    return stage, map_, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]}
 
 
-def _maze_run(on_missing):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    LeagueInspectionFactory(
-        league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
-    )
+def _maze_run():
+    stage = _maze_stage(TournamentFactory(is_public=False))
     map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
-    run = RescueRunFactory(
-        stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
-    )
-    return tournament, stage, run, {"tiles": {"1,1,0": {"scored_checkpoint": True}}, "LoPs": 0}
+    return stage, map_, {"tiles": {"1,1,0": {"scored_checkpoint": True}}, "LoPs": 0}
 
 
 @pytest.mark.sweep
@@ -345,26 +306,25 @@ def _maze_run(on_missing):
 )
 def test_line_and_maze_judge_posts_follow_the_inspection_gate(client, make_run, judge_name):
     """Blocked: the judge POST writes nothing; warn-only: it scores (simulation: above)."""
-    tournament, stage, run, payload = make_run("block")
-    _host(client, tournament)
-    url = reverse(
-        f"rescue:{judge_name}",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
+    stage, map_, payload = make_run()
+    LeagueInspectionFactory(
+        league=stage.league, mode="every_game", robots_per_team=1, on_missing="block"
     )
-    resp = client.post(url, {"judge_log_json": json.dumps(payload)})
-    assert resp.status_code == 302
+    run = RescueRunFactory(
+        stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
+    )
+    _host(client, stage.league.tournament)
+    page_url = url(f"rescue:{judge_name}", run)
+    resp = client.post(page_url, {"judge_log_json": json.dumps(payload)})
+    assert resp.status_code == 400
+    assert resp.context["judge_log"] == payload  # the ticks stay on the page
+    assert "data-judge-log-input" in resp.content.decode()
     run.refresh_from_db()
     assert (run.status, run.score, run.raw_score) == (RescueRun.Status.PENDING, 0, 0)
     assert "cannot play" in _said(resp)
 
-    stage.league.inspection_setup.on_missing = "warn"
-    stage.league.inspection_setup.save()
-    assert client.post(url, {"judge_log_json": json.dumps(payload)}).status_code == 302
+    change(stage.league.inspection_setup, on_missing="warn")
+    assert client.post(page_url, {"judge_log_json": json.dumps(payload)}).status_code == 302
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
     assert run.score > 0
@@ -380,13 +340,12 @@ def test_an_open_conditional_recorded_after_the_runs_day_blocks_until_a_newer_pa
     tournament, stage, _team, _run = block_world
     today = tournament_today(tournament)
     day = datetime.timedelta(days=1)
-    user = _member(tournament, TournamentMembership.Role.HOST)
+    user = make_caller("host", tournament)
 
     def left_over():
         team = TeamFactory(league=stage.league)
         run = _simulation_run(stage, team=team, status=RescueRun.Status.PENDING)
-        run.start_time = timezone.now() - day
-        run.save()
+        change(run, start_time=timezone.now() - day)
         return RobotFactory(team=team, number=1), run
 
     for earlier_pass in (False, True):

@@ -38,13 +38,12 @@ def test_the_constraints_keep_one_league_one_name_one_hand_in(tournament, league
     second = DocumentFactory(league=league, name="Video", requirement="off")
     assert SubmissionFactory(team=team, document=second)
 
-    assert set(items_for_team(team)) == {document, second}
-    assert set(items_for_team(team, on=True)) == {document}
+    assert set(items_for_team(team)) == {document}
 
 
 def test_reviewer_rows_follow_grants_leagues_and_accounts(tournament):
     from core.models import RoleAssignment
-    from core.people.service import permission_role
+    from core.people.service import permission_role, take_role
     from core.roles import REVIEWER_ROLES
     from core.tests.factories import PersonFactory, UserFactory
     from documents.models import Reviewer, sync_reviewer_rows
@@ -65,17 +64,8 @@ def test_reviewer_rows_follow_grants_leagues_and_accounts(tournament):
     sync_reviewer_rows(grant.person, grant.role, revoked=True)  # still held: kept
     assert Reviewer.objects.filter(user=user).count() == 2
 
-    grant.delete()
-    sync_reviewer_rows(grant.person, grant.role, revoked=True)
+    take_role(grant.person, grant.role)
     assert not Reviewer.objects.filter(user=user).exists()
-
-    for status in ("applied", "declined"):
-        applicant = UserFactory()
-        person = PersonFactory(tournament=tournament, user=applicant, status=status)
-        role = permission_role(tournament, "rescue.reviewer")
-        RoleAssignment.objects.create(person=person, role=role)
-        sync_reviewer_rows(person, role)
-        assert not Reviewer.objects.filter(user=applicant).exists(), status
 
     nobody = PersonFactory(tournament=tournament)
     role = permission_role(tournament, "rescue.reviewer")

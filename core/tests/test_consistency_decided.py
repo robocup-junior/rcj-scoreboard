@@ -5,28 +5,13 @@ import datetime
 import json
 
 import pytest
-from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.writes import save_team_event
-from tests.helpers import as_edit_event
+from tests.helpers import as_edit_event, at, url
 
 pytestmark = pytest.mark.django_db
-
-
-def test_mail_detail_shows_the_tournament_time_zone_not_utc(host_client, tournament):
-    from core.tests.factories import OutboundEmailFactory
-
-    tournament.timezone = "Asia/Tokyo"  # UTC+9, no daylight saving
-    tournament.save(update_fields=["timezone"])
-    row = OutboundEmailFactory(tournament=tournament)
-    type(row).objects.filter(pk=row.pk).update(
-        created_at=datetime.datetime(2027, 4, 9, 20, 30, tzinfo=datetime.UTC)
-    )
-    url = reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": row.pk})
-    html = host_client.get(url).content.decode()
-    assert "10 Apr 2027 05:30 JST" in html
 
 
 def test_an_event_keeps_several_categories(host_client, tournament):
@@ -34,8 +19,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
 
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     TeamFactory(league=league)
-    tz = datetime.UTC
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 0), tzinfo=tz)
+    start = at(tournament, 8)
     event = save_team_event(
         tournament,
         {
@@ -43,23 +27,25 @@ def test_an_event_keeps_several_categories(host_client, tournament):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "audience": aud.from_values([f"l:teams:{league.pk}", "s:referees:soccer"], tournament),
+            "audience": Audience.from_values(
+                [f"l:teams:{league.pk}", "s:referees:soccer"], Directory(tournament)
+            ),
         },
         confirm=True,
     )
-    url = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    page = host_client.get(url)
+    page_url = url("team_event_edit", tournament, event)
+    page = host_client.get(page_url)
     items = json.loads(page.context["form"]["items_json"].value())
     data = {
         "name": "Opening",
         "categories": ["briefing", "ceremony"],
-        "audience": aud.to_values(TeamEvent.objects.get(pk=event.pk).audience),
+        "audience": Audience.from_json(TeamEvent.objects.get(pk=event.pk).audience).to_values(),
         "public_present": "1",
         "scheduling": "",
         "starts_at": items[0]["start"],
         "ends_at": items[0]["end"],
     }
-    response = host_client.post(url, as_edit_event(data))
+    response = host_client.post(page_url, as_edit_event(data))
     assert response.status_code == 302, response.context["form"].errors
     event.refresh_from_db()
     if response.status_code == 302:

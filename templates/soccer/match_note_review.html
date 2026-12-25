@@ -13,5 +13,4 @@
   {% url 'soccer:match_edit' slug=tournament.slug number=match.number as cancel_url %}
   {% include "inspection/_note_review.html" with occasion=match comment_title="Match comment" marked_label="Marked by the referee" %}
 </div>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

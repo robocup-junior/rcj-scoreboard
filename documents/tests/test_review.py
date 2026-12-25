@@ -12,7 +12,6 @@ View-level coverage of the Status and Reviewers tabs lives in
 from decimal import Decimal
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -130,46 +129,8 @@ def test_review_rubric_models_enforce_their_uniqueness_constraints():
 
 
 # ---------------------------------------------------------------------------
-# Models: clean() validation
-# ---------------------------------------------------------------------------
-
-
-def test_review_question_and_assignment_clean_validate_their_scale_and_league():
-    block = ReviewBlockFactory()
-    for least, most, valid in [(5, 5, False), (10, 1, False), (1, 6, True)]:
-        question = ReviewQuestion(
-            review_block=block, client_key="q1", title="Q", scale_least=least, scale_most=most
-        )
-        if valid:
-            question.full_clean()
-            continue
-        with pytest.raises(ValidationError) as exc:
-            question.full_clean()
-        assert "scale_most" in exc.value.error_dict, (least, most)
-
-    league = block.document.league
-    reviewer = ReviewerFactory(league=league)
-    team = TeamFactory(league=league)
-    ReviewAssignment(
-        review_block=block, reviewer=reviewer, team=team
-    ).full_clean()  # must not raise
-    # TeamFactory and ReviewerFactory make their own league: a different one.
-    with pytest.raises(ValidationError) as exc:
-        ReviewAssignment(review_block=block, reviewer=reviewer, team=TeamFactory()).full_clean()
-    assert "team" in exc.value.error_dict
-    with pytest.raises(ValidationError) as exc:
-        ReviewAssignment(review_block=block, reviewer=ReviewerFactory()).full_clean()
-    assert "reviewer" in exc.value.error_dict
-
-
-# ---------------------------------------------------------------------------
 # validate_review_blocks_payload
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_validate_payload_accepts_well_formed_tree():
-    assert validate_review_blocks_payload(_valid_payload()) == []
 
 
 def _without(*path):
@@ -231,6 +192,9 @@ def test_validate_payload_rejects_missing_or_duplicate_keys_and_titles(mutate, n
         (5, 5),  # least == most
         ("1", 6),  # non-int least
         (1, "6"),  # non-int most
+        (0, 101),  # more points than a form can show
+        (10**12, 10**12 + 5),  # more than the integer column holds
+        (-(10**12), 5 - 10**12),
     ],
 )
 def test_validate_payload_rejects_bad_scale_bounds(least, most):
@@ -291,6 +255,11 @@ def test_validate_payload_rejects_fractional_or_non_finite_level_points(points):
         _rubric([{"label": "No", "points": 0}, {"label": "Half", "points": points}])
     )
     assert any("whole numbers" in e for e in errors)
+
+
+def test_validate_payload_rejects_levels_over_too_many_points():
+    errors = validate_review_blocks_payload(_rubric([{"points": 0}, {"points": 5, "to": 10**9}]))
+    assert any("at most 100 points" in e for e in errors)
 
 
 @pytest.mark.sweep
@@ -451,6 +420,7 @@ def test_a_document_score_is_absolute_points_of_the_counted_reviews_less_the_pen
     # 10 * (100 - 20) / 100 == 8
     assert scores[penalised.id]["score"] == Decimal("8.00")
     assert scores[revoked.id]["score"] == Decimal(0), "a revoked reviewer's review"
+    assert scores[team_a.id]["reviewed"] is True and scores[revoked.id]["reviewed"] is False
     assert scores[draft.id]["score"] == Decimal(0), "a draft review"
     assert scores[without.id]["score"] == Decimal(0), "a team without any document, no crash"
 

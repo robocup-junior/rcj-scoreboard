@@ -7,6 +7,7 @@ from django.core.validators import MaxValueValidator
 from django.db import models
 
 from core.models import League
+from core.models.guards import foreign_errors
 from documents.models.blocks import validate_blocks_shape
 
 
@@ -94,24 +95,17 @@ class Document(models.Model):
         return f"{self.league} {(self.name or 'document').lower()} config"
 
     def save(self, *args, **kwargs):
-        # Skips validation on Django's raw save() path; run the invariants
-        # explicitly so malformed blocks cannot persist programmatically
-        # (management commands, fixtures, Django admin), not only through
-        # DocumentForm. Mirrors CabinetFile.save()/clean().
+        # Django's save() skips validation: malformed blocks must not be stored by a command or
+        # the admin either.
         self.clean()
         super().save(*args, **kwargs)
 
     def clean(self):
-        if (
-            self.league_id
-            and self.tournament_id
-            and self.league.tournament_id != self.tournament_id
+        if errors := foreign_errors(
+            self, league="League must belong to the same tournament as the config."
         ):
-            raise ValidationError(
-                {"league": "League must belong to the same tournament as the config."}
-            )
-        errors = validate_blocks_shape(self.blocks)
-        if errors:
+            raise ValidationError(errors)
+        if errors := validate_blocks_shape(self.blocks):
             raise ValidationError({"blocks": errors})
 
     @property
@@ -201,11 +195,9 @@ class DocumentType(models.Model):
             raise ValidationError({"blocks": errors})
 
 
-def items_for_team(team, on=False):
-    """The documents of ``team``: its league's. ``on`` keeps only those that are on (not Off).
-    This is the one resolver: the portal, the hand-in filter and the to-do read it."""
-    documents = Document.objects.filter(league_id=team.league_id)
-    return documents.on() if on else documents
+def items_for_team(team):
+    """The documents asked of ``team``: its league's that are on (not Off)."""
+    return Document.objects.on().filter(league_id=team.league_id)
 
 
 class DocumentSettings(models.Model):

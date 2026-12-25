@@ -4,14 +4,14 @@ The payload says what to write (``heading``, ``lines``, an optional ``link_path`
 ``manage_path``); this module owns the wording around it. Autoescape is on for the HTML,
 and a payload line is data, never markup.
 
-Tracking (decided 2026-10-29, #184): a notification records that it was sent, and, where the
+Tracking: a notification records that it was sent, and, where the
 mail client lets us know, that it was opened and its link clicked. It uses the same open
 pixel and click redirect as composed mail. The footer says so, and ``docs/data-protection.md``
 lists it. "Opened" is approximate: some clients preload images, others block them.
 """
 
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.template.loader import render_to_string
@@ -27,7 +27,7 @@ class BaseUrlMissing(Exception):
 
 def base_url() -> str:
     """The site's public address. In test mode without ``PUBLIC_BASE_URL``, the address its
-    pages are served on (OUT-014); the localhost fallback only before the first page."""
+    pages are served on; the localhost fallback only before the first page."""
     if settings.PUBLIC_BASE_URL:
         return settings.PUBLIC_BASE_URL
     if settings.MAIL_TEST_MODE:
@@ -41,17 +41,15 @@ def absolute_url(path: str) -> str:
 
 @dataclass
 class Rendered:
-    subject: str
     plain: str
     html: str
-    tracking_token: str
-    click_map: dict = field(default_factory=dict)
-    headers: dict = field(default_factory=dict)
+    click_map: dict
+    headers: dict
 
 
-def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) -> Rendered:
-    """Subject, bodies, tracking links and mail headers for ``delivery``."""
-    token = tracking_token or secrets.token_urlsafe(32)
+def render_delivery(delivery: OutboundEmail) -> Rendered:
+    """Bodies, tracking links and mail headers for ``delivery``."""
+    token = delivery.tracking_token
     payload = delivery.payload or {}
     click_map: dict = {}
     link_url = ""
@@ -64,10 +62,9 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
         "delivery": delivery,
         "tournament": delivery.tournament,
         "heading": payload.get("heading") or delivery.subject,
-        "lines": payload.get("lines") or [],
-        # A schedule change e-mail's parts carry the changed values: the HTML strikes the old
-        # value through and puts the new one in bold. Other messages have lines only.
-        "entries": payload.get("parts") or [{"line": line} for line in payload.get("lines") or []],
+        "lines": delivery.lines,
+        # The parts of a schedule change carry the changed values, which only the HTML shows.
+        "entries": payload.get("parts") or [{"line": line} for line in delivery.lines],
         "link_url": link_url,
         "link_label": payload.get("link_label") or "Open the schedule",
         "manage_url": manage_url,
@@ -86,10 +83,8 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
     if reply_to:
         headers["Reply-To"] = reply_to
     return Rendered(
-        subject=delivery.subject,
         plain=render_to_string("notifications/email/message.txt", ctx),
         html=render_to_string("notifications/email/message.html", ctx),
-        tracking_token=token,
         click_map=click_map,
         headers=headers,
     )
@@ -97,9 +92,7 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
 
 def apply_rendered(mail: OutboundEmail, rendered: Rendered) -> None:
     """Write the rendered bodies and tracking links onto the queued row."""
-    mail.subject = rendered.subject
     mail.html_body = rendered.html
     mail.plain_body = rendered.plain
-    mail.tracking_token = rendered.tracking_token
     mail.click_map = rendered.click_map
-    mail.save(update_fields=["subject", "html_body", "plain_body", "tracking_token", "click_map"])
+    mail.save(update_fields=["html_body", "plain_body", "click_map"])

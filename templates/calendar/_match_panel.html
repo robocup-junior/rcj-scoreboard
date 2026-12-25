@@ -5,7 +5,7 @@
   <div class="panel-body">
     <p class="cal2-muted mt-0" data-mp-where></p>
     <div class="cal2-mp-row">
-      <div data-mp-importance title="Important matches get more and more experienced referees">{% picklist "importance" importance_choices single=True popover="Important" label="Important" id="cal2-importance" %}</div>
+      <div data-mp-importance title="Important matches get more and more experienced referees">{% picklist "importance" importance_choices single=True popover="Important" id="cal2-importance" %}</div>
       <button type="button" class="btn" data-mp-auto title="Choose a time, field and referees for this match; other matches keep their slots">Schedule automatically</button>
       <label class="cal2-mp-len">Length (minutes) <input type="number" min="5" max="1440" step="5" inputmode="numeric" data-mp-length title="This match's own slot length in 5-minute steps; empty uses the league's"></label>
     </div>

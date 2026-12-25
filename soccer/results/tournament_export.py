@@ -12,6 +12,7 @@ from core.setup.tournament_export import (
 from soccer.models import Match, MatchReferee
 from soccer.results import place_overrides
 from soccer.results.award_ranking import award_ranking
+from soccer.results.stage_ranking import Rankings
 from soccer.stages.run_state import get_stage_run_state
 
 FIELDS = {
@@ -155,8 +156,9 @@ def tables(league):
             )
         ],
     )
+    rankings = Rankings()
     for stage in league.stages.filter(league_app="soccer").order_by("order"):
-        state = get_stage_run_state(stage)
+        state = get_stage_run_state(stage, rankings=rankings)
         shown = place_overrides.shown_for(stage, {Cap.SCHEDULE_EDIT})
         if state.final_ranking is not None:
             ranking = place_overrides.apply_to_ranking(state.final_ranking, shown)

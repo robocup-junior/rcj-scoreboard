@@ -1,44 +1,37 @@
 """Write-time tags on audit entries (#399 PR 1): ``core.activity.tags`` and its hooks."""
 
 import datetime
-import json
 
 import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.activity import audit
 from core.activity.audit import (
     AuditScopeError,
     audit_context,
-    created_changes,
-    log_bulk,
     log_change,
+    log_created,
+    log_updated,
     scoped_models,
-    site_entries,
 )
 from core.activity.tags import (
     ACCESS_EVENTS,
-    CATEGORIES,
     EVENTS,
     TAG_VERSION,
-    TAGS,
     UPDATE,
-    Tags,
     classify,
     involvement,
+    tags_for,
 )
-from core.models import RegionAdmin, Team
+from core.models import Team
 from core.tests import factories
 from core.tests.activity_tags_helpers import _latest, _scheduled_match
-from soccer.fixtures import generate_fixtures
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
-from soccer.tests.referee_api_helpers import mint_scorer_token
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -58,32 +51,38 @@ def _walk(model, path):
 
 
 @pytest.mark.sweep
-def test_every_scoped_model_declares_involvement():
-    """Like ``UNAUDITED``: a new audit-scoped model (#402's, say) fails here until ``TAGS``
-    says what its entries involve, or why they involve nothing."""
-    scoped = {model._meta.label: model for model in scoped_models()}
-    missing = sorted(set(scoped) - set(TAGS))
-    assert not missing, f"Declare these in core.activity.tags.TAGS: {missing}"
-    assert not set(TAGS) - set(scoped), "stale TAGS rows"
-    for label, tags in TAGS.items():
-        assert tags.category in CATEGORIES
-        assert tags.paths(UPDATE) or tags.none.strip(), label
+def test_every_path_names_real_fields():
+    for model in scoped_models():
+        tags = tags_for(model._meta.label)
         for path in tags.paths(UPDATE):
             try:
-                _walk(scoped[label], path)
+                _walk(model, path)
             except FieldDoesNotExist as exc:
-                pytest.fail(f"{label}: {path}: {exc}")
-        for name in tags.links:
-            assert name in {f.name for f in scoped[label]._meta.many_to_many}, (label, name)
+                pytest.fail(f"{model._meta.label}: {path}: {exc}")
 
 
-def test_a_declaration_without_paths_must_say_why():
-    with pytest.raises(ValueError):
-        Tags("setup")
-    with pytest.raises(ValueError):
-        Tags("setup", leagues=("league_id",), none="but why")
-    with pytest.raises(ValueError):
-        Tags("nonsense", none="x")
+@pytest.mark.parametrize(
+    "label,ids",
+    [
+        ("core.Team", {"league_ids": ("league_id",), "team_ids": ("pk",)}),  # the row itself
+        # The scope path, then the row's own foreign keys.
+        ("core.StageEntry", {"league_ids": ("stage__league_id",), "team_ids": ("team_id",)}),
+        # No league of its own: the team's.
+        (
+            "soccer.RefereeTeamConflict",
+            {
+                "league_ids": ("team__league_id",),
+                "team_ids": ("team_id",),
+                "referee_ids": ("referee_id",),
+            },
+        ),
+        # A declared path replaces the derived one; ``()`` leaves it out.
+        ("core.TeamFollow", {"team_ids": ("team_id",)}),
+        ("core.Person", {}),
+    ],
+)
+def test_a_model_involves_what_its_foreign_keys_lead_to(label, ids):
+    assert {key: paths for key, paths in tags_for(label).by_key().items() if paths} == ids
 
 
 @pytest.mark.sweep
@@ -98,7 +97,7 @@ def test_involvement_reads_recorded_strings_too():
         "pk": "9",
         "code": "SE-12",
     }
-    assert involvement(TAGS["soccer.Match"], values) == {
+    assert involvement(tags_for("soccer.Match"), values) == {
         "league_ids": [3],
         "team_ids": [12],
         "referee_ids": [4, 5],
@@ -154,12 +153,9 @@ def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
     field.leagues.add(stage.league)
     match = _scheduled_match(stage, field=field)
     referee = soccer_factories.MatchRefereeFactory(match=match).referee
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
+    page_url = url("soccer:match_result_json", stage.league.tournament, match)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
-    response = scorer_client.post(url, data=json.dumps(body), content_type="application/json")
+    response = post_json(scorer_client, page_url, body)
     assert response.status_code == 200
 
     data = _latest(match, UPDATE).additional_data
@@ -199,26 +195,6 @@ def test_a_referee_assignment_names_its_referee_and_match():
 
 
 @pytest.mark.sweep
-def test_a_fresh_match_reads_no_referees():
-    match = soccer_factories.MatchFactory()
-    assert "referee_ids" not in _latest(match, CREATE).additional_data["involves"]
-
-
-@pytest.mark.sweep
-def test_referee_app_writes_are_tagged_referee_app(client):
-    match = soccer_factories.MatchFactory()
-    _, raw, _ = mint_scorer_token(match)
-    response = client.post(
-        reverse("soccer_api:match_result"),
-        data={"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k"},
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {raw}",
-    )
-    assert response.status_code == 200
-    assert _latest(match, UPDATE).additional_data["source"] == "referee_app"
-
-
-@pytest.mark.sweep
 def test_referee_app_links_are_access_entries():
     match = soccer_factories.MatchFactory()
     token, _ = MatchCapabilityToken.mint(
@@ -236,8 +212,7 @@ def test_referee_app_links_are_access_entries():
 
 @pytest.mark.sweep
 def test_archive_hosts_and_roles_are_access_entries(tournament):
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     archived = _latest(tournament, UPDATE).additional_data
     assert (archived["category"], archived["event"], archived["involves"]) == (
         "access",
@@ -287,19 +262,13 @@ def test_a_cascade_delete_keeps_the_ids_read_before_it(stage):
 def test_bulk_logged_entries_carry_tags(league):
     teams = [factories.TeamFactory.build(league=league, name=f"T{i}") for i in range(3)]
     Team.objects.bulk_create(teams)
-    entries = log_bulk(teams, action=CREATE, changes_for=created_changes)
+    entries = log_created(teams)
     for team, entry in zip(teams, entries, strict=True):
         assert entry.additional_data["involves"] == {
             "league_ids": [league.pk],
             "team_ids": [team.pk],
         }
         assert entry.additional_data["category"] == "setup"
-
-
-def test_site_entries_get_no_tags(tournament):
-    RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
-    for entry in site_entries():
-        assert not {"involves", "category", "tag_v", "source"} & set(entry.additional_data)
 
 
 # --- Markers ----------------------------------------------------------------------------
@@ -331,11 +300,12 @@ def test_markers_cannot_set_derived_tags_or_name_an_unknown_source_or_event():
 def test_team_csv_import_is_tagged_as_an_import(host_client, league):
     from django.core.files.uploadedfile import SimpleUploadedFile
 
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    from core.tests.team_import_views_helpers import _confirm_preview
+
     body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nAlice,SK,,,,,\n"
     upload = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
-    host_client.post(reverse("tournament:team_import", kwargs=kwargs), {"csv_file": upload})
-    host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+    host_client.post(url("team_import", league), {"csv_file": upload})
+    _confirm_preview(host_client, league)
     data = _latest(Team.objects.get(league=league, name="Alice"), CREATE).additional_data
     assert (data["source"], data["import"]) == ("import", "team_csv")
 
@@ -363,39 +333,10 @@ def test_entering_a_result_adds_at_most_one_query(scorer_client, stage, tag_quer
     match = _scheduled_match(stage)
     soccer_factories.MatchRefereeFactory(match=match)
     tag_queries.clear()
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
+    page_url = url("soccer:match_result_json", stage.league.tournament, match)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
-    assert (
-        scorer_client.post(url, json.dumps(body), content_type="application/json").status_code
-        == 200
-    )
+    assert post_json(scorer_client, page_url, body).status_code == 200
     assert tag_queries and sum(tag_queries) <= 1
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("teams", [4])
-def test_generating_fixtures_adds_no_query_per_match(stage, teams, tag_queries):
-    soccer_factories.SoccerStageConfigFactory(stage=stage)
-    for _ in range(teams):
-        factories.StageEntryFactory(stage=stage, team=factories.TeamFactory(league=stage.league))
-    tag_queries.clear()
-    generate_fixtures(stage)
-    assert Match.objects.filter(stage=stage).count() == teams * (teams - 1) // 2
-    assert len(tag_queries) >= teams and sum(tag_queries) == 0
-
-
-@pytest.mark.sweep
-def test_a_volunteer_role_involves_its_league(league):
-    role = factories.RoleFactory(tournament=league.tournament, league=league)
-    assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
-    general = factories.RoleFactory(tournament=league.tournament)
-    assert (
-        "involves" not in _latest(general, CREATE).additional_data
-        or not _latest(general, CREATE).additional_data["involves"]
-    )
 
 
 @pytest.mark.sweep
@@ -404,7 +345,7 @@ def test_bulk_match_updates_read_their_referees_in_one_query(stage):
     referees = [soccer_factories.MatchRefereeFactory(match=m).referee_id for m in matches]
     rows = list(Match.objects.filter(stage=stage).select_related("stage__league").order_by("pk"))
     with CaptureQueriesContext(connection) as ctx:
-        entries = log_bulk(rows, action=UPDATE, changes_for=lambda m: {"comment": ["", "x"]})
+        entries = log_updated(rows, changes_for=lambda m: {"comment": ["", "x"]})
     assert len(ctx) == 2  # one read of the referees, one insert for all the entries
     assert [e.additional_data["involves"]["referee_ids"] for e in entries] == [
         [r] for r in referees

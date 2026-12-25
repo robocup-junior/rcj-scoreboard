@@ -4,7 +4,6 @@ JSON endpoints (documents.review.ReviewSaveView / ReviewSubmitView)."""
 import json
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -16,10 +15,10 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    login_host,
     post_review_submit,
     set_mentor,
 )
+from tests.helpers import change, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -56,23 +55,12 @@ world = module_world(build_world)
 
 
 def _url(world, page, team=None):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": (team or world["team"]).pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], team or world["team"])
 
 
 def _save(client, world, kind, key, value, team=None):
-    return client.post(
-        _url(world, "save", team),
-        json.dumps({"kind": kind, "key": str(key), "value": value}),
-        content_type="application/json",
-    )
+    data = {"kind": kind, "key": str(key), "value": value}
+    return post_json(client, _url(world, "save", team), data)
 
 
 def _submit(client, world):
@@ -106,7 +94,7 @@ def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(cl
     assert Review.objects.filter(reviewer=stranger.user).count() == 0
 
     # An organizer who does not review gets 403 on every endpoint.
-    login_host(client, world["tournament"])
+    client.force_login(make_caller("host", world["tournament"]))
     before = _counts()
     assert client.get(_url(world, "team")).status_code == 403
     assert _save(client, world, "score", world["required"].id, 3).status_code == 403
@@ -115,8 +103,7 @@ def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(cl
 
     client.force_login(world["user"])
     # An archived tournament can still be read, not changed.
-    world["tournament"].is_archived = True
-    world["tournament"].save()
+    change(world["tournament"], is_archived=True)
     assert client.get(_url(world, "team")).status_code == 200
     assert _save(client, world, "score", world["required"].id, 3).status_code == 423
     assert client.post(_url(world, "submit")).status_code == 423
@@ -124,8 +111,7 @@ def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(cl
     assert Reviewer.objects.filter(user=world["user"]).exists()
 
     # A reviewer in conflict with the team cannot submit either.
-    world["tournament"].is_archived = False
-    world["tournament"].save()
+    change(world["tournament"], is_archived=False)
     set_mentor(world["team"], world["user"].email)
     assert client.post(_url(world, "submit")).status_code == 403
     assert not Review.objects.exists()
@@ -180,8 +166,12 @@ def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(
         required=False,
         scale_least=0,
         scale_most=5,
-        levels=[{"label": "No", "points": 0}, {"label": "Yes", "points": 3}],
+        levels=[{"label": "No", "points": 0, "to": 0}, {"label": "Yes", "points": 3, "to": 5}],
     )
+    # Level ranges with a gap offer only their own numbers.
+    assert _save(client, world, "score", question.pk, 2).status_code == 400
+    assert _save(client, world, "score", question.pk, 5).status_code == 200
+    assert Review.objects.get().scores[str(question.pk)] == 5
     for cleared in (None, ""):
         assert _save(client, world, "score", question.pk, 3).status_code == 200
         assert Review.objects.get().scores[str(question.pk)] == 3
@@ -206,18 +196,18 @@ def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(
     key = str(required.id)
     previous = client.get(_url(world, "team")).context["review_revisions"]
     item = {"kind": "score", "key": key, "revision": previous[f"q:{key}"]}
-    url = _url(world, "save")
-    saved = client.post(url, item | {"value": 4}, content_type="application/json")
+    save_url = _url(world, "save")
+    saved = post_json(client, save_url, item | {"value": 4})
     assert saved.status_code == 200
-    stale = client.post(url, item | {"value": 5}, content_type="application/json")
+    stale = post_json(client, save_url, item | {"value": 5})
     assert stale.status_code == 409
     submit = {"version": world["submission"].submitted_version().pk, "revisions": previous}
     submit_url = _url(world, "submit")
-    assert client.post(submit_url, submit, content_type="application/json").status_code == 409
+    assert post_json(client, submit_url, submit).status_code == 409
     review = Review.objects.get()
     assert review.submitted_at is None and review.scores[key] == 4
     previous[f"q:{key}"] = saved.json()["revision"]
-    response = client.post(submit_url, submit, content_type="application/json")
+    response = post_json(client, submit_url, submit)
     assert response.status_code == 200
     assert response.json()["next_url"].endswith("/documents/my-reviews/")
     assert response.json()["submitted_at"]
@@ -228,4 +218,6 @@ def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(
     response = _save(client, world, "score", required.id, 2)
     assert response.status_code == 409
     assert response.json()["error"] == "This review was submitted. Ask an organizer to reopen it."
-    assert Review.objects.get().scores[key] == 4
+    assert post_json(client, submit_url, submit).status_code == 409
+    again = Review.objects.get()
+    assert again.scores[key] == 4 and again.submitted_at == review.submitted_at

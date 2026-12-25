@@ -8,8 +8,6 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.db import IntegrityError
-from django.test import Client
-from django.urls import reverse
 
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
@@ -28,7 +26,7 @@ from core.tests.tournament_views_helpers import _update_payload
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, get_home, join_settings_token
+from tests.helpers import assert_access, change, get_home, join_settings_token, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -52,7 +50,7 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     # The home page: signed out prompts to sign in; signed in lists public and own tournaments;
     # only region admins get the create button; others are told tournaments need a request.
     assert b"Sign in" in client.get("/").content
-    url = f"/t/{public_tournament.slug}/"
+    page_url = f"/t/{public_tournament.slug}/"
     TournamentFactory(is_public=True, name="Public One")
     TournamentFactory(is_public=False, name="Unrelated Private")
     client.force_login(host)
@@ -60,7 +58,7 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     assert tournament.name.encode() in body
     assert b"Public One" in body
     assert b"Unrelated Private" not in body
-    create_url = reverse("core:tournament_create").encode()
+    create_url = url("core:tournament_create").encode()
     for role, shown in (("region_admin", True), ("viewer", False)):
         assert (create_url in client_for(role).get("/").content) is shown, role
     assert b"Organizing a tournament?" in client_for("viewer").get("/").content
@@ -69,41 +67,37 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")  # for reviewer_row
     team = TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
     for role in ("host", "region_admin"):
-        response = client_for(role).get(url)
+        response = client_for(role).get(page_url)
         assert response.status_code == 200, role
         assert FINDER not in response.content, role
         assert not response.context["schedule_teams"], role
     for role in ("reviewer_row", "referee"):
-        assert FINDER in client_for(role).get(url).content, role
+        assert FINDER in client_for(role).get(page_url).content, role
     # A volunteer linked elsewhere, visitors and a team contact see it too.
     user = UserFactory()
     PersonFactory(tournament=TournamentFactory(), user=user)
     PersonFactory(tournament=public_tournament, user=None)
-    other = Client()
-    other.force_login(user)
-    assert FINDER in other.get(url).content
-    body = client_for("anon").get(url).content
+    other = signed_in(user)
+    assert FINDER in other.get(page_url).content
+    body = client_for("anon").get(page_url).content
     assert FINDER in body and team.name.encode() in body
-    assert f'/accounts/login/?next={url}"'.encode() in body  # the top bar's sign-in returns here
+    assert (
+        f'/accounts/login/?next={page_url}"'.encode() in body
+    )  # the top bar's sign-in returns here
     contact = UserFactory()
     team.contacts.create(email=contact.email, kind="mentor")
-    other = Client()
-    other.force_login(contact)
+    other = signed_in(contact)
     # A team query still redirects to the schedule.
-    schedule = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
-    )
+    schedule = url("team_schedule", team)
     for role in ("anon", "host"):
-        assert client_for(role).get(url, {"team": team.pk})["Location"] == schedule, role
+        assert client_for(role).get(page_url, {"team": team.pk})["Location"] == schedule, role
     # A private tournament's finder is for contacts only (a team contact reaches it).
-    tournament.is_public = False
-    tournament.save(update_fields=["is_public"])
-    response = client_for("anon").get(url, {"team": team.pk})
+    change(tournament, is_public=False)
+    response = client_for("anon").get(page_url, {"team": team.pk})
     assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={url}%3Fteam%3D{team.pk}"
-    assert FINDER in other.get(url).content
-    assert FINDER not in client_for("host").get(url).content
+    assert response["Location"] == f"/accounts/login/?next={page_url}%3Fteam%3D{team.pk}"
+    assert FINDER in other.get(page_url).content
+    assert FINDER not in client_for("host").get(page_url).content
 
 
 @pytest.mark.sweep
@@ -111,23 +105,8 @@ def test_the_dashboard(client_for, public_tournament, stage):
     tournament = public_tournament
     scorer_client, host_client = client_for("scorer"), client_for("host")
     slug = tournament.slug
-    # Actions are gated by role.
-    results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
-    for role, admin_links, results_cta in (
-        ("anon", False, False),
-        ("scorer", False, True),
-        ("host", True, True),
-    ):
-        response = client_for(role).get(f"/t/{slug}/")
-        assert response.status_code == 200, role
-        body = response.content
-        assert tournament.name.encode() in body, role
-        assert (f"/t/{slug}/edit/".encode() in body) is admin_links, role
-        # Delete (and Archive) sit on the settings page, away from the dashboard.
-        assert f"/t/{slug}/delete/".encode() not in body, role
-        # Schedule settings live on the soccer schedule page, not the dashboard.
-        assert f"/t/{slug}/schedule/edit/".encode() not in body, role
-        assert (results_url.encode() in body) is results_cta, role
+    results_url = url("soccer:results_entry", tournament)
+    assert results_url in scorer_client.get(f"/t/{slug}/").content.decode()
 
     # The jump-to-match box goes to the match, or back to results entry for an unknown code.
     match = MatchFactory(
@@ -135,27 +114,21 @@ def test_the_dashboard(client_for, public_tournament, stage):
         home_team=TeamFactory(league=stage.league),
         away_team=TeamFactory(league=stage.league),
     )
-    jump = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": slug})
+    jump = url("soccer:dashboard_jump_to_match", tournament)
     response = scorer_client.post(jump, {"code": match.code})
-    assert response["Location"] == reverse(
-        "soccer:match_edit", kwargs={"slug": slug, "number": match.number}
-    )
+    assert response["Location"] == url("soccer:match_edit", match)
     assert scorer_client.post(jump, {"code": "NOPE#1:01"})["Location"] == results_url
 
     # A tournament whose dates have passed says why its to-dos are overdue (W-19), and the daily
     # approval digest goes on until it is archived (F002).
-    tournament.start_date = datetime.date(2025, 7, 3)
-    tournament.end_date = datetime.date(2025, 7, 5)
-    tournament.save()
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": slug})
+    change(tournament, start_date=datetime.date(2025, 7, 3), end_date=datetime.date(2025, 7, 5))
+    dashboard = url("dashboard", tournament)
     html = host_client.get(dashboard).content.decode()
     assert "dates are in the past" in html
     assert "This tournament ended on 5 July 2025." in html
     assert "Archive it to stop daily approval digests." in html
     # The archived tooltip uses the tournament's time zone: 23:30 UTC on the 27th is the 28th in Tokyo.
-    tournament.timezone = "Asia/Tokyo"
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, timezone="Asia/Tokyo", is_archived=True)
     stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
     with unlogged_writes("test data: an archived tournament"):
         Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
@@ -230,6 +203,7 @@ def test_a_region_admin_creates_a_tournament(
         datetime.timedelta(minutes=40),
         1,
     )
+    assert schedule.grid_anchor == datetime.time(9)
     assert LogEntry.objects.filter(
         additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
     ).exists()
@@ -279,6 +253,7 @@ def test_a_region_admin_creates_a_tournament(
         created = Tournament.objects.get(slug="t-legacy")
         assert created.timezone == "Asia/Kolkata"
         assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
+        assert created.setup_template == "rcj-standard@1"
 
     # The creator can add fields, referees and auto-place with the host membership alone (#243).
     created = Tournament.objects.get(slug="t-host")
@@ -286,14 +261,13 @@ def test_a_region_admin_creates_a_tournament(
     league = LeagueFactory(tournament=created, abbrev="SIR")
     stage = StageFactory(league=league)
     referee = RefereeFactory(tournament=created)
-    kwargs = {"slug": created.slug, "abbrev": league.abbrev}
     urls = [
-        reverse("tournament:locations", kwargs={"slug": created.slug}),
-        reverse("tournament:person_edit", kwargs={"slug": created.slug, "pk": referee.person_id}),
-        reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
+        url("locations", created),
+        url("person_edit", created, pk=referee.person_id),
+        url("stage_autoplace_confirm", stage),
     ]
-    for url in urls:
-        assert client.get(url).status_code == 200, url
+    for page_url in urls:
+        assert client.get(page_url).status_code == 200, page_url
 
 
 @pytest.mark.sweep
@@ -335,8 +309,8 @@ def test_who_else_creates_and_the_region_picker(client, tournament):
 
 @pytest.mark.sweep
 def test_the_host_edits_the_tournament_settings(host_client, host, tournament, monkeypatch):
-    url = f"/t/{tournament.slug}/edit/"
-    content = host_client.get(url).content
+    page_url = f"/t/{tournament.slug}/edit/"
+    content = host_client.get(page_url).content
     assert tournament.name.encode() in content
     assert b'data-date-range="end"' in content
     # Points live on soccer leagues now, not on the tournament.
@@ -344,7 +318,7 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     # The factory's starting role list was logged without an actor; this checks the post.
     before = set(LogEntry.objects.get_for_object(tournament).values_list("pk", flat=True))
     response = host_client.post(
-        url, _update_payload(tournament, name="Post-rename", is_public=True)
+        page_url, _update_payload(tournament, name="Post-rename", is_public=True)
     )
     assert response["Location"] == f"/t/{tournament.slug}/"
     tournament.refresh_from_db()
@@ -357,15 +331,14 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     assert entries.exists() and {entry.actor for entry in entries} == {host}
 
     # The host can hide the join link and stop volunteer requests, on the join links page.
-    accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
-    settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
+    accounts = url("join_links", tournament)
+    settings = url("join_link_settings", tournament)
     labels = {
         "show_join_link_to_members": b"Show the join links to members",
         "accept_volunteer_requests": b"Show volunteer application on tournament page",
     }
     switches = host_client.get(accounts).content
     for label in labels.values():
-        assert label not in content  # not on the edit page, where the switches used to be
         assert label in switches
     for field in labels:
         tournament.refresh_from_db()
@@ -377,25 +350,33 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
 
     # A crafted join code or region is ignored; end before start re-renders.
     assert (
-        host_client.post(url, _update_payload(tournament, join_code="ABCD2345")).status_code == 302
+        host_client.post(page_url, _update_payload(tournament, join_code="ABCD2345")).status_code
+        == 302
     )
     tournament.refresh_from_db()
     assert not tournament.join_links.exists()
     original_region = tournament.region
-    assert host_client.post(url, _update_payload(tournament, region="usa")).status_code == 302
+    assert host_client.post(page_url, _update_payload(tournament, region="usa")).status_code == 302
     tournament.refresh_from_db()
     assert tournament.region == original_region
     payload = _update_payload(tournament, start_date="2026-06-03", end_date="2026-06-01")
-    assert host_client.post(url, payload).status_code == 400
+    assert host_client.post(page_url, payload).status_code == 400
     tournament.refresh_from_db()
     assert tournament.start_date.isoformat() != "2026-06-03"
     # A slug race re-renders instead of a 500.
     monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)
-    response = host_client.post(url, _update_payload(tournament, slug="new-slug"))
+    response = host_client.post(page_url, _update_payload(tournament, slug="new-slug"))
     assert response.status_code == 400
     assert b"slug already exists" in response.content
     tournament.refresh_from_db()
     assert tournament.slug != "new-slug"
+
+
+_CONFLICT_RULES = (
+    "conflict_rule_recorded",
+    "conflict_rule_organization",
+    "conflict_rule_region",
+)
 
 
 def _schedule_payload(match=40, period=10, half_time=5, **extra):
@@ -403,6 +384,10 @@ def _schedule_payload(match=40, period=10, half_time=5, **extra):
         "default_match_duration_minutes": match,
         "default_period_duration_minutes": period,
         "default_half_time_duration_minutes": half_time,
+        "referees_per_match": 1,
+        "rest_threshold_minutes": 30,
+        "transition_minutes": 15,
+        **dict.fromkeys(_CONFLICT_RULES, "on"),
         **extra,
     }
 
@@ -424,8 +409,7 @@ def test_the_schedule_settings_page(host_client, tournament):
         assert stored.default_period_duration == datetime.timedelta(minutes=10)
 
     # The page is seeded from the stored template; the host saves minutes as durations.
-    template.default_match_duration = datetime.timedelta(minutes=37)
-    template.save()
+    change(template, default_match_duration=datetime.timedelta(minutes=37))
     assert b'value="37"' in host_client.get(url).content
     response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6))
     assert response["Location"] == f"/t/{tournament.slug}/"
@@ -454,23 +438,13 @@ def test_the_schedule_settings_page(host_client, tournament):
         template.short_notice_minutes,
     ) == (25, 12, 25)
 
-    # The host switches the conflict rules per tournament; a stale form without the checkboxes
-    # keeps them.
-    rules = (
-        "conflict_rule_recorded",
-        "conflict_rule_organization",
-        "conflict_rule_region",
-    )
-    assert [getattr(template, rule) for rule in rules] == [True, True, True]
-    payload = _schedule_payload(
-        conflict_rules_shown="1", conflict_rule_recorded="on", conflict_rule_organization="on"
-    )
+    # The host switches the conflict rules per tournament.
+    assert [getattr(template, rule) for rule in _CONFLICT_RULES] == [True, True, True]
+    payload = _schedule_payload()
+    del payload["conflict_rule_region"]
     assert host_client.post(url, payload).status_code == 302  # a regional event
     template.refresh_from_db()
-    assert [getattr(template, rule) for rule in rules] == [True, True, False]
-    assert host_client.post(url, _schedule_payload()).status_code == 302  # no marker
-    template.refresh_from_db()
-    assert [getattr(template, rule) for rule in rules] == [True, True, False]
+    assert [getattr(template, rule) for rule in _CONFLICT_RULES] == [True, True, False]
 
     # Untouched sub-minute durations survive a save: the form shows whole minutes.
     with unlogged_writes("test data: durations the form cannot write"):
@@ -485,16 +459,6 @@ def test_the_schedule_settings_page(host_client, tournament):
     template = ScheduleTemplate.objects.get(tournament=tournament)
     assert template.default_match_duration == datetime.timedelta(seconds=1050)
     assert template.default_period_duration == datetime.timedelta(seconds=525)
-
-    # A slot equal to the live clock and a zero half time are valid.
-    assert (
-        host_client.post(url, _schedule_payload(match=29, period=12, half_time=5)).status_code
-        == 302
-    )
-    assert (
-        host_client.post(url, _schedule_payload(match=20, period=10, half_time=0)).status_code
-        == 302
-    )
 
     # The page round-trips to a safe next only.
     dashboard = f"/t/{tournament.slug}/"

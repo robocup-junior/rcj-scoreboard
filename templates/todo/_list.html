@@ -15,7 +15,7 @@ Optional: league_tags, each row's league tags (the dashboard's list).{% endcomme
   <p class="todo-clear">Everything is done{% if panel.dismissed %}; the rest was dismissed{% endif %}.</p>
 {% endif %}
 {% if panel.held_back %}
-  <details class="todo-fold todo-fold-held" data-todo-fold="held">
+  <details class="todo-fold todo-fold-held">
     <summary class="muted">{{ panel.held_line }}</summary>
     {% for waits_for, rows in panel.held_back %}
       <ul class="todo-list">
@@ -25,7 +25,7 @@ Optional: league_tags, each row's league tags (the dashboard's list).{% endcomme
   </details>
 {% endif %}
 {% if panel.done %}
-  <details class="todo-fold todo-fold-done" data-todo-fold="done">
+  <details class="todo-fold todo-fold-done">
     <summary>Done ({{ panel.done|length }})</summary>
     <ul class="todo-list">
       {% for row in panel.done %}{% include "todo/_row.html" %}{% endfor %}
@@ -33,7 +33,7 @@ Optional: league_tags, each row's league tags (the dashboard's list).{% endcomme
   </details>
 {% endif %}
 {% if panel.dismissed %}
-  <details class="todo-fold todo-fold-dismissed" data-todo-fold="dismissed">
+  <details class="todo-fold todo-fold-dismissed">
     <summary>Dismissed ({{ panel.dismissed|length }})</summary>
     <ul class="todo-list">
       {% for row in panel.dismissed %}{% include "todo/_row.html" %}{% endfor %}

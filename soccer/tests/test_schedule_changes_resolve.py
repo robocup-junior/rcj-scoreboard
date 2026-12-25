@@ -4,20 +4,21 @@ panel) and the order of feeders and finals."""
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.tests.factories import StageFactory
 from soccer.models import MatchReferee
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import (
-    ScheduleChange,
-    ScheduleChangeError,
-    change_schedule,
-)
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.timing import effective_match_duration
-from soccer.tests.calendar_moves_helpers import Group, api, post, resolve, run_variants
+from soccer.tests.audit_helpers import log_entries
+from soccer.tests.calendar_moves_helpers import resolve
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change
+from soccer.tests.schedule_changes_helpers import (
+    MIN,
+    _seven_oclock_now,
+    change_schedule,
+    slot_change,
+)
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -26,11 +27,18 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
+from tests.facets import scenario
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
-def _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds(
+def _free_field(tournament, feeders):
+    """A table none of the ``feeders`` plays on."""
+    return tournament.fields.exclude(pk__in=[feeder.field_id for feeder in feeders]).first()
+
+
+def facet_resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds(
     host_client, stage
 ):
     tournament = stage.league.tournament
@@ -52,6 +60,7 @@ def _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_sho
     )
     template = tournament.schedule_template
     template.referees_per_match = 2
+    assert template.rest_threshold_minutes == 30
     threshold = template.rest_threshold_minutes = to_nine + 10  # 09:00 is short notice
     template.save()
     before = (match.scheduled_start, match.field_id, match.version)
@@ -84,19 +93,15 @@ def _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_sho
     assert assistant.role == MatchReferee.Role.ASSISTANT and assistant.pinned
     assert main.role == MatchReferee.Role.MAIN and not main.pinned
     assert set(match.match_referees.values_list("pk", flat=True)) == {assistant.pk, main.pk}
-    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(match.pk)).latest(
-        "pk"
-    )
+    entry = log_entries(match).last()
     assert "confirmed_short_notice" in entry.changes
 
 
+@pytest.fixture
 def planned_final_for_resolution(league):
     tournament = league.tournament
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.referees_per_match = 0
-    template.rest_threshold_minutes = 25
-    template.save()
+    change(tournament.schedule_template, referees_per_match=0, rest_threshold_minutes=25)
     stage = StageFactory(league=league, stage_type="single_elim")
     open_field(tournament, end=datetime.time(14))
     feeders = [
@@ -120,7 +125,9 @@ def planned_final_for_resolution(league):
     return final, feeders
 
 
-def _resolve_pending_final_keeps_rest_after_its_feeders(host_client, planned_final_for_resolution):
+def facet_resolve_pending_final_keeps_rest_after_its_feeders(
+    host_client, planned_final_for_resolution
+):
     final, feeders = planned_final_for_resolution
     before = [(match.scheduled_start, match.field_id, match.version) for match in feeders]
 
@@ -136,12 +143,12 @@ def _resolve_pending_final_keeps_rest_after_its_feeders(host_client, planned_fin
         assert (match.scheduled_start, match.field_id, match.version) == saved
 
 
-def _resolve_pending_final_refuses_an_unscheduled_feeder(host_client, planned_final_for_resolution):
+def facet_resolve_pending_final_refuses_an_unscheduled_feeder(
+    host_client, planned_final_for_resolution
+):
     final, feeders = planned_final_for_resolution
     feeder = feeders[0]
-    feeder.scheduled_start = None
-    feeder.field = None
-    feeder.save(update_fields=["scheduled_start", "field"])
+    change(feeder, scheduled_start=None, field=None)
 
     response = resolve(host_client, final)
 
@@ -155,17 +162,13 @@ def _resolve_pending_final_refuses_an_unscheduled_feeder(host_client, planned_fi
     assert feeder.scheduled_start is None and feeder.field_id is None
 
 
-def _moving_a_pending_final_before_its_feeders_asks_first(
+def facet_moving_a_pending_final_before_its_feeders_asks_first(
     host_client, planned_final_for_resolution
 ):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
-    field = next(
-        field
-        for field in tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
-    url = api("calendar_move", tournament)
+    field = _free_field(tournament, feeders)
+    address = url("calendar_move", tournament)
     payload = {
         "match": final.pk,
         "version": final.version,
@@ -173,7 +176,7 @@ def _moving_a_pending_final_before_its_feeders_asks_first(
         "table": field.pk,
     }
 
-    response = post(host_client, url, payload)
+    response = post_json(host_client, address, payload, tokens=True)
 
     assert response.status_code == 409
     asked = response.json()
@@ -181,32 +184,30 @@ def _moving_a_pending_final_before_its_feeders_asks_first(
     final.refresh_from_db()
     assert final.scheduled_start is None and final.field_id is None and final.version == 0
     # A confirmation that carries no kinds accepts nothing.
-    assert post(host_client, url, {**payload, "confirm": {}}).status_code == 409
+    assert (
+        post_json(host_client, address, {**payload, "confirm": {}}, tokens=True).status_code == 409
+    )
     final.refresh_from_db()
     assert final.scheduled_start is None and final.version == 0
 
-    accepted = post(host_client, url, {**payload, "confirm": {"kinds": asked["kinds"]}})
+    accepted = post_json(
+        host_client, address, {**payload, "confirm": {"kinds": asked["kinds"]}}, tokens=True
+    )
     assert accepted.status_code == 200
     final.refresh_from_db()
     assert final.scheduled_start == at(tournament, 9)
     assert final.field == field and final.version == 1 and final.is_pairing_pending
-    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(final.pk)).latest(
-        "pk"
-    )
+    entry = log_entries(final).last()
     assert "confirmed_before_feeders" in entry.changes
 
 
-def _batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
+def facet_batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
-    field = next(
-        field
-        for field in tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
+    field = _free_field(tournament, feeders)
     # Against the old 10:30 feeders, 10:00 would look invalid. The batch moves them too.
-    changes = [change(feeder, feeder.field, at(tournament, 9)) for feeder in feeders]
-    changes.append(change(final, field, at(tournament, 10)))
+    changes = [slot_change(feeder, feeder.field, at(tournament, 9)) for feeder in feeders]
+    changes.append(slot_change(final, field, at(tournament, 10)))
 
     change_schedule(changes)
 
@@ -217,17 +218,13 @@ def _batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
         assert feeder.scheduled_start == at(tournament, 9)
 
 
-def _batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resolution):
+def facet_batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
-    field = next(
-        field
-        for field in tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
+    field = _free_field(tournament, feeders)
     # Against the old 10:30 feeders, 11:00 would look valid. The batch moves them later.
-    changes = [change(feeder, feeder.field, at(tournament, 12)) for feeder in feeders]
-    changes.append(change(final, field, at(tournament, 11)))
+    changes = [slot_change(feeder, feeder.field, at(tournament, 12)) for feeder in feeders]
+    changes.append(slot_change(final, field, at(tournament, 11)))
 
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule(changes)
@@ -241,21 +238,18 @@ def _batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resol
         assert feeder.scheduled_start == at(tournament, 10, 30) and feeder.version == 0
 
 
-def _moving_feeder_after_fixed_final_warns_and_logs_the_override(
+@pytest.mark.parametrize("acceptance", ["kinds", "problems"])
+def facet_moving_feeder_after_fixed_final_warns_and_logs_the_override(
     planned_final_for_resolution, acceptance
 ):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     final.scheduled_start = at(tournament, 11, 30)
-    final.field = next(
-        field
-        for field in tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
+    final.field = _free_field(tournament, feeders)
     final.save(update_fields=["scheduled_start", "field"])
     saved_final = (final.scheduled_start, final.field_id, final.version)
     feeder = feeders[0]
-    proposed = change(feeder, feeder.field, at(tournament, 12))
+    proposed = slot_change(feeder, feeder.field, at(tournament, 12))
 
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([proposed], accepted_problems={(final.pk, registry.BEFORE_FEEDERS)})
@@ -274,23 +268,17 @@ def _moving_feeder_after_fixed_final_warns_and_logs_the_override(
     assert feeder.scheduled_start == at(tournament, 12) and feeder.version == 1
     final.refresh_from_db()
     assert (final.scheduled_start, final.field_id, final.version) == saved_final
-    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(feeder.pk)).latest(
-        "pk"
-    )
+    entry = log_entries(feeder).last()
     assert "confirmed_before_feeders" in entry.changes
     # Re-saving only the assignments does not ask again about an unchanged accepted order.
-    change_schedule([change(feeder, feeder.field, feeder.scheduled_start)])
+    change_schedule([slot_change(feeder, feeder.field, feeder.scheduled_start)])
 
 
-def _feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution):
+def facet_feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     final.scheduled_start = at(tournament, 11, 30)
-    final.field = next(
-        field
-        for field in tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
+    final.field = _free_field(tournament, feeders)
     final.save(update_fields=["scheduled_start", "field"])
     feeder = feeders[0]
     proposed = ScheduleChange(
@@ -306,36 +294,13 @@ def _feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution
     assert feeder.duration == 25 * MIN and feeder.version == 0
 
 
-def test_schedule_changes_resolve(host_client, stage, tournament, league, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds,
-            Group(
-                "planned_final_for_resolution",
-                [
-                    _resolve_pending_final_keeps_rest_after_its_feeders,
-                    _resolve_pending_final_refuses_an_unscheduled_feeder,
-                    _moving_a_pending_final_before_its_feeders_asks_first,
-                    _batch_feeder_warning_uses_all_proposed_times,
-                    _batch_feeder_warning_detects_proposed_later_feeders,
-                    (
-                        _moving_feeder_after_fixed_final_warns_and_logs_the_override,
-                        {"acceptance": "kinds"},
-                    ),
-                    (
-                        _moving_feeder_after_fixed_final_warns_and_logs_the_override,
-                        {"acceptance": "problems"},
-                    ),
-                    _feeder_duration_override_uses_the_proposed_end,
-                ],
-            ),
-        ],
-        host_client=host_client,
-        host=host,
-        stage=stage,
-        tournament=tournament,
-        league=league,
-        lazy={"planned_final_for_resolution": planned_final_for_resolution},
-    )
+test_schedule_changes_resolve = scenario(
+    "host_client",
+    "stage",
+    facets=[
+        facet_resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds
+    ],
+)
+test_schedule_changes_resolve_planned_final_for_resolution = scenario(
+    "host_client", "planned_final_for_resolution"
+)

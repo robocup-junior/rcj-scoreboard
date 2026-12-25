@@ -1,29 +1,27 @@
-{% extends "base.html" %}
+{% extends "documents/_site_frame.html" %}
 {% load static %}
 
-{% block title %}Create Tournament · RCJ Scoreboard{% endblock %}
+{% block page_title %}Create Tournament · {% endblock %}
 
-{% block content %}
-<div class="main-head">
-  <div>
-    <div class="eyebrow">new</div>
-    <h1>Create tournament</h1>
+{% block eyebrow %}<div class="eyebrow">new</div>{% endblock %}
+{% block tournament_heading %}Create tournament{% endblock %}
+{% block page_attrs %}class="page" style="max-width:720px"{% endblock %}
+
+{% block tournament_content %}
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+
+  {% include "tournament/_settings_fields.html" %}
+
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Create tournament</button>
+    <a href="/" class="btn btn-outline-secondary">Cancel</a>
   </div>
-</div>
+</form>
+{% endblock %}
 
-<div class="page" style="max-width:720px">
-  <form method="post" novalidate>
-    {% csrf_token %}
-    {% include "_error_summary.html" %}
-
-    {% include "tournament/_settings_fields.html" %}
-
-    <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Create tournament</button>
-      <a href="/" class="btn btn-outline-secondary">Cancel</a>
-    </div>
-  </form>
-</div>
+{% block content %}{{ block.super }}
 {% if form.region_timezones %}{{ form.region_timezones|json_script:"region-timezones" }}{% endif %}
 {% if form.timezone_aliases is not None %}{{ form.timezone_aliases|json_script:"timezone-aliases" }}{% endif %}
 <script src="{% static 'js/tournament_create.js' %}" defer></script>

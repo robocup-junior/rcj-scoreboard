@@ -1,12 +1,10 @@
-// The calendar item page: Cancel, Reinstate and Delete in its action row (W3-A17). Each asks in
-// the one dialog (rcj.dialog) and then sends a command (rcj.command: the four answers). The
-// buttons are plain links and a submit button of a small form, so without JavaScript they use
-// the old confirmation page and posts.
+// The calendar item page: Cancel, Reinstate and Delete in its action row. Each asks in the one
+// dialog (rcj.dialog) and then sends a command (rcj.command: the four answers). The buttons are
+// plain links and a submit button of a small form, so they also work without JavaScript.
 (function () {
-  function init() {
   "use strict";
   var box = document.querySelector("[data-item-box]");
-  if (!box || !window.rcj) return;
+  if (!box) return;
 
   var TEXT = {
     cancel: { title: "Cancel this calendar item", action: "Cancel the calendar item", warning: "cancelWarning" },
@@ -24,7 +22,7 @@
       : [];
     var body = [box.dataset.lead, box.dataset[t.warning]];
     if (foreign) body.push("This calendar item touches " + foreign + ", whose schedule you may not edit.");
-    return window.rcj.dialog.ask({
+    return rcj.dialog.ask({
       title: t.title + ": " + box.dataset.name,
       body: body,
       action: t.action,
@@ -57,12 +55,9 @@
     if (takeBack) takeBack.hidden = state === "draft";
   }
 
-  // The state of the item as the server last said it. The answers (ok and stale) go in through
-  // store.applyState; the screen follows it in place, so what is typed in the form stays.
-  var store = window.rcj.store({ data: { item: { token: box.dataset.token, cancelled: !reinstateBtn.hidden } } });
-  var focusAfter = false;
-  store.subscribe(function (s) {
-    var item = s.data && s.data.item;
+  // The screen follows the item's state from the answer in place, so what is typed in the form stays.
+  function follow(state) {
+    var item = state.item;
     if (!item) return;
     box.dataset.token = item.token;
     var takeBackToken = document.querySelector("#item-take-back [data-item-token]");
@@ -70,22 +65,20 @@
     show(cancelBtn, !item.cancelled);
     show(reinstateBtn, item.cancelled);
     var line = document.querySelector("[data-status-line]");
-    if (line && s.data.status_html) { line.outerHTML = s.data.status_html; followState(); }
-    if (focusAfter) (item.cancelled ? reinstateBtn : cancelBtn).focus();
-  });
+    if (line && state.status_html) { line.outerHTML = state.status_html; followState(); }
+    (item.cancelled ? reinstateBtn : cancelBtn).focus();
+  }
 
   function run(cmd, opener) {
     ask(cmd, opener).then(function (answer) {
       if (!answer.ok) return;
       var url = box.querySelector('[data-item-cmd="' + cmd + '"]').dataset.url;
-      var payload = {};
+      var payload = { token: box.dataset.token };
       if (answer.ticks.leagues) payload.confirm_leagues = true;
-      focusAfter = true;
-      window.rcj.command(url, payload, { store: store, token: function (d) { return d.item.token; } }).then(function (res) {
-        focusAfter = false;
-        if (res.cancelled || !res.ok) return; // rcj.command showed the message; the form keeps its draft
-        if (cmd === "delete") { location.assign(res.state.next); return; } // the calendar shows the message
-        window.rcj.toast(res.message, { level: "success" });
+      rcj.command(url, payload, follow).then(function (res) {
+        if (!res.ok) return; // rcj.command showed the message; the form keeps its draft
+        if (cmd === "delete") { location.assign(res.body.state.next); return; } // the calendar shows the message
+        rcj.toast(res.message, { level: "success" });
         if (window.RCJCalendar && window.RCJCalendar.reload) window.RCJCalendar.reload();
       });
     });
@@ -97,6 +90,4 @@
     event.preventDefault();
     run(cmd.dataset.itemCmd, cmd);
   });
-  }
-  if (document.readyState === "loading" || !window.rcj) document.addEventListener("DOMContentLoaded", init); else init();
 })();

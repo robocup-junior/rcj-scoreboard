@@ -1,10 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Replace deadlines</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% crumbs "Replace deadlines" %}{% endblock %}
 
 {% block tournament_heading %}Documents{% endblock %}
 
@@ -24,6 +21,7 @@
   <input type="hidden" name="zone" value="{{ zone }}">
   {% for league in defaults %}<input type="hidden" name="defaults" value="{{ league.pk }}">{% endfor %}
   {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
+  {% for name, token in tokens.items %}<input type="hidden" name="{{ name }}" value="{{ token }}">{% endfor %}
   <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep existing deadlines ({{ replaced|length }})</label>
   <button type="submit" class="btn btn-danger">Replace</button>
   <a href="{% url 'documents:hub' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}" class="btn btn-outline-secondary">Cancel</a>

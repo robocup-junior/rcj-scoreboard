@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.conf import settings
 from django.core.cache import cache
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Tournament
@@ -19,14 +18,14 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from core.tests.landing_helpers import _my_reviews, _reviewer
+from core.tests.landing_helpers import _reviewer
 from core.web.landing import post_login_url
 from tests.audit_guard import unlogged_writes
-from tests.helpers import get_home, give_permission
+from tests.helpers import change, get_home, give_permission, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
-HOME = reverse("core:home")
+HOME = url("core:home")
 
 
 def _live(**kwargs):
@@ -38,10 +37,6 @@ def _live(**kwargs):
         timezone="UTC",
         **kwargs,
     )
-
-
-def _dashboard(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
 def _member(tournament, user=None):
@@ -71,7 +66,7 @@ def _past():
 def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
     tournament = _live()
     user = UserFactory()
-    assert post_login_url(user) == _dashboard(tournament)
+    assert post_login_url(user) == url("dashboard", tournament)
     tournament.start_date = tournament.end_date = datetime.date(2020, 1, 1)
     tournament.save()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL, "the dates only"
@@ -83,7 +78,7 @@ def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
 
     first, second = _live(), _live()
     assert post_login_url(UserFactory()) == settings.LOGIN_REDIRECT_URL
-    assert post_login_url(_committee(second)) == _dashboard(second), "the members' one"
+    assert post_login_url(_committee(second)) == url("dashboard", second), "the members' one"
     both = _committee(first)
     _committee(second, both)
     assert post_login_url(both) == settings.LOGIN_REDIRECT_URL, "two active: stay home"
@@ -92,24 +87,23 @@ def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
     # One own tournament is the landing, active or not.
     own = TournamentFactory()  # starts in 30 days
     host = _member(own)
-    assert post_login_url(host) == _dashboard(own)
+    assert post_login_url(host) == url("dashboard", own)
     _live()  # an unrelated one running now doesn't change it
-    assert post_login_url(host) == _dashboard(own)
+    assert post_login_url(host) == url("dashboard", own)
     _reset()
 
     user = _committee(TournamentFactory())
     _committee(TournamentFactory(), user)
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL, "two own: not own"
     running = _live()
-    assert post_login_url(user) == _dashboard(running), "two own fall back to the active one"
+    assert post_login_url(user) == url("dashboard", running), "two own fall back to the active one"
     _reset()
 
     running = _live(is_public=False)
     user = _member(running)
     _member(TournamentFactory(is_archived=True), user)
-    assert post_login_url(user) == _dashboard(running)
-    running.is_archived = True
-    running.save()
+    assert post_login_url(user) == url("dashboard", running)
+    change(running, is_archived=True)
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL, "an archived own one"
     _reset()
 
@@ -117,10 +111,10 @@ def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
     TournamentFactory(is_public=False)
     assert post_login_url(admin) == settings.LOGIN_REDIRECT_URL, "admin rights are not own"
     running = _live()
-    assert post_login_url(admin) == _dashboard(running)
+    assert post_login_url(admin) == url("dashboard", running)
     own = TournamentFactory()
     _member(own, admin)
-    assert post_login_url(admin) == _dashboard(own)
+    assert post_login_url(admin) == url("dashboard", own)
     _reset()
 
 
@@ -132,11 +126,11 @@ def test_post_login_lands_by_hosts_reviewers_past_tournaments_and_the_tournament
     host = _member(TournamentFactory())  # upcoming
     running = _live(is_public=False)
     _member(running, host)
-    assert post_login_url(host) == _dashboard(running)
+    assert post_login_url(host) == url("dashboard", running)
     reviewer, _, _ = _reviewer()
     hosted = TournamentFactory()
     _member(hosted, reviewer)
-    assert post_login_url(reviewer) == _dashboard(hosted)
+    assert post_login_url(reviewer) == url("dashboard", hosted)
     _reset()
 
     host = _member(_past())
@@ -148,20 +142,20 @@ def test_post_login_lands_by_hosts_reviewers_past_tournaments_and_the_tournament
     _member(later, host)
     _member(soon, host)
     _live()  # an unrelated active one doesn't count for a host
-    assert post_login_url(host) == _dashboard(soon), "none active: the upcoming one"
+    assert post_login_url(host) == url("dashboard", soon), "none active: the upcoming one"
     last = _member(_past())
     newer = TournamentFactory(
         start_date=datetime.date(2025, 6, 1), end_date=datetime.date(2025, 6, 2)
     )
     _member(newer, last)
-    assert post_login_url(last) == _dashboard(newer), "else the last past one"
+    assert post_login_url(last) == url("dashboard", newer), "else the last past one"
     _reset()
 
     host = _member(_live(is_archived=True))
     assert post_login_url(host) == settings.LOGIN_REDIRECT_URL
     upcoming = TournamentFactory()
     _member(upcoming, host)
-    assert post_login_url(host) == _dashboard(upcoming), "an archived hosted one is ignored"
+    assert post_login_url(host) == url("dashboard", upcoming), "an archived hosted one is ignored"
     _reset()
 
     # UTC+14 and UTC-11 are 25 h apart, so their dates always differ.
@@ -169,9 +163,8 @@ def test_post_login_lands_by_hosts_reviewers_past_tournaments_and_the_tournament
     tournament = TournamentFactory(
         is_public=True, start_date=ahead, end_date=ahead, timezone="Pacific/Kiritimati"
     )
-    assert post_login_url(UserFactory()) == _dashboard(tournament)
-    tournament.timezone = "Pacific/Pago_Pago"
-    tournament.save()
+    assert post_login_url(UserFactory()) == url("dashboard", tournament)
+    change(tournament, timezone="Pacific/Pago_Pago")
     assert post_login_url(UserFactory()) == settings.LOGIN_REDIRECT_URL, "the tournament's day"
 
 
@@ -188,12 +181,11 @@ def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client
     assert get_home(client).status_code == 200
     member = _member(tournament)
     client.force_login(member)
-    assert client.get(HOME)["Location"] == _dashboard(tournament)
+    assert client.get(HOME)["Location"] == url("dashboard", tournament)
     client.logout()
-    tournament.is_public = True
-    tournament.save()
+    change(tournament, is_public=True)
 
-    assert _sign_in(client, user) == _dashboard(tournament)
+    assert _sign_in(client, user) == url("dashboard", tournament)
     assert get_home(client).status_code == 200
     client.logout()
     # The next page wins over the tournament.
@@ -207,7 +199,7 @@ def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client
         client.logout()
     # A reviewer lands in my reviews.
     reviewer, _, _ = _reviewer(tournament)
-    assert _sign_in(client, reviewer) == _my_reviews(tournament)
+    assert _sign_in(client, reviewer) == url("documents:my_reviews", tournament)
     assert get_home(client).status_code == 200
     client.logout()
 
@@ -217,38 +209,28 @@ def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client
             client.force_login(user)
         response = client.get(HOME)
         assert response.status_code == 302
-        assert response["Location"] == _dashboard(tournament)
+        assert response["Location"] == url("dashboard", tournament)
         assert get_home(client).status_code == 200
     client.logout()
     # A phone that never closes its browser: the bookmark at 13:00 lands like the one at 09:00.
     for _ in range(3):
-        assert client.get(HOME)["Location"] == _dashboard(tournament)
+        assert client.get(HOME)["Location"] == url("dashboard", tournament)
         outside = {"referer": "https://example.com/"}
-        assert client.get(HOME, headers=outside)["Location"] == _dashboard(tournament)
+        assert client.get(HOME, headers=outside)["Location"] == url("dashboard", tournament)
     assert "landed" not in client.cookies
     # The logo and a home link from inside the site do not redirect.
-    inside = {"referer": f"http://testserver{_dashboard(tournament)}"}
+    inside = {"referer": f"http://testserver{url('dashboard', tournament)}"}
     for _ in range(2):
         assert client.get(HOME, headers=inside).status_code == 200
     # The next active tournament is where root lands next.
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     second = _live()
-    assert client.get(HOME)["Location"] == _dashboard(second)
+    assert client.get(HOME)["Location"] == url("dashboard", second)
     assert get_home(client).status_code == 200
-
-
-@pytest.mark.sweep
-def test_the_one_own_tournament_is_where_sign_in_and_root_land_unless_next_says_otherwise(client):
-    own = TournamentFactory()  # starts in 30 days
-    host = _member(own)
-    _live()  # an unrelated one running now doesn't change it
-    assert _sign_in(client, host) == _dashboard(own)
-    assert get_home(client).status_code == 200
-    assert client.get(HOME)["Location"] == _dashboard(own)
-    client.logout()
-    other = _member(own)  # signing in again needs another account
-    assert _sign_in(client, other, next="/accounts/settings/") == "/accounts/settings/"
+    # Someone's one own tournament, also before it starts, wins over the running one.
+    own = TournamentFactory()
+    assert _sign_in(client, _member(own)) == url("dashboard", own)
+    assert client.get(HOME)["Location"] == url("dashboard", own)
 
 
 def _cut(html):
@@ -257,7 +239,7 @@ def _cut(html):
 
 
 def _banner(client, tournament):
-    return _cut(client.get(_dashboard(tournament)).content.decode())
+    return _cut(client.get(url("dashboard", tournament)).content.decode())
 
 
 def _tag_banner(user, tournament):
@@ -274,13 +256,6 @@ def _tag_banner(user, tournament):
     return _cut(render_to_string("tournament/_running_banner.html", ctx)) if ctx else ""
 
 
-@pytest.fixture
-def admin_client(client):
-    """Someone who can change every tournament, so sees every banner."""
-    client.force_login(UserFactory(is_superuser=True))
-    return client
-
-
 @pytest.mark.sweep
 def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_this_one(client):
     """Page loads are the dashboard's (1 s each): the who-sees part uses them, the rest the tag."""
@@ -295,7 +270,7 @@ def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_t
     here = TournamentFactory(is_public=True, name="RoboCup 2026")
     banner = _tag_banner(admin, here)
     assert "alert-warning" in banner
-    assert f'href="{_dashboard(running)}">RoboCup 2027</a> is running now.' in banner
+    assert f'href="{url("dashboard", running)}">RoboCup 2027</a> is running now.' in banner
     assert "You're in RoboCup 2026." in banner
 
     # Only people who can change the tournament see it (through the page).
@@ -305,8 +280,7 @@ def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_t
     team = TeamFactory(league=LeagueFactory(tournament=here))
     team.contacts.create(email=visitor.email, kind="member")
     assert _banner(client, here) == ""
-    committee = UserFactory()
-    give_permission(committee, here, "soccer.committee")
+    committee = make_caller("soccer.committee", here)
     client.force_login(committee)
     assert "RoboCup 2027" in _banner(client, here)
     host = _member(here)
@@ -325,9 +299,9 @@ def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_t
         banner = _tag_banner(admin, here)
         assert "Several tournaments are running now." in banner
         assert f"You're in {here.name}; also running:" in banner
-        assert f'href="{_dashboard(other)}">{other.name}</a>' in banner
+        assert f'href="{url("dashboard", other)}">{other.name}</a>' in banner
     client.force_login(admin)
     banner = _banner(client, TournamentFactory(is_public=True, name="Old"))
     assert "are running now.</strong>" in banner
-    assert f'href="{_dashboard(first)}">Open A</a>, ' in banner
-    assert f'href="{_dashboard(second)}">Open B</a>' in banner
+    assert f'href="{url("dashboard", first)}">Open A</a>, ' in banner
+    assert f'href="{url("dashboard", second)}">Open B</a>' in banner

@@ -1,34 +1,30 @@
-"""The publish bar (MAIL-D a, MAIL-22 b, MAIL-7 a): what is waiting to be published, for people
-who may publish. One computation for every page that shows it.
+"""The publish bar: what is waiting to be published, for people who may publish. One computation
+for every page that shows it.
 
 Matches: published matches whose working values differ from their snapshot ("unpublished
-changes", counted per stage for the to-do). Events: drafts and changed events, from
-``core.publish.items`` (empty until P-C19 is forward). Never-published matches are not
-changes; they have their own "publish the next round" to-do.
+changes", counted per stage for the to-do). Events: drafts and changed events. Never-published
+matches are not changes; they have their own "publish the next round" to-do.
 
 The bar says when the newest of them came in (its last save) and names the most urgent one:
 the one that starts soonest (or, when all have started, the one that started last), with a
 link to it on the calendar. "Review on the calendar" opens the calendar with the published
 chips switched on and the waiting items selected (``?review=1``, see
-``core.calendar.filters`` and ``static/js/calendar_app.js``).
+``core.calendar.filters`` and ``static/js/calendar_core.js``).
 """
 
 from __future__ import annotations
 
 import datetime as dt
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from django.db.models import prefetch_related_objects
-from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
-from core.publish import items as publish_items
-from core.roles import Cap  # noqa: F401
-
-DEFAULT_SHORT_NOTICE_MINUTES = 60
+from core.publish import state as publish_state
+from core.text import counted
 
 
 @dataclass(frozen=True)
@@ -48,7 +44,6 @@ class Waiting:
 @dataclass
 class PublishBar:
     changes: int = 0
-    changes_by_stage: dict = field(default_factory=dict)
     draft_events: int = 0
     changed_events: int = 0
     newest: dt.datetime | None = None
@@ -70,11 +65,9 @@ class PublishBar:
     def parts(self) -> list[str]:
         out = []
         if self.total_changes:
-            n = self.total_changes
-            out.append(f"{n} change{'s' if n != 1 else ''} not published")
+            out.append(f"{counted(self.total_changes, 'change')} not published")
         if self.draft_events:
-            n = self.draft_events
-            out.append(f"{n} calendar item{'s' if n != 1 else ''} not published")
+            out.append(f"{counted(self.draft_events, 'calendar item')} not published")
         return out
 
     @property
@@ -88,18 +81,13 @@ class PublishBar:
         return text
 
 
-def short_notice_minutes(tournament) -> int:
-    """The tournament's short-notice warning (P-S16a); 60 until that field is forward."""
-    template = getattr(tournament, "schedule_template", None)
-    return getattr(template, "short_notice_minutes", DEFAULT_SHORT_NOTICE_MINUTES)
-
-
 def match_changes(tournament, league_ids):
     """``({stage id: count}, [Waiting])`` for published matches of those leagues whose working
     values differ from the published snapshot. A match's last change is its last save or its
     newest referee, whichever is later: assigning a referee does not save the match."""
     from soccer.models import Match, MatchReferee
-    from soccer.publish.snapshot import row_has_changes
+    from soccer.publish.snapshot import SNAPSHOT_COLUMNS, row_has_changes
+    from soccer.schedule.timing import match_duration_expression
 
     rows = list(
         Match.objects.filter(
@@ -107,27 +95,13 @@ def match_changes(tournament, league_ids):
             stage__league__tournament=tournament,
             visibility="published",
         )
-        .annotate(
-            effective_duration=Coalesce(
-                "duration",
-                "stage__league__schedule_overrides__match_duration",
-                "stage__league__tournament__schedule_template__default_match_duration",
-            )
-        )
+        .annotate(effective_duration=match_duration_expression())
         .values(
+            *SNAPSHOT_COLUMNS,
             "effective_duration",
             "id",
             "code",
             "stage_id",
-            "scheduled_start",
-            "duration",
-            "field_id",
-            "home_team_id",
-            "away_team_id",
-            "home_placeholder",
-            "away_placeholder",
-            "hide_placeholders",
-            "status",
             "visibility",
             "published_snapshot",
             "updated_at",
@@ -161,6 +135,32 @@ def match_changes(tournament, league_ids):
             )
         )
     return dict(by_stage), waiting
+
+
+def event_changes(tournament) -> list[tuple]:
+    """``(event, state)`` of the events that wait for Publish: drafts and changed ones. A draft
+    that was called off has nothing to publish; a published one tells its cancellation."""
+    from core.models import TeamEvent
+
+    events = list(
+        tournament.team_events.exclude(status=TeamEvent.Status.CANCELLED, published_at__isnull=True)
+    )
+    # Comparing a snapshot with the working values reads these: one query each, and none while
+    # nothing is published.
+    compared = [e for e in events if e.published_snapshot is not None]
+    if compared:
+        prefetch_related_objects(
+            compared,
+            "leagues",
+            "teams",
+            "staff_referees",
+            "staff_users",
+            "fields",
+            "teameventuser_set",
+            "teameventreferee_set",
+        )
+    states = [(event, publish_state.state(event)) for event in events]
+    return [(event, state) for event, state in states if state != publish_state.PUBLISHED]
 
 
 def most_urgent(waiting, now) -> Waiting | None:
@@ -198,18 +198,13 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
         return PublishBar()
     now = now or timezone.now()
     by_stage, waiting = match_changes(tournament, list(editable_league_ids))
-    bar = PublishBar(changes=sum(by_stage.values()), changes_by_stage=by_stage)
+    bar = PublishBar(changes=sum(by_stage.values()))
     if events_ok:
-        rows = [
-            row
-            for row in publish_items.event_states(tournament)
-            if row.state in (publish_items.DRAFT, publish_items.CHANGED)
-        ]
+        rows = event_changes(tournament)
         if rows:  # what the scope checks below read, in two queries
-            prefetch_related_objects([row.event for row in rows], "leagues", "teams")
+            prefetch_related_objects([event for event, _state in rows], "leagues", "teams")
             leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
-        for row in rows:
-            event = row.event
+        for event, state in rows:
             team_league_ids = {team.league_id for team in event.teams.all()}
             if not host and (
                 event.is_competition_wide
@@ -217,7 +212,7 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
                 & mine
             ):
                 continue  # the calendar does not let them publish it (TeamEventsFeed)
-            if row.state == publish_items.DRAFT:
+            if state == publish_state.DRAFT:
                 bar.draft_events += 1
             else:
                 bar.changed_events += 1
@@ -246,7 +241,8 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
         start = bar.urgent.start
         if start is not None:
             bar.urgent_when = f"{start.astimezone(tz):%a %H:%M %Z}"
-            if now <= start <= now + dt.timedelta(minutes=short_notice_minutes(tournament)):
+            limit = dt.timedelta(minutes=tournament.schedule_template.short_notice_minutes)
+            if now <= start <= now + limit:
                 bar.urgent_minutes = int((start - now).total_seconds() // 60)
     calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
     bar.review_url = f"{calendar}?{urlencode(query)}"

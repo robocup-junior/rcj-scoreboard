@@ -11,61 +11,24 @@ import datetime
 from django.db import transaction
 
 from core.league_catalog import catalog_entry_for
-from core.rule_graph import check as graph_check
-from core.rule_graph import dryrun
-from core.web.library_copy import library_copy_name
+from core.names import copied, free_name_in
+from core.rule_graph.library import GraphLibrary
 from documents.graphs import adopt, bundled
 from documents.models import RankingSettings, ScoringGraph
 
-COPY_FIELDS = ("league_kind", "year", "notes", "definition")
 NAME_MAX = ScoringGraph._meta.get_field("name").max_length
 
 
-def bundled_names() -> list[str]:
-    """The names the bundled graphs have: ``load_bundled`` finds library rows by them, so a row a
-    site admin makes must not take one."""
-    return [e["name"] for e in bundled.LIBRARY]
+class ScoringGraphLibrary(GraphLibrary):
+    model = ScoringGraph
+    fields = ("league_kind", "year", "notes", "definition")
+    noun, bundled_noun = "scoring graph", "graph"
+
+    def bundled(self):
+        return bundled.LIBRARY
 
 
-def library_rows():
-    return ScoringGraph.objects.filter(tournament__isnull=True, archived=False)
-
-
-@transaction.atomic
-def load_bundled(only: str = "") -> int:
-    """Add or update the bundled graphs in the site library (matched by name). Returns how many
-    rows were written (``only``: just the one named so). Leagues' copies are never touched."""
-    written = 0
-    for entry in bundled.LIBRARY:
-        if only and entry["name"] != only:
-            continue
-        definition = entry["definition"]
-        found = graph_check.errors([*graph_check.check(definition), *dryrun.problems(definition)])
-        if found:
-            raise ValueError(f"{entry['name']}: {found[0].message}")
-        fields = {f: entry[f] for f in COPY_FIELDS}
-        row = library_rows().filter(name=entry["name"]).first()
-        if row is None:
-            ScoringGraph.objects.create(name=entry["name"], **fields)
-            written += 1
-        elif any(getattr(row, f) != v for f, v in fields.items()):
-            for f, v in fields.items():
-                setattr(row, f, v)
-            row.save()
-            written += 1
-    return written
-
-
-@transaction.atomic
-def delete_row(row: ScoringGraph) -> int:
-    """Delete a library graph. The leagues' copies keep their graph and lose only their link (no
-    more "Update from library"). Returns how many."""
-    copies = list(row.copies.all())
-    for copy in copies:
-        copy.source = None
-        copy.save(update_fields=["source", "updated_at"])
-    row.delete()
-    return len(copies)
+LIBRARY = ScoringGraphLibrary()
 
 
 def kind_of(league) -> str:
@@ -77,30 +40,23 @@ def kind_of(league) -> str:
 def rows_for(league) -> list[ScoringGraph]:
     """The library graphs a league may start from: those of its catalog league. Empty when there is
     none: the league then starts from the empty graph."""
-    return list(library_rows().filter(league_kind=kind_of(league)).order_by("-year", "name"))
-
-
-def free_name(tournament, name: str) -> str:
-    taken = set(
-        ScoringGraph.objects.filter(tournament=tournament, archived=False).values_list(
-            "name", flat=True
-        )
-    )
-    candidate, n = name, 1
-    while candidate in taken:
-        n += 1
-        suffix = " (copy)" if n == 2 else f" (copy {n - 1})"
-        candidate = name[: NAME_MAX - len(suffix)] + suffix
-    return candidate
+    return list(LIBRARY.rows().filter(league_kind=kind_of(league)).order_by("-year", "name"))
 
 
 def _own_name(league) -> str:
     return f"{league.name} · scoring graph"[:NAME_MAX]
 
 
+def start_row(league) -> ScoringGraph | None:
+    """The library graph a league with no graph of its own would start from."""
+    rows = rows_for(league)
+    return rows[0] if rows else None
+
+
 @transaction.atomic
-def _store(league, definition, *, source, year, notes) -> ScoringGraph:
-    """Make ``definition`` the league's own graph, replacing (and deleting) the previous copy."""
+def store_graph(league, definition, *, source=None) -> ScoringGraph:
+    """Make ``definition`` the league's own graph (``source``: the library graph it came from),
+    replacing (and deleting) the previous copy."""
     settings, _ = RankingSettings.objects.select_for_update().get_or_create(league=league)
     old = settings.scoring_graph
     if old is not None:
@@ -112,31 +68,14 @@ def _store(league, definition, *, source, year, notes) -> ScoringGraph:
         tournament=league.tournament,
         source=source,
         league_kind=kind_of(league),
-        year=year,
-        notes=notes,
-        name=free_name(league.tournament, _own_name(league)),
+        year=source.year if source else datetime.date.today().year,
+        notes=source.notes if source else "",
+        name=free_name_in(LIBRARY.rows(league.tournament), _own_name(league), copied),
         definition=definition,
     )
     settings.scoring_graph = graph
     settings.save(update_fields=["scoring_graph"])
     return graph
-
-
-def start_row(league) -> ScoringGraph | None:
-    """The library graph a league with no graph of its own would start from."""
-    rows = rows_for(league)
-    return rows[0] if rows else None
-
-
-def store_graph(league, definition, *, source=None) -> ScoringGraph:
-    """Make ``definition`` the league's own graph (``source``: the library graph it came from)."""
-    return _store(
-        league,
-        definition,
-        source=source,
-        year=source.year if source else datetime.date.today().year,
-        notes=source.notes if source else "",
-    )
 
 
 def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
@@ -190,17 +129,8 @@ def update_from_library(league) -> ScoringGraph:
     The graph is the library graph as it is, only its roles and templates bound to the league's
     parts (``adopt.bind``); nothing the library graph lacks is added. Raises ``ValueError`` when it
     came from no library graph."""
-    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
-    own = settings.scoring_graph if settings else None
-    row = own.source if own and own.source_id else None
+    own = _own(league)
+    row = own.source if own else None
     if row is None:
         raise ValueError("This graph was not made from a library graph.")
     return copy_to_league(row, league)
-
-
-def copy_in_library(site: ScoringGraph) -> ScoringGraph:
-    """A new site library row "Copy of <name>" with ``site``'s graph, linked to nothing: its name
-    is never a bundled one, so loading the bundled graphs never touches it."""
-    name = library_copy_name(library_rows().values_list("name", flat=True), site.name, NAME_MAX)
-    fields = {f: getattr(site, f) for f in COPY_FIELDS}
-    return ScoringGraph.objects.create(name=name, **fields)

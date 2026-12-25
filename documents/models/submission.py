@@ -10,7 +10,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from core.storage import delete_storage_file_on_commit
+from core.storage import delete_files_with, delete_storage_file_on_commit
 from documents.models.blocks import UPLOAD_PATH_QUESTION_ID_CHARS
 from documents.models.document import Document
 
@@ -28,9 +28,9 @@ class Submission(models.Model):
     """One team's hand-in of one document: one row per (team, document). ``enabled`` and
     ``deadline`` (falling back to the document's) gate whether the team can still edit.
     ``answers`` and the ``files`` are the live draft; a Submit copies them into a
-    ``SubmissionVersion`` and sets ``submitted_at``. ``late`` and ``penalty_percent`` are set when
-    the team submits after the deadline (late hand-ins are accepted and marked); review scoring
-    reads the penalty."""
+    ``SubmissionVersion`` and sets ``submitted_at``. ``late`` and ``penalty_percent`` say whether
+    that last Submit was after the deadline (late hand-ins are accepted and marked;
+    ``documents.submit.submit``); review scoring reads the penalty."""
 
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="submissions")
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="submissions")
@@ -69,11 +69,11 @@ class Submission(models.Model):
         deadline = self.effective_deadline(config)
         return bool(deadline) and deadline < (at or timezone.now())
 
-    def is_editable(self, config, *, at=None):
+    def is_editable(self, config):
         """Whether the team may save: access is on and the deadline has not passed, or the
         document accepts late hand-ins (marked late); a host's hard close refuses."""
         return self.enabled and (
-            not self.is_late(config, at=at) or config.late_policy == Document.LatePolicy.ACCEPT_LATE
+            not self.is_late(config) or config.late_policy == Document.LatePolicy.ACCEPT_LATE
         )
 
     def record_version(self, *, saved_by=None, late=False, at=None):
@@ -138,6 +138,18 @@ class SubmissionVersion(models.Model):
     def files_for(self, question_id):
         """The files kept for ``question_id``, in the order the team added them."""
         return [f for f in self.files if f["question_id"] == question_id]
+
+
+def newest_version_prefetch():
+    """Prefetches ``versions`` with the newest one only, all that ``Submission.submitted_version``
+    reads: the older ones hold the answers in full."""
+    newest = SubmissionVersion.objects.filter(submission=models.OuterRef("submission"))
+    return models.Prefetch(
+        "versions",
+        queryset=SubmissionVersion.objects.filter(
+            pk=models.Subquery(newest.order_by("-saved_at", "-pk").values("pk")[:1])
+        ),
+    )
 
 
 def _version_file_names(submission_id):
@@ -230,6 +242,4 @@ class SubmissionImage(models.Model):
         return self.file.name
 
 
-@receiver(post_delete, sender=SubmissionImage)
-def _delete_submission_image(sender, instance, **kwargs):
-    delete_storage_file_on_commit(instance.file, "submission image")
+delete_files_with(SubmissionImage, "file", label="submission image")

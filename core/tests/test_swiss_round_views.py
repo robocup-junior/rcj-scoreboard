@@ -5,7 +5,6 @@ import pytest
 from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage, StageEntry, StageRound
@@ -16,12 +15,14 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError, plan_fixtures
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import review_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
 from tests.audit_guard import unlogged_writes
 from tests.facets import facet, patched
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -79,18 +80,13 @@ def play_round_1(stage, teams):
     play_round(stage, 1, pairs, byes=teams[-1:] if len(teams) % 2 else ())
 
 
-def _url(stage, name="tournament:stage_next_round_confirm"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
-
-
 def _post(client, stage, fingerprint=None):
     if fingerprint is None:
         try:
-            fingerprint = plan_fixtures(stage).fingerprint()
+            fingerprint = review_fixtures(stage).proposal.fingerprint()
         except FixtureGenerationError:
             fingerprint = "x"  # the generator refuses before the preview matters
-    return client.post(_url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint})
+    return client.post(url("stage_next_round", stage), {"fingerprint": fingerprint})
 
 
 def _row(plan, label):
@@ -109,14 +105,14 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
     generator's errors, each in its own rolled-back facet (one world instead of one per case)."""
     stage, teams = swiss()
     play_round_1(stage, teams)
-    next_round = _url(stage, "tournament:stage_next_round")
+    next_round = url("stage_next_round", stage)
     outdated = "preview is outdated, please review again"
 
     with facet("summary and the real pairings, no rematch"):
-        resp = host_client.get(_url(stage))
+        resp = host_client.get(url("stage_next_round_confirm", stage))
         plan = resp.context["plan"]
         assert (plan.current_round_index, plan.target_round_index) == (1, 2)
-        assert (plan.active_entry_count, plan.predicted_match_count) == (4, 2)
+        assert (plan.active_entry_count, plan.preview.proposal.match_count) == (4, 2)
         assert plan.can_run
         assert plan.bye_recipient_name is None
         body = resp.content.decode()
@@ -140,7 +136,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
     with facet("a withdrawn team is left out of the standings preview"):
         with unlogged_writes("test data: a withdrawn team"):
             stage.entries.filter(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
-        resp = host_client.get(_url(stage))
+        resp = host_client.get(url("stage_next_round_confirm", stage))
         names = [row.team_name for row in resp.context["plan"].top_standings]
         assert names and "T0" not in names
         body = resp.content.decode()
@@ -150,17 +146,19 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
 
     with facet("the post creates the next round and links autoplace"):
         resp = _post(host_client, stage)
-        assert resp["Location"] == _url(stage, "soccer:stage_progress")
+        assert resp["Location"] == url("soccer:stage_progress", stage)
         round_2 = StageRound.objects.get(stage=stage, index=2)
         assert round_2.matches.filter(is_bye=False).count() == 2
         assert not round_2.matches.filter(is_bye=True).exists()
         [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
         assert "Generated round 2 with 2 matches." in flash
-        assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in flash
+        assert f'<a href="{url("stage_autoplace_confirm", stage)}">' in flash
         assert "Schedule these matches." in flash
 
     with facet("a stale fingerprint writes nothing"):
-        fingerprint = host_client.get(_url(stage)).context["plan"].fingerprint
+        fingerprint = (
+            host_client.get(url("stage_next_round_confirm", stage)).context["plan"].fingerprint
+        )
         entry = stage.entries.get(team=teams[0])
         entry.status = StageEntry.Status.WITHDRAWN
         entry.save(update_fields=["status"])
@@ -191,7 +189,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         assert _fails(resp.context["plan"]) == ["Within max rounds"]
         body = resp.content.decode()
         assert "already played the most Swiss rounds its current 4 teams allow (3)." in body
-        assert _url(stage, "tournament:stage_edit") not in body
+        assert url("stage_edit", stage) not in body
         assert not StageRound.objects.filter(stage=stage, index=4).exists()
 
     def boom(exc):
@@ -205,7 +203,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         (ValidationError("unexpected-from-match-save"), True),
     ):
         with facet(f"generator error {exc.messages[0]}"), patched() as p:
-            p.monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom(exc))
+            p.monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom(exc))
             caplog.clear()
             with caplog.at_level(logging.ERROR):
                 resp = _post(host_client, stage)
@@ -217,7 +215,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
 
     with facet("an integrity error is logged and hidden"), patched() as p:
         secret = IntegrityError("UNIQUE constraint failed: secret-schema-detail")
-        p.monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom(secret))
+        p.monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom(secret))
         caplog.clear()
         with caplog.at_level(logging.ERROR):
             resp = _post(host_client, stage)
@@ -237,7 +235,7 @@ def test_a_stage_without_rounds_and_an_odd_number_of_teams(host_client, swiss):
     """A fresh stage targets round 1 and a post is refused; five teams name the lowest-ranked
     bye recipient and an odd round posts its bye."""
     stage, _teams = swiss(3)
-    resp = host_client.get(_url(stage))
+    resp = host_client.get(url("stage_next_round_confirm", stage))
     plan = resp.context["plan"]
     assert (plan.current_round_index, plan.target_round_index) == (0, 1)
     assert len(plan.top_standings) == 3
@@ -251,9 +249,9 @@ def test_a_stage_without_rounds_and_an_odd_number_of_teams(host_client, swiss):
     assert not StageRound.objects.filter(stage=stage).exists()
 
     stage, _teams = swiss(names=["Falcons", "Robotron", "Hexanauts", "Quanta", "Zelos"])
-    resp = host_client.get(_url(stage))
+    resp = host_client.get(url("stage_next_round_confirm", stage))
     plan = resp.context["plan"]
-    assert plan.predicted_match_count == 3
+    assert ("Matches to create", "—") in plan.summary  # round 1 is not generated yet
     assert plan.bye_recipient_name == "Zelos"
     body = resp.content.decode().lower()
     assert "zelos" in body
@@ -322,9 +320,9 @@ def test_the_preconditions_and_where_each_failing_row_links_to_its_fix(league, s
             if url_name is None:
                 assert row.fix_url is None
                 continue
-            assert row.fix_url.startswith(_url(stage, url_name))
+            assert row.fix_url.startswith(url(url_name, stage))
             assert row.fix_label
-            back = f"next={quote(_url(stage), safe='')}"
+            back = f"next={quote(url('stage_next_round_confirm', stage), safe='')}"
             assert (back in row.fix_url) is loops_back
 
     with facet("an open previous round, or one with no matches, is not complete"):
@@ -354,4 +352,4 @@ def test_the_preconditions_and_where_each_failing_row_links_to_its_fix(league, s
         row = _row(plan, "Bye candidate available")
         assert row.status == "fail"
         assert not plan.can_run
-        assert row.fix_url == _url(exhausted, "tournament:entry_list")
+        assert row.fix_url == url("entry_list", exhausted)

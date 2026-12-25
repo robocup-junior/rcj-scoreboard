@@ -67,52 +67,22 @@
       uploadButton.disabled = true;
     }
 
-    function el(tag, className, text) {
-      var node = document.createElement(tag);
-      if (className) node.className = className;
-      if (text) node.textContent = text;
-      return node;
-    }
+    var el = rcj.el;
 
     function button(act, label, className, name) {
-      var b = el("button", "btn btn-sm " + className, label);
-      b.type = "button";
-      b.dataset.act = act;
-      if (name) b.setAttribute("aria-label", label + " " + name);
-      return b;
+      return el("button", { type: "button", class: "btn btn-sm " + className, "data-act": act, "aria-label": name && label + " " + name }, label);
     }
 
     function fileItem(data) {
-      var li = el("li", "portal-file");
-      li.setAttribute("data-file", "");
-      li.dataset.fileId = data.id;
-      if (data.kind === "image") {
-        var a = el("a", "portal-file-preview");
-        a.href = data.view_url;
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.setAttribute("aria-label", "Open " + data.name);
-        var img = el("img");
-        img.src = data.view_url;
-        img.alt = "";
-        a.appendChild(img);
-        li.appendChild(a);
-      } else if (data.kind === "video") {
-        var v = el("video", "portal-file-preview");
-        v.controls = true;
-        v.preload = "metadata";
-        v.src = data.view_url;
-        li.appendChild(v);
-      }
-      var meta = el("div", "portal-file-meta");
-      var link = el("a", "", data.name);
-      link.href = data.url;
-      meta.appendChild(link);
-      if (data.size) meta.appendChild(el("span", "muted", formatBytes(data.size)));
-      if (maxFiles === 1) meta.appendChild(button("replace", "Replace", "btn-outline-secondary"));
-      meta.appendChild(button("remove", "Remove", "btn-outline-danger", data.name));
-      li.appendChild(meta);
-      return li;
+      return el("li", { class: "portal-file", "data-file": true, "data-file-id": data.id },
+        data.kind === "image" && el("a", { class: "portal-file-preview", href: data.view_url, target: "_blank", rel: "noopener", "aria-label": "Open " + data.name },
+          el("img", { src: data.view_url, alt: "" })),
+        data.kind === "video" && el("video", { class: "portal-file-preview", controls: true, preload: "metadata", src: data.view_url }),
+        el("div", { class: "portal-file-meta" },
+          el("a", { href: data.url }, data.name),
+          data.size ? el("span", { class: "muted" }, formatBytes(data.size)) : null,
+          maxFiles === 1 && button("replace", "Replace", "btn-outline-secondary"),
+          button("remove", "Remove", "btn-outline-danger", data.name)));
     }
 
     function check(file) {
@@ -162,7 +132,7 @@
       body.append("file", file, file.name);
       var xhr = new XMLHttpRequest();
       xhr.open("POST", widget.dataset.uploadUrl);
-      xhr.setRequestHeader("X-CSRFToken", window.rcj.csrf());
+      xhr.setRequestHeader("X-CSRFToken", rcj.csrf());
       xhr.setRequestHeader("Accept", "application/json");
       xhr.upload.addEventListener("progress", function (e) {
         if (!e.lengthComputable) return;
@@ -208,7 +178,7 @@
 
     function remove(item) {
       clearError();
-      window.Autosave.postJson(widget.dataset.removeUrl, { question_id: questionId, file_id: Number(item.dataset.fileId) }).then(function (res) {
+      rcj.api.post(widget.dataset.removeUrl, { question_id: questionId, file_id: Number(item.dataset.fileId) }).then(function (res) {
         if (res.status === 200) {
           item.remove();
           replacing = false;
@@ -218,11 +188,11 @@
           archived();
         } else if (res.status === 401) {
           showError("Your session ended. Sign in again, then remove the file again.");
+        } else if (!res.status) {
+          showError("The file could not be removed. Check your connection and try again.");
         } else {
-          showError(res.data.error || "The file could not be removed.");
+          showError(res.body.error || "The file could not be removed.");
         }
-      }, function () {
-        showError("The file could not be removed. Check your connection and try again.");
       });
     }
 
@@ -237,9 +207,5 @@
     });
   }
 
-  function start() {
-    document.querySelectorAll("[data-widget=upload]").forEach(init);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-  else start();
+  rcj.ready(function () { document.querySelectorAll("[data-widget=upload]").forEach(init); });
 })();

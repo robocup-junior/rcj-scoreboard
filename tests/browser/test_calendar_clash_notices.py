@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 from core.tests.factories import FieldFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 
 @pytest.fixture
@@ -42,13 +43,11 @@ def _unplace_and_back(page, clash):
 
     # Someone puts it back (another tab): the next refresh shows the notice again.
     clash.refresh_from_db()
-    clash.scheduled_start, clash.field = start, field
-    clash.save()
+    change(clash, scheduled_start=start, field=field)
     page.evaluate("RCJCalendar.reload()")
     expect(notices).to_have_count(1)
 
 
-@pytest.mark.ledger("NB-29")
 def test_the_notice_follows_a_write_without_a_reload_and_a_stale_write_says_what_happened(
     host_page, smoke, clash
 ):
@@ -63,8 +62,7 @@ def test_the_notice_follows_a_write_without_a_reload_and_a_stale_write_says_what
     page.wait_for_function("window.RCJCalendar && RCJCalendar.data().matches.length > 0")
     first = page.evaluate("RCJCalendar.data().matches[0].id")
     other = Match.objects.get(pk=first)
-    other.duration = other.duration + dt.timedelta(minutes=1)
-    other.save()
+    change(other, duration=other.duration + dt.timedelta(minutes=1))
     page.evaluate("RCJCalendar.unplace(RCJCalendar.data().matches[0])")
     toast = page.locator("[data-toast]")
     expect(toast).to_contain_text("Nothing was saved")

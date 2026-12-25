@@ -2,13 +2,11 @@
 
 import builtins
 import datetime
-import zoneinfo
 from decimal import Decimal
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from soccer.models import RefereePlanDraft
@@ -19,7 +17,8 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
-from tests.facets import facet, patched
+from tests.facets import scenario
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -28,8 +27,7 @@ def _fill(tournament, league, stage, *, teams, matches, referees):
     """A day of ``matches`` between ``teams`` teams, ``referees`` available referees."""
     if not hasattr(stage, "soccer_config"):
         SoccerStageConfigFactory(stage=stage)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    day = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+    day = at(tournament, 9)
     team_rows = [TeamFactory(league=league) for _ in range(teams)]
     for i in range(matches):
         MatchFactory(
@@ -48,15 +46,14 @@ def _fill(tournament, league, stage, *, teams, matches, referees):
     for _ in range(RefereePlanDraft.KEEP):
         RefereePlanDraft.objects.create(
             tournament=tournament,
-            input_fingerprint="x",
             result={"matches": {str(i): {"why": "y" * 300} for i in range(matches)}},
         )
 
 
 def _get(client, tournament):
-    url = reverse("soccer:referee_plan", kwargs={"slug": tournament.slug})
+    address = url("soccer:referee_plan", tournament)
     with CaptureQueriesContext(connection) as queries:
-        response = client.get(url)
+        response = client.get(address)
     assert response.status_code == 200
     return response, len(queries)
 
@@ -102,34 +99,10 @@ def facet_a_broken_install_still_refuses_the_run_with_the_reason(
 ):
     _fill(tournament, league, stage, teams=4, matches=2, referees=1)
     _break_ortools(monkeypatch)
-    url = reverse("soccer:referee_plan", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {"scope": "stage", "stage": stage.pk, "mode": "fill"})
+    address = url("soccer:referee_plan", tournament)
+    response = host_client.post(address, {"scope": "stage", "stage": stage.pk, "mode": "fill"})
     assert response.status_code == 503
     assert "wrong ELF class" in response.content.decode()
 
 
-@pytest.mark.django_db
-def test_scenarios(request, league, stage, tournament):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with (
-        facet(request, league, stage, tournament) as get,
-        patched() as p,
-    ):  # the_page_loads_without_the_solver_and_its_queries_do_not_grow
-        facet_the_page_loads_without_the_solver_and_its_queries_do_not_grow(
-            host_client=get("host_client"),
-            tournament=tournament,
-            league=league,
-            stage=stage,
-            monkeypatch=p.monkeypatch,
-        )
-    with (
-        facet(request, league, stage, tournament) as get,
-        patched() as p,
-    ):  # a_broken_install_still_refuses_the_run_with_the_reason
-        facet_a_broken_install_still_refuses_the_run_with_the_reason(
-            host_client=get("host_client"),
-            tournament=tournament,
-            league=league,
-            stage=stage,
-            monkeypatch=p.monkeypatch,
-        )
+test_scenarios = scenario("stage")

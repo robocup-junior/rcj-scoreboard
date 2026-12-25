@@ -1,11 +1,29 @@
-"""Dataclasses describing the intended import graph, classified per row."""
+"""What an import is asked for (``ImportParams``) and what it would write (``Plan``), classified
+per row."""
 
+import datetime
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from core.models import Tournament
+
 # Per-row Plan lists counted by Plan.summary() (and shown as preview table rows).
 SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "events", "referees")
+
+
+@dataclass
+class ImportParams:
+    region_slug: str
+    timezone: str | None = None  # override; required if the feed omits one
+    # ISO-2 for unresolved affiliations; "" leaves them without a country, None refuses them.
+    default_country: str | None = None
+    points_win: int = 3
+    points_draw: int = 1
+    points_loss: int = 0
+    is_public: bool = False
+    replace_imported: bool = False
+    import_scores: bool = False  # goals become completed results (points recomputed)
 
 
 class Action(StrEnum):
@@ -16,12 +34,14 @@ class Action(StrEnum):
 
 @dataclass
 class PlannedTournament:
-    action: Action
+    row: Tournament | None  # the import of the same CatiGoal tournament, when there is one
     name: str
-    slug: str
+    slug: str  # lower case; CatiGoal's own code is the same in upper case
     timezone: str
-    header_type: str
-    source_url: str
+
+    @property
+    def action(self) -> Action:
+        return Action.CREATE if self.row is None else Action.UPDATE
 
 
 @dataclass
@@ -90,24 +110,25 @@ class PlannedMatch:
     away_goals: int | None = None
     home_points: int | None = None
     away_points: int | None = None
-    scheduled_start: str | None = None
-    duration: str | None = None
+    scheduled_start: datetime.datetime | None = None
+    duration: datetime.timedelta | None = None
     field_name: str | None = None
     stage_round_index: int | None = None
     group: int | None = None
+    round_label: str = ""  # "F" or "3RD" where the feed says which place the match decides
     referees: tuple = ()  # ordered (first_name, last_name); first = main official
 
 
 @dataclass
 class PlannedEvent:
-    """A non-game entry (an interview slot): becomes a draft ``core.TeamEvent`` (#435)."""
+    """A non-game entry (an interview slot): becomes a draft ``core.TeamEvent``."""
 
     action: Action
     number: int
     league_abbrev: str | None
     name: str
-    starts_at: str
-    duration: str | None
+    starts_at: datetime.datetime
+    duration: datetime.timedelta | None
     place: str
     last_published: str
     team_cids: tuple = ()
@@ -129,18 +150,12 @@ class ImportWarning:
 FIELD_NOT_USABLE = "field_not_usable"
 
 
-def field_not_usable_message(sequence, league_abbrev, field_name):
-    return (
-        f"Match {sequence} ({league_abbrev}) is on field {field_name!r}, which "
-        f"{league_abbrev} may not use; it is imported without a field."
-    )
-
-
 @dataclass
 class Plan:
     tournament: PlannedTournament | None = None
-    tournament_start_date: object = None
-    tournament_end_date: object = None
+    tournament_start_date: datetime.date | None = None
+    tournament_end_date: datetime.date | None = None
+    has_local_matches: bool = False  # the tournament has matches that are not CatiGoal's
     leagues: list = field(default_factory=list)
     stages: list = field(default_factory=list)
     teams: list = field(default_factory=list)
@@ -150,6 +165,8 @@ class Plan:
     events: list = field(default_factory=list)
     referees: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    # ``(parameter, message)`` of what the host must still choose: the import refuses until then.
+    blockers: list = field(default_factory=list)
 
     def warn(self, kind, message):
         self.warnings.append(ImportWarning(kind=kind, message=message))

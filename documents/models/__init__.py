@@ -5,6 +5,7 @@ document) and reviewers score it (``Review``). Views and helpers live in the sib
 Submodules group the tables by concern; import from here."""
 
 from core.activity.audit import audit_register
+from core.activity.tags import ACCESS, Tags
 from documents.models.blocks import (
     DEFAULT_MAX_FILE_MB,
     DOCUMENT_QUESTION_TYPES,
@@ -41,68 +42,28 @@ from documents.models.submission import (
     SubmissionImage,
     SubmissionVersion,
     _generate_answer_image_key,
+    newest_version_prefetch,
     submission_file_path,
     submission_image_path,
 )
 
-__all__ = [
-    "DEFAULT_MAX_FILE_MB",
-    "DOCUMENT_QUESTION_TYPES",
-    "MAX_REVIEW_COUNT",
-    "QUESTION_ID_MAX_LENGTH",
-    "UPLOAD_PATH_QUESTION_ID_CHARS",
-    "CabinetFile",
-    "Document",
-    "DocumentQuerySet",
-    "DocumentSettings",
-    "DocumentType",
-    "RankingSettings",
-    "Review",
-    "ReviewAssignment",
-    "ReviewBlock",
-    "ReviewOffer",
-    "ReviewQuestion",
-    "Reviewer",
-    "ScoringGraph",
-    "Submission",
-    "SubmissionFile",
-    "SubmissionImage",
-    "SubmissionVersion",
-    "_generate_answer_image_key",
-    "cabinet_file_path",
-    "drop_reviewer_rows",
-    "items_for_team",
-    "move_reviewer_rows",
-    "reviewer_league_ids",
-    "submission_file_path",
-    "submission_image_path",
-    "sync_reviewer_rows",
-    "validate_blocks_shape",
-]
-
-for _model, _path in (
-    # Team documents and their review: the answers are logged in full (the old text
-    # must stay available); the Activity page shows long values collapsed.
-    (Document, "tournament"),
-    (SubmissionFile, "submission__team__league__tournament"),
-    (Reviewer, "league__tournament"),
-    (Review, "submission__team__league__tournament"),
-    (ReviewBlock, "document__league__tournament"),
-    (ReviewQuestion, "review_block__document__league__tournament"),
-    (ReviewAssignment, "review_block__document__league__tournament"),
-    (ReviewOffer, "document__tournament"),
-    # Cabinet files are logged too (user, 2026-11-08).
-    (CabinetFile, "tournament"),
-    (DocumentSettings, "tournament"),
-    (RankingSettings, "league__tournament"),
-):
-    audit_register(_model, tournament=_path)
-# Tournament copies are logged; the site library rows (tournament NULL) belong to no tournament.
-audit_register(ScoringGraph, tournament="tournament", unscoped_rows=True)
-# The tournament's copies of the document types are logged too (Shape 40); the site library rows
-# (tournament NULL) are not.
-audit_register(DocumentType, tournament="tournament", unscoped_rows=True)
-# The per-question revision stamps change on every autosave; the answers themselves are logged.
+# Team documents and their review: the answers are logged in full (the old text must stay
+# available); the Activity page shows long values collapsed.
+audit_register(Document, CabinetFile, DocumentSettings)
+audit_register(SubmissionFile, Review, tournament="submission__team__league__tournament")
+audit_register(RankingSettings, tournament="league__tournament")
+audit_register(Reviewer, tournament="league__tournament", tags=Tags(ACCESS))
+audit_register(ReviewBlock, tournament="document__league__tournament")
+audit_register(ReviewQuestion, tournament="review_block__document__league__tournament")
 audit_register(
-    Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]
+    ReviewAssignment,
+    tournament="review_block__document__league__tournament",
+    tags=Tags(ACCESS),
 )
+audit_register(
+    ReviewOffer, tournament="document__tournament", tags=Tags(leagues=("document__league_id",))
+)
+# Tournament copies are logged; the site library rows (tournament NULL) belong to no tournament.
+audit_register(ScoringGraph, DocumentType, unscoped_rows=True)
+# The per-question revision stamps change on every autosave; the answers themselves are logged.
+audit_register(Submission, tournament="team__league__tournament", exclude=["answer_revisions"])

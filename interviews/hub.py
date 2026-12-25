@@ -10,61 +10,30 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
-from core.scopes import leagues_for
-from core.web.picklists import league_filter_groups
-from core.web.saved_filters import (
-    FilterSpec,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
-)
-from core.web.ui import tab_items
+from core.web.sport_pages import SportPagesMixin
 from documents.rubric import points_line
 from documents.scoring import document_max_points
-from inspection.nav import HUB_SPORTS
+from inspection.nav import HUB_SPORTS, sports_holding
 from interviews.models import Interview, InterviewAssignment, InterviewTemplate
 from interviews.nav import INTERVIEW_TABS, STATUS_LIST
 from interviews.status import progress, team_rows
 
 
-class InterviewsScopeMixin(CapabilityRequiredMixin):
+class InterviewsScopeMixin(SportPagesMixin):
     """The capability and ``?sport=`` every organizer page shares. The caller must configure
     interviews in a sport with interviews (and in ``?sport=`` when given)."""
 
     required_caps = Cap.INTERVIEWS_CONFIGURE
+    sports = HUB_SPORTS
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         sports = self.configured_sports()
         return bool(sports) and (not self.sport or self.sport in sports)
 
     def configured_sports(self) -> list[str]:
         """The interview sports the caller configures interviews in."""
-        return [
-            sport
-            for sport in HUB_SPORTS
-            if self.staff.everything or Cap.INTERVIEWS_CONFIGURE in self.staff.caps(None, sport)
-        ]
-
-    @cached_property
-    def sport(self) -> str:
-        sport = self.request.GET.get("sport", "")
-        return sport if sport in HUB_SPORTS else ""
-
-    def leagues(self, *, all_sports=False) -> list:
-        """The leagues the caller configures interviews in (of ``?sport=``, unless
-        ``all_sports``); looked up once per request."""
-        cache = self.__dict__.setdefault("_leagues", {})
-        if all_sports not in cache:
-            sport = None if all_sports else self.sport or None
-            cache[all_sports] = list(
-                leagues_for(self.request.user, self.tournament, Cap.INTERVIEWS_CONFIGURE, sport)
-                .filter(league_type__in=HUB_SPORTS)
-                .order_by("order", "name")
-            )
-        return cache[all_sports]
+        return sports_holding(self.staff, (Cap.INTERVIEWS_CONFIGURE,))
 
     def interview(self, pk) -> Interview:
         """The interview ``pk`` of a league the caller configures (else 404)."""
@@ -74,36 +43,19 @@ class InterviewsScopeMixin(CapabilityRequiredMixin):
             league__in=self.leagues(all_sports=True),
         )
 
-    def sport_query(self) -> str:
-        return f"?sport={self.sport}" if self.sport else ""
-
     def url(self, name, **kwargs) -> str:
         """The organizer page ``name`` of this tournament, keeping ``?sport=``."""
-        return reverse(name, kwargs={"slug": self.tournament.slug, **kwargs}) + self.sport_query()
+        return super().url(name, **kwargs) + self.sport_query()
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["sport"] = self.sport
-        ctx["sport_query"] = self.sport_query()
-        return ctx
+        return super().get_context_data(sport_query=self.sport_query(), **kwargs)
 
 
 class InterviewsTabMixin(InterviewsScopeMixin):
     """The tab bar every tab of the Interviews page shares."""
 
+    tabs = INTERVIEW_TABS
     active_tab = "interviews"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = tab_items(
-            self.request,
-            INTERVIEW_TABS,
-            self.active_tab,
-            keep=("sport",),
-            slug=self.tournament.slug,
-        )
-        return ctx
 
 
 def templates_for(league):
@@ -152,7 +104,6 @@ class HubView(InterviewsTabMixin, TemplateView):
         ctx.update(
             rows=rows,
             add_url=self.url("interviews:interview_add"),
-            templates_url=self.url("interviews:templates"),
             # An organizer who also interviews: the sidebar hides My interviews for a sport
             # they configure, so the page links it.
             my_interviews_url=reverse(
@@ -217,35 +168,26 @@ class LeagueFilterMixin:
         )
 
     def filtered(self):
-        leagues = self.leagues()
-        names = self.interview_names
-        spec = FilterSpec(
-            key=sport_key(self.list_key, self.sport),
-            fields={
-                "league": leagues_cleaner(self.tournament, within={lg.pk for lg in leagues}),
-                "interview": lambda raw: _picked_names(raw, names),
-            },
-            multi=frozenset({"league", "interview"}),
-            carry=("sport",),
+        """``(leagues shown, spec, state)`` of the tab's saved filter."""
+        spec, state = self.saved_filter(
+            self.list_key,
+            multi=("league", "interview"),
+            league=self.clean_leagues,
+            interview=lambda raw: _picked_names(raw, self.interview_names),
         )
-        state = resolve_filters(self.request, self.tournament, spec)
-        chosen = state.values.get("league")
-        shown = [lg for lg in leagues if not chosen or lg in chosen]
-        return leagues, shown, spec, state
+        return state.values.get("league") or self.leagues(), spec, state
 
     def card_shown(self, state, shown, league, interview) -> bool:
         """Whether the card of ``interview`` (None: a league without one) passes the filters."""
         chosen = state.values.get("interview")
         return league in shown and (not chosen or (interview and interview.name in chosen))
 
-    def filter_context(self, leagues, spec, state, *, shown, total):
+    def filter_context(self, spec, state, *, shown, total):
         names = self.interview_names
         return {
-            "league_groups": league_filter_groups(leagues),
-            "selected_leagues": sorted(lg.pk for lg in state.values.get("league", [])),
             "interview_choices": [(n, n) for n in names],
             "selected_interviews": state.values.get("interview", []),
-            **filter_bar_context(
+            **self.filter_bar(
                 spec,
                 state,
                 shown=shown,
@@ -268,9 +210,9 @@ class StatusView(LeagueFilterMixin, InterviewsTabMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues, shown, spec, state = self.filtered()
+        shown, spec, state = self.filtered()
         cards, total, count = [], 0, 0
-        for league, interview in interview_slots(leagues):
+        for league, interview in interview_slots(self.leagues()):
             rows = team_rows(interview) if interview else []
             total += len(rows)
             if not self.card_shown(state, shown, league, interview):
@@ -282,6 +224,6 @@ class StatusView(LeagueFilterMixin, InterviewsTabMixin, TemplateView):
         ctx.update(
             cards=cards,
             hub_url=self.url("interviews:hub"),
-            **self.filter_context(leagues, spec, state, shown=count, total=total),
+            **self.filter_context(spec, state, shown=count, total=total),
         )
         return ctx

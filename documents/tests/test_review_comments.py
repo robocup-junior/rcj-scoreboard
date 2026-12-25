@@ -2,18 +2,12 @@
 the organisers: they autosave, come back on the reviewer's own page and show on the Status tab to
 hosts only."""
 
-import json
-
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    UserFactory,
-    add_staff,
     make_rescue_league,
 )
 from documents.models import Review, ReviewAssignment, Submission
@@ -28,6 +22,7 @@ from documents.tests.factories import (
     team_contact,
     team_document_url,
 )
+from tests.helpers import make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -65,32 +60,21 @@ world = module_world(build_world)
 
 
 def _url(world, page):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": world["team"].pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], world["team"])
 
 
 def _save(client, world, key, value):
-    return client.post(
-        _url(world, "save"),
-        json.dumps({"kind": "comment", "key": str(key), "value": value}),
-        content_type="application/json",
+    return post_json(
+        client, _url(world, "save"), {"kind": "comment", "key": str(key), "value": value}
     )
 
 
 def _status(client, world):
-    return client.get(reverse("documents:submissions", kwargs={"slug": world["tournament"].slug}))
+    return client.get(url("documents:submissions", world["tournament"]))
 
 
 def _host(world):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=world["tournament"], role="host")
+    user = make_caller("host", world["tournament"])
     return user
 
 
@@ -122,15 +106,15 @@ def test_a_comment_autosaves_is_the_reviewers_own_and_never_reaches_the_team(cli
     client.force_login(world["other"])
     page = client.get(_url(world, "team")).content.decode()
     assert SECRET not in page and "Overall note" not in page
-    my_reviews = reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
+    my_reviews = url("documents:my_reviews", world["tournament"])
     assert client.get(my_reviews).status_code == 200
 
     client.force_login(team_contact(world["team"]))
-    for url in (
+    for page_url in (
         team_document_url(world["tournament"], world["team"], world["config"]),
         team_document_url(world["tournament"], world["team"], world["config"], name="answer"),
     ):
-        body = client.get(url).content.decode()
+        body = client.get(page_url).content.decode()
         assert SECRET not in body and "Overall note" not in body
 
 
@@ -155,7 +139,7 @@ def test_the_status_tab_shows_comments_to_hosts_only_and_a_reopen_keeps_them(cli
     )
     assert "Second &lt;b&gt;block&lt;/b&gt;<br>line" in page
     assert "<b>block</b>" not in page
-    staff = add_staff(world["tournament"], "soccer.inspector")
+    staff = make_caller("soccer.inspector", world["tournament"])
     for user in (staff, world["user"]):
         client.force_login(user)
         assert SECRET not in _status(client, world).content.decode()
@@ -164,9 +148,7 @@ def test_the_status_tab_shows_comments_to_hosts_only_and_a_reopen_keeps_them(cli
     client.force_login(world["user"])
     for block in world["blocks"]:
         score = {"kind": "score", "key": str(block.questions.get().id), "value": 4}
-        response = client.post(
-            _url(world, "save"), json.dumps(score), content_type="application/json"
-        )
+        response = post_json(client, _url(world, "save"), score)
         assert response.status_code == 200
     submission = Submission.objects.get()
     assert post_review_submit(client, _url(world, "submit"), submission).status_code == 200

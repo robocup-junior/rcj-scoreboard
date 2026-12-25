@@ -153,7 +153,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
-- **iCal calendar export and import** ([#411](https://github.com/robocup-junior/rcj-scoreboard/issues/411)).
+- **iCal calendar export** ([#411](https://github.com/robocup-junior/rcj-scoreboard/issues/411)).
   Decided 2026-10-29.
   - *Export feeds* (event, league, team, referee) contain team names, times and places only:
     no referee names on a team feed, no results, no contacts, no staff text or notes, and no
@@ -164,19 +164,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     log or to the application logs. The time a link was last used is stored (at most once an
     hour). Team links are created by the team's own contacts from the team portal; organizers can list
     them to hand out, never referee links.
-  - *Imported calendars* read only the title, start and end, place, category and recurrence of
-    each entry. Descriptions, attendees, organisers, attachments and links are dropped on
-    purpose. The feed address is a secret (a calendar's "secret address" works as a
-    password): only organizers can see its host name, it is stored as text but never shown, never
-    in an error message and never in the audit log (a change is logged as "replaced").
   - *Public or not.* A team feed also lists the lunch and Avoid events of its league, and
     info blocks only when they are public. New hand-made blocks are public by default (the
-    choice sits at the top of the block form). Imported entries are staff-only unless an organizer
-    sets the feed "public by default" or marks single entries public, because shared calendars
-    often hold private entries. A per-entry choice survives later syncs.
-  - *A held sync keeps the fetched entries* (title, time, place, category: never the address)
-    on its history row so that "Apply anyway" applies exactly what an organizer saw, for up to ten
-    minutes. The stored copy is cleared once a later attempt replaces it.
+    choice sits at the top of the block form).
+  - *Import* of outside calendars is not built, so the app reads and stores none.
 
 - **Retracted and no-show applications** (#590, decided 2026-12-09):
   - *Deleting an application always goes through the organizers.* A volunteer's "Retract

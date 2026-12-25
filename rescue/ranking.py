@@ -1,35 +1,22 @@
-"""Rescue ranking/standings computation.
+"""The ranking of one Rescue run stage: which runs count, what they are worth and the teams' places.
 
-Ports the CMS ``routes/api/ranking.js`` algorithm (validated against the
-*current* source, ``rcj-rescue-cms-1``): adjustment applied on read (never
-stored back), per-normalization-group max-score normalization, best-N run
-selection per team with a (score, time) tiebreak, and a final per-team
-ranking sorted the same way.
-
-A stage counts a team's runs in one of two ways (``RescueRankingConfig.count_mode``,
-set on the Ranking page's Runs tab):
+A run's ``adjustment`` (percent) is applied to its score when it is read, never stored back. A stage
+counts a team's runs in one of two ways (``RescueRankingConfig.count_mode``, set on the Ranking page's
+Runs tab):
 
 - ``sum``: the sum of the best N runs' scores.
 - ``mean``: the mean of the best N runs' scores, each normalized against the best run of its
   normalization group (0 to 1).
 
-A stage without saved settings counts as ``default_config`` says: Line and Maze (and their
-Entry leagues) the mean of the best 7, Simulation the sum of the best 20.
-
-A team's runs of one round count once: its best or its last run of the round, as the league's
-``RescuePublishing.rerun_rule`` says (runs without a round all count).
-
-The league's Overall ranking (``compute_overall``) weighs the run stages, the Technical
-Challenge stage and the documents against each other, in percent, as set on the Ranking page.
-
-Per-run victim tallies (the source's NL ``liveVictim``/``deadVictim`` lists
-and WL ``rescueOrder``) are out of scope: the ranking reads only each
-run's aggregate ``score``/``time_seconds``; the judge event log
-(``RescueRun.judge_log``) is not tallied here.
+Teams are ordered by that score, then by the shorter total time of the counted runs. A stage without
+saved settings counts as ``default_config`` says. A team's runs of one round count once: its best or
+its last run of the round, as the league's ``RescuePublishing.rerun_rule`` says (runs without a round
+all count).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescuePublishing, RescueRankingConfig, RescueRun
@@ -59,29 +46,42 @@ def ranking_config(stage) -> RescueRankingConfig:
 class RankedGame:
     run: RescueRun
     effective_score: Decimal
-    normalized_score: Decimal | None
+    #: The run's exact share of the best run of its normalization group (:func:`exact_shares`).
+    normalized_score: Fraction
     used: bool
 
 
-@dataclass
-class RankingRow:
+@dataclass(kw_only=True)
+class PlacedRow:
+    """A team's row in a ranking. An organizer may have set its ``rank`` by hand
+    (``rescue.place_overrides``, staff views only): ``computed_place`` is the computed one,
+    ``override_reason`` why and ``override_token`` the stale-save token of the override form."""
+
     team: object
-    games: list = field(default_factory=list)
-    final_score: Decimal = Decimal(0)
-    total_time_seconds: int = 0
-    rank: int = 0
-    #: An organizer set ``rank`` by hand (``rescue.place_overrides``): ``computed_place`` is the
-    #: computed one, ``override_reason`` why.
+    rank: int | None = None
     overridden: bool = False
     computed_place: int | None = None
     override_reason: str = ""
+    override_token: str = ""
+
+
+@dataclass(kw_only=True)
+class RankingRow(PlacedRow):
+    games: list[RankedGame]
+    final_score: Decimal
+    total_time_seconds: int
+
+
+@dataclass
+class Ranking:
+    """``rows`` best first, and the settings they were counted under."""
+
+    rows: list[RankingRow]
+    config: RescueRankingConfig
 
 
 def effective_score(run):
-    """Apply the judge-editable ``adjustment`` percentage to ``score`` at
-    read time -- never stored back (source: ``ranking.js`` line 73,
-    ``run.score = Decimal(run.score).times((run.adjustment + 100) / 100)``).
-    """
+    """The run's score with its ``adjustment`` percentage applied."""
     return Decimal(run.score) * (Decimal(run.adjustment) + 100) / Decimal(100)
 
 
@@ -111,7 +111,7 @@ def counting_runs(runs, rule):
     return loose + [max(group, key=pick) for group in per_round.values()]
 
 
-def normalized_scores(runs, effective):
+def exact_shares(runs, effective) -> dict[int, Fraction]:
     """``{run pk: 0 to 1}``: every run's share of the best run of its normalization group."""
     group_max = {}
     for run in runs:
@@ -119,45 +119,66 @@ def normalized_scores(runs, effective):
         group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
     return {
         run.pk: (
-            effective[run.pk] / group_max[run.normalization_group]
+            Fraction(effective[run.pk]) / Fraction(group_max[run.normalization_group])
             if group_max[run.normalization_group]
-            else Decimal(0)
+            else Fraction(0)
         )
         for run in runs
     }
 
 
-def compute_ranking(stage, *, config=None):
-    """Return ``(rows, count_mode, best_n)`` for ``stage``.
+def normalized_scores(runs, effective) -> dict[int, Decimal]:
+    """:func:`exact_shares` as decimals, to show."""
+    return {pk: _decimal(share) for pk, share in exact_shares(runs, effective).items()}
 
-    ``rows`` is the final per-team ranking, best-first, each with ``rank``
-    set. Each row's ``games`` list is sorted best-first with ``.used``
-    marking the best-N games that count toward ``final_score`` -- mirrors
-    the source's ``used`` flag on each game row. Without ``config`` the
-    stage counts as ``default_config`` says.
+
+def _decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def mean_share(shares) -> Decimal:
+    """The mean of the exact ``shares`` of a team's counted runs (0 without any). It is rounded
+    once, at the end, so two teams with the same mean compare as equal and their time decides."""
+    return _decimal(sum(shares, Fraction(0)) / len(shares)) if shares else Decimal(0)
+
+
+def share_places(rows, key) -> None:
+    """Set ``rank`` of ``rows`` (best first): counted from 1, shared by rows with the same ``key``
+    (1, 1, 3)."""
+    rank, previous = 0, None
+    for index, row in enumerate(rows, start=1):
+        if key(row) != previous:
+            rank, previous = index, key(row)
+        row.rank = rank
+
+
+def compute_ranking(stage) -> Ranking:
+    """The computed ranking of ``stage`` (the places set by hand: ``rescue.place_overrides``).
+
+    Teams with the same score and time share a ``rank``. Each row's ``games`` are sorted best first,
+    ``used`` marking the best N that count toward ``final_score``.
     """
-    config = config or default_config(stage)
-    count_mode, best_n = config.count_mode, config.best_n
-    normalized = count_mode == RescueRankingConfig.Counting.MEAN
-
+    config = ranking_config(stage)
     runs = counting_runs(
         RescueRun.objects.filter(
             stage=stage, team__isnull=False, status__in=RescueRun.PLAYED_STATUSES
-        ).select_related("team", "round"),
+        )
+        .select_related("team", "round")
+        .defer("judge_log"),
         rerun_rule_of(stage.league_id),
     )
 
     effective = {run.pk: effective_score(run) for run in runs}
     # Every run's share of its group's best run (0 to 1): the score of the mean mode and the
     # run part of the Overall tie-break, whatever the stage counts.
-    normalized_score = normalized_scores(runs, effective)
+    normalized_score = exact_shares(runs, effective)
 
     by_team = {}
     for run in runs:
         by_team.setdefault(run.team_id, []).append(run)
 
     def sort_key(run):
-        primary = -(normalized_score[run.pk] if normalized else effective[run.pk])
+        primary = -(normalized_score[run.pk] if config.mean else effective[run.pk])
         return (primary, run.time_seconds)
 
     rows = []
@@ -167,16 +188,15 @@ def compute_ranking(stage, *, config=None):
             RankedGame(
                 run=run,
                 effective_score=effective[run.pk],
-                normalized_score=normalized_score.get(run.pk),
-                used=index < best_n,
+                normalized_score=normalized_score[run.pk],
+                used=index < config.best_n,
             )
             for index, run in enumerate(team_runs)
         ]
         best_games = [g for g in games if g.used]
         total_time = sum(g.run.time_seconds for g in best_games)
-        if normalized:
-            total_normalized = sum((g.normalized_score for g in best_games), Decimal(0))
-            final = (total_normalized / len(best_games)) if best_games else Decimal(0)
+        if config.mean:
+            final = mean_share([g.normalized_score for g in best_games])
         else:
             final = sum((g.effective_score for g in best_games), Decimal(0))
 
@@ -189,8 +209,9 @@ def compute_ranking(stage, *, config=None):
             )
         )
 
-    rows.sort(key=lambda r: (-r.final_score, r.total_time_seconds))
-    for index, row in enumerate(rows, start=1):
-        row.rank = index
+    def place(row):
+        return (-row.final_score, row.total_time_seconds)
 
-    return rows, count_mode, best_n
+    rows.sort(key=place)
+    share_places(rows, place)
+    return Ranking(rows, config)

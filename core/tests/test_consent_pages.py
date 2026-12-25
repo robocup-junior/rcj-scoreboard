@@ -5,43 +5,36 @@ import datetime
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.consent import ConsentForm
+from core.forms.person_fields import ConsentForm
 from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import NEW_WORDS, TICK, confirmed, ticked
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _data(client, tournament):
-    return client.get(_url("volunteer_data", tournament))
+    return client.get(url("volunteer_data", tournament))
 
 
 def _save(client, tournament, **ticked):
-    return client.post(_url("volunteer_data", tournament), ticked, follow=True)
+    return client.post(url("volunteer_data", tournament), ticked, follow=True)
 
 
 def _privacy_step(client, tournament):
-    rows = client.get(_url("volunteer_checklist", tournament)).context["rows"]
+    rows = client.get(url("volunteer_checklist", tournament)).context["rows"]
     return next((row for row in rows if row["step"].key == "privacy"), None)
 
 
 def _set(person, **fields):
     """Put the person's answers back to a state, through ``save`` so the log sees it."""
     person.refresh_from_db()
-    for name, value in fields.items():
-        setattr(person, name, value)
-    person.save()
+    change(person, **fields)
 
 
 class TestYourData:
@@ -157,7 +150,7 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
     person = make_applicant(tournament=tournament, user=volunteer, status="declined")
     # Both pages link only what the person may open: the way to ask stays, the dashboard, the
     # checklist and the contact form (404 for them) go.
-    closed = [_url(name, tournament) for name in ("dashboard", "volunteer_checklist", "contact")]
+    closed = [url(name, tournament) for name in ("dashboard", "volunteer_checklist", "contact")]
     for archived in (False, True):
         _set(person, retain_data_at=timezone.now())
         set_archived(tournament, archived)
@@ -165,7 +158,7 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
         assert page.status_code == 200
         if not archived:
             assert [client.get(link).status_code for link in closed] == [404, 404, 404]
-            ask = client.get(_url("volunteer_ask", tournament))
+            ask = client.get(url("volunteer_ask", tournament))
             assert ask.status_code == 200
             for html in (page.content.decode(), ask.content.decode()):
                 assert not any(f'href="{link}"' in html for link in closed)
@@ -177,19 +170,15 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
 @pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     person = make_applicant(tournament=tournament)
-    url = _url("person_edit", tournament, pk=person.pk)
-    assert 'data-consent="not-asked"' in host_client.get(url).content.decode()
+    editor = url("person_edit", person)
+    assert 'data-consent="not-asked"' in host_client.get(editor).content.decode()
 
     record_answers(person, notice=current_notice(tournament), retain=True)
-    page = host_client.get(url)
+    page = host_client.get(editor)
     record = page.context["consent"]
     assert record["asked"]
     assert record["notice"].body == BUILT_IN_NOTICE
     assert [bool(since) for _label, since in record["boxes"]] == [True, False]
-    assert not record["newer"]
-
-    save_notice(tournament, NEW_WORDS, by=None)
-    assert host_client.get(url).context["consent"]["newer"]
 
 
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):

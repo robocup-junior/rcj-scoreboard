@@ -4,7 +4,6 @@ import datetime as dt
 from urllib.parse import quote
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import Mailing, OutboundEmail
@@ -19,7 +18,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -49,15 +48,15 @@ def test_held_change_keeps_its_league_filter_and_action_links(client):
     match.save(update_fields=["scheduled_start"])
     plan_tournament(tournament, now - dt.timedelta(minutes=5))
     client.force_login(make_caller("host", tournament))
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    action_url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
+    page_url = url("mail_outgoing", tournament)
+    action_url = url("mail_outgoing_action", tournament)
     for league_filter in ("none", "matching", "unrelated"):
         params = {"type": "change"}
         if league_filter != "none":
             params["league"] = league.pk if league_filter == "matching" else other.pk
-        response = client.get(url, params)
+        response = client.get(page_url, params)
         assert response.status_code == 200, league_filter
-        held = [row for row in response.context["future"] if row.source == "held"]
+        held = [row for row in response.context["future"] if row.key.startswith("held-")]
         if league_filter == "unrelated":
             assert held == []
             continue
@@ -102,25 +101,24 @@ def test_held_referee_only_notice_uses_sport_based_league_filter(client):
     assert not TeamContact.objects.filter(team__league__tournament=tournament).exists()
     assert not TeamFollow.objects.filter(tournament=tournament).exists()
     plan_tournament(tournament, now - dt.timedelta(minutes=10))
-    assignment.role = "assistant"
-    assignment.save(update_fields=["role"])
+    change(assignment, role="assistant")
     plan_tournament(tournament, now - dt.timedelta(minutes=5))
     client.force_login(make_caller("host", tournament))
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
+    page_url = url("mail_outgoing", tournament)
     leagues = {"other_soccer": other_soccer, "rescue": rescue}  # the sport matches, not the league
     for selected in ("none", *leagues):
         params = {"type": "change"}
         if selected != "none":
             params["league"] = leagues[selected].pk
-        response = client.get(url, params)
+        response = client.get(page_url, params)
         assert response.status_code == 200, selected
-        held = [row for row in response.context["future"] if row.source == "held"]
+        held = [row for row in response.context["future"] if row.key.startswith("held-")]
         if selected == "rescue":
             assert held == []
             continue
         assert len(held) == 1, selected
         row = held[0]
-        assert row.to == [email] and row.team_ids == set() and row.for_referee and row.actions
+        assert row.to == [email] and row.team_ids == set() and row.actions
         assert b"Send now" in response.content and b"Don't send" in response.content
         if selected != "none":
             assert row.league_ids == {soccer.pk, other_soccer.pk}
@@ -143,15 +141,15 @@ def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client):
         created_by=host,
     )
     before = Mailing.objects.filter(pk=mailing.pk).values().get()
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    action_url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
+    page_url = url("mail_outgoing", tournament)
+    action_url = url("mail_outgoing_action", tournament)
     for selected in ("none", "matching", "unrelated"):
         params = {"type": "compose"}
         if selected != "none":
             params["league"] = league.pk if selected == "matching" else other.pk
-        response = client.get(url, params)
+        response = client.get(page_url, params)
         assert response.status_code == 200, selected
-        rows = [row for row in response.context["future"] if row.source == "mailing"]
+        rows = [row for row in response.context["future"] if row.key.startswith("mailing-")]
         if selected == "unrelated":
             assert rows == []
             continue

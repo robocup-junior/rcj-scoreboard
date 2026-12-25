@@ -1,5 +1,5 @@
 /**
- * The review page's layout (templates/documents/review_form.html): the team's document and the
+ * The review page's layout (templates/documents/_review_page.html): the team's document and the
  * rubric as two panes with a draggable divider (from 992 px), tabs "Document | Scores" below it,
  * the section outline, and links from a rubric section to the document section of the same name.
  *
@@ -48,7 +48,7 @@
 
   function wireDivider(panes, divider) {
     var desktop = root.matchMedia(DESKTOP);
-    var width = parseInt(root.rcj.local.get("review:divider"), 10);
+    var width = parseInt(rcj.local.get("review:divider"), 10);
     if (isNaN(width)) width = null;
 
     function bounds() {
@@ -70,7 +70,7 @@
     function set(px, save) {
       width = clampDivider(px, bounds().total);
       apply();
-      if (save) root.rcj.local.set("review:divider", Math.round(width));
+      if (save) rcj.local.set("review:divider", Math.round(width));
     }
 
     function current() {
@@ -91,7 +91,7 @@
       if (!divider.hasPointerCapture(e.pointerId)) return;
       divider.releasePointerCapture(e.pointerId);
       panes.classList.remove("is-dragging");
-      if (width !== null) root.rcj.local.set("review:divider", Math.round(width));
+      if (width !== null) rcj.local.set("review:divider", Math.round(width));
     }
     divider.addEventListener("pointerup", stop);
     divider.addEventListener("pointercancel", stop);
@@ -134,7 +134,7 @@
       // `instant`: the page's CSS may set scroll-behavior: smooth, which would animate the restore.
       pane(name).scrollTo({ top: saved.pane, behavior: "instant" });
       root.scrollTo({ top: saved.page, behavior: "instant" });
-      if (save) root.rcj.local.set("review:tab", name);
+      if (save) rcj.local.set("review:tab", name);
     }
 
     tabs.forEach(function (tab, i) {
@@ -147,7 +147,7 @@
         show(tabs[to].dataset.tab, true);
       });
     });
-    var last = root.rcj.local.get("review:tab");
+    var last = rcj.local.get("review:tab");
     show(last === "scores" ? "scores" : "document", false);
   }
 
@@ -254,9 +254,5 @@
     return;
   }
   var panes = document.querySelector("[data-review-panes]");
-  if (panes) {
-    var start = function () { init(panes); };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-    else start();
-  }
+  if (panes) rcj.ready(function () { init(panes); });
 })(typeof window !== "undefined" ? window : globalThis);

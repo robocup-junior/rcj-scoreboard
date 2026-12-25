@@ -1,22 +1,21 @@
 """Auto-assignment of document reviewers: every team of a document's league gets at least
 ``TARGET`` different reviewers, shared evenly, and nobody gets more teams of a document than
-they said they can review (``ReviewOffer``, Ruling AX); nobody gets a document they gave no
+they said they can review (``ReviewOffer``); nobody gets a document they gave no
 number for.
 
-``plan`` is the pure algorithm. ``build_proposal`` gathers who is eligible (see
+``plan`` is the pure algorithm, and ``covered`` what counts as assigned already; interviewers are
+assigned with both too (``interviews.assign``). ``build_proposal`` gathers who is eligible (see
 ``eligible_reviewers``) and what is assigned already, and ``apply_proposal`` saves the result.
 """
 
 import heapq
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
-from core.models import User
+from core.activity.audit import audit_context, log_created, not_yet_logged
 from core.people.models import Person, share_leagues
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users, declared_conflicts
 from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 from documents.review_offers import live_offers, reviewer_role_sports, wished_league_ids
 
@@ -71,6 +70,23 @@ def plan(teams, candidates, eligible, existing, target=TARGET) -> Plan:
         if need[team] > len(chosen):
             result.short[team] = need[team] - len(chosen)
     return result
+
+
+def covered(teams, rows, conflicts, declared) -> dict[int, set[int]]:
+    """``{team pk: {user pk}}``: who counts toward each of ``teams``'s target. ``rows``:
+    ``(user pk, team pk or None for every team, conflict confirmed)`` per assignment. An
+    assignment does not count while the user has a conflict of interest no organizer confirmed
+    for that very team (``conflicts``: ``conflicts_of_users``) or declared one themselves
+    (``declared``: ``declared_conflicts``), confirmed or not."""
+    found: dict[int, set[int]] = {team.pk: set() for team in teams}
+    confirmed = {(user_pk, team_pk) for user_pk, team_pk, sure in rows if sure}
+    for user_pk, row_team, _sure in rows:
+        for team_pk in found if row_team is None else {row_team} & found.keys():
+            if team_pk not in declared.get(user_pk, ()) and (
+                team_pk not in conflicts[user_pk] or (user_pk, team_pk) in confirmed
+            ):
+                found[team_pk].add(user_pk)
+    return found
 
 
 def _min_cost_flow(teams, ranked, options, need, load, order) -> dict:
@@ -145,16 +161,11 @@ def _min_cost_flow(teams, ranked, options, need, load, order) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _wishes(volunteer) -> list[dict]:
-    """The volunteer's preferred roles, best ranked first."""
-    return sorted(volunteer.preferred_roles or [], key=lambda wish: wish["rank"])
-
-
 def wishes_label(volunteer) -> list[str]:
     """The preferred roles as short lines: ``1. Rescue Line document reviewer (Rescue Line)``."""
     return [
         f"{w['rank']}. {w['role_name']}" + (f" ({w['league']})" if w["league"] else "")
-        for w in _wishes(volunteer)
+        for w in volunteer.wishes
     ]
 
 
@@ -235,60 +246,11 @@ class Proposal:
     config: object
     reviewers: list  # ProposedReviewer, every eligible reviewer
     short: list  # ShortTeam
-    plan: Plan
     pairs: list  # (team, Reviewer) the proposal adds
 
     @property
     def count(self) -> int:
         return len(self.pairs)
-
-
-def _declared_conflicts(config) -> dict:
-    """``{user pk: {team pk}}``: the conflicts reviewers declared on ``config`` and an organizer
-    has not cleared. Such a reviewer cannot open that team's review, confirmed or not."""
-    declared: dict = {}
-    for user_pk, team_pk in Review.objects.filter(
-        submission__document=config, conflict_declared_at__isnull=False
-    ).values_list("reviewer_id", "submission__team_id"):
-        declared.setdefault(user_pk, set()).add(team_pk)
-    return declared
-
-
-def _existing(config, conflicted, declared) -> dict:
-    """``{team pk: {reviewer pk}}`` already assigned on any section; an all-teams row covers
-    every team. A reviewer with a conflict of interest the host did not confirm, or one they
-    declared themselves, is left out of that team (they are skipped there), so they do not
-    count toward the target. ``conflicted`` (``{reviewer pk: {team pk: reasons}}``) is what the
-    caller already computed; the others are computed here. ``declared``: as
-    ``_declared_conflicts``."""
-    rows = list(
-        ReviewAssignment.objects.filter(review_block__document=config).values_list(
-            "reviewer_id", "team_id", "conflict_confirmed", "reviewer__user"
-        )
-    )
-    teams = list(config.league.teams.all())
-    league_teams = [t.pk for t in teams]
-    user_of = {r[0]: r[3] for r in rows}  # reviewer pk -> user pk
-    users = {}
-    skipped = {}  # reviewer pk -> team pks they are conflicted with
-    for reviewer_pk, user_pk in user_of.items():
-        reasons = conflicted.get(reviewer_pk) if conflicted else None
-        if reasons is None:
-            if not users:
-                users = User.objects.in_bulk(set(user_of.values()))
-            reasons = conflict_reasons(users[user_pk], config.league, teams)
-        skipped[reviewer_pk] = set(reasons)
-    confirmed = {(r[0], r[1]) for r in rows if r[2] and r[1] is not None}
-    covered: dict = {team: set() for team in league_teams}
-    for reviewer_id, team_id, _confirmed, _user in rows:
-        for team in league_teams if team_id is None else [team_id]:
-            if (
-                team in covered
-                and team not in declared.get(user_of[reviewer_id], ())
-                and (team not in skipped[reviewer_id] or (reviewer_id, team) in confirmed)
-            ):
-                covered[team].add(reviewer_id)
-    return covered
 
 
 def build_proposal(config) -> Proposal:
@@ -297,42 +259,57 @@ def build_proposal(config) -> Proposal:
     teams = list(league.teams.order_by("name", "pk"))
     pairs = eligible_reviewers(league)
     offered = dict(live_offers().filter(document=config).values_list("person_id", "count"))
-    # A reviewer with no number for the document gets none of it (Ruling AX).
+    # A reviewer with no number for the document gets none of it.
     candidates = [
-        Candidate(key=reviewer.pk, name=volunteer.full_name, cap=offered[volunteer.pk])
+        Candidate(key=reviewer.user_id, name=volunteer.full_name, cap=offered[volunteer.pk])
         for reviewer, volunteer in pairs
         if offered.get(volunteer.pk)
     ]
     no_amount = sum(volunteer.pk not in offered for _reviewer, volunteer in pairs)
-    conflicted: dict = {}  # reviewer pk -> {team pk: reasons}
-    for reviewer, _volunteer in pairs:
-        conflicted[reviewer.pk] = conflict_reasons(reviewer.user, league, teams)
-    declared = _declared_conflicts(config)
-    for reviewer, _volunteer in pairs:
-        for team_pk in declared.get(reviewer.user_id, ()):
-            conflicted[reviewer.pk].setdefault(team_pk, []).append("declared a conflict")
+    assigned = list(
+        ReviewAssignment.objects.filter(review_block__document=config).select_related(
+            "reviewer__user"
+        )
+    )
+    conflicts = conflicts_of_users(
+        {r.user for r, _volunteer in pairs} | {a.reviewer.user for a in assigned},
+        league.tournament,
+        teams,
+    )
+    declared = declared_conflicts(
+        Review.objects.filter(submission__document=config), "reviewer_id", "submission__team_id"
+    )
+    existing = covered(
+        teams,
+        [(a.reviewer.user_id, a.team_id, a.conflict_confirmed) for a in assigned],
+        conflicts,
+        declared,
+    )
+
+    def conflicted(user_pk, team) -> bool:
+        return team.pk in conflicts[user_pk] or team.pk in declared.get(user_pk, ())
+
     eligible = {
-        team.pk: {c.key for c in candidates if team.pk not in conflicted[c.key]} for team in teams
+        team.pk: {c.key for c in candidates if not conflicted(c.key, team)} for team in teams
     }
-    existing = _existing(config, conflicted, declared)
     result = plan([t.pk for t in teams], candidates, eligible, existing)
 
     team_by_pk = {t.pk: t for t in teams}
-    reviewer_by_pk = {r.pk: r for r, _v in pairs}
+    reviewer_of = {r.user_id: r for r, _v in pairs}
     added: dict = {}
-    for team_pk, reviewer_pk in result.assignments:
-        added.setdefault(reviewer_pk, []).append(team_by_pk[team_pk])
+    for team_pk, user_pk in result.assignments:
+        added.setdefault(user_pk, []).append(team_by_pk[team_pk])
     rows = [
         ProposedReviewer(
             reviewer=reviewer,
             volunteer=volunteer,
-            existing=sum(reviewer.pk in existing[t.pk] for t in teams),
-            teams=sorted(added.get(reviewer.pk, []), key=lambda t: t.name.casefold()),
+            existing=sum(reviewer.user_id in existing[t.pk] for t in teams),
+            teams=sorted(added.get(reviewer.user_id, []), key=lambda t: t.name.casefold()),
             offered=offered.get(volunteer.pk),
         )
         for reviewer, volunteer in pairs
     ]
-    totals = {row.reviewer.pk: row.total for row in rows}
+    totals = {row.reviewer.user_id: row.total for row in rows}
     rows.sort(key=lambda row: row.volunteer.full_name.casefold())
     short = []
     for team in teams:
@@ -340,10 +317,10 @@ def build_proposal(config) -> Proposal:
         if not missing:
             continue
         have = TARGET - missing
-        in_conflict = sum(team.pk in conflicted[c.key] for c in candidates)
+        in_conflict = sum(conflicted(c.key, team) for c in candidates)
         # Reviewers who could still take this team but for their number.
         full = sum(
-            team.pk not in conflicted[c.key]
+            not conflicted(c.key, team)
             and c.key not in existing[team.pk]
             and team not in added.get(c.key, ())
             and totals[c.key] >= c.cap
@@ -368,8 +345,7 @@ def build_proposal(config) -> Proposal:
         config=config,
         reviewers=rows,
         short=short,
-        plan=result,
-        pairs=[(team_by_pk[t], reviewer_by_pk[r]) for t, r in result.assignments],
+        pairs=[(team_by_pk[t], reviewer_of[u]) for t, u in result.assignments],
     )
 
 
@@ -395,7 +371,7 @@ def apply_proposal(proposal) -> int:
             ignore_conflicts=True,
         )
         # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing writer logged.
-        log_bulk(
+        log_created(
             [
                 row
                 for row in not_yet_logged(
@@ -404,8 +380,6 @@ def apply_proposal(proposal) -> int:
                     )
                 )
                 if (row.review_block_id, row.reviewer_id, row.team_id) in new
-            ],
-            action=LogEntry.Action.CREATE,
-            changes_for=created_changes,
+            ]
         )
     return len({(r, t) for _b, r, t in new})

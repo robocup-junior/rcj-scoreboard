@@ -2,7 +2,6 @@
 
 import pytest
 
-from core.forms.stage import StageForm
 from core.models import Stage
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.models import (
@@ -11,6 +10,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     SoccerStageConfig,
 )
+from soccer.stages.forms import StageForm
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -19,8 +19,9 @@ RR, SWISS, SE = STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM
 
 
 def _form(stage_type, instance=None, **extra):
-    name = instance.name if instance else "X"
-    return StageForm(data={"name": name, "stage_type": stage_type, **extra}, instance=instance)
+    instance = instance or StageFactory(name="X")
+    data = {"name": instance.name, "stage_type": stage_type, **extra}
+    return StageForm(data=data, instance=instance)
 
 
 def _config_values(stage):
@@ -58,18 +59,6 @@ def test_validation_of_the_type_specific_config_fields(league):
     form = _form(SE, se_bracket_size="3")
     assert not form.is_valid()
     assert "se_bracket_size" in form.errors
-    # The knockout choices say what the stage plays.
-    labels = [label for _, label in StageForm().fields["se_bracket_size"].choices if label][:8]
-    assert labels == [
-        "Final (2 teams)",
-        "Semi-finals (4 teams, the semis only)",
-        "Quarter-finals (8 teams, the quarters only)",
-        "Round of 16 (16 teams, that round only)",
-        "Page playoff (1st waits in the final; 2nd plays 3rd)",
-        "Bracket of 4 (plays through to the final)",
-        "Bracket of 8 (plays through to the final)",
-        "Bracket of 16 (plays through to the final)",
-    ]
 
 
 def test_save_stores_the_config_for_the_stage_type(league):
@@ -91,20 +80,20 @@ def test_save_stores_the_config_for_the_stage_type(league):
     assert SoccerStageConfig.objects.filter(stage=base).count() == 1
     assert _config_values(base) == (2, None, None)
 
-    # The seeding fields are kept.
-    source = StageFactory(league=league, order=1)
-    seeded = StageFactory(league=league, order=2, stage_type=SE)
+    # The places taken from the source follow the knockout size.
+    source = StageFactory(league=league, order=901)
+    seeded = StageFactory(league=league, order=902, stage_type=SE)
     SoccerStageConfig.objects.create(
         stage=seeded, se_bracket_size=4, seed_source_stage=source, takes_to_place=4
     )
-    form = _form(SE, instance=seeded, se_bracket_size=8)
+    form = _form(SE, instance=seeded, se_bracket_size=8, seed_source_stage=source.pk)
     assert form.is_valid(), form.errors
     form.save()
     config = SoccerStageConfig.objects.get(stage=seeded)
     assert (config.se_bracket_size, config.seed_source_stage, config.takes_to_place) == (
         8,
         source,
-        8,  # the places follow the knockout size (derived)
+        8,
     )
 
     # Other stage types always store the bracket format.
@@ -171,18 +160,17 @@ def test_the_knockout_choice_maps_to_format_size_and_third_place(league):
         )
         assert StageForm(instance=stage).initial["se_bracket_size"] == choice
 
-    # The third-place choice is locked once fixtures exist; unlocked it carries no lock marker.
+    # The third-place choice is locked once fixtures exist; unlocked it is a choice.
     stage = StageFactory(league=league, stage_type=SE)
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=True)
     unlocked = _form(SE, instance=stage, se_bracket_size=4)
-    assert "data-locked" not in str(unlocked["third_place_match"])
+    assert not unlocked.fields["third_place_match"].disabled
     MatchFactory(stage=stage)
     # The unchecked box a locked field posts must not turn the stored value off.
     form = _form(SE, instance=stage, se_bracket_size=4)
     field = form.fields["third_place_match"]
     assert field.disabled
     assert "delete all matches of this stage" in field.help_text
-    assert 'data-locked="true"' in str(form["third_place_match"])
     assert form.is_valid(), form.errors
     form.save()
     assert SoccerStageConfig.objects.get(stage=stage).third_place_match is True

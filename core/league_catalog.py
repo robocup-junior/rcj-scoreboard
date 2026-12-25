@@ -104,7 +104,7 @@ SOCCER_LEAGUES = (
         ),
         also_called=("1vs1 Lightweight", "1vs1 Infrared"),
     ),
-    # SuperTeam (CONCEPT3-4 a, MISC-1 a): a soccer league like the others, except that a bye is a
+    # SuperTeam: a soccer league like the others, except that a bye is a
     # 3:0 win (still the win points). The code is a placeholder, like the others.
     CatalogLeague(
         key="soccer_superteam",
@@ -176,12 +176,10 @@ def _fold(name: str) -> str:
 _BY_NAME = {_fold(n): entry for entry in CATALOG for n in (entry.name, *entry.aliases)}
 
 
-def catalog_entry_by_name(name: str, league_type: str | None = None) -> CatalogLeague | None:
-    """The row whose name or retired name is ``name`` (case-insensitive, exact)."""
+def catalog_entry_by_name(name: str, league_type: str) -> CatalogLeague | None:
+    """The row of that sport whose name or retired name is ``name`` (case-insensitive, exact)."""
     entry = _BY_NAME.get(_fold(name))
-    if entry is not None and league_type is not None and entry.league_type != league_type:
-        return None
-    return entry
+    return entry if entry and entry.league_type == league_type else None
 
 
 def catalog_entry_for(league) -> CatalogLeague | None:
@@ -194,9 +192,3 @@ def is_retired_name(name: str) -> bool:
     """True when ``name`` is a retired alias rather than the catalog name itself."""
     entry = _BY_NAME.get(_fold(name))
     return entry is not None and _fold(name) != _fold(entry.name)
-
-
-def table_type_for(league) -> str | None:
-    """The league's catalog table type, or ``None`` when it has none."""
-    entry = catalog_entry_for(league)
-    return (entry.table_type or None) if entry else None

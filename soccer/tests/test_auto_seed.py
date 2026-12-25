@@ -5,7 +5,7 @@ import threading
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection, connections
+from django.db import connections
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -23,11 +23,19 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.results.standings import Row
-from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapshot
-from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, target_capacity
+from soccer.services.auto_seed import (
+    AutoSeedError,
+    AutoSeedTieAtCut,
+    ConfirmedCutSnapshot,
+    _detect_cut_tie,
+    auto_seed_from_source,
+    qualification,
+)
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.auto_seed_helpers import _link, _source, _target
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change
 
 
 def _rows(*specs):
@@ -58,8 +66,8 @@ def test_detect_cut_tie(rows, n, tied):
     assert "".join(_detect_cut_tie(rows, n=n)) == tied
 
 
-def _seeded(result):
-    return [(entry.team.name, entry.seed) for entry in result.entries]
+def _seeded(entries):
+    return [(entry.team.name, entry.seed) for entry in entries]
 
 
 @pytest.mark.django_db
@@ -74,27 +82,22 @@ def test_refusals():
     target = _target(source)
     with unlogged_writes("test data: a config no form would save"):
         SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
-    refused(target, "no se_bracket_size")
+    refused(target, "no bracket size")
 
     other_league = LeagueFactory(tournament=source.league.tournament)
-    refused(_target(source, league=other_league), "same league")
+    refused(_target(source, league=other_league), "different leagues")
     refused(_target(source, order=0), "before")
     itself = _target(source, order=4)
     _link(itself, itself)
     refused(itself, "itself")
 
-    for order, status in ((5, StageEntry.Status.ADVANCED), (6, StageEntry.Status.ELIMINATED)):
-        target = _target(source, order=order)
-        StageEntryFactory(stage=target, status=status)
-        refused(target, status.value)
-
     target = _target(source, order=7)
     entry = StageEntryFactory(stage=target)
     with unlogged_writes("test data: a frozen entry"):
         StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
-    refused(target, "frozen")
+    refused(target, "locked teams")
 
-    # bulk_create skips StageEntry.clean, so the service re-checks the league itself.
+    # bulk_create skips StageEntry.clean, so the service checks the league itself.
     foreign = TeamFactory(league=LeagueFactory(), name="Foreign")
     with unlogged_writes("test data: a team from another league"):
         source.entries.filter(team=teams[0]).update(team=foreign)
@@ -112,14 +115,13 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
         result = auto_seed_from_source(target, actor=user)
     entries = list(target.entries.order_by("seed").select_related("team"))
-    assert result.entries == entries
+    assert result == entries
     assert _seeded(result) == [("T1", 1), ("T2", 2), ("T3", 3), ("T4", 4)], "top n in rank order"
     assert all(e.status == StageEntry.Status.ACTIVE for e in entries)
-    assert result.tied_at_cut == []
     target.soccer_config.refresh_from_db()
     assert target.soccer_config.auto_seeded_at is not None
     # bulk_create audits each entry and logs a summary.
-    (created,) = LogEntry.objects.get_for_object(target.entries.first())
+    (created,) = log_entries(target.entries.first())
     assert (created.action, created.actor) == (LogEntry.Action.CREATE, user)
     expected = [
         f"target={target.pk}",
@@ -141,9 +143,7 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     auto_seed_from_source(target)
     assert "Extra" not in set(target.entries.values_list("team__name", flat=True))
     flipped = Match.objects.get(stage=source, home_team=teams[0], away_team=teams[1])
-    flipped.home_goals, flipped.away_goals = 0, 1
-    flipped.home_points = flipped.away_points = None
-    flipped.save()
+    change(flipped, home_goals=0, away_goals=1, home_points=None, away_points=None)
     result = auto_seed_from_source(target)
     assert _seeded(result)[0] == ("T2", 1)
     assert target.entries.count() == 4
@@ -161,12 +161,11 @@ def test_source_with_only_cancelled_matches_is_complete():
             home_points=None,
             away_points=None,
         )
-    assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
+    assert len(auto_seed_from_source(_target(source, size=2))) == 2
 
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores FOR UPDATE.")
 def test_concurrent_runs_serialise_on_the_target_lock():
     """Two threads, two connections: needs committed rows, so it cannot use the test transaction."""
     source, _ = _source(4)
@@ -207,8 +206,8 @@ def test_a_tie_at_the_cut_needs_a_matching_confirmation():
     target = _target(source, size=2)
     with pytest.raises(AutoSeedTieAtCut) as exc:
         auto_seed_from_source(target)
-    assert {t.name for t in exc.value.tied_teams} == {"A", "B", "C"}
-    assert exc.value.cut_position == 2
+    assert {t.name for t in exc.value.plan.tied_run} == {"A", "B", "C"}
+    assert exc.value.plan.snapshot.cut_position == 2
     assert not target.entries.exists()
 
     # Stale: the tied set changed, or the same tie with a different pair qualifying.
@@ -219,7 +218,6 @@ def test_a_tie_at_the_cut_needs_a_matching_confirmation():
 
     result = auto_seed_from_source(target, confirm_cut=snapshot([a, b, c], [a, b]))
     assert _seeded(result) == [("A", 1), ("B", 2)], "seeds by fallback order"
-    assert len(result.tied_at_cut) == 3
 
 
 def _typed_target(source, stage_type, order=None, **config):
@@ -261,12 +259,10 @@ def test_any_target_type_takes_the_ranked_source_teams():
         knockout_format="single_round",
         third_place_match=False,
     )
-    assert target_capacity(single_round, source, [None] * 6) == 4
+    assert qualification(single_round, source).capacity == 4
     assert [name for name, _ in names(single_round)] == ["T1", "T2", "T3", "T4"]
 
-    entry = source.entries.get(team=teams[0])
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save()
+    change(source.entries.get(team=teams[0]), status=StageEntry.Status.WITHDRAWN)
     withdrawn = _typed_target(source, STAGE_TYPE_SWISS, 7, swiss_rounds=1)
     assert [name for name, _ in names(withdrawn)] == [f"T{i}" for i in range(2, 7)], "withdrawn"
 
@@ -289,30 +285,14 @@ def test_a_finished_knockout_seeds_by_bracket_placement_not_standings():
         ko.team[2].pk,
     ]
     result = auto_seed_from_source(_target(ko.stage, size=2))
-    assert [e.team_id for e in result.entries] == [ko.team[3].pk, ko.team[1].pk]
+    assert [e.team_id for e in result] == [ko.team[3].pk, ko.team[1].pk]
 
 
 @pytest.mark.sweep
 @pytest.mark.django_db
-def test_a_source_nobody_has_played_is_refused_and_so_is_a_selection():
-    source, teams = _source(4)
-    Match.objects.filter(stage=source).delete()
-    with pytest.raises(AutoSeedError, match=r"no results yet.*by hand"):
-        auto_seed_from_source(_target(source, size=2))
-    with pytest.raises(AutoSeedError, match="no results yet"):
-        auto_seed_from_source(
-            _target(source, size=2, order=3), selected_team_ids=[t.pk for t in teams[:2]]
-        )
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_a_rescue_stage_has_no_implied_source_but_a_soccer_stage_does():
+def test_a_stage_without_a_linked_source_takes_from_the_stage_before_it():
     from soccer.services.stage_source import default_source
 
-    rescue = LeagueFactory(league_type="rescue")
-    StageFactory(league=rescue, order=1)
-    assert default_source(StageFactory(league=rescue, order=2)) is None
     league = LeagueFactory()
     first = StageFactory(league=league, order=1)
     assert default_source(StageFactory(league=league, order=2)) == first

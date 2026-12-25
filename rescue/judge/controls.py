@@ -10,8 +10,7 @@ For one entry (an input's number, or one field of one row of a list input) the e
 entry plus every *add* that applies (they sum), unless a *set* applies, which replaces the whole
 thing (the later one in layout order wins), then clamped to the entry's limits. An *add* or *set* on
 a list field applies to the row the control is on; on a count to the input as a whole.
-:mod:`rescue.judge.values` reads each entry through :func:`resolve`. The browser has the same logic
-in ``static/js/judge/controls.js`` (a parity fixture covers both).
+:mod:`rescue.judge.values` reads each entry through :func:`resolve`.
 """
 
 from __future__ import annotations

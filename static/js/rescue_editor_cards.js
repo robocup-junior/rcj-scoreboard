@@ -114,25 +114,12 @@
         raise(c);
         return;
       }
-      const node = document.createElement("div");
-      node.className = "med-card";
-      node.setAttribute("role", "dialog");
-      node.dataset.card = s.kind;
-      const head = document.createElement("div");
-      head.className = "med-card-head";
-      const title = document.createElement("div");
-      title.className = "med-card-title";
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "btn btn-sm med-card-close";
-      x.setAttribute("aria-label", "Close");
-      x.textContent = "×";
-      head.append(title, x);
-      const body = document.createElement("div");
-      body.className = "med-card-body";
-      node.append(head, body);
+      const title = rcj.el("div", { class: "med-card-title" });
+      const head = rcj.el("div", { class: "med-card-head" }, title,
+        rcj.el("button", { type: "button", class: "btn btn-sm med-card-close", "aria-label": "Close", onclick: () => close(c) }, "×"));
+      const body = rcj.el("div", { class: "med-card-body" });
+      const node = rcj.el("div", { class: "med-card", role: "dialog", "data-card": s.kind }, head, body);
       c = { key, target: s, node, title, body };
-      x.addEventListener("click", () => close(c));
       head.addEventListener("pointerdown", (ev) => { raise(c); drag(c, ev); });
       node.addEventListener("pointerdown", () => raise(c));
       if (!refresh(c)) return;

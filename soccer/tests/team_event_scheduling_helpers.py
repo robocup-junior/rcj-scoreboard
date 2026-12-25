@@ -25,12 +25,6 @@ def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Int
     return row
 
 
-def no_rest(tournament):
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
-
-
 def start_of(match):
     return Match.objects.get(pk=match.pk).scheduled_start
 
@@ -38,7 +32,6 @@ def start_of(match):
 @pytest.fixture
 def setup(tournament, league, stage):
     slot_25(tournament)
-    no_rest(tournament)
     pitch = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
     team = TeamFactory(league=league, name="Alpha")
     return tournament, league, stage, pitch, team

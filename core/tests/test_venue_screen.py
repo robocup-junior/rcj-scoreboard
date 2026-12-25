@@ -2,9 +2,7 @@
 
 import datetime
 
-from django.urls import reverse
-
-from core.models import Stage, TeamEvent, tournament_tz
+from core.models import Stage, TeamEvent
 from core.publish.state import set_published
 from core.tests.factories import (
     FieldFactory,
@@ -16,7 +14,7 @@ from core.tests.factories import (
 from core.views.join import qr_svg
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
-from tests.helpers import venue_screen_world
+from tests.helpers import at, change, url, venue_screen_world
 
 
 def _rows(section):
@@ -27,7 +25,7 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
     host_client, public_tournament, stage
 ):
     t = public_tournament
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    start = at(t, 10)
     field = FieldFactory(tournament=t)
     match = MatchFactory(stage=stage, scheduled_start=start, field=field)
     MatchFactory(stage=stage, scheduled_start=start, field=field, visibility="internal")
@@ -43,8 +41,7 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
     talk.teams.add(match.home_team)
     talk.fields.add(room)
     set_published([talk], "publish")
-    talk.name = "Unannounced revision"
-    talk.save()
+    change(talk, name="Unannounced revision")
     rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
     RescueRunFactory(
         stage=StageFactory(
@@ -53,7 +50,7 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
         start_time=start,
         team=TeamFactory(league=rescue),
     )
-    path = reverse("tournament:venue_screen", args=[t.slug])
+    path = url("venue_screen", t)
     # No league named at all: every league, in turn.
     every = host_client.get(path).context
     assert [lg.abbrev for lg in every["setting"].leagues] == ["IR", "RL"]
@@ -69,9 +66,7 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
     )
     assert first["total"] == 1
     assert first["next_url"] == f"{path}?leagues=IR&size=42&orient=landscape"
-    assert first["landing"]["url"].endswith(
-        reverse("tournament:league_detail", args=[t.slug, "IR"])
-    )
+    assert first["landing"]["url"].endswith(url("league_detail", t, abbrev="IR"))
     links = {link["label"]: link["url"] for link in first["panel_links"]}
     pinned = host_client.get(links["Interviews"]).context
     assert [s["title"] for s in pinned["sections"]] == ["Interviews"]
@@ -83,7 +78,7 @@ def test_a_room_link_hides_private_interviews_and_the_share_links_use_the_short_
 ):
     t = public_tournament
     room = FieldFactory(tournament=t, group="room", name="Private studio")
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    start = at(t, 10)
     event = TeamEvent.objects.create(
         tournament=t,
         name="Committee only",
@@ -95,26 +90,24 @@ def test_a_room_link_hides_private_interviews_and_the_share_links_use_the_short_
     event.fields.add(room)
     set_published([event], "publish")
 
-    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
+    (listed,) = host_client.get(url("screens", t)).context["ready"]
     response = host_client.get(listed.link)
     assert response.context["door"] == {"room": "", "current": [], "upcoming": []}
-    assert response.context["next_url"] == reverse(
-        "tournament:venue_screen", args=[t.slug], query={"room": room.pk}
-    )
+    assert response.context["next_url"] == url("venue_screen", t, query={"room": room.pk})
     assert room.name not in response.content.decode()
 
     # The share links: a QR for the short link if configured, the direct link otherwise.
-    path = reverse("tournament:dashboard", args=[t.slug])
+    path = url("dashboard", t)
     link = ShortLinkFactory(target_url="http://testserver" + path)
-    short_url = "http://testserver" + reverse("core:shortlink_redirect", args=[link.code])
+    short_url = "http://testserver" + url("core:shortlink_redirect", code=link.code)
     landing, display = host_client.get(path).context["share_links"]
     assert landing["qr"] == qr_svg(short_url, title="QR code for public page")
-    assert display["url"] == "http://testserver" + reverse("tournament:venue_screen", args=[t.slug])
+    assert display["url"] == "http://testserver" + url("venue_screen", t)
     assert host_client.get(display["url"]).context["landing"]["url"] == short_url
 
 
 def _screen(client, t, query):
-    return client.get(reverse("tournament:venue_screen", args=[t.slug]) + query)
+    return client.get(url("venue_screen", t) + query)
 
 
 def test_the_screen_link_names_its_leagues_and_mode_and_draws_its_pages(
@@ -122,7 +115,7 @@ def test_the_screen_link_names_its_leagues_and_mode_and_draws_its_pages(
 ):
     t = public_tournament
     venue_screen_world(t, stage)
-    path = reverse("tournament:venue_screen", args=[t.slug])
+    path = url("venue_screen", t)
     # The link holds the leagues and the mode in either form.
     chooser = _screen(client, t, "?leagues=IR&leagues=rl&mode=combined").context
     typed = _screen(client, t, "?leagues=IR,RL&mode=combined").context
@@ -144,19 +137,19 @@ def test_the_screen_link_names_its_leagues_and_mode_and_draws_its_pages(
 
     # Rotate shows one league per page in turn.
     pages = []
-    url = path + "?mode=rotate&leagues=IR,RL"
+    page_url = path + "?mode=rotate&leagues=IR,RL"
     for _ in range(2):
-        ctx = client.get(url).context
+        ctx = client.get(page_url).context
         pages.append((ctx["league"].abbrev, ctx["sections"]))
         # A link has no clock: each page opens with the bar empty.
         assert ctx["page_bar"] == {"seconds": 15, "elapsed": 0}
-        url = ctx["next_url"]
+        page_url = ctx["next_url"]
     assert [abbrev for abbrev, _ in pages] == ["IR", "RL"]
     for abbrev, sections in pages:
         assert [s["title"] for s in sections] == ["Up next", "Interviews"]
         assert [row["label"] for row in sections[0]["rows"]] == [abbrev]
     # After the last page the screen starts again with the first.
-    assert client.get(url).context["number"] == 1
+    assert client.get(page_url).context["number"] == 1
 
     # The page dots and the count are one element.
     html = _screen(client, t, "?mode=rotate&leagues=IR,RL&every=30&slide=2").content.decode()
@@ -179,7 +172,7 @@ def test_an_odd_screen_link_is_refused_or_falls_back_and_a_private_tournament_sh
     host_client, public_tournament
 ):
     t = public_tournament
-    path = reverse("tournament:venue_screen", args=[t.slug])
+    path = url("venue_screen", t)
     # No league yet: the bare link shows nothing and looks again, never "No league chosen".
     empty = host_client.get(path)
     assert empty.status_code == 200
@@ -215,8 +208,7 @@ def test_an_odd_screen_link_is_refused_or_falls_back_and_a_private_tournament_sh
     assert sideways["X-Frame-Options"] == "SAMEORIGIN"
 
     # A private tournament shows only a host's preview.
-    t.is_public = False
-    t.save(update_fields=["is_public"])
+    change(t, is_public=False)
     assert host_client.get(path, {"leagues": "IR"}).status_code == 404
     preview = host_client.get(path, {"leagues": "IR", "preview": "1"})
     assert preview.status_code == 200

@@ -1,4 +1,4 @@
-"""Which matches must wait for earlier rounds, feeders or a seed stage (#385)."""
+"""Which matches must wait for earlier rounds, feeders or a seed stage."""
 
 from __future__ import annotations
 
@@ -6,8 +6,7 @@ import datetime
 
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
-from soccer.schedule.occupancy import _span
-from soccer.schedule.timing import effective_match_duration, rest_gap
+from soccer.schedule.timing import effective_match_duration, match_span, rest_gap
 
 # Stage types whose later matches depend on earlier results: a Swiss round is paired from
 # the previous round, a knockout match is fed by the earlier ones. Round robin is not.
@@ -15,7 +14,7 @@ _RESULT_ORDERED_STAGE_TYPES = frozenset({STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELI
 
 
 def _stage_team_ends(stage) -> dict:
-    """Ends of the stage's placed matches, for ordering (#385); see :func:`_team_ends`."""
+    """Ends of the stage's placed matches, for ordering; see :func:`_team_ends`."""
     config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
     source = None
     if config is not None and config.seed_source_stage_id is not None:
@@ -23,20 +22,14 @@ def _stage_team_ends(stage) -> dict:
             Match.objects.filter(
                 stage_id=config.seed_source_stage_id, scheduled_start__isnull=False, is_bye=False
             )
-            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-            .select_related(
-                "stage__league__tournament__schedule_template",
-                "stage__league__schedule_overrides",
-            )
+            .holding_a_slot()
+            .with_timing()
         )
     placed = (
         Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage_round",
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-        )
+        .holding_a_slot()
+        .with_timing()
+        .select_related("stage_round")
     )
     return _team_ends(placed, source)
 
@@ -49,7 +42,7 @@ def _team_ends(placed, source=None) -> dict:
     """
     ends: dict = {}
     if source is not None:
-        ends["source"] = [_span(m)[1] for m in source]
+        ends["source"] = [match_span(m)[1] for m in source]
     for m in placed:
         _record_team_end(ends, m, m.scheduled_start)
     return ends
@@ -76,8 +69,20 @@ def _feeder_codes(match) -> list[str]:
     ]
 
 
+def feeder_breaks(matches) -> list[tuple[Match, Match]]:
+    """``(match, feeder)`` for each of ``matches`` that starts before a match feeding it ends."""
+    by_code = {match.code: match for match in matches}
+    return [
+        (match, feeder)
+        for match in matches
+        for code in _feeder_codes(match)
+        if (feeder := by_code.get(code)) is not None
+        and match.scheduled_start < match_span(feeder)[1]
+    ]
+
+
 def _dependency_floor(match, ends) -> datetime.datetime | None:
-    """When the match may start at the earliest (#385).
+    """When the match may start at the earliest.
 
     After either team's earlier-sequence matches in the stage (a knockout match's feeders),
     for a Swiss round after every match of the earlier rounds (it is paired from their
@@ -159,7 +164,7 @@ def _dependency_ceiling(match, state, *, rest=False) -> datetime.datetime | None
 
 
 def _unscheduled_source_matches(stage) -> list:
-    """Matches of the stage this one is seeded from that could still be given a time (#385).
+    """Matches of the stage this one is seeded from that could still be given a time.
 
     Played matches without a time (entered by hand) do not block: their result is known.
     """
@@ -177,7 +182,7 @@ def _unscheduled_source_matches(stage) -> list:
 
 
 def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
-    """What the match must wait for because it has no time yet, or None (#385).
+    """What the match must wait for because it has no time yet, or None.
 
     The floor only knows matches that already have a time; an earlier Swiss round, a feeder
     match or the seed stage that is still unscheduled would let this match be placed first.

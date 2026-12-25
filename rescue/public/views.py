@@ -8,23 +8,19 @@ cognitive-target PDF, a file check) and store nothing.
 
 from __future__ import annotations
 
-import io
-
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
-from django.utils.decorators import method_decorator
-from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
-from django_ratelimit.decorators import ratelimit
+from django_ratelimit.core import is_ratelimited
 
 from core.ratelimit import client_ip
+from core.web.responses import attachment
 from rescue.elements.schema import effects_for, roles_for
-from rescue.forms import RescueMapEditorForm, RescueMazeMapEditorForm
-from rescue.map_render import render_line_map_png, render_maze_map_png
+from rescue.forms import MAP_EDITOR_FORMS
+from rescue.map_render import floor_png
 from rescue.maps import format as map_format
 from rescue.maps import line_zone, targets_pdf
-from rescue.maps.elements import MAZE
-from rescue.views.map_elements import public_builder_context, public_cards, with_routes
+from rescue.views.map_elements import map_cards, public_builder_context, with_routes
 from rescue.views.map_targets import targets_of
 
 #: The largest document a POST here is read from, in characters (a 100 by 100 map is well under it).
@@ -32,14 +28,10 @@ MAX_BODY = 1_000_000
 #: A picture is drawn in memory: at most this many tiles on the floor.
 MAX_PICTURE_TILES = 2_500
 EREBUS_URL = "https://world.erebus.rcj.cloud/"
-RENDER_LIMIT = method_decorator(ratelimit(key=client_ip, rate="30/m", method="POST", block=False))
-#: The checks run on every change in the builder, so their limit is far higher than a picture's; it
-#: keeps one address from asking for them without end (a map is already capped by ``format``).
+#: Posts a minute one address may make. The checks run on every change in the builder, so their
+#: limit is far higher than a picture's (a map is already capped by ``format``).
+RENDER_LIMIT_PER_MIN = 30
 CHECK_LIMIT_PER_MIN = 240
-CHECK_RATE = f"{CHECK_LIMIT_PER_MIN}/m"
-CHECK_LIMIT = method_decorator(
-    ratelimit(key=client_ip, rate=CHECK_RATE, method="POST", block=False)
-)
 
 
 class HomeView(TemplateView):
@@ -57,7 +49,6 @@ class BuilderView(TemplateView):
 
     def get_context_data(self, **kwargs):
         builder = public_builder_context(self.kind)
-        form_class = RescueMazeMapEditorForm if self.kind == MAZE else RescueMapEditorForm
         initial = {
             "name": builder["map_document"]["name"],
             "league_type": builder["map_document"]["league_type"],
@@ -65,7 +56,7 @@ class BuilderView(TemplateView):
         return super().get_context_data(
             **builder,
             public=True,
-            form=form_class(initial=initial),
+            form=MAP_EDITOR_FORMS[self.kind](initial=initial),
             type_effects=effects_for(self.kind),
             type_roles=roles_for(self.kind),
             **kwargs,
@@ -74,16 +65,25 @@ class BuilderView(TemplateView):
 
 class _DocumentPost(View):
     """A POST that is given a map document (``definition_json``) and answers for it; nothing is
-    stored. A body over :data:`MAX_BODY` is refused (413), a document that is no map 400 with the
-    first problem as the answer's text."""
+    stored. An address may post ``limit`` times a minute, counted by ``limit_group`` (429). A body
+    over :data:`MAX_BODY` is refused (413), a document that is no map 400 with the first problem as
+    the answer's text."""
 
     http_method_names = ["post"]
+    limit = CHECK_LIMIT_PER_MIN
+    limit_group = "rescue-public-checks"
+    limited_noun = "checks"
 
     def post(self, request, *args, **kwargs):
+        if is_ratelimited(
+            request, group=self.limit_group, key=client_ip, rate=f"{self.limit}/m", increment=True
+        ):
+            return self.refuse(
+                f"Too many {self.limited_noun} just now; try again in a minute.", 429
+            )
         raw = request.POST.get("definition_json") or ""
-        if (
-            len(raw) > MAX_BODY
-        ):  # the CSRF check has read the body: Django's own cap (2.5 MB) bounded it
+        # the CSRF check has read the body: Django's own cap (2.5 MB) bounded it
+        if len(raw) > MAX_BODY:
             return self.refuse("This map is too large.", 413)
         try:
             document = map_format.load_text(raw)
@@ -99,24 +99,15 @@ class _DocumentPost(View):
         raise NotImplementedError
 
 
-class _CheckedPost(_DocumentPost):
-    """A post that costs work but is no picture: answered at :data:`CHECK_RATE` an address."""
-
-    @CHECK_LIMIT
-    def post(self, request, *args, **kwargs):
-        if getattr(request, "limited", False):
-            return self.refuse("Too many checks just now; try again in a minute.", 429)
-        return super().post(request, *args, **kwargs)
-
-
-class CardsView(_CheckedPost):
+class CardsView(_DocumentPost):
     """The checks card of the map on screen (what the builder's Checks panel shows)."""
 
     def answer(self, request, document):
-        return render(request, "rescue/_map_elements_cards.html", {"cards": public_cards(document)})
+        cards = map_cards(None, document)
+        return render(request, "rescue/_map_elements_cards.html", {"cards": cards})
 
 
-class CheckView(_CheckedPost):
+class CheckView(_DocumentPost):
     """An imported file: ``{"ok": true, "document": ...}`` (the map as the builder opens it) or
     ``{"ok": false, "error": <the first problem>}``, always a 200: a file that is no map is an answer."""
 
@@ -127,20 +118,12 @@ class CheckView(_CheckedPost):
         return JsonResponse({"ok": True, "document": with_routes(document)})
 
 
-def _attachment(content: bytes, content_type: str, name: str) -> HttpResponse:
-    response = HttpResponse(content, content_type=content_type)
-    response["Content-Disposition"] = content_disposition_header(as_attachment=True, filename=name)
-    return response
-
-
 class PngView(_DocumentPost):
     """One floor (``floor``, from 0) of the map as a PNG."""
 
-    @RENDER_LIMIT
-    def post(self, request, *args, **kwargs):
-        if getattr(request, "limited", False):
-            return self.refuse("Too many pictures just now; try again in a minute.", 429)
-        return super().post(request, *args, **kwargs)
+    limit = RENDER_LIMIT_PER_MIN
+    limit_group = "rescue-public-png"
+    limited_noun = "pictures"
 
     def answer(self, request, document):
         size = document["size"]
@@ -152,26 +135,21 @@ class PngView(_DocumentPost):
             return self.refuse("This map has no such floor.", 400)
         if size["width"] * size["length"] > MAX_PICTURE_TILES:
             return self.refuse("This map is too large for a picture.", 413)
-        draw = render_maze_map_png if document["league"] == MAZE else render_line_map_png
-        buffer = io.BytesIO()
-        draw(document, floor=floor).save(buffer, format="PNG")
-        return _attachment(
-            buffer.getvalue(), "image/png", f"{document['name'] or 'map'}-floor-{floor + 1}.png"
-        )
+        name = document["name"] or "map"
+        return attachment(floor_png(document, floor), "image/png", f"{name}-floor-{floor + 1}.png")
 
 
 class TargetsPdfView(_DocumentPost):
     """The cognitive targets of a map, printed at size, each with its state."""
 
-    @RENDER_LIMIT
-    def post(self, request, *args, **kwargs):
-        if getattr(request, "limited", False):
-            return self.refuse("Too many pages just now; try again in a minute.", 429)
-        return super().post(request, *args, **kwargs)
+    limit = RENDER_LIMIT_PER_MIN
+    limit_group = "rescue-public-targets"
+    limited_noun = "pages"
 
     def answer(self, request, document):
-        return _attachment(
+        name = document["name"] or "map"
+        return attachment(
             targets_pdf.render(targets_of(document)),
             "application/pdf",
-            f"{document['name'] or 'map'}-cognitive-targets.pdf",
+            f"{name}-cognitive-targets.pdf",
         )

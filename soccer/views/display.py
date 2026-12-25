@@ -4,6 +4,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
+from core.numbering import natural_name_key
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
@@ -18,7 +19,7 @@ def upcoming_matches(tournament, league=None):
     left out. The page is public, so internal matches never appear, and the times, tables and
     teams are those of the published snapshot (not the working values). A list."""
     # Not filtered on the working status: a match cancelled but not yet published still reads
-    # as scheduled in the published version, and filtering waits for that view (P-4).
+    # as scheduled in the published version, and filtering waits for that view.
     matches = (
         Match.objects.published().filter(is_bye=False).exclude(status__in=Match.REPORTED_STATUSES)
     )
@@ -26,15 +27,7 @@ def upcoming_matches(tournament, league=None):
         matches = matches.filter(stage__league=league)
     else:
         matches = matches.filter(stage__league__tournament=tournament)
-    rows = published_view(
-        matches.select_related(
-            "home_team",
-            "away_team",
-            "field",
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-        )
-    )
+    rows = published_view(matches.with_timing().select_related("home_team", "away_team", "field"))
     rows = [m for m in rows if m.scheduled_start is not None and m.status == Match.Status.SCHEDULED]
     return sorted(rows, key=lambda m: (m.scheduled_start, m.stage.order, m.sequence))
 
@@ -64,7 +57,9 @@ def group_by_field(matches, limit):
         _, rows = buckets.setdefault(match.field_id, (match.field, []))
         if len(rows) < limit:
             rows.append(match)
-    return sorted(buckets.values(), key=lambda b: (b[0] is None, b[0].name if b[0] else ""))
+    return sorted(
+        buckets.values(), key=lambda b: (b[0] is None, natural_name_key(b[0]) if b[0] else ())
+    )
 
 
 class NextMatchesView(PublicOrMemberMixin, TemplateView):

@@ -29,7 +29,6 @@
   var canvas = document.querySelector("[data-rg-canvas]");
   if (!RG || !canvas) return;
 
-  var SVG_NS = "http://www.w3.org/2000/svg";
   var NODE_W = 200;
   var HEAD_H = 40;
   var ROW_H = 24;
@@ -57,36 +56,19 @@
 
   // ---- structure -------------------------------------------------------------------------------
   var inner = RG.view.layer;
-  var svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "rg-links");
-  svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "Links");
-  var linkLayer = document.createElementNS(SVG_NS, "g");
-  var temp = document.createElementNS(SVG_NS, "path");
-  temp.setAttribute("class", "rg-wire-temp");
-  svg.appendChild(linkLayer);
-  svg.appendChild(temp);
-  inner.appendChild(svg);
+  var svg = rcj.svg("svg", { class: "rg-links", role: "group", "aria-label": "Links" }, inner);
+  var linkLayer = rcj.svg("g", null, svg);
+  var temp = rcj.svg("path", { class: "rg-wire-temp" }, svg);
   RG.say = say;
-  var hint = document.createElement("p");
-  hint.className = "rg-hint";
-  hint.id = "rg-hint";
-  hint.setAttribute("role", "status");
-  hint.textContent = HINT;
+  var hint = rcj.el("p", { class: "rg-hint", id: "rg-hint", role: "status" }, HINT);
   canvas.parentNode.insertBefore(hint, canvas.nextSibling);
 
   function div(cls, text) {
-    var e = document.createElement("div");
-    e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
+    return rcj.el("div", { class: cls }, text);
   }
 
   function span(cls, text, tag) {
-    var e = document.createElement(tag || "span");
-    e.className = cls;
-    e.textContent = text;
-    return e;
+    return rcj.el(tag || "span", { class: cls }, text);
   }
 
   function say(text, bad) {
@@ -146,15 +128,12 @@
   // A round dot takes one link, a tall slot several (outputs too); hollow is empty, solid is linked; a plain
   // stem marks room for another link. An input that still needs a link also shows a warning sign.
   function portButton(el, node, port, used) {
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "rg-port rg-port-" + port.dir;
-    button.tabIndex = -1; // wiring is a mouse path; the keyboard has the toolbar's Connect button
-    button.dataset.node = node.id;
-    button.dataset.port = port.id;
-    button.dataset.dir = port.dir;
-    button.dataset.type = port.type;
-    button.dataset.kinds = (port.kinds && port.kinds.length ? port.kinds : [port.type]).join(" "); // what it can still take or give
+    var button = rcj.el("button", {
+      type: "button", class: "rg-port rg-port-" + port.dir,
+      tabindex: "-1", // wiring is a mouse path; the keyboard has the toolbar's Connect button
+      "data-node": node.id, "data-port": port.id, "data-dir": port.dir, "data-type": port.type,
+      "data-kinds": (port.kinds && port.kinds.length ? port.kinds : [port.type]).join(" "), // what it can still take or give
+    });
     var key = (port.dir === "out" ? ">" : "") + node.id + "\n" + port.id;
     var count = used[key] || 0;
     var kinds = kindsOf(used, key, port);
@@ -191,14 +170,10 @@
   function foldRow(node, folded) {
     var group = folded[0].fold;
     var name = group.charAt(0).toUpperCase() + group.slice(1);
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "rg-fold";
-    button.dataset.rgFold = node.id;
-    button.setAttribute("aria-expanded", node.open ? "true" : "false");
-    button.textContent = name + " (" + folded.length + ") " + (node.open ? "▾" : "▸");
-    button.title = (node.open ? "Hide the " : "Show the ") + group + " of " + (node.label || typeInfo(node.type).label);
-    return button;
+    return rcj.el("button", {
+      type: "button", class: "rg-fold", "data-rg-fold": node.id, "aria-expanded": node.open ? "true" : "false",
+      title: (node.open ? "Hide the " : "Show the ") + group + " of " + (node.label || typeInfo(node.type).label),
+    }, name + " (" + folded.length + ") " + (node.open ? "▾" : "▸"));
   }
 
   function build(el, node, ports, found, used, line) {
@@ -304,16 +279,10 @@
       seen[link.id] = true;
       var g = linkEls[link.id];
       if (!g) {
-        g = document.createElementNS(SVG_NS, "g");
-        g.id = "rg-link-" + link.id;
-        g.setAttribute("role", "button");
-        g.setAttribute("tabindex", "0");
-        g.dataset.rgKind = "link";
-        g.dataset.rgId = link.id;
-        g.appendChild(document.createElementNS(SVG_NS, "path")).setAttribute("class", "rg-link-hit");
-        g.appendChild(document.createElementNS(SVG_NS, "path")).setAttribute("class", "rg-link-line");
+        g = rcj.svg("g", { id: "rg-link-" + link.id, role: "button", tabindex: "0", "data-rg-kind": "link", "data-rg-id": link.id }, linkLayer);
+        rcj.svg("path", { class: "rg-link-hit" }, g);
+        rcj.svg("path", { class: "rg-link-line" }, g);
         linkEls[link.id] = g;
-        linkLayer.appendChild(g);
       }
       var kind = RG.kinds.linkKind(link);
       var d = curve(dotCenter(a, base), dotCenter(b, base));
@@ -406,13 +375,8 @@
       if (s.kind !== "link" || !linkEls[s.id]) return;
       var b = crosses[s.id];
       if (!b) {
-        b = document.createElement("button");
-        b.type = "button";
-        b.className = "rg-link-x";
-        b.textContent = "\u00D7";
-        b.tabIndex = -1; // the keyboard has Delete
-        b.title = "Remove this link";
-        b.setAttribute("aria-label", "Remove this link");
+        // tabindex -1: the keyboard has Delete
+        b = rcj.el("button", { type: "button", class: "rg-link-x", tabindex: "-1", title: "Remove this link", "aria-label": "Remove this link" }, "\u00D7");
         b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
         b.addEventListener("click", function (ev) {
           ev.stopPropagation();
@@ -890,19 +854,17 @@
     if (linkCount) parts.push(plural(linkCount, "link"));
     var text = "Removed " + parts.join(" and ") + ".";
     say(kept ? text + " " + KEPT + "." : text);
-    if (window.rcjToast) {
-      window.rcjToast(text, { level: "success", undo: function () {
-        // Only what was removed comes back; edits made since stay.
-        RG.update(function (g) {
-          gone.nodes.forEach(function (n) { if (!findNode(g, n.id)) g.nodes.push(n); });
-          gone.links.forEach(function (l) {
-            var present = g.links.some(function (m) { return m.id === l.id; });
-            if (!present && findNode(g, l.from.node) && findNode(g, l.to.node)) g.links.push(l);
-          });
+    rcj.toast(text, { level: "success", undo: function () {
+      // Only what was removed comes back; edits made since stay.
+      RG.update(function (g) {
+        gone.nodes.forEach(function (n) { if (!findNode(g, n.id)) g.nodes.push(n); });
+        gone.links.forEach(function (l) {
+          var present = g.links.some(function (m) { return m.id === l.id; });
+          if (!present && findNode(g, l.from.node) && findNode(g, l.to.node)) g.links.push(l);
         });
-        say("Put back.");
-      } });
-    }
+      });
+      say("Put back.");
+    } });
   }
 
   // A node is as tall as its ports, which the stored positions do not know: push a node down below

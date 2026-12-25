@@ -1,5 +1,5 @@
-"""Item hooks that non-game providers use (#435): a per-item reminder lead, a kind label, and
-items that followers of a team do not get (#184)."""
+"""Item hooks that non-game providers use (#435): a per-item reminder lead, and items that
+followers of a team do not get (#184)."""
 
 import datetime as dt
 
@@ -10,16 +10,13 @@ from core.notifications import items as items_module
 from core.notifications import optin as optins
 from core.notifications.audience import Audience, FollowerPrefs
 from core.notifications.items import Item
-from core.notifications.planner import _recipient_items, plan_tournament
+from core.notifications.planner import plan_tournament, recipient_items
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.notification_planner_helpers import at
 
 pytestmark = pytest.mark.django_db
 
 UTC = dt.UTC
-
-
-def at(hour, minute=0):
-    return dt.datetime(2030, 3, 14, hour, minute, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -42,16 +39,15 @@ def world(monkeypatch):
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")
 
-    def provider(_tournament):
+    def all_items(_tournament):
         return [
             Item(
                 key="slot:1",
                 scope=("team", team.pk),
-                title="Interview",
+                title="Alpha with the jury",
                 start=at(14),
                 fp={"start": at(14).isoformat(), "field": "Room B", "status": "scheduled"},
                 rule_key="slot:1",
-                extra={"kind_label": "Interview"},
             ),
             Item(
                 key="slot:2",
@@ -63,21 +59,21 @@ def world(monkeypatch):
             ),
         ]
 
-    monkeypatch.setattr(items_module, "PROVIDERS", [provider])
+    monkeypatch.setattr(items_module, "all_items", all_items)
     return tournament, team
 
 
-def test_item_hooks_set_the_lead_the_label_and_who_gets_the_item(world):
+def test_item_hooks_set_the_lead_and_who_gets_the_item(world):
     tournament, team = world
     ReminderRule.objects.create(
         tournament=tournament, item_key="slot:2", reminders=[{"before": 15}]
     )  # the item's own reminders: an item rule
     plan_tournament(tournament, at(8))
     plan_tournament(tournament, at(13, 30))
-    # Without an item lead the tournament lead applies; a kind label reads by kind and place.
+    # Without an item lead the tournament lead applies.
     (reminder,) = OutboundEmail.objects.filter(kind="reminder")
-    assert reminder.subject == "Reminder: Interview in 30 minutes, Room B"
-    assert reminder.payload["lines"] == ["Interview in 30 minutes, Room B."]
+    assert reminder.subject == "Reminder: Alpha with the jury at Thu 14 Mar 14:00 UTC"
+    assert reminder.lines == ["Alpha with the jury, Thu 14 Mar 14:00 UTC, Room B."]
     plan_tournament(tournament, at(14, 30))  # the item's own 15 minutes win over the 30
     assert OutboundEmail.objects.filter(kind="reminder").count() == 1
     plan_tournament(tournament, at(14, 45))
@@ -86,14 +82,12 @@ def test_item_hooks_set_the_lead_the_label_and_who_gets_the_item(world):
     private = Item("k", ("team", team.pk), "t", at(14), {}, public=False)
     public = Item("p", ("team", team.pk), "t", at(14), {})
 
-    class Ctx:
-        items = {("team", team.pk): [private, public]}
-
+    items = {("team", team.pk): [private, public]}
     follower = Audience("f@example.test", FollowerPrefs("tok"), follow_team_ids={team.pk})
     contact = Audience("a@example.test", FollowerPrefs("tok"), team_ids={team.pk})
     both = Audience(
         "b@example.test", FollowerPrefs("tok"), team_ids={team.pk}, follow_team_ids={team.pk}
     )
-    assert set(_recipient_items(Ctx, follower)) == {"p"}
-    assert set(_recipient_items(Ctx, contact)) == {"k", "p"}
-    assert set(_recipient_items(Ctx, both)) == {"k", "p"}
+    assert set(recipient_items(items, follower)) == {"p"}
+    assert set(recipient_items(items, contact)) == {"k", "p"}
+    assert set(recipient_items(items, both)) == {"k", "p"}

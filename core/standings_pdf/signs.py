@@ -9,8 +9,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfgen.canvas import Canvas
 
 from core.pdf_text import BOLD, REGULAR, draw, measure, wrap
-
-from .render import PageLayout
+from core.standings_pdf.render import PageLayout
 
 SIGN_FONTS = {
     "Source Sans Pro": (REGULAR, BOLD),

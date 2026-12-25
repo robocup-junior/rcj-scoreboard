@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 
 import pytest
-from django.urls import reverse
 
 from core.models import NotificationSettings
 from core.notifications import optin as optins
@@ -11,7 +10,7 @@ from core.notifications import outbox
 from core.notifications.audience import audience
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -93,16 +92,9 @@ def test_the_welcome_referee_grant_follows_the_current_delivery_address(client):
     ):
         client.force_login(make_caller(role, world.tournament))
         if surface == "detail":
-            url = reverse(
-                "tournament:mail_detail",
-                kwargs={"slug": world.tournament.slug, "pk": world.delivery.pk},
-            )
-            response = client.get(url)
+            response = client.get(url("mail_detail", world.delivery))
         else:
-            response = client.get(
-                reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
-                {"type": "welcome"},
-            )
+            response = client.get(url("mail_outgoing", world.tournament), {"type": "welcome"})
         where = (role, surface)
         if role == "soccer.committee":
             assert response.status_code == (404 if surface == "detail" else 200), where

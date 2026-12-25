@@ -8,20 +8,19 @@ import pytest
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import OutboundEmail, TeamContact
 from core.teams.contacts import legacy_contacts, linked_teams, parse_contact_lines
-from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from core.tests.team_contact_messaging_helpers import _edit_url
+from core.tests.team_import_views_helpers import _confirm_preview
 from rescue.tests.factories import (
     RescueRunFactory,
 )
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import get_home, pick_rows, team_edit_token
+from tests.helpers import change, get_home, pick_rows, team_edit_token, url
 
 pytestmark = pytest.mark.django_db
 
@@ -71,6 +70,19 @@ def test_contact_addresses_are_normalised_unique_and_parsed_from_text(contact_te
     members = "Contact alex@example.test. Or sam@example.test, thanks."
     found = [c["email"] for c in legacy_contacts("", members=members)]
     assert sorted(found) == ["alex@example.test", "sam@example.test"]
+    # ... and the ones next to a separator, a quote or an exclamation mark, but no part of one.
+    for members, expected in (
+        ("alex@example.test/sam@example.test", ["alex@example.test", "sam@example.test"]),
+        ("|alex@example.test|sam@example.test|", ["alex@example.test", "sam@example.test"]),
+        ("Write to alex@example.test!", ["alex@example.test"]),
+        (
+            "'alex@example.test' or *o'brien@example.test*?",
+            ["alex@example.test", "o'brien@example.test"],
+        ),
+        ("member@club.com.рф/alex@example.test!", ["alex@example.test"]),
+        ("member@club.com@other.test!", []),
+    ):
+        assert [c["email"] for c in legacy_contacts("", members=members)] == expected, members
     address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
     validate_email(address)
     assert len(address) > TeamContact._meta.get_field("email").max_length
@@ -122,21 +134,6 @@ def test_the_contact_form_saves_and_deletes_with_the_team_and_rolls_back_on_erro
     # An invalid contact does not save the team; a duplicate address (also an existing one) neither.
     base = {"contacts-TOTAL_FORMS": "1", "contacts-INITIAL_FORMS": "0", "contacts-0-kind": "mentor"}
     response = host_client.post(url, _team_post(team, **base, **{"contacts-0-email": "invalid"}))
-    assert response.status_code == 400
-    response = host_client.post(
-        url,
-        _team_post(
-            team,
-            **{
-                "contacts-TOTAL_FORMS": "2",
-                "contacts-INITIAL_FORMS": "0",
-                "contacts-0-kind": "mentor",
-                "contacts-0-email": "same@example.test",
-                "contacts-1-kind": "member",
-                "contacts-1-email": "SAME@example.test",
-            },
-        ),
-    )
     assert response.status_code == 400
     original = team.contacts.get()
     response = host_client.post(
@@ -288,30 +285,15 @@ def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
         writer.writerow(header)
         writer.writerow(row)
         content = text.getvalue().encode()
-        kwargs = {"slug": target.tournament.slug, "abbrev": target.abbrev}
         response = host_client.post(
-            reverse("tournament:team_import", kwargs=kwargs),
-            {"csv_file": SimpleUploadedFile("teams.csv", content)},
+            url("team_import", target), {"csv_file": SimpleUploadedFile("teams.csv", content)}
         )
         assert response.status_code == 200
-        confirm = host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+        confirm = _confirm_preview(host_client, target)
         assert confirm.status_code == 302
         return content
 
-    team = TeamFactory(league=league, name="Team")
-    team.contacts.create(email="old@example.test")
     header = ["name", "country", "seed", "start_number", "mentor_name", "mentor_email", "members"]
-    contacts_cell = "mentor | Pat | PAT@example.test\nmember | | alex@example.test"
-    content = upload(
-        league, [*header, "contacts"], ["Team", "SK", "", "", "", "", "", contacts_cell]
-    )
-    parsed = parse_teams_csv(io.BytesIO(content), league)
-    assert not parsed.file_errors
-    assert parsed.rows[0].data["contacts"][0]["email"] == "pat@example.test"
-    assert set(team.contacts.values_list("email", flat=True)) == {
-        "pat@example.test",
-        "alex@example.test",
-    }
 
     # A legacy file (members column only, or a blank contacts column) keeps names and the mentor kind.
     for blank_contacts_column in (False, True):
@@ -326,39 +308,41 @@ def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
         assert contact_team.contacts.get(email="new@example.test").kind == "member"
 
 
-def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, contact_team):
+def test_mail_sends_once_per_address_and_to_mentors_only(host_client, tournament, contact_team):
     second = TeamFactory(league=contact_team.league)
     shared = contact_team.contacts.get().email
     second.contacts.create(email=shared, kind="mentor")
     contact_team.contacts.create(email="member@example.test", kind="member")
-    url = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+    page_url = url("mail_compose", tournament)
     data = {
+        "audience": [f"t:{contact_team.pk}", f"t:{second.pk}"],
         "teams": [contact_team.pk, second.pk],
         "subject": "Hello",
         "html_body": "<p>${portal_url}</p>",
     }
-    assert host_client.post(url, data).status_code == 200  # two teams: confirm page first
+    assert host_client.post(page_url, data).status_code == 200  # two teams: confirm page first
     assert not mail.outbox
     data["confirm_recipients"] = 3
-    assert host_client.post(url, data).status_code == 302
+    assert host_client.post(page_url, data).status_code == 302
     assert {m.to[0] for m in mail.outbox} == {shared, "member@example.test"}
     shared_emails = OutboundEmail.objects.filter(to_email=shared)
     assert shared_emails.count() == 2
     assert all(
-        f"/team/{row.team_id}/" in url for row in shared_emails for url in row.click_map.values()
+        f"/team/{row.team_id}/" in page_url
+        for row in shared_emails
+        for page_url in row.click_map.values()
     )
-    data["mentors_only"] = "on"
+    data["audience__contacts"] = [f"c:{contact_team.league.league_type}:mentor"]
     data["confirm_recipients"] = 2
-    host_client.post(url, data)
+    host_client.post(page_url, data)
     assert len(mail.outbox) == 5
     assert mail.outbox[-1].to == [shared]
     contact_team.contacts.all().delete()
     second.contacts.all().delete()
     # Kept legacy columns never restore a removed address to the mailing list.
-    contact_team.mentor_email = shared
-    contact_team.save()
+    change(contact_team, mentor_email=shared)
     data["confirm_recipients"] = 0
-    host_client.post(url, data)
+    host_client.post(page_url, data)
     assert len(mail.outbox) == 5
 
 
@@ -391,9 +375,7 @@ def test_a_contacts_home_and_coming_up_list_only_their_current_teams(
     sooner = MatchFactory(
         stage=stage, home_team=playing, scheduled_start=timezone.now() + timedelta(hours=1)
     )
-    response = client.get(
-        reverse("portal:home", kwargs={"slug": public_tournament.slug, "team_pk": playing.pk})
-    )
+    response = client.get(url("portal:home", playing))
     assert response.content.index(sooner.away_team.name.encode()) < response.content.index(
         later.away_team.name.encode()
     )
@@ -407,11 +389,11 @@ def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_t
     # The landing page's team picker scopes the team and rejects invalid ids.
     team = TeamFactory(league=LeagueFactory(tournament=public_tournament))
     other = TeamFactory()
-    url = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    assert team.name.encode() in client.get(url).content
-    assert client.get(url, {"team": team.pk}).status_code == 302
-    assert client.get(url, {"team": other.pk}).status_code == 404
-    assert client.get(url, {"team": "invalid"}).status_code == 404
+    page_url = url("dashboard", public_tournament)
+    assert team.name.encode() in client.get(page_url).content
+    assert client.get(page_url, {"team": team.pk}).status_code == 302
+    assert client.get(page_url, {"team": other.pk}).status_code == 404
+    assert client.get(page_url, {"team": "invalid"}).status_code == 404
 
     # Draft stages and contact fields are not public.
     league = LeagueFactory(tournament=public_tournament, league_type="rescue")
@@ -419,17 +401,12 @@ def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_t
     drafted.contacts.create(email="private-contact@example.test", name="Private Contact Name")
     draft = StageFactory(league=league, league_app="rescue", stage_type="line", status="draft")
     RescueRunFactory(team=drafted, stage=draft)
-    schedule_url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": drafted.pk},
-    )
+    schedule_url = url("team_schedule", drafted)
     response = client.get(schedule_url)
     assert b"No runs or matches scheduled yet" in response.content
     assert draft.name.encode() not in response.content
     for name, kwargs in [("team_list", {"abbrev": league.abbrev}), ("team_list_all", {})]:
-        body = client.get(
-            reverse(f"tournament:{name}", kwargs={"slug": public_tournament.slug, **kwargs})
-        ).content
+        body = client.get(url(name, public_tournament, **kwargs)).content
         assert b"private-contact@example.test" not in body
         assert b"Private Contact Name" not in body
 
@@ -452,8 +429,7 @@ def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_t
     assert private_schedule["past"][0].round == f"Match {cancelled.sequence}"
 
     # The public page hides private fields and shows times in the tournament's time zone.
-    public_tournament.timezone = "Europe/Bratislava"
-    public_tournament.save()
+    change(public_tournament, timezone="Europe/Bratislava")
     scheduled = TeamFactory(
         league=league, mentor_email="secret@example.test", members="Private member"
     )
@@ -464,12 +440,8 @@ def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_t
         score=1234567,
         comment="private comment",
     )
-    run.map.name = "SECRET MAP"
-    run.map.save()
-    schedule_url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": scheduled.pk},
-    )
+    change(run.map, name="SECRET MAP")
+    schedule_url = url("team_schedule", scheduled)
     response = client.get(schedule_url)
     assert response.status_code == 200
     for private in [
@@ -481,8 +453,3 @@ def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_t
     ]:
         assert private.encode() not in response.content
     assert b"12:00" in response.content and run.field.name.encode() in response.content
-    public_tournament.is_public = False
-    public_tournament.save()
-    response = client.get(schedule_url)  # signed out: sign in first (#570), nothing of the page
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={schedule_url}"

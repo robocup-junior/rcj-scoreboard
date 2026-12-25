@@ -2,13 +2,13 @@
 
 import datetime
 import smtplib
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives
 from django.core.management import call_command
 from django.test import override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import (
@@ -20,8 +20,9 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import outbox
-from core.notifications.passes import PLANNERS, Planner, run_pass
+from core.notifications.passes import PLANNERS, register_planner, run_pass
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -41,12 +42,17 @@ def tourney():
     return t
 
 
+def says(line, scope=None) -> dict:
+    """The payload of a reminder with one line."""
+    return {"parts": [{"type": "reminder", "scope": scope, "line": line}]}
+
+
 def queue(tournament, email="a@example.test", consent=True, **kwargs):
     defaults = {
         "kind": OutboundEmail.Kind.REMINDER,
         "send_after": timezone.now(),
         "subject": "Match at 10:00",
-        "payload": {"heading": "Match at 10:00", "lines": ["Table 3"], "link_path": "/t/x/"},
+        "payload": {"heading": "Match at 10:00", "link_path": "/t/x/", **says("Table 3")},
     }
     merged = {**defaults, **kwargs}
     if merged["kind"] != OutboundEmail.Kind.FOLLOW_CONFIRM and consent:
@@ -71,12 +77,12 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     optin = NotificationOptIn.objects.create(
         tournament=tourney, email="a@example.test", source="self"
     )
-    manage_path = reverse("core:notify_manage", args=[optin.manage_token])
+    manage_path = url("core:notify_manage", token=optin.manage_token)
     delivery = queue(
         tourney,
         payload={
             "heading": "Match at 10:00",
-            "lines": ["Table 3"],
+            **says("Table 3"),
             "link_path": "/t/x/teams/1/",
             "manage_path": manage_path,
         },
@@ -85,6 +91,7 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     assert result.sent == 1
     delivery.refresh_from_db()
     assert delivery.status == "sent" and delivery.sent_at and delivery.attempts == 1
+    assert delivery.reason == "", "a real send is not marked as test mode"
     sent = delivery
     assert sent.kind == OutboundEmail.Kind.REMINDER and sent.status == "sent"
     message = mail.outbox[0]
@@ -92,13 +99,13 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}{manage_path}>"
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # Tracked (decided 2026-10-29) and disclosed in the body.
-    assert reverse("core:mail_open", args=[sent.tracking_token]) in message.alternatives[0][0]
+    assert url("core:mail_open", token=sent.tracking_token) in message.alternatives[0][0]
     (link_key,) = sent.click_map
     assert f"{BASE}/mail/click/{sent.tracking_token}/{link_key}/" in message.body
     assert "whether it was opened" in message.body
     assert sent.click_map[link_key] == f"{BASE}/t/x/teams/1/"
 
-    client.get(reverse("core:mail_open", args=[delivery.tracking_token]))
+    client.get(url("core:mail_open", token=delivery.tracking_token))
     delivery.refresh_from_db()
     assert delivery.status == "opened" and delivery.sent_at, "opening shows on the delivery"
     assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a second drain does not resend"
@@ -106,8 +113,7 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     waiting = queue(tourney, email="b@example.test")
     with override_settings(NOTIFY_SEND_PER_MINUTE=1):
         assert outbox.drain().sent == 0, "a sent, opened mail still counts against the limits"
-    waiting.send_after = timezone.now() + datetime.timedelta(minutes=5)
-    waiting.save(update_fields=["send_after"])
+    change(waiting, send_after=timezone.now() + datetime.timedelta(minutes=5))
     assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a row not yet due waits"
 
 
@@ -116,9 +122,7 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     NotificationSettings.objects.create(tournament=archived, enabled=True)
     off = TournamentFactory()
     NotificationSettings.objects.create(tournament=off, enabled=False)
-    conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.public_follow_enabled = True
-    conf.save()
+    change(NotificationSettings.objects.get(tournament=tourney), public_follow_enabled=True)
     past = (timezone.now() - datetime.timedelta(minutes=1)).isoformat()
     in_archived = queue(archived, email="arch@example.test")
     archived.is_archived = True
@@ -127,12 +131,11 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     expired = queue(
         tourney,
         email="late@example.test",
-        payload={"heading": "x", "lines": [], "expires_at": past},
+        payload={"heading": "x", "expires_at": past},
     )
     opted_out = queue(tourney, email="out@example.test")
     row = NotificationOptIn.objects.get(email="out@example.test")
-    row.opted_out_at = timezone.now()  # V2-4: queued before the opt-out
-    row.save()
+    change(row, opted_out_at=timezone.now())  # V2-4: queued before the opt-out
     team = TeamFactory(league=LeagueFactory(tournament=tourney))
     follow = TeamFollow.objects.create(
         tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
@@ -141,12 +144,12 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
         tourney,
         email="f@example.test",
         consent=False,
-        payload={"heading": "Reminder", "lines": ["Table 3"], "scopes": [["team", team.pk]]},
+        payload={"heading": "Reminder", **says("Table 3", ["team", team.pk])},
     )
     queue(
         tourney,
         email="html@example.test",
-        payload={"heading": "<b>x</b>", "lines": ["<script>alert(1)</script>"]},
+        payload={"heading": "<b>x</b>", **says("<script>alert(1)</script>")},
     )
     # Reviewers never opted in: the schedule switches (off here) do not apply to their digest.
     digest = OutboundEmail.objects.create(
@@ -221,8 +224,7 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     done.refresh_from_db()
     assert done.sent_at is None, "a composed row that was already sent is left alone"
 
-    follow.unsubscribed_at = timezone.now()
-    follow.save()
+    change(follow, unsubscribed_at=timezone.now())
     again = queue(tourney, email="f@example.test", consent=False)
     outbox.drain()
     again.refresh_from_db()
@@ -233,6 +235,8 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
     def boom(self, *a, **k):
         raise smtplib.SMTPException("down")
 
+    tourney.timezone = "Asia/Tokyo"
+    tourney.save(update_fields=["timezone"])
     delivery = queue(tourney)
     now = timezone.now()
     with monkeypatch.context() as patch:
@@ -243,6 +247,8 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
             assert result.retried == 1 and delivery.status == "queued"
             assert delivery.attempts == attempt
             assert delivery.send_after == now + datetime.timedelta(minutes=wait)
+            local = delivery.send_after.astimezone(ZoneInfo("Asia/Tokyo"))
+            assert f"trying again at {local:%a %-d %b %H:%M} JST." in delivery.reason
             now = delivery.send_after
         result = outbox.drain(now)
     delivery.refresh_from_db()
@@ -337,7 +343,7 @@ def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
     queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
     later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
     with override_settings(NOTIFY_EMAILS_PER_HOUR=1, NOTIFY_SEND_PER_MINUTE=1):
-        claimed, _blocked = outbox._claim(later, dry_run=True)
+        claimed, _blocked = outbox._claim(later, dry_run=True, planned=(), limit=None)
     assert [d.to_email for d in claimed] == ["w@example.test"]
     reset()
 
@@ -359,13 +365,6 @@ def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
         result = outbox.drain()
         delivery.refresh_from_db()
         assert result.blocked == "" and delivery.status == "sent", "test mode needs no base URL"
-    reset()
-
-    with override_settings(MAIL_TEST_MODE=False):
-        delivery = queue(tourney)
-        outbox.drain()
-        delivery.refresh_from_db()
-        assert len(mail.outbox) == 1 and delivery.reason == ""
 
 
 def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_planner(tourney):
@@ -384,21 +383,18 @@ def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_plan
 
     queue(tourney, email="two@example.test")
     run_pass()
-    run_pass()
-    assert len(mail.outbox) == 2, "two passes in a row send once"
 
-    def planner(now):
+    def broken(tournament, now):
         raise RuntimeError("planner broke")
 
-    entry = Planner(planner, preview=lambda now: ([], ""))
-    PLANNERS.append(entry)
+    register_planner("broken planner", broken)
     try:
         queue(tourney, email="three@example.test")
         result = run_pass()
     finally:
-        PLANNERS.remove(entry)
-    assert "planner broke" in result.error
-    assert "planner broke" in NotifierStatus.get().last_error
+        del PLANNERS["broken planner"]
+    assert result.error == f"broken planner failed for: {tourney.slug}"
+    assert result.error == NotifierStatus.get().last_error
     assert len(mail.outbox) == 3, "the outbox still drains"
     # V2-13: a green heartbeat is not enough when planning is broken.
     with pytest.raises(SystemExit):

@@ -1,4 +1,4 @@
-"""The server side of the Add events screen (P-C16): turn the form's "When" choice into proposed
+"""The server side of the Add events screen: turn the form's "When" choice into proposed
 items (``core.team_events.planner`` does the placing), and report the warnings of items the user has
 dragged. ``plan`` is what the screen shows; ``save_team_events`` writes what the user accepts.
 """
@@ -6,18 +6,19 @@ dragged. ``plan`` is what the screen shows; ``save_team_events`` writes what the
 from __future__ import annotations
 
 import datetime
-import zoneinfo
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 
+from core.audience import Audience, Directory
 from core.calendar import hours as hours_module
-from core.calendar.default_hours import DEFAULT_DAY_START
-from core.models import Field, Team
+from core.calendar.hours import DEFAULT_DAY_START
+from core.ids import parse_pk, parse_pks
+from core.models import Field, Team, tournament_tz
 from core.team_events import planner as event_planner
 from core.team_events.service import (
     RED_KINDS,
     _team_rows,
-    field_event_spans,
-    scope_team_ids,
+    event_spans,
     team_event_intervals,
 )
 from core.team_events.writes import probe_items, transition_of
@@ -26,8 +27,20 @@ FIRST_OPEN_HOUR = DEFAULT_DAY_START
 MODES = ("once", "multiple", "per_team")
 
 
-class PlanError(ValueError):
-    pass
+class PlanError(Exception):
+    """The proposed items cannot be checked or saved; the message says why."""
+
+
+def posted_rows(raw: str, *, unreadable: str, empty: str) -> list:
+    """The proposed items a planner's page posts back as JSON; ``PlanError`` with ``unreadable``
+    when it is no JSON and with ``empty`` when it is no list or holds nothing."""
+    try:
+        rows = json.loads(raw or "")
+    except ValueError:
+        raise PlanError(unreadable) from None
+    if not isinstance(rows, list) or not rows:
+        raise PlanError(empty)
+    return rows
 
 
 @dataclass
@@ -39,10 +52,7 @@ class Params:
     day: datetime.date | None = None
     start: datetime.time | None = None
     tables: tuple = ()
-    disciplines: tuple = ()
-    leagues: tuple = ()
-    teams: tuple = ()
-    audience: dict | None = None
+    audience: Audience = field(default_factory=Audience)
     exclude_event: int | None = None
     kind: str = "interview"
     scheduling: str = ""
@@ -53,9 +63,6 @@ def parse(tournament, body: dict) -> Params:
     mode = body.get("mode", "once")
     if mode not in MODES:
         raise PlanError("Choose Once, Multiple times or One slot per team.")
-
-    def ints(name):
-        return tuple(int(v) for v in body.get(name, []) if str(v).isdigit())
 
     try:
         length = 60 if body.get("length") in (None, "") else int(body["length"])
@@ -77,15 +84,9 @@ def parse(tournament, body: dict) -> Params:
             start = datetime.time.fromisoformat(str(body["start"]))
         except ValueError as exc:
             raise PlanError("Send the start as 09:30.") from exc
-    audience = None
-    if "audience" in body:
-        from core import audience as audience_module
-
-        raw = body.get("audience")
-        audience = audience_module.from_values(
-            [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else [],
-            tournament,
-        )
+    # The page sends the ticks of "Who it is for", or the teams picked for one slot each.
+    ticks = body.get("audience", [f"t:{pk}" for pk in parse_pks(body.get("teams", []))])
+    ticks = [v for v in ticks if isinstance(v, str)] if isinstance(ticks, list) else []
     return Params(
         mode=mode,
         name=(body.get("name") or "Calendar item").strip()[:100] or "Calendar item",
@@ -93,14 +94,9 @@ def parse(tournament, body: dict) -> Params:
         instances=instances,
         day=day,
         start=start,
-        tables=ints("tables"),
-        disciplines=tuple(d for d in body.get("disciplines", []) if isinstance(d, str)),
-        leagues=ints("leagues"),
-        teams=ints("teams"),
-        audience=audience,
-        exclude_event=int(body["exclude_event"])
-        if str(body.get("exclude_event", "")).isdigit()
-        else None,
+        tables=tuple(parse_pks(body.get("tables", []))),
+        audience=Audience.from_values(ticks, Directory(tournament)),
+        exclude_event=parse_pk(body.get("exclude_event")),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
         if body.get("scheduling") in ("info", "try", "avoid")
@@ -108,33 +104,15 @@ def parse(tournament, body: dict) -> Params:
     )
 
 
-def _days(tournament):
-    first, last = tournament.start_date, tournament.end_date
-    return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
-
-
 def scope_teams(tournament, params: Params) -> list[Team]:
-    rows = _team_rows([tournament.pk])
-    if params.audience is not None:
-        from core.audience_readers import team_ids_in
-
-        ids = team_ids_in(params.audience, rows, tournament.pk)
-    else:
-        ids = scope_team_ids(
-            rows,
-            disciplines=params.disciplines,
-            league_ids=params.leagues,
-            team_ids=params.teams,
-            tournament_id=tournament.pk,
-        )
     return list(
-        Team.objects.filter(pk__in=ids)
+        Team.objects.filter(pk__in=params.audience.team_ids(_team_rows([tournament.pk])))
         .select_related("league")
         .order_by("league__order", "league__abbrev", "name", "pk")
     )
 
 
-def _busy(tournament, team_ids, table_ids):
+def busy_spans(tournament, team_ids, table_ids):
     """Spans that keep teams and tables busy: games, Rescue runs and events."""
     from core.calendar.busy import holds
 
@@ -150,16 +128,17 @@ def _busy(tournament, team_ids, table_ids):
             teams[team_id].append(span)
     for team_id, spans in team_event_intervals(tournament, team_ids).items():
         teams.setdefault(team_id, []).extend(spans)
-    for table_id, spans in field_event_spans(tournament, table_ids).items():
-        tables.setdefault(table_id, []).extend((s, e) for s, e, _ in spans)
+    held = event_spans(tournament, "field")
+    for table_id, spans in tables.items():
+        spans.extend((s, e) for s, e, _ in held.get(table_id, ()))
     return teams, tables
 
 
 def place(tournament, params: Params) -> list[dict]:
     """The proposed items of the "When" choice, each ``{start, end, tables, team, name}``
     with aware datetimes (``team`` a ``Team`` or ``None``; ``tables`` ``Field`` rows)."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = _days(tournament)
+    tz = tournament_tz(tournament)
+    days = hours_module.tournament_days(tournament)
     length = datetime.timedelta(minutes=params.length)
     tables = list(Field.objects.filter(tournament=tournament, pk__in=params.tables))
     if len(tables) != len(set(params.tables)):
@@ -170,18 +149,14 @@ def place(tournament, params: Params) -> list[dict]:
     opens = params.start or hours_module.first_open(tournament, tables, day) or FIRST_OPEN_HOUR
     first_open = datetime.datetime.combine(day, opens, tzinfo=tz)
     if params.mode == "once":
-        slots = event_planner.place_once(
-            first_open, length, drag_start=first_open if params.start else None
-        )
         return [
             {
-                "start": s.start,
-                "end": s.end,
+                "start": first_open,
+                "end": first_open + length,
                 "tables": tables,
                 "team": None,
                 "name": params.name,
             }
-            for s in slots
         ]
     if params.mode == "multiple":
         slots = event_planner.place_instances(
@@ -199,7 +174,7 @@ def place(tournament, params: Params) -> list[dict]:
             for s in slots
         ]
     teams = scope_teams(tournament, params)
-    team_busy, table_busy = _busy(tournament, [t.pk for t in teams], [t.pk for t in tables])
+    team_busy, table_busy = busy_spans(tournament, [t.pk for t in teams], [t.pk for t in tables])
     resources = [t.pk for t in tables] or [None]
     slots = event_planner.place_per_team(
         [t.pk for t in teams],
@@ -226,11 +201,11 @@ def place(tournament, params: Params) -> list[dict]:
 
 def items_from_json(tournament, raw: list) -> list[dict]:
     """The items the screen holds after dragging, back from JSON (local ISO times)."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     out = []
-    table_ids = {int(t) for item in raw for t in item.get("tables", []) if str(t).isdigit()}
+    table_ids = {pk for item in raw for pk in parse_pks(item.get("tables", []))}
     tables = {f.pk: f for f in Field.objects.filter(tournament=tournament, pk__in=table_ids)}
-    team_ids = {int(i["team"]) for i in raw if str(i.get("team") or "").isdigit()}
+    team_ids = set(parse_pks(item.get("team") for item in raw))
     teams = {
         t.pk: t
         for t in Team.objects.filter(league__tournament=tournament, pk__in=team_ids).select_related(
@@ -245,62 +220,39 @@ def items_from_json(tournament, raw: list) -> list[dict]:
             raise PlanError("An item has no valid start and end.") from exc
         if end <= start:
             raise PlanError("An item must end after it starts.")
-        wanted = [int(t) for t in item.get("tables", []) if str(t).isdigit()]
+        wanted = parse_pks(item.get("tables", []))
         if any(t not in tables for t in wanted):
             raise PlanError("Choose fields of this tournament.")
-        team = item.get("team")
-        if team and int(team) not in teams:
+        team = parse_pk(item.get("team"))
+        if item.get("team") and team not in teams:
             raise PlanError("A team of another tournament cannot be added.")
         out.append(
             {
                 "start": start,
                 "end": end,
                 "tables": [tables[t] for t in wanted],
-                "team": teams[int(team)] if team else None,
+                "team": teams[team] if team else None,
                 "name": (item.get("name") or "").strip(),
             }
         )
     return out
 
 
-def form_scope(params: Params, tournament) -> dict:
-    """The shared part of the batch (the scope lists as the service wants them)."""
-    from core.models import League
-
-    if params.audience is not None:
-        return {
-            "audience": params.audience,
-            "kind": params.kind,
-            **({"scheduling": params.scheduling} if params.scheduling else {}),
-        }
-    return {
-        "disciplines": list(params.disciplines),
-        "leagues": list(League.objects.filter(tournament=tournament, pk__in=params.leagues)),
-        "teams": list(Team.objects.filter(league__tournament=tournament, pk__in=params.teams)),
-        "kind": params.kind,
-        **({"scheduling": params.scheduling} if params.scheduling else {}),
-    }
-
-
-def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[dict]:
-    """Per item: its warnings, ``level`` red or amber (``ok`` when none). ``exclude_pk`` is an
-    event being edited: its saved time does not clash with itself."""
-    found = probe_items(tournament, {"name": "x", **scope}, items, exclude_pk=exclude_pk)
+def as_json(tournament, params: Params, items: list[dict]) -> list[dict]:
+    """Items for the browser: local ISO times plus day and minutes for the calendar layer, and
+    each item's warnings (``reasons``) with their ``level``, red or amber (``ok`` when none). An
+    event being edited does not clash with its own saved time."""
+    if not items:
+        return []
+    tz = tournament_tz(tournament)
+    shared = {"name": "x", "kind": params.kind, "audience": params.audience}
+    if params.scheduling:
+        shared["scheduling"] = params.scheduling
+    found = probe_items(tournament, shared, items, exclude_pk=params.exclude_event)
     out = []
-    for i in range(len(items)):
-        warnings = found.get(i, [])
-        level = (
-            "red" if any(w.kind in RED_KINDS for w in warnings) else "amber" if warnings else "ok"
-        )
-        out.append({"level": level, "reasons": [w.text for w in warnings]})
-    return out
-
-
-def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
-    """Items for the browser: local ISO times plus day and minutes for the calendar layer."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    out = []
-    for item, mark in zip(items, mark_rows, strict=True):
+    for i, item in enumerate(items):
+        warnings = found[i]
+        red = any(w.kind in RED_KINDS for w in warnings)
         s, e = item["start"].astimezone(tz), item["end"].astimezone(tz)
         out.append(
             {
@@ -312,7 +264,8 @@ def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
                 "e": min(1440, (e.hour * 60 + e.minute) if e.date() == s.date() else 1440),
                 "tables": [t.pk for t in item["tables"]],
                 "team": item["team"].pk if item["team"] else None,
-                **mark,
+                "level": "red" if red else "amber" if warnings else "ok",
+                "reasons": [w.text for w in warnings],
             }
         )
     return out

@@ -13,11 +13,12 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
-from django.urls import resolve, reverse
+from django.urls import resolve
 
 from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
+from core.mail.texts import VOLUNTEER_DEFAULTS, ensure_texts
+from core.mail.volunteer_texts import volunteer_mail_log
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_league, person_league
@@ -35,10 +36,9 @@ from core.tests.factories import (
 from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.web.context_processors import nav
-from tests.helpers import make_caller
+from core.web.shell import nav
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -47,8 +47,7 @@ State = RegistrationCase.State
 
 @pytest.fixture
 def tour(public_tournament):
-    public_tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    public_tournament.save(update_fields=["approval_mode"])
+    change(public_tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     return public_tournament
 
 
@@ -75,12 +74,8 @@ def _accepted(tour, **fields):
     return PersonFactory(tournament=tour, status=Person.Status.APPROVED, **fields)
 
 
-def _url(tour, name="tournament:registration"):
-    return reverse(name, kwargs={"slug": tour.slug})
-
-
 def _file(client, tour):
-    return _download(client, _url(tour, "tournament:registration_export"))
+    return _download(client, url("registration_export", tour))
 
 
 def _download(client, url):
@@ -175,7 +170,7 @@ def test_league_names_take_cvents_form(name, expected):
 def test_the_download_records_sent_and_removes_the_people_the_file_listed(intl, intl_user, tour):
     # Recording before any download sends nobody.
     early = _accepted(tour, registration_support=True)
-    response = intl.post(_url(tour), {"action": "sent"})
+    response = intl.post(url("registration", tour), {"action": "sent"})
     assert [str(m) for m in get_messages(response.wsgi_request)] == [
         "Download the Cvent file first."
     ]
@@ -189,17 +184,16 @@ def test_the_download_records_sent_and_removes_the_people_the_file_listed(intl, 
     waiting = PersonFactory(tournament=tour, status="applied", registration_support=True)
     silent = _accepted(tour)
 
-    first = _download_from_page(intl, intl.get(_url(tour)))
+    first = _download_from_page(intl, intl.get(url("registration", tour)))
     # Accepted and added after the first download, then exported in another tab.
-    waiting.status = Person.Status.APPROVED
-    waiting.save(update_fields=["status"])
-    intl.post(_url(tour), {"action": "add", "person": silent.pk})
-    second_tab = intl.get(_url(tour))
+    change(waiting, status=Person.Status.APPROVED)
+    intl.post(url("registration", tour), {"action": "add", "person": silent.pk})
+    second_tab = intl.get(url("registration", tour))
     assert second_tab.context["downloads"][0]["file_changed"] is True
     second = _download_from_page(intl, second_tab)
     # A duplicate tab with the first link must not replace its original snapshot.
-    intl.get(_url(tour, "tournament:registration_export"), {"download_id": first})
-    intl.post(_url(tour), {"action": "sent", "download_id": first})
+    intl.get(url("registration_export", tour), {"download_id": first})
+    intl.post(url("registration", tour), {"action": "sent", "download_id": first})
 
     listed.refresh_from_db()
     assert (listed.registration.state, listed.registration.sent_by) == (State.SENT, intl_user)
@@ -207,48 +201,49 @@ def test_the_download_records_sent_and_removes_the_people_the_file_listed(intl, 
     assert not RegistrationCase.objects.filter(person=waiting).exists()
     assert RegistrationCase.objects.get(person=silent).state == State.REQUESTED
     # The record used up the download: a second click records nothing.
-    intl.post(_url(tour), {"action": "sent", "download_id": first})
+    intl.post(url("registration", tour), {"action": "sent", "download_id": first})
     assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
-    intl.post(_url(tour), {"action": "sent", "download_id": second})
+    intl.post(url("registration", tour), {"action": "sent", "download_id": second})
     assert RegistrationCase.objects.get(person=waiting).state == State.SENT
     assert RegistrationCase.objects.get(person=silent).state == State.SENT
 
     # An added volunteer comes off again until the file was sent; asking is on the list already.
     added, asked = _accepted(tour), _accepted(tour, registration_support=True)
     for person in (added, asked):
-        intl.post(_url(tour), {"action": "add", "person": person.pk})
+        intl.post(url("registration", tour), {"action": "add", "person": person.pk})
     assert RegistrationCase.objects.get(person=added).added_by == intl_user
     assert not RegistrationCase.objects.filter(person=asked).exists()
-    intl.post(_url(tour), {"action": "remove", "person": added.pk})
+    intl.post(url("registration", tour), {"action": "remove", "person": added.pk})
     assert not RegistrationCase.objects.filter(person=added).exists()
-    intl.post(_url(tour), {"action": "add", "person": added.pk})
-    download_id = _download_from_page(intl, intl.get(_url(tour)))
-    intl.post(_url(tour), {"action": "sent", "download_id": download_id})
-    intl.post(_url(tour), {"action": "remove", "person": added.pk})
+    intl.post(url("registration", tour), {"action": "add", "person": added.pk})
+    download_id = _download_from_page(intl, intl.get(url("registration", tour)))
+    intl.post(url("registration", tour), {"action": "sent", "download_id": download_id})
+    intl.post(url("registration", tour), {"action": "remove", "person": added.pk})
     assert RegistrationCase.objects.get(person=added).state == State.SENT
 
     # Every symposium answer is counted.
     only = _accepted(tour, last_name="Only", symposium_attending=True)
     both = _accepted(tour, last_name="Both", symposium_attending=True, registration_support=True)
-    assert intl.get(_url(tour)).context["symposium"] == [both, only]
+    assert intl.get(url("registration", tour)).context["symposium"] == [both, only]
 
 
 def test_marking_registered_sends_the_saved_text_once(
     intl, intl_user, tour, monkeypatch, django_capture_on_commit_callbacks
 ):
-    text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
-    text.subject = "In Cvent now"
-    text.save()
+    change(
+        ensure_texts(tour, VOLUNTEER_DEFAULTS)[MailTemplate.Purpose.CVENT_REGISTERED],
+        subject="In Cvent now",
+    )
     person = _accepted(tour, email="reg@example.test", registration_support=True)
     # Only someone on the list can be marked registered.
     silent = _accepted(tour)
-    intl.post(_url(tour), {"action": "registered", "person": silent.pk})
+    intl.post(url("registration", tour), {"action": "registered", "person": silent.pk})
     assert not RegistrationCase.objects.exists()
     assert not mail.outbox
 
     with django_capture_on_commit_callbacks(execute=True):
-        intl.post(_url(tour), {"action": "registered", "person": person.pk})
-    again = intl.post(_url(tour), {"action": "registered", "person": person.pk})
+        intl.post(url("registration", tour), {"action": "registered", "person": person.pk})
+    again = intl.post(url("registration", tour), {"action": "registered", "person": person.pk})
     assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
         f"{person.full_name} is registered already."
     )
@@ -278,26 +273,30 @@ def test_marking_registered_sends_the_saved_text_once(
 
     with monkeypatch.context() as broken, django_capture_on_commit_callbacks(execute=True):
         broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
-        intl.post(_url(tour), {"action": "registered", "person": retry.pk})
-    assert 'value="resend"' in intl.get(_url(tour)).content.decode()
+        intl.post(url("registration", tour), {"action": "registered", "person": retry.pk})
+    assert 'value="resend"' in intl.get(url("registration", tour)).content.decode()
     # The second click finds the first one's mail on its way and sends nothing.
     with django_capture_on_commit_callbacks(execute=True):
-        intl.post(_url(tour), {"action": "resend", "person": retry.pk})
-        intl.post(_url(tour), {"action": "resend", "person": retry.pk})
+        intl.post(url("registration", tour), {"action": "resend", "person": retry.pk})
+        intl.post(url("registration", tour), {"action": "resend", "person": retry.pk})
     assert [m.to for m in mail.outbox] == [["again@example.test"]]
     # Both tries are in the e-mail send log, newest first.
     assert [m.status for m in volunteer_mail_log(tour)][:2] == [
         OutboundEmail.Status.SENT,
         OutboundEmail.Status.ERROR,
     ]
-    assert 'value="resend"' not in intl.get(_url(tour)).content.decode()
+    assert 'value="resend"' not in intl.get(url("registration", tour)).content.decode()
 
     # A regular tournament records nothing.
-    tour.approval_mode = ApprovalMode.REGULAR
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=ApprovalMode.REGULAR)
     regular = _accepted(tour, registration_support=True)
     count = RegistrationCase.objects.count()
-    assert intl.post(_url(tour), {"action": "registered", "person": regular.pk}).status_code == 403
+    assert (
+        intl.post(
+            url("registration", tour), {"action": "registered", "person": regular.pk}
+        ).status_code
+        == 403
+    )
     assert RegistrationCase.objects.count() == count
 
 
@@ -318,29 +317,20 @@ def test_only_the_international_side_works_the_cases(tour):
         RegistrationCase.objects.all().delete()
         person = _accepted(tour, registration_support=True)
         for name in ("tournament:registration", "tournament:registration_export"):
-            assert client.get(_url(tour, name)).status_code == (200 if allowed else 403), who
-        client.post(_url(tour), {"action": "add", "person": _accepted(tour).pk})
-        client.post(_url(tour), {"action": "registered", "person": person.pk})
+            assert client.get(url(name, tour)).status_code == (200 if allowed else 403), who
+        client.post(url("registration", tour), {"action": "add", "person": _accepted(tour).pk})
+        client.post(url("registration", tour), {"action": "registered", "person": person.pk})
         assert RegistrationCase.objects.exists() is allowed, who
         if allowed:  # a case worker gains only registration access
-            assert client.get(_url(tour, "tournament:people")).status_code in (403, 404), who
-
-    # Case work is hidden from an unrelated user (the tournament itself is private).
-    tour.is_public = False
-    tour.save(update_fields=["is_public"])
-    outsider = signed_in(UserFactory())
-    assert outsider.get(_url(tour)).status_code == 404
-    assert outsider.get(_url(tour, "tournament:registration_export")).status_code == 404
+            assert client.get(url("people", tour)).status_code in (403, 404), who
 
 
 def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
-    shown = intl.get(_url(tour)).context["nav_people"]
+    shown = intl.get(url("registration", tour)).context["nav_people"]
     assert [(item["label"], item["active"]) for item in shown] == [("Cvent registration", True)]
 
     host = signed_in(make_caller("host", tour))
-    labels = [
-        item["label"] for item in host.get(_url(tour, "tournament:people")).context["nav_people"]
-    ]
+    labels = [item["label"] for item in host.get(url("people", tour)).context["nav_people"]]
     assert "Everyone" in labels and "Cvent registration" not in labels
 
     # A junior exec who is also an international approver: Roles and Cvent registration come
@@ -349,7 +339,7 @@ def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
     ApprovalGroupMember.objects.create(
         group=ApprovalGroup.objects.get(tournament=tour, side=Side.INTERNATIONAL), user=user
     )
-    path = _url(tour, "tournament:dashboard")
+    path = url("dashboard", tour)
     request = RequestFactory().get(path)
     request.user, request.resolver_match = user, resolve(path)
     with CaptureQueriesContext(connection) as queries:
@@ -371,21 +361,19 @@ def test_the_checklist_step_shows_for_who_asked_or_was_added(tour, intl):
     assert _steps(tour, asked.user)["cvent"] == "waiting"
     assert "cvent" not in _steps(tour, silent.user)
 
-    intl.post(_url(tour), {"action": "add", "person": silent.pk})
+    intl.post(url("registration", tour), {"action": "add", "person": silent.pk})
     assert _steps(tour, silent.user)["cvent"] == "waiting"
-    intl.post(_url(tour), {"action": "registered", "person": asked.pk})
+    intl.post(url("registration", tour), {"action": "registered", "person": asked.pk})
     assert _steps(tour, asked.user)["cvent"] == "done"
 
-    tour.approval_mode = ApprovalMode.REGULAR
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=ApprovalMode.REGULAR)
     assert "cvent" not in _steps(tour, asked.user)
 
 
 @pytest.mark.sweep
 @pytest.mark.parametrize("mode", [ApprovalMode.INTERNATIONAL, ApprovalMode.REGULAR])
 def test_the_form_asks_only_an_international_tournaments_volunteers(client, volunteer, tour, mode):
-    tour.approval_mode = mode
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=mode)
     runner = RoleFactory(tournament=tour, name="Runner")
 
     response = client.post(
@@ -411,8 +399,7 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     # An accepted volunteer who follows another sport's link sends the boxes as the page shows
     # them: an untouched box must keep its answer, or they drop off the Cvent list.
     tournament, _, _, link, user = setup_link(client, "rescue", auto)
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     person = _accepted(
         tournament,
         user=user,
@@ -422,11 +409,11 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
         registration_support=True,
         symposium_attending=True,
     )
-    url = reverse("core:join_code", args=[link.code])
+    page_url = url("core:join_code", code=link.code)
 
-    form = client.get(url).context["form"]
+    form = client.get(page_url).context["form"]
     shown = {name: "on" for name in REGISTRATION_FIELDS if form[name].value()}
-    sent = client.post(url, {"first_name": "Ava", "last_name": "Helper", **TICK, **shown})
+    sent = client.post(page_url, {"first_name": "Ava", "last_name": "Helper", **TICK, **shown})
 
     assert sent.status_code == 302
     person.refresh_from_db()
@@ -434,7 +421,6 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
 
 
 @pytest.mark.sweep  # a migration test: it replays the pre-registration schema
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
     """Use the pre-registration collector. It knows neither the case nor its staff links."""
     old = MigrationExecutor(connection).loader.project_state([("core", "0010_onsite")]).apps

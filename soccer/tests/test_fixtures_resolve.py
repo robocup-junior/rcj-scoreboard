@@ -4,20 +4,20 @@ import threading
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection, connections, transaction
+from django.db import connections, transaction
 from django.utils import timezone
 
+from core.archive import lock_tournament
 from core.models import Stage
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from soccer.fixtures import (
-    FixtureGenerationError,
-    generate_single_elim,
-    resolve_downstream_placeholders,
-)
-from soccer.fixtures.resolve import winner_loser
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
+from soccer.fixtures.resolve import resolve_downstream_placeholders, winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
 from soccer.referees.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.services.match_reopen import reopen_match
+from soccer.services.match_writes import propagate_result
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     RefereeFactory,
@@ -26,8 +26,8 @@ from soccer.tests.factories import (
     report_match,
 )
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
-from tests.helpers import make_caller
+from tests.facets import scenario
+from tests.helpers import change, make_caller
 
 S = Match.Status
 _CLEARED = {
@@ -76,7 +76,7 @@ def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
     if stage_order is not None:
         with unlogged_writes("test data: the stage order"):
             Stage.objects.filter(pk=stage.pk).update(order=stage_order)
-    return {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    return {m.code.rsplit(":", 1)[1]: m for m in generate_fixtures(stage)}
 
 
 def _fresh(*matches):
@@ -150,6 +150,27 @@ def facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_
     assert resolve_downstream_placeholders(*_fresh(match)) == 0
 
 
+# reopening needs the outermost transaction
+def facet_a_corrected_semi_final_reaches_the_final_after_the_third_place_match_is_played():
+    m = _bracket()
+    actor = UserFactory()
+
+    def enter(label, *goals):
+        match = report_match(*_fresh(m[label]), *goals, home_points=None, away_points=None)
+        return propagate_result(match, actor=actor).complete
+
+    assert all(enter(label, 1, 0) for label in ("SF1", "SF2", "3RD"))
+    sf1, sf2 = m["SF1"], m["SF2"]
+    assert not enter("SF1", 0, 1)  # the third-place match is played: it keeps its teams
+    final, bronze = _fresh(m["F"], m["3RD"])
+    assert (final.home_team_id, final.away_team_id) == (sf1.away_team_id, sf2.home_team_id)
+    assert (bronze.home_team_id, bronze.away_team_id) == (sf1.away_team_id, sf2.away_team_id)
+
+    # Reopened, it takes the teams its semi-finals send now.
+    assert reopen_match(match=bronze, actor=actor, submitted_version=bronze.version).ok
+    assert (bronze.home_team_id, bronze.away_team_id) == (sf1.home_team_id, sf2.away_team_id)
+
+
 def facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments():
     m = _bracket(8)
     for label, goals in (("QF1", (2, 0)), ("QF2", (1, 2)), ("QF3", (3, 0)), ("QF4", (0, 1))):
@@ -171,7 +192,6 @@ def facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournament
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 def test_it_refuses_outside_a_transaction_and_concurrent_semis_both_land_in_the_final():
     m = _bracket()
     report_match(m["SF1"], 3, 1)
@@ -183,7 +203,9 @@ def test_it_refuses_outside_a_transaction_and_concurrent_semis_both_land_in_the_
     def resolve(pk):
         try:
             with transaction.atomic():
-                resolve_downstream_placeholders(Match.objects.select_for_update().get(pk=pk))
+                match = Match.objects.get(pk=pk)
+                lock_tournament(match.tournament_id)
+                resolve_downstream_placeholders(match)
         except Exception as exc:
             errors.append(exc)
         finally:
@@ -207,8 +229,7 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     """A slot that fills with a team one of the match's referees conflicts with (#382)."""
     m = _bracket()
     final = m["F"]
-    final.scheduled_start = timezone.now()
-    final.save()
+    change(final, scheduled_start=timezone.now())
     tournament = final.stage.league.tournament
 
     def referee(name):
@@ -221,13 +242,11 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     client.force_login(make_caller("host", tournament))
 
     sf1 = report_match(m["SF1"], 3, 1)
-    assert resolve_downstream_placeholders_best_effort(
-        sf1, actor=actor, expected_feeder_version=sf1.version
-    )
+    assert propagate_result(sf1, actor=actor).complete
     final.refresh_from_db()
     assert final.home_team_id == sf1.home_team_id
     assert not final.match_referees.exists()
-    [entry] = LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+    [entry] = log_entries(MatchReferee, LogEntry.Action.DELETE)
     assert entry.actor == actor
     assert entry.additional_data["event"] == CONFLICT_UNASSIGN_EVENT
     assert entry.additional_data["conflict"] == (
@@ -244,12 +263,9 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     shared = {"organization": referee("SharedOrg"), "region": referee("SharedRegion")}
     team = m["SF2"].home_team
     with unlogged_writes("test data"):
-        team.organizations, team.regions = ["Alpha"], ["germany"]
-        team.save()
-        shared["organization"].organizations = ["ALPHA"]
-        shared["organization"].save()
-        shared["region"].regions = ["germany"]
-        shared["region"].save()
+        change(team, organizations=["Alpha"], regions=["germany"])
+        change(shared["organization"], organizations=["ALPHA"])
+        change(shared["region"], regions=["germany"])
     for who in shared.values():
         assign_referee(final, who, MatchReferee.Role.ASSISTANT)
 
@@ -259,7 +275,7 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     assert set(final.match_referees.values_list("referee_id", flat=True)) == {confirmed.pk, free.pk}
     notes = [
         e.additional_data["conflict"]
-        for e in LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+        for e in log_entries(MatchReferee, LogEntry.Action.DELETE)
         if e.pk != entry.pk
     ]
     assert any("same organization" in n for n in notes) and any("same region" in n for n in notes)
@@ -273,7 +289,7 @@ def _page_playoff(size=4):
         knockout_format="page_playoff",
         third_place_match=size == 4,
     )
-    return {m.code.rpartition(":")[2]: m for m in generate_single_elim(stage)}
+    return {m.code.rpartition(":")[2]: m for m in generate_fixtures(stage)}
 
 
 def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place():
@@ -293,15 +309,4 @@ def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_p
     assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_resolving_feeders(client):
-    """Feeder results into dependent slots: one bracket per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_winner_loser,
-        facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot,
-        facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments,
-        facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee,
-        facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place,
-    )
+test_resolving_feeders = pytest.mark.sweep(pytest.mark.django_db(scenario("client")))

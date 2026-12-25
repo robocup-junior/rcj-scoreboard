@@ -1,4 +1,4 @@
-"""Rest problems predicted for matches without a time yet, for the to-do list (REQ-SSC-027).
+"""Rest problems predicted for matches without a time yet, for the to-do list.
 
 Auto-place leaves a match unplaced when it only fits dangerously close to a team's other
 match (``TEAM_REST``); the rest-clash page (``rest_resolution``) runs auto-place as a dry run
@@ -59,13 +59,9 @@ def predicted_rest_problems(tournament, stages) -> list[RestPrediction]:
         return []
     matches = list(
         Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-            "stage__soccer_config",
-            "stage_round",
-        )
+        .holding_a_slot()
+        .with_timing()
+        .select_related("stage__soccer_config", "stage_round")
         .order_by("sequence", "id")
     )
     timed: dict[int, list[Match]] = defaultdict(list)

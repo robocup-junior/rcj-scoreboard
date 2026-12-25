@@ -6,48 +6,20 @@ with this stage's matches in front and everyone else's faded. It reuses the serv
 already exist: the proposal and its hand edits (``soccer.fixtures``, ``fixture_preview``), the
 generation plan (``soccer.views.fixtures.build_plan``), auto-place (its confirm page) and the
 calendar's moves. This module only reads and arranges; it writes nothing.
-
-Publishing (step 8) adds its lines to the Continue checks through ``EXTRA_CHECKS``: matches that
-are still internal, and published matches with unpublished changes.
 """
 
 from __future__ import annotations
 
-import zoneinfo
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from django.urls import reverse
-
-from core.models import Stage, StageEntry
+from core.models import Stage, StageEntry, tournament_tz
+from core.publish.state import CHANGED
 from core.roles import Cap
-from core.web.actions import stage_url
+from core.web.nav import league_url, stage_url
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match
-from soccer.publish.snapshot import CHANGED
 from soccer.schedule import problems as schedule_problems
 from soccer.stages.sections import sections as _sections
-
-
-def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:
-    n = sum(1 for m in matches if not m.is_published and m.status != Match.Status.CANCELLED)
-    return (
-        [f"{plural(n, 'match is', 'matches are')} still internal (teams cannot see them)."]
-        if n
-        else []
-    )
-
-
-def _unpublished_changes(stage: Stage, matches: list[Match]) -> list[str]:
-    n = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
-    return [f"{plural(n, 'match has', 'matches have')} changes not published."] if n else []
-
-
-#: ``(stage, matches) -> [text]``: further things Continue should mention.
-EXTRA_CHECKS: list[Callable[[Stage, list[Match]], list[str]]] = [
-    _internal_matches,
-    _unpublished_changes,
-]
 
 
 def plural(n: int, one: str, many: str) -> str:
@@ -56,17 +28,14 @@ def plural(n: int, one: str, many: str) -> str:
 
 def next_destination(stage: Stage) -> tuple[str, str]:
     """``(label, url)`` of where Continue leads: the next stage's fixtures page, and after the
-    last stage the league page (decided 2026-11-04)."""
+    last stage the league page."""
     following = (
         Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
     )
     if following is not None:
         return following.name, stage_url(following, "tournament:entry_list")
     league = stage.league
-    return league.name, reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    return league.name, league_url(league, "tournament:league_detail")
 
 
 def stage_matches(stage: Stage) -> list[Match]:
@@ -74,6 +43,7 @@ def stage_matches(stage: Stage) -> list[Match]:
     return list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees__referee__person")  # read by ``publish_state``
         .order_by("sequence", "id")
     )
 
@@ -114,8 +84,14 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
         found.append(
             f"{plural(warnings, 'scheduling warning is', 'scheduling warnings are')} left."
         )
-    for check in EXTRA_CHECKS:
-        found.extend(check(stage, matches))
+    internal = sum(1 for m in matches if not m.is_published and m.status != Match.Status.CANCELLED)
+    if internal:
+        found.append(
+            f"{plural(internal, 'match is', 'matches are')} still internal (teams cannot see them)."
+        )
+    changed = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
+    if changed:
+        found.append(f"{plural(changed, 'match has', 'matches have')} changes not published.")
     return found
 
 
@@ -171,15 +147,7 @@ def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list
     def withdraw_url(team):
         if not withdraw_link or team.pk not in active:
             return ""
-        return reverse(
-            "tournament:entry_withdraw",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "eid": active[team.pk],
-            },
-        )
+        return stage_url(stage, "tournament:entry_withdraw", eid=active[team.pk])
 
     rows: list[TeamRow] = []
     if preview is not None:
@@ -210,10 +178,7 @@ def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list
         if entry.status == StageEntry.Status.WITHDRAWN:
             rows.append(TeamRow(entry.team, False, "withdrawn", "withdrawn", True))
             continue
-        if entry.status != StageEntry.Status.ACTIVE:
-            note = entry.get_status_display().lower()
-        else:
-            note = f"in {played[entry.team_id]}" if entry.team_id in played else "waiting"
+        note = f"in {played[entry.team_id]}" if entry.team_id in played else "waiting"
         rows.append(TeamRow(entry.team, True, "locked", note, True, withdraw_url(entry.team)))
     return rows
 
@@ -319,7 +284,7 @@ def build_page(view, plan, calendar_context) -> FixturesPage:
     """The page for ``view`` (a StageEntryListView); ``plan`` is ``fixtures.build_plan``'s."""
     stage = view.stage
     caps = view.staff.caps(view.league)
-    tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    tz = tournament_tz(stage.league.tournament)
     matches = stage_matches(stage)
     entries = list(stage.entries.select_related("team").order_by("group", "seed", "id"))
     preview = plan.preview

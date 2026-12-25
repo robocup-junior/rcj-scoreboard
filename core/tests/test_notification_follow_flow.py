@@ -2,7 +2,6 @@
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 
 from core.models import (
     NotificationOptIn,
@@ -18,6 +17,7 @@ from core.tests.factories import TeamFactory
 from core.tests.notification_follow_helpers import _clean as _clean
 from core.tests.notification_follow_helpers import at, confirm, fixture_match, follow, two_follows
 from core.tests.notification_follow_helpers import world as world
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -29,11 +29,11 @@ def test_stopping_one_follow_keeps_the_other_and_its_queued_reminder_unauthorize
 
     before = list(NotifiedItemState.objects.order_by("pk").values())
     marker = NotificationRecipientState.objects.get().pk
-    assert client.post(reverse("core:notify_follow", args=[first.token])).status_code == 200
+    assert client.post(url("core:notify_follow", token=first.token)).status_code == 200
     assert follow(client, world).status_code == 302
-    url = reverse("core:notify_confirm", args=[first.token])
+    page_url = url("core:notify_confirm", token=first.token)
     for _ in range(2):
-        assert client.post(url).status_code == 200
+        assert client.post(page_url).status_code == 200
         assert list(NotifiedItemState.objects.order_by("pk").values()) == before
         assert NotificationRecipientState.objects.get().pk == marker
         assert OutboundEmail.objects.filter(pk=reminder.pk, status="queued").exists()
@@ -59,12 +59,11 @@ def test_batched_follow_changes_offer_stops_for_the_teams_in_the_message(client,
     first_match = fixture_match(world, world.team, 16)
     second_match = fixture_match(world, second_team, 17)
     plan_tournament(world.tournament, at(8))
-    second_match.scheduled_start = at(18)
-    second_match.save(update_fields=["scheduled_start"])
+    change(second_match, scheduled_start=at(18))
     plan_tournament(world.tournament, at(9))
     plan_tournament(world.tournament, at(9, 11))
-    second_stop = reverse("core:notify_follow", args=[second.token])
-    first_stop = reverse("core:notify_follow", args=[first.token])
+    second_stop = url("core:notify_follow", token=second.token)
+    first_stop = url("core:notify_follow", token=first.token)
 
     rendered = render_delivery(OutboundEmail.objects.get(kind="change"))
 
@@ -101,14 +100,13 @@ def test_reconfirmed_follow_starts_from_current_schedule_and_discards_old_queue(
         sent_at=at(8),
         subject="Earlier schedule notice",
     )
-    assert client.post(reverse("core:notify_follow", args=[subscription.token])).status_code == 200
+    assert client.post(url("core:notify_follow", token=subscription.token)).status_code == 200
     NotificationOptIn.objects.create(
         tournament=world.tournament, email="v@example.test", source="self"
     )  # an orphan opt-in changes nothing
-    match.scheduled_start = at(16)
-    match.save()
+    change(match, scheduled_start=at(16))
     assert follow(client, world).status_code == 302
-    assert client.post(reverse("core:notify_confirm", args=[subscription.token])).status_code == 200
+    assert client.post(url("core:notify_confirm", token=subscription.token)).status_code == 200
 
     plan_tournament(world.tournament, at(13, 52))
     plan_tournament(world.tournament, at(14, 3))
@@ -135,8 +133,7 @@ def test_a_queued_change_batch_keeps_only_its_current_team_scopes(client, world)
 
     def batch(first_hour, second_hour, now):
         for match, hour in ((first_match, first_hour), (second_match, second_hour)):
-            match.scheduled_start = at(hour)
-            match.save(update_fields=["scheduled_start"])
+            change(match, scheduled_start=at(hour))
         plan_tournament(world.tournament, at(*now))
         plan_tournament(world.tournament, at(now[0], now[1] + 11))
 
@@ -150,7 +147,7 @@ def test_a_queued_change_batch_keeps_only_its_current_team_scopes(client, world)
     batch(20, 21, (10, 0))
     deliveries = OutboundEmail.objects.filter(kind="change", status="queued")
     assert deliveries.count() == 2
-    assert client.post(reverse("core:notify_follow", args=[first_follow.token])).status_code == 200
+    assert client.post(url("core:notify_follow", token=first_follow.token)).status_code == 200
     first_contact.delete()
     result = outbox.drain(at(10, 12))
     assert result.sent == 2
@@ -159,4 +156,4 @@ def test_a_queued_change_batch_keeps_only_its_current_team_scopes(client, world)
         assert "18:00" not in message.body and "20:00" not in message.body, message.to
     for delivery in deliveries:
         delivery.refresh_from_db()
-        assert delivery.status == "sent" and len(delivery.payload["lines"]) == 1
+        assert delivery.status == "sent" and len(delivery.lines) == 1

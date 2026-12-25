@@ -5,17 +5,16 @@ from functools import cached_property
 from django import forms
 from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Directory
 from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
 from core.mail.texts import DEFAULTS
 from core.models import Team
 from core.richtext import sanitize_host_html
-from core.web.widgets import PickList, team_league_group
 
 
-class MailDirectory(aud.Directory):
+class MailDirectory(Directory):
     """The people and groups a caller may mail: only the leagues of ``scope["leagues"]``, and
     referees, volunteers and accounts only when ``scope`` allows them (what ``_scope`` of the
     compose view stores in the rule). The tree then offers nothing the caller could not send to."""
@@ -66,23 +65,18 @@ class MailDirectory(aud.Directory):
 
 
 class MailComposeForm(forms.Form):
-    """Team picker + subject/body. ``teams`` is a
-    plain multi-select fallback (Teams' filter-chip UI, per
-    templates/team/list_all.html, has not landed yet -- no chip markup to
-    reuse) scoped to the current tournament's teams in ``__init__``.
-    """
+    """Who gets a message and its text. ``teams`` are the teams still ticked in the recipients
+    list the audience reached; ``scope`` narrows the audience (:class:`MailDirectory`)."""
 
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(group_by=team_league_group, noun="teams selected"),
+        widget=forms.MultipleHiddenInput,
         label="Recipients",
-        help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )
     #: The shared "who is it for" tree (P-M15b). Optional: a mail to nobody is refused when it
     #: is sent ("Nobody would get this mail"), the live list shows it before.
     audience = AudienceField(required=False, label="Who gets it")
-    mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     #: Set when the text came from a saved text (the document reminder): the sent rows then
     #: carry that mail type, and the Documents hub derives "sent" from them. Only the purposes
     #: composed by hand: the volunteer texts are sent by the application flow.
@@ -112,40 +106,14 @@ class MailComposeForm(forms.Form):
         help_text="Leave blank to derive it from the HTML body (links become numbered references, [1]).",
     )
 
-    def clean(self):
-        cleaned = super().clean()
-        # The compose screen posts ``audience`` (the tree, absent when nothing is ticked) and
-        # ``teams_shown``; a post with neither is the older team-list form, which needs at least
-        # one team.
-        if (
-            self.data
-            and "audience" not in self.data
-            and "teams_shown" not in self.data
-            and not cleaned.get("teams")
-        ):
-            self.add_error("teams", "Pick at least one team.")
-        return cleaned
-
-    def __init__(self, *args, teams, tournament=None, scope=None, **kwargs):
+    def __init__(self, *args, teams, tournament, scope, **kwargs):
         super().__init__(*args, **kwargs)
-        if tournament is not None:
-            field = self.fields["audience"]
-            field.bind(
-                tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
-            )
-            if scope is not None:
-                field.directory = field.widget.directory = MailDirectory(tournament, scope)
-        else:
-            del self.fields["audience"]
-        self.fields["teams"].queryset = (
-            teams.select_related("league")
-            .prefetch_related("contacts")
-            .order_by("league__abbrev", "name")
+        field = self.fields["audience"]
+        field.bind(
+            tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
         )
-        # The older team-list form starts with every team ticked; the compose screen starts
-        # from its tree instead.
-        if not self.is_bound and "teams" not in self.initial:
-            self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
+        field.directory = field.widget.directory = MailDirectory(tournament, scope)
+        self.fields["teams"].queryset = teams
 
 
 class MailTemplateForm(ModelForm):

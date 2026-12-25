@@ -1,12 +1,13 @@
-"""Where a volunteer application moves when someone decides it (issue #686, shape 1).
+"""Where a volunteer application moves when someone decides it.
 
 :func:`plan` is the whole transition table as a pure function: it gives the next state of an
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
-``plan`` read it; :func:`seen_state` is what a decide form saw, for the view to refuse a form
-older than the application, and :func:`step_name` the step its button names, for the view to
-refuse a form whose step is no longer the one a decision takes. :func:`decide` is the one way
-a decision is made: it records the move and, when the move accepts, finishes the acceptance.
+``plan`` read it. :func:`decide` is the one way a decision is made: it records the move and,
+when the move accepts, finishes the acceptance. A decision posted from a page goes through
+``core.people.decisions``, which refuses a form older than the application (:func:`seen_state`) or
+whose button names another step than the one it would take now (:func:`step_name`).
+
 Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
@@ -67,12 +68,10 @@ def _sent(person) -> dict:
     request to retract it, and the join link as an organizer may edit it (:func:`_link`). Reads
     their days, custom qualification values, review offers and the link's roles, which the
     lists prefetch."""
-    from core.people.applications import DETAILS  # it imports this module
-
     return {
         **snapshot(person),
         "name": [person.first_name, person.last_name],
-        "details": [getattr(person, name) for name in DETAILS],
+        "details": [getattr(person, name) for name in Person.DETAILS],
         "referee": person.referee_answers or {},
         "join_link": _link(person.join_link),
         "retraction": str(person.retraction_requested_at or ""),
@@ -118,8 +117,16 @@ def seen_state(person, mode) -> str:
     )
 
 
-#: The ``decision`` value of the button that takes each step (:func:`step_name`).
-STEP_NAMES = {
+#: The ``decision`` a button posts, and the action it asks for. The three approvals are one
+#: action: which step it takes follows from the application and the decider (:func:`step_name`).
+STEPS = {
+    "approve": A.APPROVE,
+    "hold": A.APPROVE,
+    "confirm": A.APPROVE,
+    "decline": A.VETO,
+    "lift": A.LIFT_VETO,
+}
+_STEP_NAMES = {
     A.PEER_APPROVE: "approve",
     A.CONFIRM: "confirm",
     A.VETO: "decline",
@@ -133,7 +140,7 @@ def step_name(move) -> str:
     view refuses a decision whose button named another step than the one it would take now."""
     if move.action == A.APPROVE:
         return "hold" if move.status == S.HELD else "approve"
-    return STEP_NAMES[move.action]
+    return _STEP_NAMES[move.action]
 
 
 def changed_message(person) -> str:
@@ -198,7 +205,7 @@ def plan(
 ) -> Move:
     """The move ``action`` makes on ``person``.
 
-    ``sides``: the sides of the decider (:func:`core.people.approvers.approver_sides`); a decider
+    ``sides``: the sides of the decider (``core.people.approvers.Approver.sides``); a decider
     with none is no approver. ``peer``: a volunteer who may only approve a Waiting application
     (never vetoes, lifts or confirms). ``same_user``: the decider's own approval holds the
     application (they may not confirm it). ``runs_out``: whether the hold check accepts a Held
@@ -463,7 +470,7 @@ def accept_sports(person, disciplines=()) -> None:
 def make_referee(person, leagues, wanted, *, by, actor) -> list:
     """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
     tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
-    once with the save's other roles). The leagues they answered on the application win (R32)."""
+    once with the save's other roles). The leagues they answered on the application win."""
     if answered_leagues(person):
         leagues = wanted = None
     ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)

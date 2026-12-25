@@ -1,10 +1,8 @@
-"""The site library of Line tile designs: the bundled committee tiles, checks, copies.
+"""The library of Line tile designs: the site's, and each Line stage's own copies
+(:mod:`rescue.maps.tile_library.stage_tiles`).
 
-The library is the ``RescueTileDesign`` rows with no ``stage``; a stage's own copies are
-:mod:`rescue.maps.tile_library.stage_tiles`. Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded, never touching a design
-an admin made. A bundled tile has a stable ``id`` and a ``version`` in the file (D91; the converter
-the conversion script in git history (commit da71a4ebe) keeps them), and the row it becomes remembers them
-(``bundled_id``, ``bundled_version``) with a hash of the content it was loaded with
+A bundled tile has a stable ``id`` and a ``version`` in the file, and the row it becomes remembers
+them (``bundled_id``, ``bundled_version``) with a hash of the content it was loaded with
 (``bundled_hash``). Nothing looks a tile up by name: names are the admin's to change.
 
 :func:`load_bundled` adds the tiles the library lacks and updates the ones the file ships a newer version
@@ -13,7 +11,7 @@ tile is kept as it is. Labels (what the library and a stage's Tile set tab filte
 that content and never reset; a new bundled tile gets the names of the bundled Line rule sets.
 
 Every file entry is a drawing (its ``shapes``); ``paths`` and the measured ``iou`` stay as the record of the
-conversion by the script in git history (commit da71a4ebe).
+conversion by that script.
 """
 
 import hashlib
@@ -23,12 +21,15 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
-from core.web.library_copy import library_copy_name
+from core.activity.audit import summarized
+from core.names import free_name
 from rescue.maps.tile_library import connections, drawing, sets
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.stage_library import StageLibrary
 
 BUNDLED = Path(__file__).with_name("rcj-line-tiles.json")
 #: What "edited" looks at: the fields the editor changes (never the tags, never what is derived).
@@ -36,11 +37,73 @@ CONTENT = ("name", "kind", "role", "shapes", "links")
 #: Fields a tile once had that the hash still counts, as these values: a tile's hash is stored (its
 #: ``bundled_hash``, a stage copy's ``source_hash``), so it must not change.
 _HASHED_ONCE = {"image": "", "paths": {}}
+NAME_MAX = RescueTileDesign._meta.get_field("name").max_length
 
 
-def library_rows():
-    """The site library's tiles (the rows that belong to no stage)."""
-    return RescueTileDesign.objects.filter(stage__isnull=True)
+def rule_inputs(stage) -> dict | None:
+    """The inputs of the stage's rules, or None when it has none or they cannot be read (then no link
+    can be checked, and every link stays)."""
+    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+    if link is None:
+        return None
+    try:
+        return link.rule_set.effective_layout()["inputs"]
+    except Exception:  # rules of a shape nothing can read (an old format, forged settings)
+        return None
+
+
+def lost(cleared) -> list[dict]:
+    """The links the rules have no input for, as ``lost_links`` keeps them."""
+    return [{"input": c.input, "count": c.count} for c in cleared]
+
+
+class TileLibrary(StageLibrary):
+    model = RescueTileDesign
+    fields = ("kind", "role", "shapes", "edges", "paths", "links", "labels")
+    noun = "tile"
+    log_key = "tiles"
+
+    def content_hash(self, row):
+        return content_hash(vars(row))
+
+    def fill(self, copy, row, **own):
+        """A copy of a library tile keeps the links its stage's rules have an input for, remembers
+        the others as lost, and once made keeps its labels: they are the stage's."""
+        if copy.source:
+            inputs = own.pop("inputs") if "inputs" in own else rule_inputs(copy.stage)
+            linked = sets.link_attrs(row, inputs)
+            own |= {"links": linked.kept, "lost_links": lost(linked.cleared), "origin": row.pk}
+            if copy.pk:
+                own["labels"] = copy.labels
+        return super().fill(copy, row, **own)
+
+    def write(self, stage, plan):
+        """In bulk: a stage has more than a hundred tiles."""
+        inputs = rule_inputs(stage)
+        refreshed = {tile.pk for tile in plan.refresh}
+        taken = [
+            name for pk, name in self.rows(stage).values_list("pk", "name") if pk not in refreshed
+        ]
+        made = [RescueTileDesign(stage=stage, source=site) for site in plan.add]
+        for tile in [*made, *plan.refresh]:
+            name = free_name(taken, tile.source.name, NAME_MAX)
+            taken.append(name)
+            self.fill(tile, tile.source, inputs=inputs, name=name)
+            tile.updated_at = timezone.now()
+        with summarized("the stage's rules log one entry for all the tiles"):
+            RescueTileDesign.objects.bulk_create(made)
+            RescueTileDesign.objects.bulk_update(
+                plan.refresh,
+                ["name", *self.fields, "lost_links", "edited", "source_hash", "updated_at"],
+            )
+        return [*made, *plan.refresh]
+
+    def remark(self, rows):
+        lossy = sum(1 for tile in rows if tile.lost_links)
+        return f"; {lossy} lost links to inputs the rules lack" if lossy else ""
+
+
+LIBRARY = TileLibrary()
 
 
 def check(design: RescueTileDesign) -> None:
@@ -60,7 +123,7 @@ def check(design: RescueTileDesign) -> None:
 
 def library_rule_sets():
     """The library Line rule sets a design can be tagged with."""
-    return rule_library.library_rows().filter(league_type=RescueRuleSet.League.LINE)
+    return rule_library.LIBRARY.rows().filter(league_type=RescueRuleSet.League.LINE)
 
 
 def link_choices(rule_sets=None) -> list[dict]:
@@ -71,7 +134,7 @@ def link_choices(rule_sets=None) -> list[dict]:
     found: dict[str, dict] = {}
     for rule_set in library_rule_sets() if rule_sets is None else rule_sets:
         labels = {n["id"]: n.get("label") or n["id"] for n in rule_set.definition.get("nodes", [])}
-        for input_id, entry in rule_set.effective_layout().get("inputs", {}).items():
+        for input_id, entry in rule_set.effective_layout()["inputs"].items():
             if entry.get("enter") == "map" and "rows" not in entry:
                 found.setdefault(input_id, {"id": input_id, "name": labels.get(input_id, input_id)})
     return list(found.values())
@@ -81,8 +144,8 @@ def _ensure_rule_sets(names) -> None:
     """Load the bundled library rule sets ``names`` when the library lacks them: their inputs are
     what a tile's links can name."""
     for name in names:
-        if not rule_library.library_rows().filter(name=name).exists():
-            rule_library.load_bundled(only=name)
+        if not rule_library.LIBRARY.rows().filter(name=name).exists():
+            rule_library.LIBRARY.load_bundled(only=name)
 
 
 def content_hash(content: dict) -> str:
@@ -125,24 +188,14 @@ class Loaded:
         return f"Added {self.added}, updated {self.updated}{kept}."
 
 
-def unique_name(name: str, taken: set[str]) -> str:
-    """``name``, or ``name (2)``, ``name (3)`` ... when ``taken`` (lower case) already has it."""
-    limit = RescueTileDesign._meta.get_field("name").max_length
-    found, n = name, 1
-    while found.lower() in taken:
-        n += 1
-        found = f"{name[: limit - 6]} ({n})"
-    return found
-
-
 @transaction.atomic
 def load_bundled() -> Loaded:
     """Add the bundled designs the library lacks (labelled with the names of the bundled Line rule
     sets) and update the ones the file ships a newer version of; a
     design an admin edited is kept as it is. Matched by the shipped ``id``, never by name."""
     data = json.loads(BUNDLED.read_text(encoding="utf-8"))
-    rows = {r.bundled_id: r for r in library_rows().exclude(bundled_id="")}
-    names = {n.lower() for n in library_rows().values_list("name", flat=True)}
+    rows = {r.bundled_id: r for r in LIBRARY.rows().exclude(bundled_id="")}
+    names = set(LIBRARY.rows().values_list("name", flat=True))
     result = Loaded()
     for entry in data["tiles"]:
         fields = {
@@ -162,9 +215,9 @@ def load_bundled() -> Loaded:
         if row is None:
             row = RescueTileDesign(bundled_id=entry["id"])
         else:
-            names.discard(row.name.lower())
-        fields["name"] = unique_name(fields["name"], names)
-        names.add(fields["name"].lower())
+            names.discard(row.name)
+        fields["name"] = free_name(names, fields["name"], NAME_MAX)
+        names.add(fields["name"])
         for f, v in fields.items():
             setattr(row, f, v)
         row.edges = connections.design_edges(fields)
@@ -192,28 +245,3 @@ def relabel(designs, label: str, *, add: bool) -> int:
             design.save(update_fields=["labels", "updated_at"])
             changed += 1
     return changed
-
-
-def copy_of(design: RescueTileDesign, siblings, **where) -> RescueTileDesign:
-    """A new drawing design "Copy of <name>" with the links, role, labels and shapes of ``design``,
-    named freely among ``siblings`` (the tiles of the library or stage it goes to; ``where`` says
-    which: ``stage=...``)."""
-    return RescueTileDesign.objects.create(
-        name=library_copy_name(
-            siblings.values_list("name", flat=True),
-            design.name,
-            RescueTileDesign._meta.get_field("name").max_length,
-        ),
-        kind=RescueTileDesign.Kind.DRAWING,
-        role=design.role,
-        shapes=design.shapes,
-        edges=design.edges,
-        links=design.links,
-        labels=design.labels,
-        **where,
-    )
-
-
-def copy_in_library(design: RescueTileDesign) -> RescueTileDesign:
-    """:func:`copy_of` in the site library."""
-    return copy_of(design, library_rows())

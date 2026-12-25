@@ -9,22 +9,263 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.urls import reverse
+from django.test import Client
+from django.urls import get_resolver, reverse
+from django.urls.resolvers import URLResolver
 from django.utils import timezone
 
-from core.models import Person, TeamEvent, Tournament
+from core.models import OutboundEmail, Person, TeamEvent, Tournament, tournament_tz
+from core.notifications.passes import plan_due
 from core.people.approval import seen_state
 from core.roles import ROLES
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.factories import MatchFactory
-from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
 ANON_REDIRECT = "login"
+
+
+# --- everyday steps -------------------------------------------------------------------------
+
+#: The route parameter that carries a row's pk where the route has it; ``pk`` otherwise.
+_PK_PARAM = {
+    "CabinetFile": "file_pk",
+    "League": "league",
+    "MatchReferee": "mr_pk",
+    "Photo": "photo_pk",
+    "RefereePlanDraft": "draft_pk",
+    "RescueMap": "map_pk",
+    "RescueRun": "run_pk",
+    "StageEntry": "eid",
+    "Team": "team_pk",
+}
+#: Attributes that are parameters themselves.
+_OWN_PARAMS = {
+    "League": ("abbrev",),
+    "Match": ("number",),
+    "Robot": ("number",),
+    "Tournament": ("slug",),
+}
+#: Where a row hangs, nearest first.
+_PARENTS = ("stage", "match", "team", "document", "league", "tournament")
+
+
+@cache
+def _routes() -> dict:
+    """Every route's name (with its namespace) and the parameters it takes."""
+    routes = {}
+
+    def walk(resolver, names, params):
+        for pattern in resolver.url_patterns:
+            taken = params | pattern.pattern.regex.groupindex.keys()
+            if isinstance(pattern, URLResolver):
+                walk(pattern, names + ([pattern.namespace] if pattern.namespace else []), taken)
+            elif pattern.name:
+                routes[":".join([*names, pattern.name])] = taken
+
+    walk(get_resolver(), [], frozenset())
+    return routes
+
+
+def url(name, /, *rows, query=None, **params):
+    """The address of a page, its parameters read from ``rows``::
+
+        url("people", tournament)                      # "tournament:" is the default namespace
+        url("rescue:stage_run_edit", run)              # slug, abbrev, pk, run_pk
+        url("documents:review_team", document, team)   # slug, abbrev, pk, team_pk
+        url("activity", tournament, query={"page": 2})
+
+    A row gives its own parameter and those of what it belongs to (a run: its stage, league and
+    tournament). ``params`` are passed as they are and win over the rows.
+    """
+    name = name if ":" in name else f"tournament:{name}"
+    wanted = _routes().get(name, frozenset()) - params.keys()
+    found = {}
+    for row in rows:
+        while row is not None:
+            kind = type(row).__name__
+            pk = _PK_PARAM.get(kind)
+            if pk in wanted:
+                found.setdefault(pk, row.pk)
+            elif kind not in ("League", "Tournament") and "pk" in wanted:
+                found.setdefault("pk", row.pk)
+            for param in _OWN_PARAMS.get(kind, ()):
+                if param in wanted:
+                    found.setdefault(param, getattr(row, param))
+            row = next((up for name in _PARENTS if (up := getattr(row, name, None))), None)
+    return reverse(name, kwargs={**found, **params}, query=query)
+
+
+def change(row, /, **fields):
+    """Set ``fields`` on ``row`` and save the whole row; returns the row."""
+    for name, value in fields.items():
+        if not hasattr(row, name):
+            raise AttributeError(f"{type(row).__name__} has no {name}")
+        setattr(row, name, value)
+    row.save()
+    return row
+
+
+def signed_in(user, client=None) -> Client:
+    """``client`` (a new one by default) signed in as ``user``; a new user of a role is
+    ``signed_in(make_caller("soccer.committee", tournament))``."""
+    client = client or Client()
+    client.force_login(user)
+    return client
+
+
+def post_json(client, url, data, *, tokens=False, **extra):
+    """Post ``data`` (a dict or a list) as JSON. ``tokens`` adds the conflict tokens that the
+    calendar page of the client's user holds (``tests.calendar_tokens.with_tokens``)."""
+    if tokens:
+        from tests.calendar_tokens import with_tokens
+
+        data = with_tokens(data, client, url)
+    return client.post(url, data, content_type="application/json", **extra)
+
+
+def at(tournament, hour, minute=0, day=0):
+    """A time on the tournament's first day (``day`` days later), in the tournament's zone."""
+    date = tournament.start_date + dt.timedelta(days=day)
+    return dt.datetime.combine(date, dt.time(hour, minute), tzinfo=tournament_tz(tournament))
+
+
+# --- reading a page -------------------------------------------------------------------------
+
+
+class Form:
+    """A ``<form>`` of a page: its ``attrs``, the ``tags`` inside it as ``(tag, attrs)``, and the
+    attributes of its enabled submit ``buttons``."""
+
+    def __init__(self, attrs):
+        self.attrs, self.tags, self.buttons, self.fields = attrs, [], [], []
+
+    @property
+    def inputs(self) -> dict:
+        """The value of each named ``<input>``, ticked or not. To post the form use ``posts()``."""
+        return {
+            attrs["name"]: attrs.get("value") or ""
+            for tag, attrs in self.tags
+            if tag == "input" and attrs.get("name")
+        }
+
+    def posts(self) -> dict:
+        """What a browser sends when nothing is touched, without a button: enabled fields only,
+        ticked boxes, picked options, text areas. A name sent more than once has a list."""
+        sent = {}
+        for name, value in self.fields:
+            sent.setdefault(name, []).append(value)
+        return {name: values if len(values) > 1 else values[0] for name, values in sent.items()}
+
+
+class _Page(HTMLParser):
+    """The tags and forms of a page. A control belongs to the form around it, or to the one its
+    ``form`` attribute names."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.tags, self.forms = [], []
+        self._form = self._select = self._option = self._area = None
+        self._inert = 0  # depth of <template> and <fieldset disabled>
+        self._fieldsets, self._elsewhere = [], []
+        self.feed(page if isinstance(page, str) else page.content.decode())
+        self.close()
+        by_id = {form.attrs.get("id"): form for form in self.forms}
+        for form_id, kind, value in self._elsewhere:
+            if form_id in by_id:
+                getattr(by_id[form_id], kind).append(value)
+
+    def _add(self, attrs, kind, value):
+        if "disabled" in attrs or self._inert:
+            return
+        if attrs.get("form"):
+            self._elsewhere.append((attrs["form"], kind, value))
+        elif self._form:
+            getattr(self._form, kind).append(value)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.tags.append((tag, attrs))
+        if tag == "form":
+            self._form = Form(attrs)
+            self.forms.append(self._form)
+            return
+        if self._form:
+            self._form.tags.append((tag, attrs))
+        name, kind = attrs.get("name"), (attrs.get("type") or "").lower()
+        if tag == "template":
+            self._inert += 1
+        elif tag == "fieldset":
+            self._fieldsets.append("disabled" in attrs)
+            self._inert += self._fieldsets[-1]
+        elif (tag == "button" and kind in ("", "submit")) or (tag == "input" and kind == "submit"):
+            self._add(attrs, "buttons", attrs)
+        elif tag == "input" and name and kind not in ("button", "file", "image", "reset"):
+            if kind not in ("checkbox", "radio"):
+                self._add(attrs, "fields", (name, attrs.get("value") or ""))
+            elif "checked" in attrs:
+                self._add(attrs, "fields", (name, attrs.get("value", "on") or ""))
+        elif tag == "select":
+            self._select = (attrs, [])
+        elif tag == "option" and self._select:
+            self._option = {"attrs": attrs, "text": ""}
+            self._select[1].append(self._option)
+        elif tag == "textarea":
+            self._area = (attrs, [])
+
+    def handle_data(self, data):
+        if self._area:
+            self._area[1].append(data)
+        elif self._option:
+            self._option["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._form = None
+        elif tag == "template":
+            self._inert -= 1
+        elif tag == "fieldset" and self._fieldsets:
+            self._inert -= self._fieldsets.pop()
+        elif tag == "option":
+            self._option = None
+        elif tag == "select" and self._select:
+            attrs, options = self._select
+            self._select = self._option = None
+            enabled = [o for o in options if "disabled" not in o["attrs"]]
+            picked = [o for o in enabled if "selected" in o["attrs"]]
+            if "multiple" not in attrs:  # a drop-down shows its first option until one is picked
+                picked = picked[-1:] or enabled[:1]
+            for option in picked if attrs.get("name") else ():
+                value = option["attrs"].get("value", option["text"].strip())
+                self._add(attrs, "fields", (attrs["name"], value or ""))
+        elif tag == "textarea" and self._area:
+            attrs, text = self._area
+            self._area = None
+            if attrs.get("name"):
+                self._add(attrs, "fields", (attrs["name"], "".join(text).removeprefix("\n")))
+
+
+def tags(page, name=None) -> list:
+    """The start tags of ``page`` (a response or its HTML) in page order: ``(tag, attrs)``, or
+    only the attributes of each ``<name>``."""
+    found = _Page(page).tags
+    return found if name is None else [attrs for tag, attrs in found if tag == name]
+
+
+def forms(page, **attrs) -> list[Form]:
+    """The forms of ``page`` (a response or its HTML) with these attributes: ``forms(page,
+    action=url)``, ``forms(page, id="match_form")``."""
+    return [
+        form
+        for form in _Page(page).forms
+        if all(form.attrs.get(name) == value for name, value in attrs.items())
+    ]
 
 
 def assert_access(client_for, url, *, method="get", data=None, **expected):
@@ -42,6 +283,13 @@ def get_home(client):
     """``/`` as reached from a page of the site (a same-site Referer): always Home, never the
     landing tournament ``/`` sends a fresh visit to (core/tests/test_active_tournament.py)."""
     return client.get("/", headers={"referer": "http://testserver/"})
+
+
+def file_errors(parse, *args) -> list[str]:
+    """Why an import parser refuses a whole file (``core.importing.read_table``)."""
+    with pytest.raises(ValidationError) as refused:
+        parse(*args)
+    return refused.value.messages
 
 
 def run_node(script, *args, cwd=None):
@@ -112,9 +360,10 @@ def link_keys(link) -> list[str]:
 
 def roles(tournament, *keys) -> list:
     """The tournament's roles carrying the permission ``keys`` (created where missing)."""
-    from core.people.default_roles import roles_for_keys
+    from core.people.service import permission_role
+    from core.roles import ROLES
 
-    return roles_for_keys(tournament, keys)
+    return [permission_role(tournament, key) for key in ROLES if key in keys]
 
 
 def make_scorer(tournament, user=None):
@@ -138,8 +387,9 @@ def assert_not_saved(response, field_id=None):
         assert f'<a href="#{field_id}" class="alert-link jump-link">' in html
 
 
-def make_caller(kind, tournament, *, match=None):
-    """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``).
+def make_caller(kind, tournament, *, match=None, **user_fields):
+    """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``), a new user with
+    ``user_fields``.
 
     ``assigned_referee`` needs the ``match`` the referee is assigned to.
     """
@@ -153,10 +403,11 @@ def make_caller(kind, tournament, *, match=None):
     if kind == "none":
         return None
     if kind in ("superuser", "inactive_superuser"):
-        return UserFactory(is_superuser=True, is_staff=True, is_active=kind == "superuser")
+        active = kind == "superuser"
+        return UserFactory(is_superuser=True, is_staff=True, is_active=active, **user_fields)
     if kind not in CALLER_KINDS:
         raise ValueError(kind)
-    user = UserFactory(is_active=kind != "inactive_host")
+    user = UserFactory(is_active=kind != "inactive_host", **user_fields)
     if kind == "region_admin":
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
@@ -247,8 +498,11 @@ def entry_markers(entry) -> dict:
 def legacy_audience(data: dict) -> dict:
     """An old-shape scope in an event payload (``disciplines``, ``leagues``, ``teams``,
     ``staff_referees``, ``staff_users``: ids) as the audience tree's POST (``audience``: the
-    value encoding of ``core.audience``). Nothing selected is Everyone, as it was."""
+    value encoding of ``core.audience``), and its one ``kind`` as the ticked category. Nothing
+    selected is Everyone, as it was."""
     data = dict(data)
+    if kind := data.pop("kind", None):
+        data.setdefault("categories", [kind])
     disciplines = data.pop("disciplines", None) or []
     leagues = data.pop("leagues", None) or []
     teams = data.pop("teams", None) or []
@@ -264,6 +518,19 @@ def legacy_audience(data: dict) -> dict:
     if "audience" not in data:
         data["audience"] = values
     return data
+
+
+def scope_audience(*, disciplines=(), leagues=(), teams=(), staff_referees=(), staff_users=()):
+    """The audience of a to-be-saved calendar item for these rows; none of them is every team."""
+    from core.audience import Audience
+
+    return Audience.of_scope(
+        disciplines=disciplines,
+        leagues={league.pk: league.league_type for league in leagues},
+        teams={team.pk: team.league.league_type for team in teams},
+        referees=[referee.pk for referee in staff_referees],
+        users=[user.pk for user in staff_users],
+    )
 
 
 def as_edit_event(data: dict) -> dict:
@@ -303,24 +570,8 @@ def as_add_events(data: dict) -> dict:
 
 def publish_items(client, tournament, items, verb="publish", **extra):
     """The publish pop-up's write: ``items`` are ``("event", pk)`` / ``("match", pk)`` pairs."""
-    import json
-
-    from django.urls import reverse
-
-    from tests.calendar_tokens import with_tokens
-
-    url = reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug})
-    return client.post(
-        url,
-        json.dumps(
-            with_tokens(
-                {"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra},
-                client,
-                url,
-            )
-        ),
-        content_type="application/json",
-    )
+    data = {"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra}
+    return post_json(client, url("calendar_publish", tournament), data, tokens=True)
 
 
 def publish_keys(response) -> list[str]:
@@ -368,49 +619,19 @@ def decide_data(person, decision, **data) -> dict:
     return {"decision": decision, "seen": seen_state(fresh, fresh.tournament.approval_mode), **data}
 
 
-class _Forms(HTMLParser):
-    """The forms of a page: each one's action, the values it posts (hidden inputs and ticked
-    boxes) and the values of its ``decision`` buttons."""
-
-    def __init__(self, page):
-        super().__init__()
-        self.forms, self.form = [], None
-        self.feed(page)
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "form":
-            self.form = {"action": attrs.get("action"), "fields": {}, "decisions": []}
-            self.forms.append(self.form)
-        elif self.form is None or "disabled" in attrs:
-            return
-        elif tag == "input" and attrs.get("name"):
-            kind = attrs.get("type")
-            if kind == "hidden" or (kind == "checkbox" and "checked" in attrs):
-                self.form["fields"].setdefault(attrs["name"], []).append(attrs.get("value", ""))
-        elif tag == "button" and attrs.get("name") == "decision":
-            self.form["decisions"].append(attrs.get("value"))
-
-    def handle_endtag(self, tag):
-        if tag == "form":
-            self.form = None
-
-
 def submitted(page, action, decision) -> dict:
     """What pressing the ``decision`` button of the form posting to ``action`` on ``page`` (the
-    HTML) posts, as a browser would: its hidden inputs, its ticked boxes and the button."""
-    for form in _Forms(page).forms:
-        if form["action"] == action and decision in form["decisions"]:
-            return {**form["fields"], "decision": decision}
+    HTML) posts, as a browser would."""
+    for form in forms(page, action=action):
+        if any((b.get("name"), b.get("value")) == ("decision", decision) for b in form.buttons):
+            return {**form.posts(), "decision": decision}
     raise AssertionError(f"No form posts decision={decision} to {action}")
 
 
 def form_data(page, action) -> dict:
-    """What the first form posting to ``action`` on ``page`` (the HTML) posts as it is: its
-    hidden inputs and ticked boxes."""
-    for form in _Forms(page).forms:
-        if form["action"] == action:
-            return dict(form["fields"])
+    """What the first form posting to ``action`` on ``page`` (the HTML) posts as it is."""
+    for form in forms(page, action=action):
+        return form.posts()
     raise AssertionError(f"No form posts to {action}")
 
 
@@ -467,8 +688,8 @@ def team_edit_token(team):
 
 def stage_entry_tokens(entries):
     """The inline group / seed rows' tokens as a Fixtures page opened now renders them."""
-    from core.forms.stage import StageEntryBulkFormSet
     from core.models import StageEntry
+    from soccer.stages.forms import StageEntryBulkFormSet
 
     rows = StageEntry.objects.filter(pk__in=[e.pk for e in entries])
     return {form.instance: form["token"].value() for form in StageEntryBulkFormSet(queryset=rows)}
@@ -577,6 +798,8 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
 def calendar_world(tournament, league, stage):
     """Two soccer leagues (IR with Alpha v Beta at 9:00 on Table 1, VIS with Gamma v Delta at
     9:25 on Table 2) and a Rescue league with team Rho, for the calendar page tests."""
+    from soccer.tests.scheduling_helpers import open_field, slot_25
+
     slot_25(tournament)
     w = type("W", (), {})()
     w.t, w.ir = tournament, league
@@ -619,3 +842,11 @@ def emptied_filter_bar(response) -> dict:
     """What a page's saved filter bar sends with no box ticked: only its hidden inputs."""
     bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
     return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))
+
+
+def queue_due(now) -> int:
+    """Run the notifier's planners as a pass does; how many messages they queued."""
+    before = OutboundEmail.objects.count()
+    _, problem = plan_due(now)
+    assert not problem
+    return OutboundEmail.objects.count() - before

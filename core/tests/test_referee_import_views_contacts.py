@@ -1,18 +1,18 @@
 """Referee import views: the notify consent and login email columns."""
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
+from core.importing import ImportRefused
 from core.models import NotificationOptIn, OutboundEmail, Person
 from core.people.service import give_role, permission_role
 from core.tests.factories import LeagueFactory, UserFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import _confirm, _flash, _upload
-from core.views import referee_import
 from documents.models import Reviewer
+from soccer.referees.csv_apply import RefereeWriter
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import make_caller, signed_in
 
 pytestmark = pytest.mark.django_db
 
@@ -120,27 +120,27 @@ def test_the_login_email_column_sets_validates_and_overwrites_the_email(host_cli
 
 @pytest.mark.sweep
 def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
-    host_client, tournament, mailoutbox, monkeypatch
+    host_client, tournament, monkeypatch
 ):
     rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
-    sync_children = referee_import.RefereeImportConfirmView.sync_children
+    sync_children = RefereeWriter.sync_children
 
-    def abort_at_tim(referee, *args, **kwargs):
+    def abort_at_tim(self, referee, *args, **kwargs):
         if referee.person.first_name == "Tim":
-            raise referee_import._ImportAborted("stop")
-        return sync_children(referee, *args, **kwargs)
+            raise ImportRefused("stop")
+        return sync_children(self, referee, *args, **kwargs)
 
-    view = referee_import.RefereeImportConfirmView
-    monkeypatch.setattr(view, "sync_children", staticmethod(abort_at_tim))
+    monkeypatch.setattr(RefereeWriter, "sync_children", abort_at_tim)
     _login_upload(host_client, tournament, *rows)
     response = _confirm(host_client, tournament)
-    assert "No rows were committed" in " ".join(_flash(response))
-    assert mailoutbox == []
+    assert _flash(response) == ["stop"]
+    assert not OutboundEmail.objects.exists()
 
     monkeypatch.undo()
     _login_upload(host_client, tournament, *rows)
     _commit(host_client, tournament)
-    assert sorted(mail.to[0] for mail in mailoutbox) == ["mia@example.test", "tim@example.test"]
+    mailed = OutboundEmail.objects.order_by("to_email").values_list("to_email", flat=True)
+    assert list(mailed) == ["mia@example.test", "tim@example.test"]
 
 
 def _linked(tournament, first):
@@ -175,10 +175,8 @@ def test_a_blank_login_email_unlinks_the_account_only_with_the_tick_and_never_a_
     # A committee cannot unlink someone holding a host's roles: the same gate as a changed e-mail.
     cy, cy_account = _linked(tournament, "Cy")
     give_role(cy.person, permission_role(tournament, "rescue.committee"))
-    chair = UserFactory()
-    give_permission(chair, tournament, "soccer.committee")
-    client = Client()
-    client.force_login(chair)
+    chair = make_caller("soccer.committee", tournament)
+    client = signed_in(chair)
     _login_upload(client, tournament, "Cy,Schulz,,")
     response = _confirm(client, tournament, confirm_overwrite="on", confirm_unlink="on")
     [message] = _flash(response)

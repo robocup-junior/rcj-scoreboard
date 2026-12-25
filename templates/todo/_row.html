@@ -1,6 +1,6 @@
-{# One to-do row. Needs: row (TodoRow), next_url, tournament. With league_tags, the leagues it counts for come first (TodoItem.tags). #}
+{# One to-do row. Needs: row (TodoRow), next_url, tournament. With league_tags, the leagues it counts for come first (TodoItem.tags). #}{% load ui %}
 {% with item=row.item %}
-<li class="todo-row todo-{{ item.state }}{% if not row.actionable %} todo-muted{% endif %}" data-todo-key="{{ item.key }}">
+<li class="todo-row todo-{{ item.state }}{% if not row.actionable %} todo-muted{% endif %}">
   <div class="todo-main">
     <span class="todo-labels">
       {% if league_tags %}{% for text, title in item.tags %}<span class="pill{% if title %} accent{% endif %} todo-league-tag"{% if title %} title="{{ title }}"{% endif %}>{{ text }}</span>{% endfor %}{% endif %}
@@ -28,12 +28,7 @@
         <button type="submit" class="btn btn-sm btn-link" title="Not needed in this tournament">Dismiss</button>
       </form>
     {% elif item.state == "dismissed" %}
-      <form method="post" action="{% url 'tournament:todo_restore' slug=tournament.slug %}" class="todo-act">
-        {% csrf_token %}
-        <input type="hidden" name="key" value="{{ item.key }}">
-        <input type="hidden" name="next" value="{{ next_url }}">
-        <button type="submit" class="btn btn-sm">Undo</button>
-      </form>
+      {% post_button "Undo" "tournament:todo_restore" tournament.slug key=item.key next=next_url css="btn btn-sm" form_css="todo-act" %}
     {% endif %}
   {% endif %}
 </li>
