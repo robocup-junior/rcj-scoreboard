@@ -78,6 +78,10 @@ def test_the_scan_reads_python_and_scripts():
     assert list(scan.python_texts(python)) == [(2, "Saved {}")]
     script = "// Some comment\na = 'Saved'; b = gettext('Saved' + ' twice'); c = ' your time';"
     assert [text for _, text in scan.script_texts(script)] == ["Saved", " your time"]
+    # The pieces of a class are no text; what follows it on the line is.
+    classes = "h('b', { class: 'a ' + (on ? ' sel' : ''), title: 'Your time' });\n"
+    classes += "box.innerHTML = '<b class=\"a sel\">' + 'Your score' + '</b>';\n"
+    assert [line for line, _ in scan.script_texts(classes)] == [1, 2]
 
 
 def test_texts_are_collected_with_context_plural_and_note():
