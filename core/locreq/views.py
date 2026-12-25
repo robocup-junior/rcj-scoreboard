@@ -573,9 +573,7 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
         tree = self.tree
         rows = order.order_rows(tree)
         for row in rows:
-            row.share_list = [
-                (tree.nodes[pk], amount) for pk, amount in row.shares.items() if pk in tree.nodes
-            ]
+            row.share_list = [(tree.nodes[pk], amount) for pk, amount in row.shares.items()]
         ctx.update(
             rows=rows,
             acquired=sum(1 for r in rows if r.status and r.status.acquired_at),

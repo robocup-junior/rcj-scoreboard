@@ -23,7 +23,8 @@ The file::
 
 A line names its item; an item the ``types`` do not list is added as a league-specific one of
 the type "Other". A difference names an area right below the line's own, or with no ``area``
-it is for the line's own area and ``field_no`` picks one of them. Every other key of a node,
+it is for the line's own area and ``field_no`` picks one of them (the line is then counted per
+area). A difference the totals would not count is refused. Every other key of a node,
 team row, line or difference is the model field of the same name and may be left out.
 """
 
@@ -284,6 +285,14 @@ def load_file(tournament, data: dict, user) -> dict[str, int]:
         raise ListFileError("The file is not built like a list file.") from exc
     label = str(data.get("label") or "Last year")[:80]
     tree = load(tournament)
+    for line_pk, node_pk, field_no in tree.differences:
+        line, node = tree.lines_by_pk[line_pk], tree.nodes[node_pk]
+        if not tree.can_differ(line, node, field_no):
+            raise ListFileError(
+                f"{tree.owner(line).name}, line {line.item.name!r}, difference: "
+                + (f"area {field_no} of {node.name}" if field_no else node.name)
+                + " cannot have a number of its own for this line."
+            )
     for node, _depth in tree.walk():
         if not node.is_area and (tree.lines_of(node) or tree.areas(node)):
             snapshots.take(tree, node, ReqSnapshot.Kind.LAST_YEAR, label, user)

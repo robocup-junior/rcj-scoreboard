@@ -63,6 +63,16 @@ BROKEN = {
         "Arena, line 'Lamp'",
         "no competition area 'Podium' right below.",
     ),
+    "a difference for no area in particular": (
+        lambda data: _arena(data)["lines"][0]["differences"][1].pop("field_no"),
+        "Arena, line 'Lamp'",
+        "Arena cannot have a number of its own for this line.",
+    ),
+    "a difference for an area past the last": (
+        lambda data: _arena(data)["lines"][0]["differences"][2].update(field_no=5),
+        "Arena, line 'Lamp'",
+        "area 5 of Arena cannot have a number of its own for this line.",
+    ),
     "an area for a division the league does not have": (
         lambda data: _arena(data).update(divisions=["Masters"]),
         "Arena",
