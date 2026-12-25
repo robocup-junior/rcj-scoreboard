@@ -197,12 +197,14 @@ def main():
     import django
 
     django.setup()
+    from core.i18n import catalogs
+
+    if not catalogs.languages():
+        sys.exit("English is the only language: add one first (docs/TRANSLATING.md).")
     if not chosen.same_pictures:
         picture_index(save_pages(chosen.workers))
     elif not (WORK / "pictures/index.json").exists():
         sys.exit("There are no pictures yet: run it without --same-pictures.")
-
-    from core.i18n import catalogs
 
     languages, pictures, texts = rows()
     data = {

@@ -375,5 +375,8 @@ def compile_all(root=None, *, only_stale=False):
 
 @lru_cache
 def script_version(language) -> str:
-    content = (folder(language) / "djangojs.mo").read_bytes()
-    return hashlib.sha256(content).hexdigest()[:12]
+    """Changes with the texts; "" for a language that has no texts for scripts yet."""
+    compiled = folder(language) / "djangojs.mo"
+    if not compiled.exists():
+        return ""
+    return hashlib.sha256(compiled.read_bytes()).hexdigest()[:12]
