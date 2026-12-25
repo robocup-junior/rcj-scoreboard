@@ -224,18 +224,18 @@ def remove(person) -> bool:
 def confirm_sent(tournament, person_ids, letter_ids, by) -> int:
     """The Cvent file with ``person_ids`` (the people the downloaded file listed) went to the
     slot manager: those still requested are sent now, and Cvent knows that ``letter_ids`` asked for
-    a visa letter. Returns how many changed."""
+    a visa letter and that the others did not. Returns how many changed."""
     now = timezone.now()
     changed = 0
     for person in needing(tournament).filter(pk__in=person_ids).select_related("registration"):
         case = case_of(person) or RegistrationCase(person=person)
         requested = case.state == State.REQUESTED
-        letter = person.pk in letter_ids and not case.letter_passed_on
-        if not requested and not letter:
+        letter = person.pk in letter_ids
+        if not requested and letter == case.letter_passed_on:
             continue
         if requested:
             case.state, case.sent_at, case.sent_by = State.SENT, now, by
-        case.letter_passed_on = case.letter_passed_on or letter
+        case.letter_passed_on = letter
         case.save()
         changed += 1
     return changed

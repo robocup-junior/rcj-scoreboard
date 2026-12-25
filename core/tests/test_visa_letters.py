@@ -132,6 +132,34 @@ def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
     assert cvent_file(cvent)[2] == []
 
 
+def test_a_letter_asked_for_again_after_a_file_that_said_no_is_in_the_next_file(cvent):
+    person = _asking(cvent, registration_support=True)
+    for wanted in (True, False):
+        person = Person.objects.get(pk=person.pk)
+        person.visa_letter = wanted
+        person.save()
+        confirm_sent(cvent, *cvent_file(cvent)[2:], None)
+    mark_registered(person, None, lambda went: None)
+    assert cvent_file(cvent)[2] == []
+    person = Person.objects.get(pk=person.pk)
+    person.visa_letter = True
+    person.save()
+    assert cvent_file(cvent)[2:] == ([person.pk], [person.pk])
+
+
+def test_a_file_is_out_of_date_once_someone_in_it_asks_for_a_letter(cvent, organizer):
+    person = _asking(cvent, visa_letter=False, registration_support=True)
+    page = organizer.get(_url(cvent, "registration"))
+    download = {"download_id": page.context["download_id"]}
+    organizer.get(_url(cvent, "registration_export"), download)
+    page = organizer.get(_url(cvent, "registration"))
+    assert page.context["downloads"][0]["file_changed"] is False
+    person.visa_letter = True
+    person.save()
+    page = organizer.get(_url(cvent, "registration"))
+    assert page.context["downloads"][0]["file_changed"] is True
+
+
 def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
     _asking(tour)
     helped = _asking(tour, registration_support=True)
