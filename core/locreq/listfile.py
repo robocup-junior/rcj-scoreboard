@@ -109,6 +109,7 @@ class _Loader:
         self.items: dict[str, ReqItem] = {}
         self.other: ReqItemType | None = None
         self.counts = {"nodes": 0, "lines": 0, "items": 0}
+        self.loaded: list[tuple[ReqLine, dict]] = []  # every line and part with its row
 
     def types(self, rows) -> None:
         for position, row in enumerate(rows or []):
@@ -170,10 +171,10 @@ class _Loader:
         self._teams(node, row.get("teams", []), where)
         if row.get("divisions"):
             self._divisions(node, parent, row["divisions"], where)
-        lines = [
-            (self.line(node, line, None, index, where), line)
-            for index, line in enumerate(row.get("lines", []))
-        ]
+        first = len(self.loaded)
+        for index, line in enumerate(row.get("lines", [])):
+            self.line(node, line, None, index, where)
+        lines = self.loaded[first:]  # this node's lines and their parts, before those below
         children = {
             child.get("name", ""): self.node(child, node, index, where)
             for index, child in enumerate(row.get("children", []))
@@ -262,6 +263,7 @@ class _Loader:
             ("node", "parent", "item", "created_by"),
         )
         self.counts["lines"] += 1
+        self.loaded.append((line, row))
         if parent is None:
             for index, part in enumerate(row.get("parts", [])):
                 self.line(node, part, line, index, where)

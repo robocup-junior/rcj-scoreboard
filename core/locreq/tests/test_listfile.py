@@ -206,6 +206,18 @@ def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
     assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
 
 
+def test_a_part_keeps_its_differences(tournament):
+    data = example_data()
+    table = _line_league(data)["lines"][0]
+    table["reach"], table["basis"] = "areas", "fixed"
+    del table["place"]
+    table["parts"][0]["differences"] = [{"area": "Arena", "quantity": "5"}]
+
+    listfile.load_file(tournament, data, None)
+
+    assert ReqDifference.objects.get(line__parent__isnull=False).quantity == 5
+
+
 def test_an_item_type_waits_for_a_list(tournament, host_client):
     url = reverse("tournament:locreq_type_add", kwargs={"slug": tournament.slug})
 
