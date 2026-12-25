@@ -34,7 +34,8 @@ from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import gained_warnings, warnings_for
 from core.people.role_shortfalls import RoleShortfalls
-from core.people.service import assigned_tokens, give_role
+from core.people.role_tokens import assigned_tokens
+from core.people.service import give_role
 from core.scopes import staff_snapshot
 from core.templatetags.role_marks import role_mark_of_referee
 from core.tests.factories import (

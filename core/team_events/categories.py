@@ -6,7 +6,7 @@ import re
 from django.db import transaction
 
 from core.audience import Audience
-from core.people import service as people
+from core.people import seats as people
 from core.seeded import ListError, SeededList
 from core.team_events.models import SCHEDULING_VALUES, EventCategory, TeamEvent
 
@@ -135,7 +135,7 @@ def _colour(value) -> str:
 
 
 def _needs(rows) -> list[dict]:
-    """Needs from the page's ``(label, count)`` rows (``core.people.service.clean_needs``)."""
+    """Needs from the page's ``(label, count)`` rows (``core.people.seats.clean_needs``)."""
     try:
         return people.clean_needs(rows)
     except ValueError as exc:

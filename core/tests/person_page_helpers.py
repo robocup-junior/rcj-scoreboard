@@ -13,7 +13,7 @@ from django.urls import reverse
 from core.forms.person_fields import availability_initial
 from core.people.availability import day_picks, save_days
 from core.people.models import Person
-from core.people.service import assigned_tokens
+from core.people.role_tokens import assigned_tokens
 from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from soccer.models import Referee
 from soccer.tests.factories import (

@@ -22,7 +22,7 @@ from core.activity.audit import import_context, log_created
 from core.calendar.component import plan_item
 from core.calendar.hours import TournamentHours, tournament_span
 from core.models import Field, Team, User, tournament_tz
-from core.people import service as people
+from core.people import seats as people
 from core.team_events.models import AVOID
 from core.team_events.plan import PlanError, busy_spans, posted_rows
 from core.team_events.planner import align_up

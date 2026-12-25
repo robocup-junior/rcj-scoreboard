@@ -4,7 +4,7 @@
 assigned roles (built-in and custom, addressed by token), the days and times they can help, an
 opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`PersonForm.sync_related` after save,
-inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
+inside its transaction; assignments go through ``core.people.role_tokens.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
 """
 
@@ -32,17 +32,14 @@ from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.role_rules import gained_warnings
-from core.people.service import (
-    account_for_email,
+from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
     editable_options,
     group_options,
     guarded_tokens,
-    may_edit_roles,
-    review_drop_warning,
-    set_account,
 )
+from core.people.service import account_for_email, may_edit_roles, review_drop_warning, set_account
 from core.web.widgets import PickList, PickOne
 from documents.review_offers import (
     ReviewCountsMixin,
@@ -509,7 +506,7 @@ class PersonForm(
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.people.service.assign_roles``).
+        Returns the staff role keys newly granted (``core.people.role_tokens.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])

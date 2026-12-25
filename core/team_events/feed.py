@@ -12,7 +12,7 @@ import datetime
 
 from core.calendar.feed import FeedContext, minutes
 from core.models import Field
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.team_events.categories import categories_of
 from core.team_events.display import calendar_events, published_view

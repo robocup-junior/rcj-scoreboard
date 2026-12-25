@@ -229,7 +229,7 @@ def assignments(tournament, referees):
 
 def _group(role: str) -> tuple[int, str, str]:
     """(order, key, header) of the column group of a person whose first role is ``role``."""
-    from core.people import service as people
+    from core.people import seats as people
 
     if role == people.REFEREE:
         return (0, "referee", "Referees")
@@ -301,7 +301,7 @@ def _by_person(tournament, data, shortfalls, referees, *, named: bool, may_paint
     ``named`` referees). Each item is a read-only card in the column of each person on it, and an
     item with an empty seat also in the "Missing people" column."""
     from core.calendar.page import Copies, band_events, column, event_cards
-    from core.people import service as people
+    from core.people import seats as people
     from soccer.models import MatchReferee
 
     tz = tournament_tz(tournament)

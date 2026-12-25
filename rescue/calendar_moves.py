@@ -46,7 +46,7 @@ from core.concurrency import check_token
 from core.ids import parse_pk
 from core.mixins import archived_response
 from core.models import Field
-from core.people import service as people
+from core.people import seats as people
 from core.team_events.service import event_spans, events_overlapping, seats_overlapping
 from core.team_events.writes import band_warnings
 from rescue.models import RescueRun, RunPerson

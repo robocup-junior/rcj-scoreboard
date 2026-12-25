@@ -28,7 +28,7 @@ from core.forms.datetime import localize_datetime_fields
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field, User
 from core.numbering import order_choices_naturally
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from core.web.widgets import PickOne

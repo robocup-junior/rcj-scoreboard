@@ -12,7 +12,7 @@ from core.fields import locations
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
-from core.people import service as people
+from core.people import seats as people
 from core.team_events import plan as event_plan
 from core.team_events.categories import categories_of, default_scheduling
 from core.team_events.models import AVOID, TeamEvent

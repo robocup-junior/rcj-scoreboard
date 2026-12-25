@@ -59,7 +59,7 @@ class ScheduleEntry:
         return f"{self.title} vs {self.away if self.home_team_id == team.pk else self.home}"
 
     def card(self) -> dict:
-        """The keys ``static/js/calendar_app.js`` reads of what it is; ``slot`` has where it is."""
+        """The keys ``static/js/calendar_*.js`` read of what it is; ``slot`` has where it is."""
         return {
             "id": self.pk,
             "kind": self.kind,

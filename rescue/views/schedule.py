@@ -34,7 +34,7 @@ from core.importing import decode_upload
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.web.post_actions import PostActions
 from core.web.saved_filters import (

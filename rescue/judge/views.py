@@ -15,7 +15,7 @@ from django.views.generic import View
 
 from core.concurrency import posted_token_matches, token_for
 from core.mixins import CapabilityRequiredMixin
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
 from inspection.team_notes import confirmed_notes

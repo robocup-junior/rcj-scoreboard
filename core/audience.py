@@ -498,7 +498,7 @@ class Audience:
 
 def _split_keys(keys) -> tuple[set, set]:
     """``(account ids, referee ids)`` of person keys."""
-    from core.people.service import split_key
+    from core.people.seats import split_key
 
     found = [split for key in keys if (split := split_key(key))]
     return {i for kind, i in found if kind == "user"}, {i for kind, i in found if kind != "user"}

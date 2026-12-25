@@ -8,7 +8,8 @@ from core.importing import ImportWriter, ParsedRow, Unconfirmed
 from core.models import Person, Role
 from core.people.csv_import import new_role_specs, spec_key
 from core.people.default_roles import may_move_account
-from core.people.service import assign_roles, builtin_role_names, grant_staff_defaults
+from core.people.role_tokens import assign_roles, grant_staff_defaults
+from core.people.service import builtin_role_names
 from core.roles import ROLES
 
 #: The question behind the preview's staff box.

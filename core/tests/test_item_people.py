@@ -14,7 +14,7 @@ from django.utils.html import escape
 
 from core.ical import links
 from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
-from core.people.service import event_people, needs_of, staffing
+from core.people.seats import event_people, needs_of, staffing
 from core.publish.state import set_published
 from core.team_events.notify import team_event_items
 from core.tests.factories import (

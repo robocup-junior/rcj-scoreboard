@@ -27,14 +27,13 @@ from core.importing import (
 )
 from core.models import Person
 from core.people.models import REFEREE_WISH
+from core.people.role_tokens import DEACTIVATED, role_names
 from core.people.service import (
     BUILTIN_BY_LABEL,
-    DEACTIVATED,
     LINKED_ELSEWHERE,
     builtin_role_names,
     held_permissions,
     refused_message,
-    role_names,
 )
 
 # Documented order for the header row shown on the upload page.
@@ -168,7 +167,7 @@ class _Catalog:
         )
 
     def staff_account_problem(self, email: str, role_keys) -> str:
-        """Why ``core.people.service.assign_roles`` would refuse this new volunteer, or ``""``."""
+        """Why ``core.people.role_tokens.assign_roles`` would refuse this new volunteer, or ``""``."""
         account = self.accounts.get(email)
         if account is None:
             return ""

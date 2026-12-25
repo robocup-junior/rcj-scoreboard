@@ -5,7 +5,7 @@ published matches as published (``soccer.publish.snapshot``), runs of Rescue sta
 and published calendar items as published (``core.team_events.display``; for the public only the
 ``public`` ones that are not cancelled). No people, links, hours, conflicts or staff text: an item
 carries what its pop-up shows (what, when, where, teams or league, cancelled, a result). The dict
-has the keys of ``core.calendar.page`` that ``static/js/calendar_app.js`` reads, so the same
+has the keys of ``core.calendar.page`` that ``static/js/calendar_*.js`` read, so the same
 script draws it in its read-only mode (``templates/calendar/_readonly.html``).
 """
 
@@ -165,7 +165,7 @@ def _build(tournament, entries, events) -> dict:
 
 
 def _payload(tournament, **parts) -> dict:
-    """The calendar's dict as ``static/js/calendar_app.js`` reads it, empty and read-only but
+    """The calendar's dict as ``static/js/calendar_*.js`` read it, empty and read-only but
     for ``parts``."""
     lists = ("leagues", "teams", "tables", "matches", "unplaced", "events", "disciplines", "stages")
     return {

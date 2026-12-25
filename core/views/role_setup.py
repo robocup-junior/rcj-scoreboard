@@ -34,14 +34,8 @@ from core.people.role_edit import (
     opens_roles_page,
 )
 from core.people.role_rules import requirements_prefetch
-from core.people.service import (
-    REFEREE_ROLE,
-    REFEREE_SUMMARY,
-    may_edit_roles,
-    merge_into_builtin,
-    permission_role,
-    role_names,
-)
+from core.people.role_tokens import merge_into_builtin, role_names
+from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, may_edit_roles, permission_role
 from core.people.wishes import rename_role_wishes
 from core.roles import CAP_LABELS, ROLES, Cap, Sport
 from core.text import listed

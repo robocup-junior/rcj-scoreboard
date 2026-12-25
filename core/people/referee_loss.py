@@ -13,7 +13,7 @@ from core.text import counted, listed
 
 def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
     """What ``person`` loses when they are given exactly ``tokens`` (as
-    :func:`core.people.service.assign_roles` reads them: only a referee role that was ``shown``
+    :func:`core.people.role_tokens.assign_roles` reads them: only a referee role that was ``shown``
     and is in ``scope`` is taken away), as a sentence; None when their referee record stays."""
     from soccer.models import Referee
 

@@ -18,7 +18,8 @@ from core.people.approvers import group_sides
 from core.people.models import Person
 from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
-from core.people.service import JUDGE, role_names
+from core.people.role_tokens import role_names
+from core.people.seats import JUDGE
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,

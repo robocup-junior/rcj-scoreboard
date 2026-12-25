@@ -8,12 +8,8 @@ from core.forms.volunteer import _TournamentPinnedForm
 from core.mail.models import MailTemplate
 from core.models import League, Role
 from core.people.approval_models import ApprovalMode
-from core.people.service import (
-    BUILTIN_BY_LABEL,
-    builtin_role_names,
-    league_label,
-    role_names,
-)
+from core.people.role_tokens import league_label, role_names
+from core.people.service import BUILTIN_BY_LABEL, builtin_role_names
 from core.roles import ROLES
 from core.web.widgets import PickList, PickOne
 
@@ -96,7 +92,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.people.service.merge_into_builtin``. A built-in role (one carrying a
+    by the view through ``core.people.role_tokens.merge_into_builtin``. A built-in role (one carrying a
     permission, or the referee role) only gets a new name or position: what it carries
     (``permission``, ``is_referee``), its sport and league stay. Organizers only.
     """

@@ -8,7 +8,8 @@ from core.importing import MAX_ROWS, Unconfirmed, changed_cells, describe_overwr
 from core.people.csv_apply import CONFIRM_STAFF, PersonWriter
 from core.people.csv_import import COLUMN_ORDER, csv_template, parse_volunteers_csv
 from core.people.default_roles import default_keys_given_by
-from core.people.service import grantable_keys, role_names
+from core.people.role_tokens import role_names
+from core.people.service import grantable_keys
 from core.views.people import _notify, _PeopleManagerMixin
 from core.web.csv_import import (
     ImportConfirmView,

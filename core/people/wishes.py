@@ -7,7 +7,8 @@ offer to referee: it names the referee role, whatever that role is called."""
 from dataclasses import dataclass
 
 from core.people.models import REFEREE_WISH, Person, Role
-from core.people.service import GENERAL_GROUP_LABEL, REFEREE_ROLE
+from core.people.role_tokens import GENERAL_GROUP_LABEL
+from core.people.service import REFEREE_ROLE
 from core.roles import Sport
 
 

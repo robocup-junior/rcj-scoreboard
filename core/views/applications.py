@@ -28,7 +28,7 @@ from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.notice_mail import notice_mail_recipients
 from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.retract import application_email, markers_by_email
-from core.people.service import GENERAL_GROUP_LABEL
+from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
 from core.people.wishes import shown_wishes, wish_groups

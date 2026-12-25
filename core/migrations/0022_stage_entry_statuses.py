@@ -25,13 +25,13 @@ def withdraw_out_of_play_entries(apps, schema_editor):
             tournament_id=tournament_id,
             changes=changes,
             note="A team in a stage is now either active or withdrawn.",
-            migration="core.0021_stage_entry_statuses",
+            migration="core.0022_stage_entry_statuses",
         )
 
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0020_backuprun"),
+        ("core", "0021_drop_artwork_blobs"),
     ]
 
     operations = [

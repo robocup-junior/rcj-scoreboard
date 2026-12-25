@@ -21,6 +21,7 @@ from core.activity.audit import audit_context, log_created
 from core.mail.volunteer_texts import address, notify_grant
 from core.people.models import Role
 from core.people.qualification_service import ensure_builtin_qualifications
+from core.people.role_tokens import role_names
 from core.people.service import (
     REFEREE_ROLE,
     assignable_roles,
@@ -28,7 +29,6 @@ from core.people.service import (
     grantable_keys,
     permission_role,
     referee_role,
-    role_names,
 )
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot

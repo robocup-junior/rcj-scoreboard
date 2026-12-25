@@ -30,7 +30,7 @@ from core.calendar.api_replies import BadRequest
 from core.calendar.entries import ScheduleEntry
 from core.ids import parse_pk
 from core.models import tournament_tz
-from core.people import service as people
+from core.people import seats as people
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 
@@ -82,7 +82,7 @@ class FeedContext:
         return (self.shortfalls or RoleShortfalls(self.tournament, self.staff)).by_seat
 
     def people(self, needs, assigned) -> list[dict]:
-        """The item's people (``core.people.service.staffing``): nothing for a caller who does not see
+        """The item's people (``core.people.seats.staffing``): nothing for a caller who does not see
         the schedule, so no name and no count of missing people reaches them."""
         return people.staffing(needs, assigned, self.role_marks) if self.people_ok else []
 

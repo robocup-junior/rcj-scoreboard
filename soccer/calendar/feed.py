@@ -11,7 +11,7 @@ from __future__ import annotations
 from core.calendar.entries import IN_THE_TRAY
 from core.calendar.feed import FeedContext, minutes
 from core.models import League, Stage
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from soccer.calendar import entries
 from soccer.fixtures.labels import humanize_placeholder

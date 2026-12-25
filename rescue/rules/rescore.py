@@ -24,7 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.activity.audit import audit_context
-from core.people.service import user_names
+from core.people.seats import user_names
 from core.rule_graph.model import content_hash
 from rescue.judge import log as judge_log
 from rescue.models import RescueRun

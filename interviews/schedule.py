@@ -29,7 +29,7 @@ from core.calendar.busy import holds
 from core.calendar.component import plan_item
 from core.calendar.hours import TournamentHours
 from core.models import Field, Team, tournament_tz
-from core.people.service import INTERVIEWER
+from core.people.seats import INTERVIEWER
 from core.team_events.models import TeamEvent
 from core.team_events.plan import PlanError, busy_spans, posted_rows
 from core.team_events.planner import ALIGN_MINUTES, align_up

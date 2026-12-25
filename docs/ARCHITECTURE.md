@@ -55,7 +55,7 @@ that many domains build on sits at the top level.
 | `notifications/` | Automatic notices and reminders: the rules and their panel (`reminders`, `reminders_describe`, `reminder_reset`, a team's own in `team_reminders`), the `planner` that queues mail, `message` (what a reminder or change notice says), the `outbox` that sends it, `waiting` (what can be done to a message that has not gone out), opt-in, `follow` (visitors who follow a team), and `lookup` ("Why wasn't I notified?"). |
 | `publish/` | Working and published values, the publish bar, and publishing a selection of matches and calendar items (`selection`). |
 | `setup/` | The setup wizard, creating a tournament (`create`) and its leagues (`league_picker`, `leagues`), the standard setup (`apply_template`), copying and exporting tournaments, the to-do list (`todo`; `todo_items` builds a sport's items, `todo_panel` is the dashboard's card). |
-| `people/` | People and their roles: the one path to give and take roles, volunteer applications (`submit` records one from the form or a join link, `wishes` reads the roles asked for, `decisions` makes the decision a page posted), accommodation (`accommodation` the requests, `accommodation_beds` the blocks and counts, `accommodation_decisions` the confirmations), `managers` (whom to tell when the organizers have something to do), join links, CSV import. |
+| `people/` | People and their roles: the one path to give and take roles (`service`; `role_tokens` is what the volunteer pages offer and set, `seats` who fills the people a calendar item needs), volunteer applications (`submit` records one from the form or a join link, `wishes` reads the roles asked for, `decisions` makes the decision a page posted), accommodation (`accommodation` the requests, `accommodation_beds` the blocks and counts, `accommodation_decisions` the confirmations), `managers` (whom to tell when the organizers have something to do), join links, CSV import. |
 | `referees/` | The calendar by person: a column for everyone who runs something, and how many referees are available. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
@@ -209,7 +209,7 @@ These hold for new code. Some older code does not follow them yet.
   `inspection/library` and `soccer/models`.
 - Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
-  (nightly CI only). The one exception, `static/js/calendar_app.js`, is listed there with
-  its reason, and so are the files still waiting to be split.
+  (nightly CI only). An exception would be listed there with its reason (there is none now),
+  and so are the files still waiting to be split.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.

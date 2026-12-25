@@ -9,7 +9,7 @@ The bar says when the newest of them came in (its last save) and names the most 
 the one that starts soonest (or, when all have started, the one that started last), with a
 link to it on the calendar. "Review on the calendar" opens the calendar with the published
 chips switched on and the waiting items selected (``?review=1``, see
-``core.calendar.filters`` and ``static/js/calendar_app.js``).
+``core.calendar.filters`` and ``static/js/calendar_core.js``).
 """
 
 from __future__ import annotations

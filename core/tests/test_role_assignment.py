@@ -8,8 +8,8 @@ from core.forms.roles import VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
 from core.people.default_roles import default_roles_for, ensure_builtin_roles
 from core.people.role_edit import may_edit_role
+from core.people.role_tokens import assign_roles
 from core.people.service import (
-    assign_roles,
     assignable_roles,
     give_role,
     link_people,

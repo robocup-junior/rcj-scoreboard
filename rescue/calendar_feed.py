@@ -12,7 +12,7 @@ from core.calendar.entries import IN_THE_TRAY, ScheduleEntry
 from core.calendar.feed import FeedContext
 from core.ical.export import ExportItem
 from core.models import Stage
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from rescue.models import RescueRun
 from rescue.publishing import published_runs

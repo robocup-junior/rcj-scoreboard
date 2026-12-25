@@ -13,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.people.default_roles import assignable_keys
-from core.people.service import held_permissions, role_names
+from core.people.role_tokens import role_names
+from core.people.service import held_permissions
 from core.roles import ROLES
 
 
@@ -27,7 +28,7 @@ class PeerColumn:
 
 def viewer_columns(user, tournament) -> list[PeerColumn]:
     """The roles the viewer may give: the ones they hold (committee roles stay with hosts),
-    each by the name it has in the tournament (``core.people.service.role_names``)."""
+    each by the name it has in the tournament (``core.people.role_tokens.role_names``)."""
     allowed = assignable_keys(user, tournament)
     names = role_names(tournament)
     return [PeerColumn(key, names[key]) for key in ROLES if key in allowed]

@@ -1,6 +1,6 @@
 /* The Fields & rooms page's edit card (templates/locations/page.html, core/views/locations.py).
  *
- * The calendar (calendar_app.js in venue mode) says which column was clicked with the
+ * The calendar (calendar_core.js in venue mode) says which column was clicked with the
  * "rcj-calendar-column" event; this file opens that location in the card below the calendar:
  * name, type (the group's types; none for rooms), leagues (the group's compact Leagues drop-down,
  * locations_leagues.js; none for rooms), where its open and closed times come from (painting them

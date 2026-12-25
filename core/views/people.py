@@ -4,7 +4,7 @@ deleting a person. The CSV import is ``people_import``, the Roles page ``role_se
 Organizers (hosts, region admins, site admins) see everyone; a sport's committee
 (``volunteers.manage`` there) sees, adds and gives roles to the people of its sport. Editing a
 person, deleting, importing and the Roles page are organizers' only: these rows hold personal
-data. Roles are given through ``core.people.service`` (``assign_roles``, gated by
+data. Roles are given through ``core.people.role_tokens`` (``assign_roles``, gated by
 ``assignable_roles``); every save that gives roles mails them once (``_notify``).
 """
 
@@ -42,17 +42,19 @@ from core.people.referee_loss import (
     refuse_referee_loss,
 )
 from core.people.role_rules import gained_warnings
-from core.people.service import (
+from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
     editable_options,
     group_options,
     guarded_tokens,
     holding,
-    permission_role,
-    refused_message,
     role_options,
     without_roles,
+)
+from core.people.service import (
+    permission_role,
+    refused_message,
 )
 from core.people.updates import note_unread, referee_updated_ids
 from core.roles import Cap, Sport
@@ -139,7 +141,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
     @cached_property
     def guarded_tokens(self) -> set[str]:
         """The role tokens a save changes only against what the page showed: the permission
-        roles and the referee role (:func:`core.people.service.assign_roles`)."""
+        roles and the referee role (:func:`core.people.role_tokens.assign_roles`)."""
         return guarded_tokens(self.options)
 
     @cached_property
@@ -550,7 +552,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
 
 class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
     """Add a person, by e-mail with roles: organizers with any role; a sport's committee adds
-    them to its sport with the roles it may give (``core.people.service.editable_options``)."""
+    them to its sport with the roles it may give (``core.people.role_tokens.editable_options``)."""
 
     submit_label = "Add person"
 

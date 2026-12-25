@@ -7,7 +7,8 @@ from django.db.models import BLANK_CHOICE_DASH
 from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.models import OrganizerRequest, Tournament
-from core.people.service import permission_role, role_names
+from core.people.role_tokens import role_names
+from core.people.service import permission_role
 from core.regions import canonical_timezone, region_choices, timezone_aliases, timezone_regions
 from core.roles import ROLES, Sport
 from core.scopes import can_create_tournament_in_region, tournaments_editable_by

@@ -14,7 +14,7 @@ from django.db.models import Prefetch, Q, prefetch_related_objects
 
 from core.people.models import EnglishLevel, Role
 from core.people.qualifications import YES, Qualification, RoleRequirement
-from core.people.service import assigned_tokens
+from core.people.role_tokens import assigned_tokens
 
 
 def _custom_values(person) -> dict[int, str]:

@@ -5,7 +5,7 @@ from collections import Counter
 
 from core.models import League
 from core.people.models import Person, RoleAssignment, in_discipline
-from core.people.service import assigned_tokens, group_options, sport_options
+from core.people.role_tokens import assigned_tokens, group_options, sport_options
 from core.roles import REVIEWER_ROLES
 
 
