@@ -1,8 +1,8 @@
 """The order list: what the organizers have to get, added up over every league.
 
-One row per item and unit. A league-specific line gets a row of its own, named after its league
-("HSL goal"): two leagues' goals are different things to buy. Lines a league brings itself stay
-out.
+One row per item and unit. A league-specific line gets a row of its own for every league it is
+counted at, named after that league ("HSL goal"): two leagues' goals are different things to
+buy. Lines a league brings itself stay out.
 """
 
 from dataclasses import dataclass, field
@@ -45,18 +45,18 @@ def order_rows(tree: Tree) -> list[OrderRow]:
     for line in tree.lines:
         if line.provider != ReqLine.Provider.ORGANIZERS:
             continue
-        whose = tree.holder(tree.owner(line)) if line.league_specific else None
-        key = (line.item_id, line.unit, whose.pk if whose else None)
         for receiver in tree.receivers(line):
             total = tree.total_at(line, receiver)
             if not total:
                 continue
+            holder = tree.holder(receiver)
+            whose = holder if line.league_specific else None
+            key = (line.item_id, line.unit, whose.pk if whose else None)
             row = rows.get(key)
             if row is None:
                 row = rows[key] = OrderRow(item=line.item, unit=line.unit, node=whose)
             row.total += total
-            holder = tree.holder(receiver).pk
-            row.shares[holder] = row.shares.get(holder, ZERO) + total
+            row.shares[holder.pk] = row.shares.get(holder.pk, ZERO) + total
     statuses = ReqOrderStatus.objects.filter(item__tournament=tree.tournament)
     for status in statuses:
         row = rows.get((status.item_id, status.unit, status.node_id))
