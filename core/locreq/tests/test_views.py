@@ -130,6 +130,7 @@ def test_a_number_someone_else_changed_meanwhile_is_not_overwritten(venue, line_
         ("Arena", ROOT, "Socket", {"quantity": "2"}, 404),  # counted per league
         ("Arena", "Arena", "Lamp", {"pick": "1", "quantity": "2"}, 400),  # which area?
         ("Arena", "Arena", "Lamp", {"field_no": "5", "quantity": "2"}, 404),  # there are four
+        ("Arena", "Arena", "Lamp", {"pick": "1", "field_no": "5", "quantity": "2"}, 400),
         # No. 3 has its number: the form that picks a number adds one, it never overwrites.
         ("Arena", "Arena", "Lamp", {"pick": "1", "field_no": "3", "quantity": "2"}, 400),
     ],

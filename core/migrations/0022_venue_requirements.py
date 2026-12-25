@@ -272,7 +272,7 @@ class Migration(migrations.Migration):
                 ('teams_min', models.PositiveIntegerField(default=0)),
                 ('teams_expected', models.PositiveIntegerField(default=0)),
                 ('teams_max', models.PositiveIntegerField(default=0)),
-                ('members_per_team', models.DecimalField(decimal_places=1, default=Decimal('0'), max_digits=5)),
+                ('members_per_team', models.DecimalField(decimal_places=1, default=Decimal('0'), max_digits=5, validators=[django.core.validators.MinValueValidator(0)])),
                 ('position', models.PositiveIntegerField(default=0)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('node', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='team_estimates', to='core.reqnode')),
@@ -353,6 +353,10 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='reqteamestimate',
             constraint=models.UniqueConstraint(fields=('node', 'label'), name='reqteamestimate_unique_label'),
+        ),
+        migrations.AddConstraint(
+            model_name='reqteamestimate',
+            constraint=models.CheckConstraint(condition=models.Q(('members_per_team__gte', 0)), name='reqteamestimate_members_gte_0'),
         ),
         migrations.AddConstraint(
             model_name='reqnode',

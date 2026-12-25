@@ -122,14 +122,19 @@ class ReqTeamEstimate(models.Model):
     teams_min = models.PositiveIntegerField(default=0)
     teams_expected = models.PositiveIntegerField(default=0)
     teams_max = models.PositiveIntegerField(default=0)
-    members_per_team = models.DecimalField(max_digits=5, decimal_places=1, default=Decimal(0))
+    members_per_team = models.DecimalField(
+        max_digits=5, decimal_places=1, default=Decimal(0), validators=[MinValueValidator(0)]
+    )
     position = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["position", "id"]
         constraints = [
-            models.UniqueConstraint(fields=["node", "label"], name="reqteamestimate_unique_label")
+            models.UniqueConstraint(fields=["node", "label"], name="reqteamestimate_unique_label"),
+            models.CheckConstraint(
+                condition=Q(members_per_team__gte=0), name="reqteamestimate_members_gte_0"
+            ),
         ]
 
     def __str__(self):

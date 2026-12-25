@@ -227,10 +227,14 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
         tree, node, post = self.tree, self.node, request.POST
         line = tree.lines_by_pk.get(parse_pk(post.get("line")))
         field_no = parse_pk(post.get("field_no") or "0")
-        if line is None or field_no is None:
+        if line is None:
             raise Http404
-        if post.get("pick") and not field_no:
-            return self.refuse("Enter the number of the competition area that differs.")
+        if post.get("pick") and not 1 <= (field_no or 0) <= node.count:
+            return self.refuse(
+                f"Enter the number of the competition area that differs, from 1 to {node.count}."
+            )
+        if field_no is None:
+            raise Http404
         if not tree.can_differ(line, node, field_no):
             raise Http404
         action = post.get("action")
@@ -551,7 +555,18 @@ class TeamsDeleteView(_TeamsMixin, ConfirmDeleteView):
         return f"Delete the team numbers of {self.estimate.label} ({self.node.name})?"
 
     def get_confirm_warning(self):
-        return "Lines counted per team or per team member count fewer afterwards."
+        warning = "Lines counted per team or per team member count fewer afterwards."
+        alone = [
+            self.tree.nodes[pk].name
+            for pk, tagged in self.tree.tagged.items()
+            if [e.pk for e in tagged] == [self.estimate.pk]
+        ]
+        if alone:
+            warning += (
+                f" Tagged for these teams alone: {', '.join(alone)}."
+                " Such an area counts every team of the league afterwards."
+            )
+        return warning
 
 
 # --- the order list --------------------------------------------------------------------------
