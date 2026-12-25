@@ -23,6 +23,7 @@
           vs
           {{ a.match.away_label }}
           <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
+          {% if a.app_url %}<div class="mt-1"><a class="btn btn-sm btn-primary" href="{{ a.app_url }}" rel="nofollow">Open in referee app<span class="visually-hidden">: {{ a.match.code }}</span></a></div>{% endif %}
         </td>
         <td><code>{{ a.match.stage.league.abbrev }}</code></td>
         <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}—{% endif %}</td>

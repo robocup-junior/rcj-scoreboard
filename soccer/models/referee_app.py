@@ -6,13 +6,17 @@ import secrets
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 
 class MatchCapabilityToken(models.Model):
-    """Per-match bearer credential ``<selector>.<secret>``; only the secret's hash is stored."""
+    """Per-match bearer credential ``<selector>.<secret>``; only the secret's hash is stored.
+
+    The secret is derived from the random selector with ``SECRET_KEY``, so ``raw_token`` can give a
+    referee the same link again while the database alone still gives nobody a working token.
+    """
 
     SELECTOR_BYTES = 16
-    SECRET_BYTES = 32
 
     selector = models.CharField(max_length=64, unique=True)
     verifier_hash = models.CharField(max_length=64)
@@ -36,10 +40,14 @@ class MatchCapabilityToken(models.Model):
     def hash_secret(secret: str) -> str:
         return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def _derive_secret(selector: str) -> str:
+        return salted_hmac("soccer.capability_token", selector, algorithm="sha256").hexdigest()
+
     @classmethod
     def mint(cls, *, match, created_by, ttl):
         selector = secrets.token_urlsafe(cls.SELECTOR_BYTES)
-        secret = secrets.token_urlsafe(cls.SECRET_BYTES)
+        secret = cls._derive_secret(selector)
         token = cls.objects.create(
             selector=selector,
             verifier_hash=cls.hash_secret(secret),
@@ -48,6 +56,11 @@ class MatchCapabilityToken(models.Model):
             expires_at=timezone.now() + ttl,
         )
         return token, f"{selector}.{secret}"
+
+    def raw_token(self) -> str | None:
+        """The whole token again, or None when its secret was not derived with today's key."""
+        secret = self._derive_secret(self.selector)
+        return f"{self.selector}.{secret}" if self.verify_secret(secret) else None
 
     def verify_secret(self, secret: str) -> bool:
         return secrets.compare_digest(self.verifier_hash, self.hash_secret(secret))

@@ -62,6 +62,8 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        # Makes no token on an archived tournament (test_referee_app_mint).
+        "soccer:match_referee_app_open",
         "tournament:registration_export",
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts

@@ -643,6 +643,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
+    "soccer:match_referee_app_open": Rule(
+        lambda c, w: c.assigned_referee, "the match's own referees"
+    ),
     "soccer:match_inspection_confirm": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,

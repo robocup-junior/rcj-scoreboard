@@ -43,7 +43,8 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
-from soccer.models import Referee, RefereePlanSettings
+from soccer.models import Match, Referee, RefereePlanSettings
+from soccer.permissions import active_assignments
 from soccer.referees.conflict_alerts import referee_notices
 
 
@@ -288,10 +289,31 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         # Only for the matches the list shows: an assignment not published yet has no notice.
         shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
         ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
+        self.add_app_links([*ctx["upcoming"], *ctx["unscheduled"]])
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
         return ctx
+
+    def add_app_links(self, assignments):
+        """``app_url`` on each assignment whose match the user can open in the referee app now.
+
+        By the working values, as the link itself decides: the list shows the published ones.
+        """
+        if self.tournament.is_archived:
+            return
+        numbers = dict(
+            active_assignments(self.request.user)
+            .filter(
+                match__in=[a.match_id for a in assignments],
+                match__status=Match.Status.SCHEDULED,
+                match__number__isnull=False,
+            )
+            .values_list("match_id", "match__number")
+        )
+        for assignment in assignments:
+            if number := numbers.get(assignment.match_id):
+                assignment.app_url = self.url("soccer:match_referee_app_open", number=number)
 
 
 class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):

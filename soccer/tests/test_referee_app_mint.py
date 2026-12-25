@@ -1,15 +1,18 @@
 """Referee-app hand-off: token mint page, fallback landing page and app-link manifests."""
 
 import re
+from datetime import timedelta
 from urllib.parse import quote
 
 import pytest
 from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 
+from core.tests.factories import UserFactory
 from soccer.models import Match, MatchCapabilityToken, Referee
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 
@@ -193,6 +196,94 @@ def facet_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match
     ).get()
     # Recorded as a conflict, but not as one a host confirmed.
     assert entry.additional_data["conflict"]
+
+
+def _own_referee(client, match):
+    """A referee assigned to ``match``, signed in on ``client``, with no other role."""
+    if match.scheduled_start is None:  # needed before a referee can be assigned
+        match.scheduled_start = timezone.now()
+        match.save()
+    referee = RefereeFactory(tournament=match.stage.league.tournament, person__user=UserFactory())
+    row = MatchRefereeFactory(match=match, referee=referee)
+    client.force_login(row.referee.person.user)
+    return row
+
+
+def _live_token(client, location):
+    """The token of an app link, checked with the result API as the app does."""
+    raw = re.fullmatch(r"/r/([^/]+)/", location).group(1)
+    url = reverse("soccer_api:match_detail")
+    assert client.get(url, HTTP_AUTHORIZATION=f"Bearer {raw}").status_code == 200
+    return raw
+
+
+def test_open_link_gives_the_referee_the_same_token_until_it_is_no_use(client, match):
+    row = _own_referee(client, match)
+    url = _url("match_referee_app_open", match)
+
+    schedule = client.get(
+        reverse("tournament:my_matches", kwargs={"slug": match.stage.league.tournament.slug})
+    )
+    assert f'href="{url}"' in schedule.content.decode()
+    assert not MatchCapabilityToken.objects.exists()  # looking at the list makes none
+
+    first = client.get(url)
+    assert (first.status_code, first["Cache-Control"]) == (302, "no-store")
+    raw = _live_token(client, first["Location"])
+    assert client.get(url)["Location"] == first["Location"]
+    token = MatchCapabilityToken.objects.get()
+    assert raw.split(".")[1] not in (token.selector, token.verifier_hash)
+
+    # Not good for a whole match any more, carried a result, taken back, or not re-creatable.
+    for change in (
+        {"expires_at": timezone.now() + timedelta(minutes=30)},
+        {"consumed_at": timezone.now()},
+        {"revoked_at": timezone.now()},
+        {"verifier_hash": MatchCapabilityToken.hash_secret("random, from before")},
+    ):
+        newest = MatchCapabilityToken.objects.latest("pk")
+        MatchCapabilityToken.objects.filter(pk=newest.pk).update(**change)
+        assert client.get(url).status_code == 302
+        assert MatchCapabilityToken.objects.latest("pk").pk > newest.pk
+    _live_token(client, first["Location"])  # an older link a phone holds still works
+
+    # Another referee of the match gets a token of their own.
+    count = MatchCapabilityToken.objects.count()
+    other = _own_referee(client, match)
+    client.get(url)
+    assert MatchCapabilityToken.objects.count() == count + 1
+    assert MatchCapabilityToken.objects.latest("pk").created_by == other.referee.person.user
+
+    # The right is checked on every request.
+    client.force_login(row.referee.person.user)
+    with unlogged_writes("test data: a referee taken off the match"):
+        row.delete()
+    assert client.get(url).status_code == 403
+
+
+def test_open_link_makes_no_token_for_a_stranger_or_a_match_that_is_over(
+    client, scorer_client, match
+):
+    url = _url("match_referee_app_open", match)
+    assert client.get(url).status_code == 403
+    # The results desk is no referee of the match; it keeps the button on the match page.
+    assert scorer_client.get(url).status_code == 403
+
+    _own_referee(client, match)
+    schedule = reverse("tournament:my_matches", kwargs={"slug": match.stage.league.tournament.slug})
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    assert url not in client.get(schedule).content.decode()
+    assert client.get(url)["Location"] == schedule
+
+    with unlogged_writes("test data: an archived tournament with a match still open"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.SCHEDULED)
+        type(match.stage.league.tournament).objects.update(
+            is_archived=True, archived_at=timezone.now()
+        )
+    assert url not in client.get(schedule).content.decode()
+    assert client.get(url)["Location"] == schedule
+    assert not MatchCapabilityToken.objects.exists()
 
 
 @pytest.mark.django_db
