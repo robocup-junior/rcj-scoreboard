@@ -60,8 +60,7 @@ def save_pages(workers):
     print(f"Running {len(files)} test files that open the translated pages.", flush=True)
     command = [sys.executable, "-m", "pytest", "-p", "marking", "-p", "no:cacheprovider", "-q"]
     # The sweeps open every page for every role: slow, and nothing on them is new.
-    command += ["-m", "not sweep", "-o", "addopts=", "--create-db", "--no-migrations", "--tb=no"]
-    command += ["-n", str(workers)]
+    command += ["-m", "not sweep", "--tb=no", "-n", str(workers)]
     environment = {
         **os.environ,
         "TRANSLATION_PAGES": str(pages),
@@ -178,14 +177,10 @@ def _order(text):
 def _translation(entry):
     from core.i18n import catalogs
 
-    if entry is not None and catalogs.is_same(entry):
-        return {"forms": [], "state": "same"}
-    if entry is None or not (entry.msgstr or any(entry.msgstr_plural.values())):
+    if entry is None or catalogs.review_state(entry) == "missing":
         return {"forms": [], "state": "missing"}
-    forms = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
-    if entry.fuzzy:
-        return {"forms": forms, "state": "changed", "before": entry.previous_msgid or ""}
-    return {"forms": forms, "state": "agent" if catalogs.is_agent_made(entry) else "reviewed"}
+    found = {"forms": catalogs.forms_of(entry), "state": catalogs.review_state(entry)}
+    return found | ({"before": entry.previous_msgid or ""} if entry.fuzzy else {})
 
 
 def main():

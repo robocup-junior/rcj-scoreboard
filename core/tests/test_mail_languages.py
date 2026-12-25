@@ -52,9 +52,7 @@ def _german(template, **texts):
     }
 
 
-def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(
-    written, greta, public_tournament
-):
+def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(written, greta):
     nobody = make_applicant(tournament=written, user=None)
     assert "was approved" in _accepted(written, nobody).html_body
     written.other_languages = []

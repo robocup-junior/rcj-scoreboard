@@ -116,8 +116,8 @@
       link.href = data.url;
       meta.appendChild(link);
       if (data.size) meta.appendChild(el("span", "muted", formatBytes(data.size)));
-      if (maxFiles === 1) meta.appendChild(button("replace", gettext("Replace"), "btn-outline-secondary"));
-      meta.appendChild(button("remove", gettext("Remove"), "btn-outline-danger",
+      if (maxFiles === 1) meta.appendChild(button("replace", pgettext("button", "Replace"), "btn-outline-secondary"));
+      meta.appendChild(button("remove", pgettext("button", "Remove"), "btn-outline-danger",
         interpolate(gettext("Remove %(name)s"), { name: data.name }, true)));
       li.appendChild(meta);
       return li;
