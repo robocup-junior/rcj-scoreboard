@@ -24,6 +24,7 @@ from core.people.models import Person
 from core.people.registration import mark_registered
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
+from core.people.visa_models import VisaLettersBy
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -95,6 +96,17 @@ def _download_from_page(client, page):
     url = re.search(r'href="([^"]+[?]download_id=[^"]+)"', html)[1]
     _download(client, url)
     return re.search(r'name="download_id" value="([^"]+)"', html)[1]
+
+
+def test_a_file_is_out_of_date_once_someone_in_it_asks_for_a_letter(intl, tour):
+    tour.visa_letters_by = VisaLettersBy.CVENT
+    tour.save()
+    person = _accepted(tour, registration_support=True)
+    _download_from_page(intl, intl.get(_url(tour)))
+    assert intl.get(_url(tour)).context["downloads"][0]["file_changed"] is False
+    person.visa_letter = True
+    person.save()
+    assert intl.get(_url(tour)).context["downloads"][0]["file_changed"] is True
 
 
 def _rows(content):
