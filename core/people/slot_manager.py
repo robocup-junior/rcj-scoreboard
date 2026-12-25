@@ -33,9 +33,9 @@ def slot_manager_notice(request, tournament, *, title, text, status=200):
 
 class SlotManagerNoticeMixin:
     """For the Volunteer applications page: a tournament whose volunteers apply in the slot
-    manager answers with a short notice instead, once no application from before waits or is on
-    the waiting list (Ruling AV: those stay decidable here). Place it after the access mixin, so
-    the caller's access is checked first."""
+    manager answers with a short notice instead, once nothing from before is ``OPEN`` (Ruling AV:
+    those stay decidable here). Place it after the access mixin, so the caller's access is
+    checked first."""
 
     def dispatch(self, request, *args, **kwargs):
         tournament = self.tournament
