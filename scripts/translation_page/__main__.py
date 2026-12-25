@@ -59,8 +59,7 @@ def save_pages(workers):
     files = list(test_files())
     print(f"Running {len(files)} test files that open the translated pages.", flush=True)
     command = [sys.executable, "-m", "pytest", "-p", "marking", "-p", "no:cacheprovider", "-q"]
-    # The sweeps open every page for every role: slow, and nothing on them is new.
-    command += ["-m", "not sweep", "--tb=no", "-n", str(workers)]
+    command += ["--tb=no", "-n", str(workers)]
     environment = {
         **os.environ,
         "TRANSLATION_PAGES": str(pages),
@@ -149,6 +148,11 @@ def rows():
     texts = []
     for domain, messages in catalogs.source_messages().items():
         for key, source in messages.items():
+            if any(key not in known[language, domain] for language in languages):
+                sys.exit(
+                    "The catalogs lack texts of the code, and their translations could not be "
+                    "saved. Run `manage.py translations update` first."
+                )
             texts.append(
                 {
                     "domain": domain,
