@@ -224,6 +224,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     never records message text. Entries show the subject as their label. Deleting an enquiry
     replaces that label with "[redacted]" on all its entries, whatever the site switch says.
     With it off, archiving deletes no enquiry, so their labels stay as they were.
+    A question without a tournament writes no entry: not when it is sent, answered or deleted.
+    Its entries start when a site admin hands it to a tournament.
   - *Mailbox access:* the server operator names the tournaments that may use each address in
     `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
     stays in the deployment settings. It is not in the database, the audit log or any page.

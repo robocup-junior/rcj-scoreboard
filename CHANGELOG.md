@@ -20,7 +20,7 @@
 - **People** Volunteers can add their own dietary requirements to the ones in the list, and the Catering page counts them. A new box, "Other limitations", asks about mobility, hearing, vision and the like. Only the organizers and those who manage all volunteers see it.
 
 ### Changed
-- **People** The contact form and "Ask the organizers a question" are now the contact page. Old links still work. It asks for no subject and no league any more: a question by someone whose roles are all in one league goes to that league.
+- **People** The contact form and "Ask the organizers a question" are now the contact page. Old links still work. It asks for no subject and no league any more: a question by someone whose roles are all in one league is filed under that league.
 - **People** A volunteer has one page per tournament with their application, checklist, accommodation, questions and "Retract your application". Sections with something to do are open. Old links still work.
 - **People** With one application in a current tournament, the site opens on your volunteer page. With several, it opens on Home.
 - **People** The volunteer application starts with the days and the T-shirt size and asks in plainer words, for example "How well do you speak English?".

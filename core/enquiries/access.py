@@ -1,10 +1,10 @@
 """Who sees which enquiry.
 
 - Organizers see every enquiry.
-- A volunteer's question (asked signed in, from the checklist) goes to everyone who manages
-  volunteers, whatever it is about.
-- An enquiry about a league (staff put it in that category, or the asker's roles are all in it) goes to those
-  who manage volunteers in that league.
+- A volunteer's question (asked signed in) goes to everyone who manages volunteers, whatever it
+  is about and whichever league it is filed under.
+- Any other enquiry about a league (staff put it in that category) goes to those who manage
+  volunteers in that league.
 - Every other enquiry goes to everyone who manages volunteers.
 - A question without a tournament ("None / other" on the contact page) goes to the site admins.
 """
