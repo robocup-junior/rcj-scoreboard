@@ -5,10 +5,20 @@ import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection, transaction
 from django.urls import reverse
 
 from core.locreq import listfile
-from core.locreq.models import ReqItem, ReqNode, ReqTeamEstimate
+from core.locreq.models import (
+    ReqDifference,
+    ReqEditor,
+    ReqItem,
+    ReqLine,
+    ReqNode,
+    ReqOrderStatus,
+    ReqSnapshot,
+    ReqTeamEstimate,
+)
 from core.locreq.tests.conftest import example_data
 
 pytestmark = pytest.mark.django_db
@@ -189,3 +199,22 @@ def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
 
     top = ReqNode.objects.get(tournament=tournament)
     assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
+
+
+def test_the_database_deletes_a_list_with_its_tournament_for_the_previous_release(tournament, user):
+    listfile.load_file(tournament, example_data(), None)
+    league = ReqNode.objects.get(name="Line")
+    ReqEditor.objects.create(node=league, user=user)
+    ReqOrderStatus.objects.create(item=ReqItem.objects.first(), unit="pcs", node=league)
+    assert ReqDifference.objects.exists() and ReqSnapshot.objects.exists()
+    rows = [ReqNode, ReqTeamEstimate, ReqItem, ReqLine, ReqDifference, ReqEditor, ReqOrderStatus]
+
+    # Undone again: the tables the previous release knows still point at the tournament.
+    with transaction.atomic():
+        with connection.cursor() as cursor:  # no Django collector, as that release deletes
+            cursor.execute("DELETE FROM core_tournament WHERE id = %s", [tournament.pk])
+        left = [model.__name__ for model in [*rows, ReqSnapshot] if model.objects.exists()]
+        tagged = ReqNode.divisions.through.objects.exists()
+        transaction.set_rollback(True)
+
+    assert (left, tagged) == ([], False)

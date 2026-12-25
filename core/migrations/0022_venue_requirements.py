@@ -11,25 +11,30 @@ from ._delete_actions import set_delete_actions
 
 def install_delete_actions(apps, editor):
     # The previous release deletes tournaments and accounts with its own collector, which does
-    # not know these tables: the database cascades and clears for it (as in 0010_onsite).
+    # not know these tables: the database cascades and clears for it (as in 0010_onsite). That
+    # takes every link of the tables, also those among themselves. An item's type and a line's
+    # item stay as they are: both ends go with the tournament.
     set_delete_actions(
         apps,
         editor,
         {
-            "ReqChangeset": ("tournament", "author"),
+            "ReqChangeset": ("tournament", "author", "duplicate_of"),
+            "ReqChangesetAnswer": ("changeset", "node", "answered_by"),
             "ReqHall": ("tournament",),
             "ReqItemType": ("tournament",),
             "ReqItem": ("tournament",),
-            "ReqNode": ("tournament",),
-            "ReqLine": ("created_by",),
-            "ReqEditor": ("user", "added_by"),
-            "ReqDifference": ("updated_by",),
-            "ReqChangesetAnswer": ("answered_by",),
-            "ReqNote": ("author", "seen_by"),
-            "ReqOrderStatus": ("acquired_by", "set_up_by"),
-            "ReqShareGroup": ("created_by",),
-            "ReqShareMember": ("signed_by",),
-            "ReqSnapshot": ("taken_by",),
+            "ReqNode": ("tournament", "parent"),
+            "ReqNode_divisions": ("reqnode", "reqteamestimate"),
+            "ReqTeamEstimate": ("node",),
+            "ReqLine": ("node", "parent", "created_by"),
+            "ReqEditor": ("node", "user", "added_by"),
+            "ReqDifference": ("line", "node", "updated_by"),
+            "ReqNote": ("node", "line", "author", "seen_by"),
+            "ReqOrderStatus": ("item", "node", "acquired_by", "set_up_by"),
+            "ReqPlacement": ("hall", "node", "parent"),
+            "ReqShareGroup": ("item", "created_by"),
+            "ReqShareMember": ("group", "node", "signed_by"),
+            "ReqSnapshot": ("node", "taken_by"),
         },
     )
 
