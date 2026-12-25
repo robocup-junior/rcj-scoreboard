@@ -25,7 +25,7 @@
   const MAX_SCALE = 9;
 
   function mount(ed, host) {
-    const svg = S("svg", { class: "med-svg", tabindex: "0", role: "application", "aria-label": "The map. Arrow keys move the cursor, Enter uses the tool." });
+    const svg = S("svg", { class: "med-svg", tabindex: "0", role: "application", "aria-label": gettext("The map. Arrow keys move the cursor, Enter uses the tool.") });
     host.prepend(svg);
     const defs = S("defs", {}, svg);
     const hatch = S("pattern", { id: "med-hatch", width: 9, height: 9, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
@@ -540,15 +540,19 @@
     const bar = document.createElement("div");
     bar.className = "med-zoom";
     bar.setAttribute("role", "group");
-    bar.setAttribute("aria-label", "Zoom");
-    [["+", "Zoom in", () => view.zoomBy(1.25)], ["−", "Zoom out", () => view.zoomBy(0.8)], ["Fit", "Fit the map to the window", () => view.fit()]].forEach(([text, label, fn]) => {
+    bar.setAttribute("aria-label", gettext("Zoom"));
+    [
+      ["in", "+", gettext("Zoom in"), () => view.zoomBy(1.25)],
+      ["out", "−", gettext("Zoom out"), () => view.zoomBy(0.8)],
+      ["fit", pgettext("zoom button", "Fit"), gettext("Fit the map to the window"), () => view.fit()],
+    ].forEach(([zoom, text, label, fn]) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn btn-sm";
       b.textContent = text;
       b.title = label;
       b.setAttribute("aria-label", label);
-      b.dataset.zoom = text === "+" ? "in" : text === "Fit" ? "fit" : "out";
+      b.dataset.zoom = zoom;
       b.addEventListener("click", fn);
       bar.appendChild(b);
     });

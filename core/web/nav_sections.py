@@ -9,6 +9,8 @@ People page may open (a sport's committee sees its own sport there).
 
 from typing import NamedTuple
 
+from django.utils.translation import gettext_noop
+
 from inspection.sports import view_prefixes
 
 
@@ -18,9 +20,9 @@ class Section(NamedTuple):
     landing: str | None
 
 
-_DASHBOARD = Section("dashboard", "Dashboard", "tournament:dashboard")
-_LEAGUES = Section("leagues", "Leagues", "tournament:dashboard")
-_TEAMS = Section("teams", "Teams", "tournament:team_list_all")
+_DASHBOARD = Section("dashboard", gettext_noop("Dashboard"), "tournament:dashboard")
+_LEAGUES = Section("leagues", gettext_noop("Leagues"), "tournament:dashboard")
+_TEAMS = Section("teams", gettext_noop("Teams"), "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")

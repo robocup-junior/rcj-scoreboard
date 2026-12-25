@@ -1,14 +1,14 @@
 {# One linked team as a card (core.web.landing.team_cards). The whole card opens the team portal. #}
-{% load tz %}
+{% load i18n tz %}
 {% with t=card.tournament item=card.next_item %}
 <a class="t-card" href="{{ card.url }}">
   <span class="t-card-band" aria-hidden="true"><span class="sport-{{ card.league.league_type }}"></span></span>
   <span class="t-card-body">
     <span class="t-card-status">
-      {% if card.status == "live" %}<span class="pill ok t-live">Live now</span>
-      {% elif card.status == "upcoming" %}<span class="pill accent">Upcoming · {% if card.days == 1 %}tomorrow{% else %}in {{ card.days }} days{% endif %}</span>
-      {% else %}<span class="pill mute">Finished</span>{% endif %}
-      {% if t.is_archived %}<span class="pill mute">Archived</span>{% endif %}
+      {% if card.status == "live" %}<span class="pill ok t-live">{% translate "Live now" %}</span>
+      {% elif card.status == "upcoming" %}<span class="pill accent">{% if card.days == 1 %}{% translate "Upcoming · tomorrow" %}{% else %}{% blocktranslate trimmed count days=card.days %}Upcoming · in {{ days }} day{% plural %}Upcoming · in {{ days }} days{% endblocktranslate %}{% endif %}</span>
+      {% else %}<span class="pill mute">{% translate "Finished" %}</span>{% endif %}
+      {% if t.is_archived %}<span class="pill mute">{% translate "Archived" %}</span>{% endif %}
     </span>
     <span class="t-card-name">{{ card.team.name }}</span>
     <span class="t-card-meta">
@@ -19,10 +19,10 @@
     {% if card.status != "past" %}
     <span class="t-card-next">
       {% if item %}
-        Next: {{ item.title }} ·
-        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{{ item.when|date:"D j M H:i T" }}{% endtimezone %}</time>
+        {% blocktranslate trimmed with title=item.title %}Next: {{ title }}{% endblocktranslate %} ·
+        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{% translate "D j M H:i T" context "date format" as time_format %}{{ item.when|date:time_format }}{% endtimezone %}</time>
       {% else %}
-        <span class="muted">Nothing scheduled yet</span>
+        <span class="muted">{% translate "Nothing scheduled yet" %}</span>
       {% endif %}
     </span>
     {% endif %}

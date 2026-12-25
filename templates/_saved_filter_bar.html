@@ -1,16 +1,16 @@
-{% load saved_filter_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name); next_url is optional; other_raw (the raw values of a second bar on the page, FilterState.raw) rides along as hidden inputs. With live=1 the bar applies on change and typing, updates in place (auto-submit.js, tab_swap.js) and has no Filter button but a <noscript> one. #}
+{% load i18n saved_filter_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name); next_url is optional; other_raw (the raw values of a second bar on the page, FilterState.raw) rides along as hidden inputs. With live=1 the bar applies on change and typing, updates in place (auto-submit.js, tab_swap.js) and has no Filter button but a <noscript> one. #}
 {# The form submits every field, so an emptied control reads as cleared; chip links do the same. #}
 <div class="fbar{% if state.restored %} restored{% endif %}">
   {% if state.restored or chips %}
     <div class="fbar-note{% if not state.restored %} plain{% endif %}">
       {% if state.restored %}
         <span class="ico" aria-hidden="true">↺</span>
-        <span><strong>Showing your saved filter</strong> {% with tz=tournament.timezone %}<span class="when">· {{ state.saved_at|saved_when:tz }}</span>{% endwith %}</span>
+        <span><strong>{% translate "Showing your saved filter" %}</strong> {% with tz=tournament.timezone %}<span class="when">· {{ state.saved_at|saved_when:tz }}</span>{% endwith %}</span>
       {% endif %}
       {% for chip in chips %}
-        <a class="chip" data-filter-swap href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.text }}">{{ chip.label }} <b>{{ chip.text }}</b> <span class="x" aria-hidden="true">×</span></a>
+        <a class="chip" data-filter-swap href="{{ chip.remove_url }}" aria-label="{% blocktranslate with label=chip.label text=chip.text %}Remove {{ label }} filter: {{ text }}{% endblocktranslate %}">{{ chip.label }} <b>{{ chip.text }}</b> <span class="x" aria-hidden="true">×</span></a>
       {% endfor %}
-      <a class="clear" data-filter-swap href="{{ state.clear_url }}">Clear filters</a>
+      <a class="clear" data-filter-swap href="{{ state.clear_url }}">{% translate "Clear filters" %}</a>
     </div>
   {% endif %}
   <form class="fbar-row" method="get" data-saved-filter{% if live %} data-auto-submit="live"{% endif %}>
@@ -18,7 +18,7 @@
     {% for name, value in state.carry.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     {% for name, value in other_raw.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     {% include controls %}
-    {% if live %}<noscript><button type="submit" class="btn btn-outline-secondary btn-sm">Filter</button></noscript>{% else %}<button type="submit" class="btn btn-outline-secondary btn-sm" data-filter-submit>Filter</button>{% endif %}
+    {% if live %}<noscript><button type="submit" class="btn btn-outline-secondary btn-sm">{% translate "Filter" context "button" %}</button></noscript>{% else %}<button type="submit" class="btn btn-outline-secondary btn-sm" data-filter-submit>{% translate "Filter" context "button" %}</button>{% endif %}
     <span class="fbar-count">{{ count_label }}</span>
     {% if bar_actions %}<span class="fbar-actions">{% include bar_actions %}</span>{% endif %}
   </form>

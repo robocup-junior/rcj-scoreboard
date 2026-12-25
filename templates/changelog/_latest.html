@@ -1,13 +1,13 @@
-{% if latest %}
+{% load i18n %}{% if latest %}
 <section class="changelog-home" aria-labelledby="changelog-latest-title">
   <div class="panel changelog-card">
     <div class="panel-head">
-      <h2 class="panel-title" id="changelog-latest-title">What changed</h2>
-      <span class="changelog-date">{{ latest.date|date:"D j M Y" }}</span>
+      <h2 class="panel-title" id="changelog-latest-title">{% translate "What changed" %}</h2>
+      <span class="changelog-date">{% translate "D j M Y" context "date format" as day_format %}{{ latest.date|date:day_format }}</span>
     </div>
     <div class="panel-body">
-      {% include "changelog/_release_body.html" with release=latest %}
-      <a class="changelog-all" href="{% url 'core:whats_new' %}">All changes <span aria-hidden="true">→</span></a>
+      <div lang="en">{% include "changelog/_release_body.html" with release=latest %}</div>
+      <a class="changelog-all" href="{% url 'core:whats_new' %}">{% translate "All changes" %} <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </section>

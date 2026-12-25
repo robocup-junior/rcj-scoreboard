@@ -17,7 +17,8 @@
   const P = E.place;
   const L = E.line;
   const Sel = E.selection;
-  const FACE_WORDS = { harmed: "Sad: harmed", stable: "Neutral: stable", unharmed: "Happy: unharmed" };
+  const FACE_WORDS = { harmed: gettext("Sad: harmed"), stable: gettext("Neutral: stable"), unharmed: gettext("Happy: unharmed") };
+  const WALL_NAMES = { north: gettext("North wall"), east: gettext("East wall"), south: gettext("South wall"), west: gettext("West wall") };
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -31,7 +32,7 @@
   }
 
   // What a Line tile design's role is called (rescue/maps/tile_library/connections.py ROLE_NAMES).
-  const TILE_ROLES = { start: "Start tile", end: "End tile" };
+  const TILE_ROLES = { start: gettext("Start tile"), end: gettext("End tile") };
   const tileRoleName = (role) => TILE_ROLES[role] || words(String(role).replace(/_/g, " "));
 
   function words(s) {
@@ -68,7 +69,7 @@
     // The state of a victim (a type linked to a list that has one) is harmed, stable or unharmed,
     // whatever the rules list: they decide what an unharmed victim scores (usually no kits).
     if (f.key === "state" && entry.source === "input" && !options.some((o) => o.key === "unharmed")) {
-      options = options.concat([{ key: "unharmed", label: "Unharmed" }]);
+      options = options.concat([{ key: "unharmed", label: gettext("Unharmed") }]);
     }
     return options;
   }
@@ -113,8 +114,8 @@
       if (entry.source === "computed") {
         const a = ed.derived("maze", (d) => root.RCJMazeOverlay.analyse(d));
         const k = element.tile.join(",");
-        const text = !a.hasStart ? "worked out once there is a start tile" : a.linear.has(k) ? "Linear" : "Floating";
-        return row(f.label, el("p", { class: "inspector-value", "data-computed": f.key }, text), "Worked out from the walls; you can't set it.");
+        const text = !a.hasStart ? gettext("worked out once there is a start tile") : a.linear.has(k) ? pgettext("map tile", "Linear") : pgettext("map tile", "Floating");
+        return row(f.label, el("p", { class: "inspector-value", "data-computed": f.key }, text), gettext("Worked out from the walls; you can't set it."));
       }
       if (f.kind === "rings") return ringsControl(element, type, f);
       if (f.kind === "choice") {
@@ -124,7 +125,7 @@
         return row(f.label, buttons(items, current, (k) => set(element, f.key, k), locked));
       }
       if (f.kind === "tick") {
-        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(!!value), disabled: locked }, value ? "Yes" : "No");
+        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(!!value), disabled: locked }, value ? gettext("Yes") : gettext("No"));
         b.addEventListener("click", () => set(element, f.key, !value));
         return row(f.label, b);
       }
@@ -140,9 +141,9 @@
       if (f.kind === "text") {
         const input = el("input", { type: "text", class: "form-control", value: value || "", maxlength: "200", "aria-label": f.label, disabled: locked });
         input.addEventListener("change", () => set(element, f.key, input.value));
-        return row(f.label, input, f.show_on_map ? "Shown on the map." : "");
+        return row(f.label, input, f.show_on_map ? gettext("Shown on the map.") : "");
       }
-      return row(f.label, el("p", { class: "inspector-value" }, value === undefined ? "—" : String(value)), "This site does not know this kind of field; it is kept as it is.");
+      return row(f.label, el("p", { class: "inspector-value" }, value === undefined ? "—" : String(value)), gettext("This site does not know this kind of field; it is kept as it is."));
     }
 
     // The five rings, the state they make, the generator and the Fake mark.
@@ -175,14 +176,16 @@
       const wrap = row(f.label, holder);
       if (read === rule.other && rule.other) {
         const marked = element.attrs[decides] === rule.other;
-        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(marked), "data-mark-fake": "", disabled: ed.locked }, "Marked " + words(rule.other) + " on purpose");
+        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(marked), "data-mark-fake": "", disabled: ed.locked }, interpolate(gettext("Marked %(state)s on purpose"), { state: words(rule.other) }, true));
         b.addEventListener("click", () => ed.edit("mark", (d) => {
           const e = d.elements.find((x) => x.id === element.id);
           if (marked) delete e.attrs[decides];
           else e.attrs[decides] = rule.other;
         }));
         wrap.appendChild(b);
-        wrap.appendChild(el("p", { class: "inspector-note muted" }, marked ? "This target is meant to be no victim." : "These rings make no victim state: mark it " + rule.other + " on purpose, or change them."));
+        wrap.appendChild(el("p", { class: "inspector-note muted" }, marked
+          ? gettext("This target is meant to be no victim.")
+          : interpolate(gettext("These rings make no victim state: mark it %(state)s on purpose, or change them."), { state: rule.other }, true)));
       }
       return wrap;
     }
@@ -193,30 +196,31 @@
       const type = ed.type(element.type);
       const box = el("div", { class: "inspector-body", "data-panel": "element" });
       if (!type) {
-        box.appendChild(el("p", { class: "inspector-unlinked" }, "This element's type is not on the map any more."));
+        box.appendChild(el("p", { class: "inspector-unlinked" }, gettext("This element's type is not on the map any more.")));
         return box;
       }
       const head = el("h3", { class: "inspector-title" }, type.name);
       box.appendChild(head);
       const [x, y, z] = element.tile;
-      box.appendChild(el("p", { class: "inspector-sub muted" }, "Tile " + (x + 1) + ", " + (y + 1) + (ed.doc.size.floors > 1 ? ", floor " + (z + 1) : "") + (type.group ? " · " + type.group : "")));
-      if (!type.link && type.id !== D.FLOOR_CHANGE) box.appendChild(el("p", { class: "inspector-note muted" }, "Map only: it scores nothing."));
+      const spot = ed.doc.size.floors > 1 ? gettext("Tile %(x)s, %(y)s, floor %(floor)s") : gettext("Tile %(x)s, %(y)s");
+      box.appendChild(el("p", { class: "inspector-sub muted" }, interpolate(spot, { x: x + 1, y: y + 1, floor: z + 1 }, true) + (type.group ? " · " + type.group : "")));
+      if (!type.link && type.id !== D.FLOOR_CHANGE) box.appendChild(el("p", { class: "inspector-note muted" }, gettext("Map only: it scores nothing.")));
       else if (type.link && ed.env.ruleSet && !(ed.env.inputs && ed.env.inputs[type.link.input])) {
-        box.appendChild(el("p", { class: "inspector-unlinked" }, "Not linked: the rules of this stage have no input for it, so it scores nothing here."));
+        box.appendChild(el("p", { class: "inspector-unlinked" }, gettext("Not linked: the rules of this stage have no input for it, so it scores nothing here.")));
       }
       const k = D.whereKey(type);
       if (k) {
         const list = k === "wall" ? D.SIDES : D.CORNERS;
         const free = (w) => w === element[k] || !D.elementsOn(ed.doc, element.tile).some((e) => e[k] === w);
-        const items = list.map((w) => ({ key: w, label: k === "wall" ? words(w) + " wall" : w.toUpperCase() }));
+        const items = list.map((w) => ({ key: w, label: k === "wall" ? WALL_NAMES[w] : D.WHERE_NAMES[w].toUpperCase() }));
         const group = buttons(items, element[k], (w) => ed.edit("turn", (d) => P.setDirection(d, element.id, w)), ed.locked);
         group.querySelectorAll("button").forEach((b) => { if (!free(b.dataset.value)) b.setAttribute("aria-disabled", "true"); });
-        box.appendChild(row(k === "wall" ? "On the wall" : "In the corner", group, "Turn it with R, or drag the dial round the tile."));
+        box.appendChild(row(k === "wall" ? gettext("On the wall") : gettext("In the corner"), group, gettext("Turn it with R, or drag the dial round the tile.")));
       }
       if (type.id === D.FLOOR_CHANGE) box.appendChild(floorChangeControl(element));
       fieldsOf(ed, type).filter((e) => !(type.id === D.FLOOR_CHANGE && e.field.key === "to")).forEach((entry) => box.appendChild(fieldControl(element, type, entry)));
       const actions = el("div", { class: "inspector-actions d-flex gap-2" });
-      const del = el("button", { type: "button", class: "btn btn-sm", "data-delete": "", disabled: ed.locked }, "Delete");
+      const del = el("button", { type: "button", class: "btn btn-sm", "data-delete": "", disabled: ed.locked }, gettext("Delete"));
       del.addEventListener("click", () => ed.keys.remove());
       actions.appendChild(del);
       box.appendChild(actions);
@@ -226,9 +230,9 @@
     // The floor change's own panel: the target floor as buttons, and the partner it makes.
     function floorChangeControl(element) {
       const items = [];
-      for (let f = 0; f < ed.doc.size.floors; f += 1) if (f !== element.tile[2]) items.push({ key: String(f), label: "Floor " + (f + 1) });
-      const wrap = row("Leads to", buttons(items, String(element.attrs.to), (k) => set(element, "to", Number(k), "change the target floor"), ed.locked),
-        "The same tile on the other floor is linked to it automatically: it is shown there, never stored twice.");
+      for (let f = 0; f < ed.doc.size.floors; f += 1) if (f !== element.tile[2]) items.push({ key: String(f), label: interpolate(gettext("Floor %(floor)s"), { floor: f + 1 }, true) });
+      const wrap = row(gettext("Leads to"), buttons(items, String(element.attrs.to), (k) => set(element, "to", Number(k), "change the target floor"), ed.locked), // not translated
+        gettext("The same tile on the other floor is linked to it automatically: it is shown there, never stored twice."));
       return wrap;
     }
 
@@ -241,7 +245,7 @@
       here.forEach((e) => {
         const t = ed.type(e.type);
         const li = el("li");
-        const b = el("button", { type: "button", class: "btn btn-sm" }, (t ? t.name : e.type) + (D.whereOf(e) ? " (" + D.whereOf(e) + ")" : ""));
+        const b = el("button", { type: "button", class: "btn btn-sm" }, (t ? t.name : e.type) + (D.whereOf(e) ? " (" + D.WHERE_NAMES[D.whereOf(e)] + ")" : ""));
         b.addEventListener("click", () => ed.select({ kind: "element", id: e.id }));
         li.appendChild(b);
         ul.appendChild(li);
@@ -252,7 +256,7 @@
     function startButtons(tile, box) {
       const group = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
       const isStart = ed.doc.start && ed.doc.start.x === tile[0] && ed.doc.start.y === tile[1] && ed.doc.start.z === tile[2];
-      const b = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(!!isStart), disabled: ed.locked, "data-set-start": "" }, isStart ? "This is the start tile" : "Make this the start tile");
+      const b = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(!!isStart), disabled: ed.locked, "data-set-start": "" }, isStart ? gettext("This is the start tile") : gettext("Make this the start tile"));
       b.addEventListener("click", () => ed.edit("start", (d) => L.setStart(d, tile)));
       group.appendChild(b);
       box.appendChild(group);
@@ -265,14 +269,14 @@
         box.appendChild(floorChangeControl(have));
         return;
       }
-      const b = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked, "data-add-floor-change": "" }, "Make this tile change floor");
+      const b = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked, "data-add-floor-change": "" }, gettext("Make this tile change floor"));
       b.addEventListener("click", () => ed.edit("floor change", (d) => {
-        if (d.league === "line" && !L.tileAt(d, tile)) throw new D.PlacementError("Place a tile there first.");
+        if (d.league === "line" && !L.tileAt(d, tile)) throw new D.PlacementError(gettext("Place a tile there first."));
         P.setFloorChange(d, tile, tile[2] === 0 ? 1 : 0);
       }));
       box.appendChild(b);
       const partner = D.partners(ed.doc).find((p) => p.tile.join() === tile.join());
-      if (partner) box.appendChild(el("p", { class: "inspector-note muted" }, "This tile is the other end of the floor change on floor " + (partner.back + 1) + "."));
+      if (partner) box.appendChild(el("p", { class: "inspector-note muted" }, interpolate(gettext("This tile is the other end of the floor change on floor %(floor)s."), { floor: partner.back + 1 }, true)));
     }
 
     function whyBox(tile, box) {
@@ -292,20 +296,20 @@
     function lineTilePanel(tile, box) {
       const found = L.tileAt(ed.doc, tile);
       if (!found) {
-        box.appendChild(el("p", { class: "muted" }, "No tile here. Pick a design and use the Tile tool."));
+        box.appendChild(el("p", { class: "muted" }, gettext("No tile here. Pick a design and use the Tile tool.")));
         return;
       }
       const design = ed.doc.tile_set.designs[found.design];
-      box.appendChild(row("Design", el("p", { class: "inspector-value" }, design.name || found.design),
-        design.role !== "normal" ? tileRoleName(design.role) + ": exactly one connection." : ""));
-      box.appendChild(el("p", { class: "inspector-note", "data-tile-turn": "" }, "Turned " + found.rotation + "°" + (found.mirror ? ", mirrored" : "")));
+      box.appendChild(row(gettext("Design"), el("p", { class: "inspector-value" }, design.name || found.design),
+        design.role !== "normal" ? interpolate(gettext("%(role)s: exactly one connection."), { role: tileRoleName(design.role) }, true) : ""));
+      box.appendChild(el("p", { class: "inspector-note", "data-tile-turn": "" }, interpolate(found.mirror ? gettext("Turned %(degrees)s°, mirrored") : gettext("Turned %(degrees)s°"), { degrees: found.rotation }, true)));
       const actions = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
-      [["Turn right (R)", () => L.rotateTile(ed.doc, tile, 1), "turn"], ["Turn left (Shift+R)", () => L.rotateTile(ed.doc, tile, -1), "turn"], ["Mirror (M)", () => L.mirrorTile(ed.doc, tile), "mirror"]].forEach(([label, fn, name]) => {
+      [[gettext("Turn right (R)"), () => L.rotateTile(ed.doc, tile, 1), "turn"], [gettext("Turn left (Shift+R)"), () => L.rotateTile(ed.doc, tile, -1), "turn"], [gettext("Mirror (M)"), () => L.mirrorTile(ed.doc, tile), "mirror"]].forEach(([label, fn, name]) => {
         const b = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked, "data-act": name }, label);
         b.addEventListener("click", () => ed.edit(name, fn));
         actions.appendChild(b);
       });
-      const remove = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked }, "Take the tile off");
+      const remove = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked }, gettext("Take the tile off"));
       remove.addEventListener("click", () => ed.edit("remove tile", () => L.removeTile(ed.doc, tile)));
       actions.appendChild(remove);
       box.appendChild(actions);
@@ -316,25 +320,25 @@
         links.forEach((l) => {
           const missing = ed.env.ruleSet && have && !have.includes(l.input);
           const li = el("li", { "data-link": l.input }, l.count + " × " + (ed.env.inputNames && ed.env.inputNames[l.input] || l.input.replace(/^in_/, "").replace(/_/g, " ")));
-          if (missing) li.appendChild(el("span", { class: "pill warn ms-2" }, "not available with the current rule set"));
+          if (missing) li.appendChild(el("span", { class: "pill warn ms-2" }, gettext("not available with the current rule set")));
           ul.appendChild(li);
         });
-        box.appendChild(row("What the tile gives the rules", ul, "Printed on the tile; it comes from the tile library."));
+        box.appendChild(row(gettext("What the tile gives the rules"), ul, gettext("Printed on the tile; it comes from the tile library.")));
       }
     }
 
     function tilePanel(tile) {
       const box = el("div", { class: "inspector-body", "data-panel": "tile" });
-      box.appendChild(el("h3", { class: "inspector-title" }, "Tile " + (tile[0] + 1) + ", " + (tile[1] + 1)));
-      box.appendChild(el("p", { class: "inspector-sub muted" }, ed.doc.size.floors > 1 ? "Floor " + (tile[2] + 1) : "One floor"));
+      box.appendChild(el("h3", { class: "inspector-title" }, interpolate(gettext("Tile %(x)s, %(y)s"), { x: tile[0] + 1, y: tile[1] + 1 }, true)));
+      box.appendChild(el("p", { class: "inspector-sub muted" }, ed.doc.size.floors > 1 ? interpolate(gettext("Floor %(floor)s"), { floor: tile[2] + 1 }, true) : gettext("One floor")));
       if (D.isHole(ed.doc, tile[0], tile[1])) {
-        box.appendChild(el("p", { class: "muted" }, "Taken out of the map. Use the Shape tool to put it back."));
+        box.appendChild(el("p", { class: "muted" }, gettext("Taken out of the map. Use the Shape tool to put it back.")));
         return box;
       }
       if (ed.doc.league === "line") lineTilePanel(tile, box);
       whyBox(tile, box);
       const list = elementList(tile);
-      if (list) box.appendChild(row("On this tile", list));
+      if (list) box.appendChild(row(gettext("On this tile"), list));
       if (ed.doc.league === "line") startButtons(tile, box); // the Maze start is an element of the palette (D86)
       floorChangeOnTile(tile, box);
       return box;
@@ -345,20 +349,21 @@
     function regionPanel(r) {
       const clip = Sel.collect(ed.doc, r);
       const box = el("div", { class: "inspector-body", "data-panel": "region" });
-      box.appendChild(el("h3", { class: "inspector-title" }, clip.w + " × " + clip.h + " tiles"));
+      box.appendChild(el("h3", { class: "inspector-title" }, interpolate(gettext("%(width)s × %(length)s tiles"), { width: clip.w, length: clip.h }, true)));
       const ul = el("ul", { class: "inspector-counts" });
-      ul.appendChild(el("li", {}, clip.elements.length + " element" + (clip.elements.length === 1 ? "" : "s")));
-      ul.appendChild(el("li", {}, clip.walls.length + " wall" + (clip.walls.length === 1 ? "" : "s")));
-      if (ed.doc.league === "line") ul.appendChild(el("li", {}, clip.tiles.length + " tile" + (clip.tiles.length === 1 ? "" : "s")));
+      const count = (text, n) => ul.appendChild(el("li", {}, interpolate(text, { count: n }, true)));
+      count(ngettext("%(count)s element", "%(count)s elements", clip.elements.length), clip.elements.length);
+      count(ngettext("%(count)s wall", "%(count)s walls", clip.walls.length), clip.walls.length);
+      if (ed.doc.league === "line") count(ngettext("%(count)s tile", "%(count)s tiles", clip.tiles.length), clip.tiles.length);
       box.appendChild(ul);
       const actions = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
-      [["Copy (Ctrl+C)", () => ed.keys.copy(false), false], ["Cut (Ctrl+X)", () => ed.keys.copy(true), true], ["Duplicate (Ctrl+D)", () => ed.keys.duplicate(), true], ["Delete", () => ed.keys.remove(), true]].forEach(([label, fn, edits]) => {
+      [[gettext("Copy (Ctrl+C)"), () => ed.keys.copy(false), false], [gettext("Cut (Ctrl+X)"), () => ed.keys.copy(true), true], [gettext("Duplicate (Ctrl+D)"), () => ed.keys.duplicate(), true], [gettext("Delete"), () => ed.keys.remove(), true]].forEach(([label, fn, edits]) => {
         const b = el("button", { type: "button", class: "btn btn-sm", disabled: edits && ed.locked }, label);
         b.addEventListener("click", fn);
         actions.appendChild(b);
       });
       box.appendChild(actions);
-      box.appendChild(el("p", { class: "inspector-note muted" }, "Drag the block to move it, or nudge it with the arrow keys."));
+      box.appendChild(el("p", { class: "inspector-note muted" }, gettext("Drag the block to move it, or nudge it with the arrow keys.")));
       return box;
     }
 

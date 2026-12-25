@@ -42,14 +42,25 @@ def _preferred(request) -> str:
 
 def offered(request) -> str:
     """The browser's language, when the page is not in it and the visitor has not chosen yet."""
-    if chosen(request) or _follows_browser(request):
+    if request.follows_browser or chosen(request):
         return ""
     found = _preferred(request)
     return "" if found == ENGLISH else found
 
 
-def _follows_browser(request) -> bool:
-    return request.resolver_match.view_name in pages.FOLLOW_BROWSER
+def activate(request, *, follow_browser: bool):
+    """Show the rest of this request in the visitor's language."""
+    request.translated_page = True
+    request.follows_browser = follow_browser
+    preferred = _preferred(request) if follow_browser else ""
+    translation.activate(chosen(request) or preferred or ENGLISH)
+
+
+def keep_english(request):
+    """For a view that shows some people a part that is not translated yet: the whole page in
+    English, not half of it."""
+    request.translated_page = False
+    translation.activate(ENGLISH)
 
 
 def set_cookie(response, request, code):
@@ -85,10 +96,9 @@ class LanguageMiddleware:
         return response
 
     def process_view(self, request, _view, _args, _kwargs):
-        if request.resolver_match.view_name in pages.VIEWS:
-            request.translated_page = True
-            preferred = _preferred(request) if _follows_browser(request) else ""
-            translation.activate(chosen(request) or preferred or ENGLISH)
+        name = request.resolver_match.view_name
+        if name in pages.VIEWS:
+            activate(request, follow_browser=name in pages.FOLLOW_BROWSER)
 
 
 def languages(request):

@@ -4,8 +4,10 @@ from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.urls import reverse
+from django.utils.translation import pgettext_lazy
 
 from core.models import OrganizerRequest, TournamentMembership
+from core.people.names import shown_role_name
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
 from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
@@ -213,6 +215,19 @@ def interview_todo_lines(user) -> list[dict]:
 
 PAST_SHOWN = 6
 
+# The links ``own_tournament_roles`` names that are no built-in role.
+_LINKS = {
+    "Host": pgettext_lazy("role", "Host"),
+    "Reviewer": pgettext_lazy("role", "Reviewer"),
+    "Request pending": pgettext_lazy("role", "Request pending"),
+    TEAM_CONTACT_ROLE: pgettext_lazy("role", "Team contact"),
+}
+
+
+def _shown_link(label: str) -> str:
+    """A pill label of ``own_tournament_roles`` in the reader's language."""
+    return str(_LINKS.get(label) or shown_role_name(label))
+
 
 def tournament_status(tournament, today) -> tuple[str, int]:
     """``("live" | "upcoming" | "past", days until start)`` on the tournament's own calendar."""
@@ -278,7 +293,7 @@ def tournament_cards(user) -> dict:
                 if key in counts
             ],
             "teams": tournament.team_count,
-            "roles": roles.get(tournament.pk, []),
+            "roles": [_shown_link(label) for label in roles.get(tournament.pk, [])],
         }
         mine = tournament.pk in roles or not tournament.is_public
         (yours if mine else others).append(card)

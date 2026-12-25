@@ -10,6 +10,8 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -22,6 +24,7 @@ from core.changelog.loader import latest_release
 from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
+from core.i18n import choice
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -185,6 +188,8 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
     the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
 
     def get(self, request, *args, **kwargs):
+        if self.has_staff_role:
+            choice.keep_english(request)  # like the pages that show it
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
@@ -215,6 +220,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # Visitors and people below the committee get the public page (hero, team finder,
         # league cards); committee and above keep the workspace.
         public_view = not user.is_authenticated or is_below_committee(self.staff)
+        if not public_view or self.has_staff_role:
+            # The workspace, the to-dos and the applications to decide are not translated yet.
+            choice.keep_english(self.request)
         ctx["public_view"] = public_view
         # Committee and hosts reach a team's schedule from the Teams lists and the team page
         # (#384). ``?team=`` still redirects for everyone.
@@ -226,7 +234,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             else Team.objects.none()
         )
         ctx["team_finder_choices"] = [
-            ("", "Choose a team"),
+            ("", _("Choose a team")),
             *((t.pk, f"{t.name} · {t.league.name}") for t in ctx["schedule_teams"]),
         ]
         if public_view:
@@ -306,14 +314,17 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         today = datetime.now(tournament_tz(tournament)).date()
         status, days = tournament_status(tournament, today)
         if status == "live":
-            hero_status = ("ok", "Live now")
+            hero_status = ("ok", _("Live now"))
         elif status == "upcoming":
             hero_status = (
                 "accent",
-                "Upcoming · tomorrow" if days == 1 else f"Upcoming · in {days} days",
+                _("Upcoming · tomorrow")
+                if days == 1
+                else ngettext("Upcoming · in %(days)s day", "Upcoming · in %(days)s days", days)
+                % {"days": days},
             )
         else:
-            hero_status = ("mute", "Finished")
+            hero_status = ("mute", _("Finished"))
         leagues = list(
             tournament.leagues.annotate(team_count=Count("teams")).order_by("order", "name")
         )
@@ -328,6 +339,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
+            "league_names": ", ".join(league.name for league in leagues),
             # The Displays card's pick list: the public displays by group; none: no card.
             "public_displays": public_choices(tournament) if tournament.is_public else [],
             "team_total": sum(league.team_count for league in leagues),
@@ -719,7 +731,9 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
+            _tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )
         if not target:
             message = "Tournament unarchived; editing is enabled again."
         elif purged is None:

@@ -1,11 +1,11 @@
-{% load static tz %}<!doctype html>
-<html lang="en">
+{% load i18n static tz %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="refresh" content="{{ refresh_seconds }}">
     {% include "_favicon.html" %}
-    <title>Next matches · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
+    <title>{% translate "Next matches" %} · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-pages.css' %}">
@@ -19,12 +19,12 @@
         <h1 class="display-title">
           {{ tournament.name }}{% if league %} <span class="display-sub">· {{ league.name }}</span>{% endif %}
         </h1>
-        <div class="display-updated">Next matches · updated {{ generated_at|date:"H:i T" }}</div>
+        <div class="display-updated">{% translate "Next matches" %} · {% blocktranslate trimmed with time=generated_at|date:"H:i T" %}updated {{ time }}{% endblocktranslate %}</div>
       </header>
 
       {% if now_playing %}
         <section class="panel display-now">
-          <div class="panel-head"><div class="panel-title">Now playing</div></div>
+          <div class="panel-head"><div class="panel-title">{% translate "Now playing" %}</div></div>
           <ul class="upnext">
             {% for m in now_playing %}
               <li class="upnext-row is-now">
@@ -42,7 +42,7 @@
           {% for field, matches in field_groups %}
             <div class="panel">
               <div class="panel-head">
-                <div class="panel-title">{% if field %}{{ field.short_name|default:field.name }}{% else %}Unassigned{% endif %}</div>
+                <div class="panel-title">{% if field %}{{ field.short_name|default:field.name }}{% else %}{% translate "No field yet" %}{% endif %}</div>
               </div>
               <ul class="upnext">
                 {% for m in matches %}
@@ -57,7 +57,7 @@
           {% endfor %}
         </section>
       {% elif not now_playing %}
-        <div class="display-empty">No matches scheduled.</div>
+        <div class="display-empty">{% translate "No matches scheduled." %}</div>
       {% endif %}
       {% endtimezone %}
     </main>

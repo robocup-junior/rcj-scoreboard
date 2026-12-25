@@ -25,6 +25,7 @@ from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
 ANON_REDIRECT = "login"
+GERMAN_BROWSER = {"HTTP_ACCEPT_LANGUAGE": "de-DE,de;q=0.9,en;q=0.5"}
 
 
 def assert_access(client_for, url, *, method="get", data=None, **expected):

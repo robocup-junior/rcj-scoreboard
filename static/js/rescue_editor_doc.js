@@ -23,6 +23,14 @@
   // What a Maze entry league's map has no use for.
   const ENTRY_REFUSED = ["stair", "ramp", "blue"];
 
+  // Each side and corner as a word in a sentence.
+  const WHERE_NAMES = {
+    north: pgettext("tile edge", "north"), east: pgettext("tile edge", "east"),
+    south: pgettext("tile edge", "south"), west: pgettext("tile edge", "west"),
+    ne: pgettext("tile corner", "ne"), se: pgettext("tile corner", "se"),
+    sw: pgettext("tile corner", "sw"), nw: pgettext("tile corner", "nw"),
+  };
+
   class PlacementError extends Error {}
 
   function clone(value) {
@@ -35,7 +43,7 @@
 
   function parseKey(text) {
     const part = String(text).split(",").map(Number);
-    if (part.length !== 3 || part.some((n) => !Number.isInteger(n))) throw new PlacementError("That is not a tile.");
+    if (part.length !== 3 || part.some((n) => !Number.isInteger(n))) throw new PlacementError(gettext("That is not a tile."));
     return part;
   }
 
@@ -67,7 +75,7 @@
 
   function spotOf(doc, tile) {
     const [x, y, z] = tile;
-    if (!inside(doc, x, y, z)) throw new PlacementError("That is not a tile of this map.");
+    if (!inside(doc, x, y, z)) throw new PlacementError(gettext("That is not a tile of this map."));
     return [x, y, z];
   }
 
@@ -200,7 +208,7 @@
   }
 
   E.doc = {
-    SIDES, CORNERS, DELTA, OPPOSITE, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
+    SIDES, CORNERS, WHERE_NAMES, DELTA, OPPOSITE, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
     clone, key, parseKey, stable, size, isHole, holeSet, inside, spotOf, canonicalEdge, isBorder,
     wallIndex, sortWalls, typesOf, effect, roleTiles, whereOf, whereKey, elementsOn, sortElements, floorLinks, partners,
     defaultAttrs, elementId, empty,

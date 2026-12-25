@@ -119,7 +119,7 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
   padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
 }
-.builder-tools { display: flex; gap: 6px; }
+.builder-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .builder-tool { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
 .builder-tool[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .builder-tool kbd { font: 600 10px 'Geist Mono', monospace; opacity: .7; }

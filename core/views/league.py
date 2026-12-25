@@ -29,6 +29,7 @@ from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, league_only
 from core.calendar.public import page_context
 from core.forms.league import CatalogLeaguePicker, LeagueForm
+from core.i18n import choice
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -288,6 +289,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        if self.has_staff_role:
+            choice.keep_english(self.request)  # the workspace is not translated yet
         # Visitors and people below the committee first see the league's schedule and its
         # published results; this league's committee, hosts and admins keep the workspace.
         # Judged by capabilities in THIS league: another sport's committee gets the public view.

@@ -46,7 +46,7 @@
       const title = body.querySelector(".inspector-title");
       c.title.replaceChildren(title || "");
       c.body.replaceChildren(body);
-      c.node.setAttribute("aria-label", title ? title.textContent : "Info");
+      c.node.setAttribute("aria-label", title ? title.textContent : gettext("Info"));
       if (keep && keep.name) {
         const again = c.body.querySelector('input[aria-label="' + keep.name + '"]');
         if (again) { again.focus(); try { again.setSelectionRange(keep.at, keep.at); } catch (e) { /* a number box has no caret */ } }
@@ -125,7 +125,7 @@
       const x = document.createElement("button");
       x.type = "button";
       x.className = "btn btn-sm med-card-close";
-      x.setAttribute("aria-label", "Close");
+      x.setAttribute("aria-label", gettext("Close"));
       x.textContent = "×";
       head.append(title, x);
       const body = document.createElement("div");

@@ -15,6 +15,7 @@ from rescue.maps.tile_library import connections
 from rescue.tests import fixture_io
 
 SCRIPTS = [
+    "i18n",
     "rescue_tile_geom",
     "rescue_cognitive_rings",
     "rescue_maze_linear",

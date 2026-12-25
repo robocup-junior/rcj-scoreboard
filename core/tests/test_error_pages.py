@@ -15,7 +15,11 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 )
 def test_error_page_renders_without_a_request_or_context(name, heading):
     assert heading in render_to_string(name)
-    assert "{%" not in get_template(name).template.source
+
+
+def test_the_500_page_runs_no_template_code():
+    """It is shown when something is already broken, so it depends on nothing."""
+    assert "{%" not in get_template("500.html").template.source
 
 
 def test_unknown_url_shows_the_404_page(host_client, tournament):

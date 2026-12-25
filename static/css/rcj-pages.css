@@ -485,7 +485,7 @@
   .table.standings .st-team { flex: 1; min-width: 0; font-weight: 500; }
   .table.standings .st-team .pill { display: none; }
   .table.standings .st-pts { font-weight: 700; }
-  .table.standings .st-pts::after { content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px; }
+  .table.standings .st-pts::after { content: " " attr(data-unit); font-weight: 500; color: var(--mute); font-size: 11px; }
   .table.standings .st-stat { display: none; }
   .table.standings .st-meta {
     display: block;

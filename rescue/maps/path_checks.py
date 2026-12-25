@@ -23,6 +23,9 @@ from __future__ import annotations
 
 from collections import deque
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import floors, line_route, line_zone
 from rescue.maps.maze_linear import analyse
@@ -41,7 +44,9 @@ def _problem(level: str, code: str, message: str, tiles: list[tuple]):
 
 def _name(spot) -> str:
     x, y, z = spot  # counted from 1, column first, as the Checks card names tiles
-    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
+    if not z:
+        return f"({x + 1}, {y + 1})"
+    return _("(%(x)s, %(y)s, floor %(floor)s)") % {"x": x + 1, "y": y + 1, "floor": z}
 
 
 def _names(spots: list[tuple]) -> str:
@@ -73,8 +78,10 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
             _problem(
                 MUST,
                 "route-start",
-                f"The line does not leave the start tile {_name(last[0])}: its tile has no line "
-                "from any side that leads to a tile.",
+                _(
+                    "The line does not leave the start tile %(tile)s: its tile has no line from any side that leads to a tile."
+                )
+                % {"tile": _name(last[0])},
                 last,
             )
         )
@@ -83,8 +90,10 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
             _problem(
                 MUST,
                 "route-loop",
-                f"The route loops without ending: after tile {_name(last[0])} it drives the same "
-                "way over a tile again.",
+                _(
+                    "The route loops without ending: after tile %(tile)s it drives the same way over a tile again."
+                )
+                % {"tile": _name(last[0])},
                 list(dict.fromkeys(tuple(p["tile"]) for p in passages)),
             )
         )
@@ -93,8 +102,10 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
             _problem(
                 MUST,
                 "route-left",
-                f"The line is left at tile {_name(last[0])}: it leads to no tile, or to one whose "
-                "line does not join it.",
+                _(
+                    "The line is left at tile %(tile)s: it leads to no tile, or to one whose line does not join it."
+                )
+                % {"tile": _name(last[0])},
                 last,
             )
         )
@@ -116,7 +127,9 @@ def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
     reached = any(p["zone"] for p in passages)
     if entrances and not reached:
         found.append(
-            _problem(MUST, "route-no-zone", "The route does not reach the evacuation zone.", last)
+            _problem(
+                MUST, "route-no-zone", _("The route does not reach the evacuation zone."), last
+            )
         )
     if entrances and exits and reached:
         spot = tuple(exits[0]["tile"])
@@ -125,12 +138,16 @@ def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
                 _problem(
                     MUST,
                     "route-no-exit",
-                    "The route does not reach the exit: the line does not begin again on its tile.",
+                    _(
+                        "The route does not reach the exit: the line does not begin again on its tile."
+                    ),
                     [spot],
                 )
             )
     if (not entrances or exits) and end != "goal" and not found:
-        found.append(_problem(MUST, "route-no-end", "The route does not reach the end tile.", last))
+        found.append(
+            _problem(MUST, "route-no-end", _("The route does not reach the end tile."), last)
+        )
     return found
 
 
@@ -147,20 +164,22 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
     )
     found = []
     if exits and not entrances:
-        found += _marked("zone-exit-no-entrance", "The exit has no entrance.", exits)
+        found += _marked("zone-exit-no-entrance", _("The exit has no entrance."), exits)
     if len(entrances) > 1:
         found += _marked(
-            "zone-two-entrances", "The map has two evacuation zone entrances: keep one.", entrances
+            "zone-two-entrances",
+            _("The map has two evacuation zone entrances: keep one."),
+            entrances,
         )
     if exits and doc.get("league_type") == "entry":
         found += _marked(
             "zone-exit-entry",
-            "An Entry map has no zone exit: the line ends at the evacuation zone's entrance.",
+            _("An Entry map has no zone exit: the line ends at the evacuation zone's entrance."),
             exits,
         )
     if len(exits) > 1:
         found += _marked(
-            "zone-two-exits", "The map has two evacuation zone exits: keep one.", exits
+            "zone-two-exits", _("The map has two evacuation zone exits: keep one."), exits
         )
     zone = line_zone.tiles(doc)
     if entrances and not exits and line_zone.expects_exit(doc):
@@ -168,8 +187,9 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
             _problem(
                 MUST,
                 "zone-no-exit",
-                "The evacuation zone has no exit: place the exit marker on the tile before its "
-                "exit gap.",
+                _(
+                    "The evacuation zone has no exit: place the exit marker on the tile before its exit gap."
+                ),
                 [tuple(entrances[0]["tile"])],
             )
         )
@@ -177,12 +197,16 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
         found.append(
             _marked(
                 "zone-exit-away",
-                "The exit is not next to the evacuation zone: its edge must face the zone's exit gap.",
+                _(
+                    "The exit is not next to the evacuation zone: its edge must face the zone's exit gap."
+                ),
                 exits[:1],
             )[0]
         )
     if entrances and not doc["walls"]:
-        found.append(_problem(NOTE, "zone-no-walls", "The evacuation zone has no walls yet.", []))
+        found.append(
+            _problem(NOTE, "zone-no-walls", _("The evacuation zone has no walls yet."), [])
+        )
     elif entrances:
         leaks = line_zone.leaks(doc, zone, [tuple(p["tile"]) for p in passages])
         if leaks:
@@ -190,22 +214,26 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
                 _problem(
                     MUST,
                     "zone-not-closed",
-                    "The evacuation zone is not closed: its walls leave a gap besides its entrance and exit, "
-                    "so the zone reaches "
-                    f"tile {_name(leaks[0])} (it must stay outside).",
+                    _(
+                        "The evacuation zone is not closed: its walls leave a gap besides its entrance and exit, so the zone reaches tile %(tile)s (it must stay outside)."
+                    )
+                    % {"tile": _name(leaks[0])},
                     leaks,
                 )
             )
     loose = line_zone.loose_walls(doc, zone)
     if loose:
         spots = [(w["x"], w["y"], w["z"]) for w in loose]
-        n = len(loose)
         found.append(
             _problem(
                 NOTE,
                 "walls-outside-zone",
-                f"{n} wall{'s enclose' if n != 1 else ' encloses'} no evacuation zone: "
-                f"{_names(spots)}.",
+                ngettext(
+                    "%(count)s wall encloses no evacuation zone: %(tiles)s.",
+                    "%(count)s walls enclose no evacuation zone: %(tiles)s.",
+                    len(loose),
+                )
+                % {"count": len(loose), "tiles": _names(spots)},
                 spots,
             )
         )
@@ -249,8 +277,10 @@ def _mismatched(doc: dict, designs: dict | None) -> list:
         _problem(
             MUST,
             "tile-mismatch",
-            f"The tiles {_name(a)} and {_name(b)} don't meet: their lines leave the edge they "
-            "share at different places.",
+            _(
+                "The tiles %(one)s and %(other)s don't meet: their lines leave the edge they share at different places."
+            )
+            % {"one": _name(a), "other": _name(b)},
             [a, b],
         )
         for a, b, _side in mismatched_pairs(doc, designs)
@@ -275,8 +305,10 @@ def _dead_ends(passages: list[dict]) -> list:
                 _problem(
                     MUST,
                     "dead-end-no-way-out",
-                    f"The dead end at tile {_name(spot)} has no way out: turning round leads back "
-                    "onto a stretch that ends.",
+                    _(
+                        "The dead end at tile %(tile)s has no way out: turning round leads back onto a stretch that ends."
+                    )
+                    % {"tile": _name(spot)},
                     [spot],
                 )
             )
@@ -298,13 +330,16 @@ def _strays(doc: dict, designs: dict | None, passages: list[dict]) -> list:
     lost = sorted((s for s in tiles if s not in reached and s not in zone), key=lambda s: s[::-1])
     if not lost:
         return []
-    n = len(lost)
     return [
         _problem(
             TODO,
             "tile-off-route",
-            f"{n} tile{'s are' if n != 1 else ' is'} not on the route and not connected to it: "
-            f"{_names(lost)}.",
+            ngettext(
+                "%(count)s tile is not on the route and not connected to it: %(tiles)s.",
+                "%(count)s tiles are not on the route and not connected to it: %(tiles)s.",
+                len(lost),
+            )
+            % {"count": len(lost), "tiles": _names(lost)},
             lost,
         )
     ]
@@ -364,23 +399,21 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
     types = {t["id"]: t for t in doc["types"]}
     reachable = {_spot(k) for k in analyse(doc).reachable}
     origin = starts[0]
-    for what, wanted in (
+    for code, message, wanted in (
         (
-            "checkpoint",
+            "no-way-to-checkpoint",
+            _("No way from the start to the checkpoint at %(tiles)s."),
             {_tile(e) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")},
         ),
-        ("victim", {_tile(e) for e in doc["elements"] if _victim(types, e)}),
+        (
+            "no-way-to-victim",
+            _("No way from the start to the victim at %(tiles)s."),
+            {_tile(e) for e in doc["elements"] if _victim(types, e)},
+        ),
     ):
         lost = sorted(wanted - reachable, key=lambda s: s[::-1])
         if lost:
-            found.append(
-                _problem(
-                    MUST,
-                    f"no-way-to-{what}",
-                    f"No way from the start to the {what} at {_names(lost)}.",
-                    lost,
-                )
-            )
+            found.append(_problem(MUST, code, message % {"tiles": _names(lost)}, lost))
     forward = _open_edges(doc)
     back: dict[tuple, list[tuple]] = {}
     for here, there in forward.items():
@@ -393,19 +426,16 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
     )
     if stuck:
         farthest = max(stuck, key=lambda s: (distance[s], s))
-        level = MUST if _exit_bonus(rule_set_layout, graph) else TODO
-        found.append(
-            _problem(
-                level,
-                "no-way-back",
-                f"No way back to the start from tile {_name(farthest)}"
-                + (
-                    ": the exit bonus needs the robot to stand on the start tile."
-                    if level == MUST
-                    else "."
-                ),
-                [farthest, *stuck],
+        if _exit_bonus(rule_set_layout, graph):
+            level = MUST
+            message = _(
+                "No way back to the start from tile %(tile)s: the exit bonus needs the robot to stand on the start tile."
             )
+        else:
+            level = TODO
+            message = _("No way back to the start from tile %(tile)s.")
+        found.append(
+            _problem(level, "no-way-back", message % {"tile": _name(farthest)}, [farthest, *stuck])
         )
     return found
 

@@ -9,6 +9,7 @@ from django.db import models
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
+from django.utils.translation import pgettext_lazy
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.affiliation import home_region, validate_organizations, validate_regions
@@ -194,9 +195,9 @@ class MatchReferee(models.Model):
     """
 
     class Role(models.TextChoices):
-        MAIN = "main", "Main"
-        ASSISTANT = "assistant", "Assistant"
-        RESERVE = "reserve", "Reserve"
+        MAIN = "main", pgettext_lazy("referee", "Main")
+        ASSISTANT = "assistant", pgettext_lazy("referee", "Assistant")
+        RESERVE = "reserve", pgettext_lazy("referee", "Reserve")
 
     match = models.ForeignKey(Match, on_delete=models.CASCADE, related_name="match_referees")
     referee = models.ForeignKey(Referee, on_delete=models.PROTECT, related_name="match_assignments")
