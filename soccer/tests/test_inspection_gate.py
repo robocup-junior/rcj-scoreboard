@@ -10,7 +10,8 @@ from inspection.tests.factories import InspectionFactory, LeagueInspectionFactor
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from tests.facets import facet
+from tests.facets import Scenario, scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +32,8 @@ def at(hours):
     return dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)
 
 
-class TestNextOccasion:
+@pytest.mark.sweep
+class TestNextOccasion(Scenario, shared=("team",)):
     def facet_is_the_teams_next_scheduled_match(self, stage, team):
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-2))
         soon = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
@@ -50,8 +52,7 @@ class TestNextOccasion:
 
     def facet_skips_a_played_match(self, stage, team):
         done = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        done.status = Match.Status.CANCELLED
-        done.save()
+        change(done, status=Match.Status.CANCELLED)
         real = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
         assert KIND.next_occasion(team).key == KIND.key(real)
 
@@ -59,19 +60,6 @@ class TestNextOccasion:
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-3))
         MatchFactory(stage=stage, home_team=team, scheduled_start=None)
         assert KIND.next_occasion(team) is None
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage, team):  # is_the_teams_next_scheduled_match
-            self.facet_is_the_teams_next_scheduled_match(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_bye
-            self.facet_skips_a_bye(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_played_match
-            self.facet_skips_a_played_match(stage=stage, team=team)
-        with facet(request, stage, team):  # none_without_a_future_scheduled_match
-            self.facet_none_without_a_future_scheduled_match(stage=stage, team=team)
 
 
 def facet_occasions_on_lists_the_teams_matches_of_the_day_in_time_order(stage, team):
@@ -96,14 +84,13 @@ def facet_occasions_on_lists_the_teams_matches_of_the_day_in_time_order(stage, t
         stage=stage, home_team=team, away_team=None, is_bye=True, scheduled_start=start(day, 12)
     )
     cancelled = MatchFactory(stage=stage, home_team=team, scheduled_start=start(day, 13))
-    cancelled.status = Match.Status.CANCELLED
-    cancelled.save()
+    change(cancelled, status=Match.Status.CANCELLED)
     keys = [o.key for o in KIND.occasions_on([team], day)]
     assert keys == [KIND.key(early), KIND.key(late)]
     assert KIND.occasions_on([team], day)[0].label.endswith(f"at 09:00 {early.scheduled_start:%Z}")
 
 
-class TestOccasionError:
+class TestOccasionError(Scenario, shared=("team",)):
     def robot(self, team):
         return team.robots.get()
 
@@ -124,35 +111,16 @@ class TestOccasionError:
 
     def facet_league_not_inspecting_before_every_match(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        point = setup.league.inspection_points.get()
-        point.moment = "daily"
-        point.save()
+        change(setup.league.inspection_points.get(), moment="daily")
         setup = type(setup).objects.get(pk=setup.pk)
         error = KIND.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "This league does not inspect before every match."
 
     def facet_a_match_that_is_over(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(-1))
-        match.status = Match.Status.CANCELLED
-        match.save()
+        change(match, status=Match.Status.CANCELLED)
         key = KIND.key(match)
         assert "not an upcoming match" in KIND.occasion_error(self.robot(team), setup, key)
-
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage, setup, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage, setup, team):  # is_fine_for_an_upcoming_match_of_the_team
-            self.facet_is_fine_for_an_upcoming_match_of_the_team(
-                stage=stage, team=team, setup=setup
-            )
-        with facet(request, stage, setup, team):  # unknown_match
-            self.facet_unknown_match(team=team, setup=setup)
-        with facet(request, stage, setup, team):  # another_tournaments_match_is_not_described
-            self.facet_another_tournaments_match_is_not_described(team=team, setup=setup)
-        with facet(request, stage, setup, team):  # league_not_inspecting_before_every_match
-            self.facet_league_not_inspecting_before_every_match(stage=stage, team=team, setup=setup)
-        with facet(request, stage, setup, team):  # a_match_that_is_over
-            self.facet_a_match_that_is_over(stage=stage, team=team, setup=setup)
 
 
 def facet_occasion_starts(stage, team):
@@ -174,14 +142,4 @@ def facet_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
     assert not Inspection.objects.filter(occasion=f"match:{doomed.pk}").exists()
 
 
-@pytest.mark.django_db
-def test_scenarios(request, stage, team):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(
-        request, stage, team
-    ):  # occasions_on_lists_the_teams_matches_of_the_day_in_time_order
-        facet_occasions_on_lists_the_teams_matches_of_the_day_in_time_order(stage=stage, team=team)
-    with facet(request, stage, team):  # occasion_starts
-        facet_occasion_starts(stage=stage, team=team)
-    with facet(request, stage, team):  # deleting_a_match_deletes_its_occasion_inspections_only
-        facet_deleting_a_match_deletes_its_occasion_inspections_only(stage=stage, team=team)
+test_scenarios = scenario("team")

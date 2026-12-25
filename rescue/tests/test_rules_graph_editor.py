@@ -6,7 +6,6 @@ import json
 from unittest import mock
 
 import pytest
-from django.urls import reverse
 
 from core import archive
 from core.rule_graph import editor_forms, model
@@ -25,6 +24,7 @@ from rescue.tests.rules_helpers import (
     scored_run,
     small_rules,
 )
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -175,8 +175,7 @@ def test_try_with_a_graph_that_cannot_score_says_so_and_scores_nothing(client, w
 
 def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client, world):
     _stage, rule_set, url, _ = editor(client, world)
-    rule_set.definition = {"schema": 1, "elements": [], "bonuses": [], "multipliers": []}
-    rule_set.save()
+    change(rule_set, definition={"schema": 1, "elements": [], "bonuses": [], "multipliers": []})
     resp = client.get(url)
     page = resp.content.decode()
     assert resp.status_code == 200 and "old format" in page
@@ -275,9 +274,6 @@ def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, 
     assert rule_set.definition == before
 
 
-HUGE = 10**400
-
-
 def _with_infinity(graph, where, sign):
     """The posted text of ``graph`` whose last node holds ``1e400`` (``-1e400``) at ``where``."""
     node = graph["nodes"][-1]
@@ -362,7 +358,7 @@ def _library_editor(client, django_user_model):
     library.LIBRARY.load_bundled()
     row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
     client.force_login(django_user_model.objects.create_superuser("root@example.com", "pw"))
-    return row, reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+    return row, url("rescue_rules:library_edit", row)
 
 
 def test_the_second_of_two_library_saves_is_refused_as_stale(client, django_user_model):
@@ -388,8 +384,7 @@ def test_a_library_save_compares_the_hash_on_the_row_it_locked(client, django_us
     read_before = RescueRuleSet.objects.get(pk=row.pk)  # what the request loaded ...
     theirs = copy.deepcopy(row.definition)
     theirs["name"] = "Theirs"
-    row.definition = theirs  # ... before another Save landed
-    row.save()
+    change(row, definition=theirs)  # ... before another Save landed
     mine = copy.deepcopy(row.definition)
     mine["name"] = "Mine"
     manager = type(RescueRuleSet.objects)

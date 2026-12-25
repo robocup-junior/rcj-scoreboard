@@ -6,7 +6,6 @@ from urllib.parse import quote
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document
@@ -19,7 +18,7 @@ from documents.tests.factories import (
     seed_standard,
     tournament_type,
 )
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -108,9 +107,7 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     seed_standard(league)
     html = client.get(hub_url).content.decode()
     poster = document_of(league, "poster")
-    edit = reverse(
-        "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
-    )
+    edit = url("documents:settings", poster)
     assert f'href="{edit}?next={quote(hub_url)}">Edit</a>' in html
     assert "3 documents in SE have no deadline" in html
     assert client.get(edit).status_code == 200
@@ -166,18 +163,18 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     )
 
     # The same moment in another zone still asks: the zone changes the time teams see.
-    change, day, zone = ({"date": "2026-11-07"}, 8, "aoe")
+    later, day, zone = ({"date": "2026-11-07"}, 8, "aoe")
     Document.objects.filter(league=league).update(default_deadline=None, deadline_zone="")
     client.post(hub_url, _bar(tournament, ids[:2]))
-    page = client.post(hub_url, _bar(tournament, ids, **change))
+    page = client.post(hub_url, _bar(tournament, ids, **later))
     html = page.content.decode()
     assert page.status_code == 200 and "Replaces 2 deadlines" in html
     assert "Keep existing deadlines (2)" in html
     assert Document.objects.get(pk=ids[0]).default_deadline.day == 25  # nothing changed yet
-    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1", keep_existing="1"))
+    client.post(hub_url, _bar(tournament, ids, **later, confirmed="1", keep_existing="1"))
     assert Document.objects.get(pk=ids[0]).deadline_zone == "aoe"
     assert Document.objects.get(pk=ids[2]).default_deadline is not None  # the row without one
-    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1"))
+    client.post(hub_url, _bar(tournament, ids, **later, confirmed="1"))
     rows = Document.objects.filter(league=league)
     assert {(c.default_deadline.day, c.deadline_zone) for c in rows} == {(day, zone)}
 
@@ -203,8 +200,7 @@ def test_a_hub_save_over_a_newer_one_is_refused(client, tournament, league, host
         | {f"token-item-{poster.pk}": cell["deadline_token"]},
     }[action]
     newer = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.UTC)
-    poster.requirement, poster.default_deadline = "required", newer
-    poster.save()
+    change(poster, requirement="required", default_deadline=newer)
 
     response = client.post(hub_url, {"action": action, "item": poster.pk} | edit)
 
@@ -237,12 +233,12 @@ def test_the_bar_sets_and_clears_a_league_default_that_a_new_document_can_overri
     assert client.post(url, editor_data(client.get(url))).status_code == 302
     document = Document.objects.get(league=league)
     assert document.deadline_zone == "aoe"
-    change = _bar(tournament, [], defaults=[league.pk], date="2026-11-07")
-    page = client.post(hub_url, change)
+    later = _bar(tournament, [], defaults=[league.pk], date="2026-11-07")
+    page = client.post(hub_url, later)
     assert page.status_code == 200 and page.context["defaults"] == [league]
     league.refresh_from_db()
     assert league.document_deadline == document.default_deadline
-    client.post(hub_url, change | {"confirmed": "1"})
+    client.post(hub_url, later | {"confirmed": "1"})
     league.refresh_from_db()
     assert league.document_deadline != document.default_deadline
     client.post(hub_url, {"action": "clear_default", "league": league.pk})

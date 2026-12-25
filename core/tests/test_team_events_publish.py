@@ -1,7 +1,6 @@
 """P-C19: the publish state of events: draft, published, changed since; Public; the snapshot."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.publish import state as publish_state
@@ -11,7 +10,7 @@ from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.team_events_publish_helpers import at, make
 from core.tests.team_events_publish_helpers import team as team
-from tests.helpers import publish_keys, scope_audience
+from tests.helpers import change, publish_keys, scope_audience, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -31,15 +30,12 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
 
     # A moved published event is told only at publish.
     before = {i.fp["start"] for i in team_event_items(tournament)}
-    row.starts_at = at(tournament, 11)
-    row.ends_at = at(tournament, 11, 30)
-    row.save()
+    change(row, starts_at=at(tournament, 11), ends_at=at(tournament, 11, 30))
     assert row.publish_state == publish_state.CHANGED
     assert publish_state.differences(row) == ["start", "end"]
     assert {i.fp["start"] for i in team_event_items(tournament)} == before
     # Teams see the published values until the next publish.
-    row.name = "New name"
-    row.save()
+    change(row, name="New name")
     assert [e.name for e in events_for_team(team, public=False)] == ["Old name"]
     publish_events(tournament, [row])
     row.refresh_from_db()
@@ -70,17 +66,12 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
     save_team_event(tournament, data, event=row, confirm=True)
     row.refresh_from_db()
     assert row.publish_state == publish_state.CHANGED
-    calendar = host_client.get(
-        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-    ).json()
+    calendar = host_client.get(url("calendar_data", tournament)).json()
     assert next(e for e in calendar["events"] if e["id"] == row.pk)["pub"] == "changed"
-    page = host_client.get(
-        reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
-    )
+    page = host_client.get(url("team_event_publish", tournament))
     assert publish_keys(page) == [f"event:{row.pk}"]
     preview = host_client.get(
-        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
-        {"items": f"event:{row.pk}"},
+        url("calendar_publish_preview", tournament), {"items": f"event:{row.pk}"}
     ).json()
     what = preview["items"][0]["what"]
     assert what.startswith("changed:") and "renamed" in what

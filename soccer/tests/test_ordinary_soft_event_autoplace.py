@@ -7,15 +7,19 @@ import pytest
 from core.tests.factories import TeamFactory
 from soccer.models import FieldAvailability
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, pending_match, with_referees
 from soccer.tests.team_event_scheduling_helpers import event, start_of
 from soccer.tests.team_event_scheduling_helpers import setup as setup
+from tests.facets import scenario
 
 pytestmark = pytest.mark.django_db
 
 
-def _ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, scheduling):
+@pytest.mark.parametrize(
+    "scope, scheduling",
+    [("team", "try"), ("team", ""), ("team", "avoid"), ("team", "info"), ("field", "try")],
+)
+def facet_ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, scheduling):
     tournament, league, stage, pitch, team = setup
     FieldAvailability.objects.filter(field=pitch).delete()
     FieldAvailability.objects.create(
@@ -45,7 +49,8 @@ def _ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, s
         assert not any(p.warnings for p in report.placed)
 
 
-def _first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
+@pytest.mark.parametrize("scope", ["team", "field"])
+def facet_first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
     tournament, league, stage, pitch, team = setup
     event(
         tournament,
@@ -61,23 +66,4 @@ def _first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
     assert not any(p.warnings for p in report.placed)
 
 
-def test_ordinary_soft_event_autoplace(setup):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            *[
-                (_ordinary_event_respects_its_scheduling_label_in_both_passes, case)
-                for case in (
-                    {"scope": "team", "scheduling": "try"},
-                    {"scope": "team", "scheduling": ""},
-                    {"scope": "team", "scheduling": "avoid"},
-                    {"scope": "team", "scheduling": "info"},
-                    {"scope": "field", "scheduling": "try"},
-                )
-            ],
-            (_first_pass_prefers_a_free_slot_to_an_ordinary_try_event, {"scope": "team"}),
-            (_first_pass_prefers_a_free_slot_to_an_ordinary_try_event, {"scope": "field"}),
-        ],
-        setup=setup,
-    )
+test_ordinary_soft_event_autoplace = scenario("setup")

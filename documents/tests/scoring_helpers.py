@@ -11,6 +11,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.helpers import change
 
 
 def _scored_document(league, name, scores_by_team, *, counts=True, **fields):
@@ -39,8 +40,7 @@ def give_empty_graph(league):
     from documents.models import RankingSettings
 
     graph = RankingSettings.objects.get(league=league).scoring_graph
-    graph.definition = bundled.empty_graph("Empty")
-    graph.save()
+    change(graph, definition=bundled.empty_graph("Empty"))
     return graph
 
 
@@ -90,6 +90,5 @@ def fit_graph(league):
     graph["links"] = [k for k in graph["links"] if not {k["from"]["node"], k["to"]["node"]} & gone]
     assert check.errors(check.check(graph)) == []
     row = RankingSettings.objects.get(league=league).scoring_graph
-    row.definition = graph
-    row.save()
+    change(row, definition=graph)
     return graph

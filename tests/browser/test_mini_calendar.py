@@ -9,12 +9,12 @@ import re
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
 from tests.browser.conftest import open_picklist
+from tests.helpers import at, change, url
 
 PROBE = "**/calendar/events/probe/"
 PLAN = "**/calendar/events/plan/"
@@ -23,8 +23,8 @@ PLAN = "**/calendar/events/plan/"
 @pytest.fixture
 def item(smoke):
     t = smoke.tournament
-    tz = zoneinfo.ZoneInfo(t.timezone)
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
+    zoneinfo.ZoneInfo(t.timezone)
+    start = at(t, 10)
     ev = TeamEvent.objects.create(
         tournament=t,
         name="Referee briefing",
@@ -41,11 +41,7 @@ def test_the_small_calendar_follows_typing_and_a_drag_writes_back_on_the_edit_pa
 ):
     page = host_page
     with page.expect_response(PROBE):  # the load's own check redraws the item
-        page.goto(
-            reverse(
-                "tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": item.pk}
-            )
-        )
+        page.goto(url("team_event_edit", item))
     mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
     from_in, to_in = page.locator("[data-item-from]"), page.locator("[data-item-to]")
@@ -102,10 +98,6 @@ def grab(page, card):
     raise AssertionError("the item kept being redrawn")
 
 
-def add_url(smoke):
-    return reverse("tournament:team_event_create", kwargs={"slug": smoke.tournament.slug})
-
-
 def drag_down(page, card, px):
     """Drag ``card`` down by ``px``; the drop's own check answers before this returns."""
     box = grab(page, card)
@@ -119,7 +111,7 @@ def test_the_new_item_page_drag_multiple_times_and_save(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 900})
     with page.expect_response(PLAN):
-        page.goto(add_url(smoke))
+        page.goto(url("team_event_create", smoke.tournament))
     # Stage 1, a new item has no category and a drag fills Day, From and To; the cards stack.
     expect(page.locator('input[name="categories"]:checked')).to_have_count(0)
     moving = page.locator(".item-card .cal2-mini .cal2-prop")
@@ -195,27 +187,15 @@ def test_the_new_item_page_drag_multiple_times_and_save(host_page, smoke):
 
     stage = _run_stage(smoke.tournament)
     team = TeamFactory(league=stage.league, name="Line Bot")
-    tz = zoneinfo.ZoneInfo(smoke.tournament.timezone)
+    zoneinfo.ZoneInfo(smoke.tournament.timezone)
     run = RescueRunFactory(
         stage=stage,
         team=team,
         field=RescueFieldFactory(tournament=smoke.tournament, name="Line A"),
-        start_time=datetime.datetime.combine(
-            smoke.tournament.start_date, datetime.time(10), tzinfo=tz
-        ),
+        start_time=at(smoke.tournament, 10),
     )
     page.set_viewport_size({"width": 1600, "height": 900})
-    page.goto(
-        reverse(
-            "rescue:stage_run",
-            kwargs={
-                "slug": smoke.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        )
-    )
+    page.goto(url("rescue:stage_run", run))
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
     assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])
     page.set_viewport_size({"width": 390, "height": 900})
@@ -226,10 +206,9 @@ def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page,
     from core.tests.factories import TeamFactory
 
     t = smoke.tournament
-    tz = zoneinfo.ZoneInfo(t.timezone)
+    zoneinfo.ZoneInfo(t.timezone)
     match = smoke.matches[0]
-    match.scheduled_start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
-    match.save()
+    change(match, scheduled_start=at(t, 10))
     for name in ("Alpha", "Bravo", "Charlie"):
         TeamFactory(league=smoke.league, name=name)
     main, side = room(t, "Main hall"), room(t, "Side hall")
@@ -238,7 +217,7 @@ def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page,
 
     # Stage 1, a proposed item on a match sits beside it and the checks warn.
     page.goto(
-        add_url(smoke)
+        url("team_event_create", smoke.tournament)
         + f"?date={t.start_date.isoformat()}&start=10:00&end=11:00&tables={match.field_id}"
     )
     mini = page.locator(".cal2-mini")
@@ -250,7 +229,7 @@ def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page,
     expect(page.locator("[data-proposed-warnings]")).to_contain_text(match.code)
 
     # Stage 2, picking two teams plans two slots.
-    page.goto(add_url(smoke) + f"?tables={main.pk}")
+    page.goto(url("team_event_create", smoke.tournament) + f"?tables={main.pk}")
     page.get_by_label("One slot per team").check()
     pick = page.locator("[data-slot-pick]")
     open_picklist(pick)

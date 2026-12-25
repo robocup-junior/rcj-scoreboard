@@ -5,7 +5,6 @@ Organizers decide what happens to its open matches; they no longer hold up the n
 """
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageEntry
 from core.scopes import StaffSnapshot
@@ -16,6 +15,7 @@ from soccer.fixtures.swiss import previous_round_status
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
 from soccer.views.swiss import build_next_round_plan
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -44,11 +44,6 @@ def _teams_in(stage, index):
     }
 
 
-def _url(stage, name, **extra):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk, **extra})
-
-
 def _row(plan, label):
     [row] = [p for p in plan.preconditions if p.label == label]
     return row
@@ -72,11 +67,11 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
 
     # The withdraw page lists the open matches with links to reschedule.
     entry = stage.entries.get(team=open_match.home_team)
-    page = host_client.get(_url(stage, "tournament:entry_withdraw", eid=entry.pk)).content.decode()
+    page = host_client.get(url("tournament:entry_withdraw", stage, eid=entry.pk)).content.decode()
     slug = stage.league.tournament.slug
     assert "has 1 open match:" in page
-    assert reverse("soccer:match_edit", kwargs={"slug": slug, "number": open_match.number}) in page
-    assert reverse("tournament:calendar", kwargs={"slug": slug}) in page
+    assert url("soccer:match_edit", open_match) in page
+    assert url("calendar", slug=slug) in page
 
     # Withdrawing changes none of the team's matches.
     before = (
@@ -85,7 +80,7 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
         open_match.away_team_id,
         open_match.scheduled_start,
     )
-    host_client.post(_url(stage, "tournament:entry_withdraw", eid=entry.pk))
+    host_client.post(url("tournament:entry_withdraw", stage, eid=entry.pk))
     entry.refresh_from_db()
     open_match.refresh_from_db()
     assert entry.status == StageEntry.Status.WITHDRAWN

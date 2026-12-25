@@ -4,25 +4,19 @@ The switch is per tournament and only read where links are served: nothing about
 changed when it flips, so switching back to "Entered here" makes the links work as before."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import JoinLink, Tournament
 from core.people.join_links import ensure_default_join_links
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.tests.volunteer_form_helpers import TICK
-from tests.helpers import roles
+from tests.helpers import change, roles, url
 
 pytestmark = pytest.mark.django_db
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _source(tournament, source):
-    tournament.people_source = source
-    tournament.save(update_fields=["people_source"])
+    change(tournament, people_source=source)
 
 
 def _slot_manager(tournament):
@@ -34,7 +28,7 @@ def _standalone(tournament):
 
 
 def _join(code):
-    return reverse("core:join_code", args=[code])
+    return url("core:join_code", code=code)
 
 
 def _state(link):
@@ -71,15 +65,15 @@ def test_the_join_links_pages_sidebar_and_members_in_slot_manager_mode(
     host_client, client, tournament, link, settings
 ):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    dashboard = _url("dashboard", tournament)
-    referees = _url("referee_list", tournament)
+    dashboard = url("dashboard", tournament)
+    referees = url("referee_list", tournament)
     # Standalone: the links are listed and edited, members are shown the link, and the sidebar and
     # the Referees page point to Join links.
     page = host_client.get(dashboard)
     assert "Join links" in [item["label"] for item in page.context["nav_people"]]
     assert page.context["join_links"]
-    assert _url("join_links", tournament) in host_client.get(referees).content.decode()
-    html = host_client.get(_url("join_links", tournament)).content.decode()
+    assert url("join_links", tournament) in host_client.get(referees).content.decode()
+    html = host_client.get(url("join_links", tournament)).content.decode()
     assert "data-join-link-list" in html and link.label in html and "Add join link" in html
 
     # Slot manager: only the notice, with a placeholder until the slot manager has an address.
@@ -90,17 +84,17 @@ def test_the_join_links_pages_sidebar_and_members_in_slot_manager_mode(
     labels = [item["label"] for item in page.context["nav_people"]]
     assert "Join links" not in labels and "Everyone" in labels
     assert page.context["join_links"] == []
-    assert _url("join_links", tournament) not in host_client.get(referees).content.decode()
-    html = host_client.get(_url("join_links", tournament)).content.decode()
+    assert url("join_links", tournament) not in host_client.get(referees).content.decode()
+    html = host_client.get(url("join_links", tournament)).content.decode()
     assert "slot manager" in html and "(link coming)" in html
     assert "no join links here" in html
     assert "data-join-link-list" not in html and "Add join link" not in html
     assert link.label not in html and "Delete" not in html
     assert tournament.join_links.count() == 1  # opening the page made no default link
     settings.SLOT_MANAGER_URL = "https://slots.example.org/"
-    html = host_client.get(_url("join_links", tournament)).content.decode()
+    html = host_client.get(url("join_links", tournament)).content.decode()
     assert 'href="https://slots.example.org/"' in html
-    for page in (_url("join_link_new", tournament), _url("join_link_edit", tournament, pk=link.pk)):
+    for page in (url("join_link_new", tournament), url("join_link_edit", link)):
         response = host_client.get(page)
         assert response.status_code == 200, page
         html = response.content.decode()
@@ -108,20 +102,20 @@ def test_the_join_links_pages_sidebar_and_members_in_slot_manager_mode(
     # A forged post changes nothing.
     before = _state(link)
     response = host_client.post(
-        _url("join_link_action", tournament, pk=link.pk),
+        url("join_link_action", link),
         {"action": "save", "label": "Hijacked", "auto_approve": "on", "roles_shown": "1"},
     )
     assert response.status_code == 200
     assert _state(link) == before
     response = host_client.post(
-        _url("join_link_create", tournament), {"action": "create", "label": "Sneaky"}
+        url("join_link_create", tournament), {"action": "create", "label": "Sneaky"}
     )
     assert response.status_code == 200
     assert tournament.join_links.count() == 1
     # Access is checked before the notice: a private tournament is a 404 to someone not in it.
     client.force_login(UserFactory())
-    assert client.get(_url("join_links", tournament)).status_code == 404
-    response = client.post(_url("join_link_action", tournament, pk=link.pk), {"action": "delete"})
+    assert client.get(url("join_links", tournament)).status_code == 404
+    response = client.post(url("join_link_action", link), {"action": "delete"})
     assert response.status_code == 404
     assert tournament.join_links.filter(pk=link.pk).exists()
 
@@ -155,7 +149,7 @@ def test_a_code_answers_a_notice_and_adds_nobody_and_the_switch_never_touches_a_
     sent = client.post(_join(link.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
     assert sent.status_code == 200
     # The code entry page leads to the notice; even a switched-off link answers it.
-    response = client.get(reverse("core:join"), {"code": link.code}, follow=True)
+    response = client.get(url("core:join"), {"code": link.code}, follow=True)
     assert response.redirect_chain[-1][0] == _join(link.code)
     assert b"slot manager" in response.content
     response = client.get(_join(off.code))

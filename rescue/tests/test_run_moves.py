@@ -2,13 +2,10 @@
 endpoints with ``kind: "run"``, the page data that shows the result, and the audit log."""
 
 import datetime
-import json
 
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.test import Client
-from django.urls import reverse
 
 from core.audience import Audience
 from core.calendar.page import build_calendar_data
@@ -30,9 +27,8 @@ from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.factories import FieldAvailabilityFactory, MatchRefereeFactory
-from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
-from tests.calendar_tokens import with_tokens
-from tests.helpers import make_caller
+from soccer.tests.scheduling_helpers import eligible_referee, open_field, scheduled_match
+from tests.helpers import at, change, make_caller, post_json, signed_in, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -46,12 +42,8 @@ def set_time_limit(stage, seconds):
     rules.save()
 
 
-def api(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
-
-
 def post(client, tournament, name, payload):
-    return client.post(api(name, tournament), json.dumps(payload), content_type="application/json")
+    return post_json(client, url(name, tournament), payload)
 
 
 def move(client, run, field, hhmm, **extra):
@@ -192,8 +184,7 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
     # a match they referee
     kim = _judge("Kim", "Ref", w.run)
     ref = eligible_referee(w.soccer_league)
-    ref.person.user = kim
-    ref.person.save()
+    change(ref.person, user=kim)
     _item(
         w,
         "Roundup",
@@ -224,8 +215,7 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
     }
     lines = _warnings(post(host_client, w.t, "calendar_move", payload))
     assert any("would not fit inside the tournament's dates" in x for x in lines)
-    w.f2.is_test = True
-    w.f2.save()
+    change(w.f2, is_test=True)
     lines = _warnings(move(host_client, w.run, w.f2, "12:00"))
     assert any("Line 2 is a test field" in x for x in lines)
 
@@ -244,8 +234,7 @@ def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w)
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 10, 5))
 
     # a played run needs the red confirmation
-    w.run.status = RescueRun.Status.SCORED
-    w.run.save()
+    change(w.run, status=RescueRun.Status.SCORED)
     r = move(host_client, w.run, w.f1, "11:00")
     assert r.status_code == 409
     assert r.json()["strong"] is True
@@ -255,8 +244,7 @@ def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w)
     assert w.run.start_time == at(w.t, 11)
     assert "no show" in PLAYED_SENTENCE
     w.run.refresh_from_db()
-    w.run.status = RescueRun.Status.PENDING
-    w.run.save()
+    change(w.run, status=RescueRun.Status.PENDING)
 
     # outside the field's hours (here 09:00-12:00 on day one): ask first, then it goes
     FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(9), ends_at=datetime.time(12))
@@ -284,8 +272,7 @@ def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w)
     assert move(host_client, w.run, w.f1, "10:00").status_code == 200
 
     # a run already on a test field moves along it without asking
-    w.f1.is_test = True
-    w.f1.save()
+    change(w.f1, is_test=True)
     assert move(host_client, w.run, w.f1, "10:30").status_code == 200
 
 
@@ -295,8 +282,7 @@ def test_a_stale_run_is_a_409_with_the_fresh_state_and_only_schedule_editors_in_
 ):
     run = w.run
     stale = run.version
-    run.comment = "changed elsewhere"
-    run.save()
+    change(run, comment="changed elsewhere")
     r = move(host_client, run, w.f2, "11:00", version=stale)
     assert r.status_code == 409
     assert r.json()["stale"] is True
@@ -313,8 +299,7 @@ def test_a_stale_run_is_a_409_with_the_fresh_state_and_only_schedule_editors_in_
     run.refresh_from_db()
     assert (run.field, run.start_time) == (w.f1, at(w.t, 9))
 
-    outsider = Client()
-    outsider.force_login(make_caller("soccer.committee", w.t))
+    outsider = signed_in(make_caller("soccer.committee", w.t))
     assert move(outsider, run, w.f2, "11:00").status_code == 403
     run.refresh_from_db()
     assert run.field == w.f1
@@ -364,8 +349,7 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
 ):
     """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the
     rule set's time limit; either way 15 minutes here, so an interview at 10:12 clashes."""
-    w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=20)
-    w.run.save()
+    change(w.run, round=RescueRoundFactory(stage=w.run.stage, slot_minutes=20))
     assert shown(w.host, w.t, w.run)["dur"] == 20  # the card is as long as the round slot
     # (the round slot's own length is test_run_length's; here only the rules time limit is walked
     # through the move check, which reads ``RescueRun.length`` either way)
@@ -373,8 +357,7 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
     set_time_limit(w.run.stage, 15 * 60)
     w.run.save()
     w.run.refresh_from_db()
-    w.run.start_time, w.run.field = at(w.t, 9), w.f1
-    w.run.save()
+    change(w.run, start_time=at(w.t, 9), field=w.f1)
     interview = _item(w, "Interview", at(w.t, 10, 12), at(w.t, 10, 30))
     interview.teams.add(w.ann)
     # Moving the run to 10:00 on its field: Ann is still running at 10:12.
@@ -384,11 +367,11 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
     r = move(host_client, w.run, w.f1, "10:00", confirm={"kinds": r.json()["kinds"]})
     assert r.status_code == 200
     # Editing the interview: moving it away and back to 10:12 warns about the run too.
-    url = api("calendar_event_move", w.t)
+    page_url = url("calendar_event_move", w.t)
     day = w.t.start_date.isoformat()
     for start, status in (("13:00", 200), ("10:12", 409)):
-        moved = with_tokens({"event": interview.pk, "start": f"{day}T{start}"}, host_client, url)
-        r = host_client.post(url, json.dumps(moved), content_type="application/json")
+        moved = {"event": interview.pk, "start": f"{day}T{start}"}
+        r = post_json(host_client, page_url, moved, tokens=True)
         assert r.status_code == status, r.content
     assert r.json()["overlaps"]
     interview.delete()
@@ -400,8 +383,7 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(host_
     Bob's run is at 10:00) or seating Bob's run's judge warns before it saves; on a free room
     with nobody seated only Bob's own run is in the way (the item is for the league's teams)."""
     jo = _volunteer(w.t, "", "", "Interviewer")
-    jo.user.email = "jo@example.test"
-    jo.user.save()
+    change(jo.user, email="jo@example.test")
     RunPerson.objects.create(run=w.other, user=jo.user)
     room = FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
     teams = [f"l:teams:{w.stage.league_id}"]

@@ -2,10 +2,8 @@
 
 import datetime as dt
 
-from django.urls import reverse
-
 from soccer.models import MatchCapabilityToken
-from tests.helpers import make_scorer
+from tests.helpers import make_scorer, post_json, url
 
 
 def mint_scorer_token(match):
@@ -29,11 +27,8 @@ def make_submit(client, match, minted):
             "idempotency_key": "k1",
             **fields,
         }
-        return client.post(
-            reverse("soccer_api:match_result"),
-            data=body,
-            content_type="application/json",
-            HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
+        return post_json(
+            client, url("soccer_api:match_result"), body, HTTP_AUTHORIZATION=f"Bearer {minted[1]}"
         )
 
     return send

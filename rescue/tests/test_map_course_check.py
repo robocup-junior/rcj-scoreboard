@@ -4,15 +4,13 @@ import io
 import json
 
 import pytest
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.maps import course_check
 from rescue.models import RescueMap
 from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import _document_post_data, _maze_stage, maze_document
-from rescue.tests.views_helpers import _map_editor_url, _map_import_url, _member
+from tests.helpers import change, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -23,7 +21,7 @@ TILES = ["0,0,0", "1,0,0", "2,0,0"]
 def build_world():
     """A Maze stage and a host of its tournament."""
     tournament = TournamentFactory(is_public=False)
-    return _maze_stage(tournament), _member(tournament, TournamentMembership.Role.HOST)
+    return _maze_stage(tournament), make_caller("host", tournament)
 
 
 world = module_world(build_world)
@@ -36,29 +34,14 @@ def course(client, world):
     return RescueMazeMapFactory(stage=stage, definition=maze_document(finished=False))
 
 
-def url(name, course):
-    stage = course.stage
-    return reverse(
-        f"rescue:{name}",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "map_pk": course.pk,
-        },
-    )
-
-
 def tick(client, course, tiles, ticked=True):
-    return client.post(
-        url("stage_map_check_tick", course),
-        json.dumps({"tiles": tiles, "ticked": ticked}),
-        content_type="application/json",
+    return post_json(
+        client, url("rescue:stage_map_check_tick", course), {"tiles": tiles, "ticked": ticked}
     )
 
 
 def mark(client, course, action="ready"):
-    client.post(url("stage_map_ready", course), {"action": action})
+    client.post(url("rescue:stage_map_ready", course), {"action": action})
     course.refresh_from_db()
     return course.is_finished
 
@@ -67,13 +50,13 @@ def test_ticks_are_kept_per_map_with_who_and_when(client, course):
     other = RescueMazeMapFactory(stage=course.stage, definition=maze_document())
     assert tick(client, course, TILES[:2]).status_code == 200
     assert tick(client, course, TILES[1:]).json()["ticks"].keys() == set(TILES)
-    ticks = client.get(url("stage_map_check_tick", course)).json()["ticks"]
+    ticks = client.get(url("rescue:stage_map_check_tick", course)).json()["ticks"]
     assert set(ticks) == set(TILES)
     assert ticks["1,0,0"] == course.__class__.objects.get(pk=course.pk).course_check["1,0,0"]
     assert ticks["0,0,0"]["by"]["id"] and ticks["0,0,0"]["at"]
     assert not RescueMap.objects.get(pk=other.pk).course_check
     tick(client, course, ["1,0,0"], ticked=False)
-    assert set(client.get(url("stage_map_check_tick", course)).json()["ticks"]) == {
+    assert set(client.get(url("rescue:stage_map_check_tick", course)).json()["ticks"]) == {
         "0,0,0",
         "2,0,0",
     }
@@ -104,17 +87,13 @@ def test_mark_ready_needs_every_tile_ticked_and_no_must_fix(client, course):
 
 
 def test_mark_ready_is_refused_while_the_checks_have_a_must_fix(client, course):
-    course.definition = maze_document(start=None)  # no start tile: a Must fix
-    course.save()
+    change(course, definition=maze_document(start=None))  # no start tile: a Must fix
     tick(client, course, TILES)
     assert mark(client, course) is False
 
 
 def post_document(client, course, document):
-    return client.post(
-        _map_editor_url(course.stage.league.tournament, course.stage.league, course.stage, course),
-        _document_post_data(document),
-    )
+    return client.post(url("rescue:stage_map_editor", course), _document_post_data(document))
 
 
 @pytest.mark.sweep
@@ -144,10 +123,7 @@ def test_importing_a_file_makes_a_draft_even_when_it_says_finished(client, cours
         json.dumps({**maze_document(walls=[(1, 0, 0, "west")]), "finished": True}).encode()
     )
     upload.name = "map.json"
-    stage = course.stage
-    client.post(
-        _map_import_url(stage.league.tournament, stage.league, stage, course), {"file": upload}
-    )
+    client.post(url("rescue:stage_map_import", course), {"file": upload})
     course.refresh_from_db()
     assert (course.is_finished, course.course_check, course.definition["finished"]) == (
         False,
@@ -159,10 +135,9 @@ def test_importing_a_file_makes_a_draft_even_when_it_says_finished(client, cours
 def test_a_duplicate_is_a_draft_with_no_ticks(client, course):
     tick(client, course, TILES)
     mark(client, course)
-    stage = course.stage
     client.post(
-        _map_editor_url(stage.league.tournament, stage.league, stage, course),
+        url("rescue:stage_map_editor", course),
         _document_post_data(course.definition, action="duplicate"),
     )
-    copy = RescueMap.objects.exclude(pk=course.pk).get(stage=stage)
+    copy = RescueMap.objects.exclude(pk=course.pk).get(stage=course.stage)
     assert (copy.is_finished, copy.course_check) == (False, {})

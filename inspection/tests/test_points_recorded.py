@@ -18,9 +18,9 @@ from inspection.tests.factories import (
     InspectionFactory,
     LeagueInspectionFactory,
     RobotFactory,
-    staff_client,
 )
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -60,11 +60,11 @@ def _post(client, team, point, key):
     )
 
 
-def _a_once_and_a_daily_point_record_separately_with_their_own_checklists(
+def facet_a_once_and_a_daily_point_record_separately_with_their_own_checklists(
     client, tournament, world
 ):
     _league, team, robot, once, daily = world
-    inspector = staff_client(client, tournament, "soccer.inspector")
+    inspector = signed_in(make_caller("soccer.inspector", tournament), client)
     page = inspector.get(team_url(tournament.slug, team, 1)).content.decode()
     for point in (once, daily):  # one button per point
         assert f"new=1&amp;point={point.pk}" in page
@@ -87,9 +87,9 @@ def _a_once_and_a_daily_point_record_separately_with_their_own_checklists(
     assert {r.criterion_key for r in records[daily.pk].results.all()} == {"battery_ok"}
 
 
-def _with_several_points_the_form_needs_the_point_chosen(client, tournament, world):
+def facet_with_several_points_the_form_needs_the_point_chosen(client, tournament, world):
     _league, team, _robot, _once, _daily = world
-    inspector = staff_client(client, tournament, "soccer.inspector")
+    inspector = signed_in(make_caller("soccer.inspector", tournament), client)
     no_point = inspector.get(team_url(tournament.slug, team, 1, new=1))
     assert no_point.status_code == 302 and "new=1" not in no_point["Location"]
     wrong = inspector.get(team_url(tournament.slug, team, 1, new=1, point="x"))
@@ -100,7 +100,7 @@ def _with_several_points_the_form_needs_the_point_chosen(client, tournament, wor
     assert refused.status_code == 302 and not Inspection.objects.exists()
 
 
-def _the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world):
+def facet_the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world):
     league, _team, robot, once, _daily = world
     now = timezone.now()
     day = now.astimezone(tournament_tz(tournament)).date()
@@ -115,11 +115,11 @@ def _the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world
     assert [r.point.name for r in status.select(rows, status="passed")] == ["Check-in"]
 
 
-def _inspecting_again_the_same_day_is_the_latest_inspection(client, tournament, world):
+def facet_inspecting_again_the_same_day_is_the_latest_inspection(client, tournament, world):
     """The second inspection of a point and day reuses the first one's row, older than the other
     point's: its open Conditional still blocks, and its Pass still replaces an open Conditional."""
     league, team, _robot, once, daily = world
-    inspector = staff_client(client, tournament, "soccer.inspector")
+    inspector = signed_in(make_caller("soccer.inspector", tournament), client)
     day = datetime.datetime.now(tournament_tz(tournament)).date()
 
     def record(point, key, **answers):
@@ -137,7 +137,7 @@ def _inspecting_again_the_same_day_is_the_latest_inspection(client, tournament, 
     assert record(once, "crit_weight_ok", result="pass") == ((), [], ["ok", "ok"])
 
 
-def _the_gate_blocks_only_for_the_missing_point(tournament, world):
+def facet_the_gate_blocks_only_for_the_missing_point(tournament, world):
     league, team, robot, once, daily = world
     day = datetime.datetime.now(tournament_tz(tournament)).date()
 
@@ -154,20 +154,18 @@ def _the_gate_blocks_only_for_the_missing_point(tournament, world):
     assert needs() == ((Need.INSPECTION,), False)
 
 
-def _a_photo_taken_for_a_point_joins_that_points_inspection(world, client, settings, tmp_path):
+def facet_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, media_root):
     """With one point recorded today, a photo taken on another point's form is that point's,
     not the recorded one's."""
     import io
 
     from django.core.files.uploadedfile import SimpleUploadedFile
-    from django.urls import reverse
     from PIL import Image
 
     from inspection.models import Photo
 
-    settings.MEDIA_ROOT = tmp_path
     league, team, _robot, once, daily = world
-    inspector = staff_client(client, league.tournament, "soccer.inspector")
+    inspector = signed_in(make_caller("soccer.inspector", league.tournament), client)
     assert _post(inspector, team, once, "crit_weight_ok").status_code == 302
     form = inspector.get(team_url(league.tournament.slug, team, 1, new=1, point=daily.pk))
     upload_form = form.content.decode().split("data-photo-upload")[1].split("</form>")[0]
@@ -175,10 +173,8 @@ def _a_photo_taken_for_a_point_joins_that_points_inspection(world, client, setti
     buffer = io.BytesIO()
     Image.new("RGB", (40, 30), "navy").save(buffer, format="PNG")
     image = SimpleUploadedFile("robot.png", buffer.getvalue(), content_type="image/png")
-    url = reverse(
-        "inspection:photo_upload", kwargs={"slug": league.tournament.slug, "team_pk": team.pk}
-    )
-    inspector.post(url, {"image": image, "robot": 1, "point": daily.pk})
+    page_url = url("inspection:photo_upload", team)
+    inspector.post(page_url, {"image": image, "robot": 1, "point": daily.pk})
     photo = Photo.objects.get()
     assert photo.inspection is None
     assert _post(inspector, team, daily, "crit_battery_ok").status_code == 302
@@ -186,15 +182,4 @@ def _a_photo_taken_for_a_point_joins_that_points_inspection(world, client, setti
     assert photo.inspection == Inspection.objects.get(point=daily)
 
 
-def test_the_points_of_a_league_record_separately(client, tournament, world, settings, tmp_path):
-    """Slow on purpose: the league with two points and their checklists is the cost, so every
-    scenario shares it, each rolled back after."""
-    run_facets(
-        locals(),
-        _a_once_and_a_daily_point_record_separately_with_their_own_checklists,
-        _with_several_points_the_form_needs_the_point_chosen,
-        _the_tab_has_a_row_per_team_and_point_with_the_points_name,
-        _inspecting_again_the_same_day_is_the_latest_inspection,
-        _the_gate_blocks_only_for_the_missing_point,
-        _a_photo_taken_for_a_point_joins_that_points_inspection,
-    )
+test_the_points_of_a_league_record_separately = scenario("tournament", "world")

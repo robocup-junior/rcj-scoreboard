@@ -13,10 +13,9 @@ from core.tests.factories import (
     PersonFactory,
     TeamFactory,
     TournamentFactory,
-    UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import give_permission
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -42,8 +41,7 @@ def test_audience_rules_copy_portable_and_leave_people_and_lost_scope_behind():
     source, target = TournamentFactory(), TournamentFactory()
     league = LeagueFactory(tournament=source)  # a soccer league (the factory's default)
     LeagueFactory(tournament=source, league_type="rescue")
-    person = UserFactory()
-    give_permission(person, source, "soccer.inspector")
+    person = make_caller("soccer.inspector", source)
     # A league's contact kind survives, without the named people.
     rule = Audience.from_values(
         [f"l:teams:{league.pk}", "c:soccer:mentor", f"u:{person.pk}"], Directory(source)

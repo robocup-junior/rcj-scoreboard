@@ -20,7 +20,8 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -34,6 +35,15 @@ def _window(ref, day, hour, hours):
     )
 
 
+# starts on the last day, ends after it
+@pytest.mark.parametrize(
+    "day, hour, hours, ok",
+    [
+        (-3, 9, 2, False),
+        (5, 9, 2, False),
+        (2, 22, 6, True),  # starts on the last day, ends after it
+    ],
+)
 def facet_availability_must_overlap_tournament(day, hour, hours, ok):
     ref = RefereeFactory()
     window = _window(ref, day, hour, hours)
@@ -61,6 +71,10 @@ def facet_availability_reports_unknown_tournament_timezone():
         check_window_in_tournament(ref.tournament, window.starts_at, window.ends_at)
 
 
+@pytest.mark.parametrize(
+    "factory, field",
+    [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
+)
 def facet_duplicate_rows_rejected(factory, field):
     row = factory()
     with pytest.raises(IntegrityError):
@@ -104,6 +118,7 @@ def facet_deleting_a_tournament_sweeps_its_referees_and_their_people():
     assert not Person.objects.filter(pk=referee.person_id).exists()
 
 
+@pytest.mark.parametrize("status", ["applied", "declined"])
 def facet_a_referee_whose_person_is_not_approved_gets_no_access(status):
     from core.scopes import is_linked_referee
     from core.tests.factories import UserFactory
@@ -113,48 +128,13 @@ def facet_a_referee_whose_person_is_not_approved_gets_no_access(status):
     user = UserFactory()
     assignment = MatchRefereeFactory()
     referee = assignment.referee
-    referee.person.user, referee.person.status = user, status
-    referee.person.save()
+    change(referee.person, user=user, status=status)
     assert not can_edit_match(user, assignment.match)
     assert not is_linked_referee(user, referee.tournament.slug)
-    referee.person.status = "approved"
-    referee.person.save()
+    change(referee.person, status="approved")
     user.__dict__.pop("_linked_referee", None)
     assert can_edit_match(user, assignment.match)
     assert is_linked_referee(user, referee.tournament.slug)
 
 
-@pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    for p0 in cases(
-        "day, hour, hours, ok",
-        [
-            (-3, 9, 2, False),
-            (5, 9, 2, False),
-            (2, 22, 6, True),  # starts on the last day, ends after it
-        ],
-    ):
-        with facet(request):  # availability_must_overlap_tournament
-            facet_availability_must_overlap_tournament(**p0)
-    with facet(request):  # availability_end_must_follow_start
-        facet_availability_end_must_follow_start()
-    with facet(request):  # availability_reports_unknown_tournament_timezone
-        facet_availability_reports_unknown_tournament_timezone()
-    for p0 in cases(
-        "factory, field",
-        [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
-    ):
-        with facet(request):  # duplicate_rows_rejected
-            facet_duplicate_rows_rejected(**p0)
-    with facet(request):  # eligibility_league_must_share_the_tournament
-        facet_eligibility_league_must_share_the_tournament()
-    with facet(request):  # conflict_team_must_share_the_tournament
-        facet_conflict_team_must_share_the_tournament()
-    with facet(request):  # a_referees_person_cannot_be_deleted_alone
-        facet_a_referees_person_cannot_be_deleted_alone()
-    with facet(request):  # deleting_a_tournament_sweeps_its_referees_and_their_people
-        facet_deleting_a_tournament_sweeps_its_referees_and_their_people()
-    for p0 in cases("status", ["applied", "declined"]):
-        with facet(request):  # a_referee_whose_person_is_not_approved_gets_no_access
-            facet_a_referee_whose_person_is_not_approved_gets_no_access(**p0)
+test_scenarios = scenario()

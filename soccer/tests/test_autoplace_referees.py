@@ -21,7 +21,6 @@ from core.tests.factories import (
 from soccer.models import LeagueScheduleOverrides, MatchReferee, SoccerStageConfig
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.timing import effective_match_duration, referees_needed
-from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     PersonAvailabilityFactory,
@@ -37,6 +36,8 @@ from soccer.tests.scheduling_helpers import (
     with_referees,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -48,8 +49,7 @@ def _assigned(match):
 
 
 def _inactive(ref, match):
-    ref.active = False
-    ref.save()
+    change(ref, active=False)
 
 
 def _other_league_only(ref, match):
@@ -100,7 +100,7 @@ def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, l
     preferred = eligible_referee(league, experience_level=5)
     fallback = eligible_referee(league, experience_level=4)
     for disqualify in DISQUALIFIERS:
-        with undone():
+        with facet(disqualify.__name__):
             match = pending_match(stage)
             disqualify(preferred, match)
 
@@ -117,7 +117,7 @@ def test_a_referee_is_not_double_booked_and_needs_one_window_that_holds_the_matc
     slot_25(tournament)
     first_field = open_field(tournament)
     open_field(tournament)
-    with undone():
+    with facet("double booking"):
         ref = eligible_referee(league)
         teams = [TeamFactory(league=league) for _ in range(4)]
         first = pending_match(stage, home_team=teams[0], away_team=teams[1])
@@ -131,7 +131,7 @@ def test_a_referee_is_not_double_booked_and_needs_one_window_that_holds_the_matc
         # switching tables between consecutive slots is fine.
         assert (second.scheduled_start, second.field) == (at(tournament, 9, 25), first_field)
         assert _assigned(first) == _assigned(second) == [ref.pk]
-    with undone():
+    with facet("one window"):
         # 09:00-09:15 cannot hold the match; the adjacent 09:15-10:00 window can (next grid
         # point 09:25).
         ref = eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 15))
@@ -151,9 +151,8 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
     few referees place the match understaffed, and a value outside 0 to 5 is refused."""
     template = tournament.schedule_template
     open_field(tournament)
-    with undone():
-        template.referees_per_match = 5
-        template.save()
+    with facet("five"):
+        change(template, referees_per_match=5)
         for level in (0, 1, 2, 3, 4, 5):
             eligible_referee(league, experience_level=level)
         match = pending_match(stage)
@@ -163,9 +162,8 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
             MatchReferee.objects.filter(match=match).order_by("pk").values_list("role", flat=True)
         )
         assert list(roles) == ["main", "assistant", "assistant", "assistant", "assistant"]
-    with undone():
-        template.referees_per_match = 3
-        template.save()
+    with facet("understaffed"):
+        change(template, referees_per_match=3)
         eligible_referee(league)
         eligible_referee(league)
         match = pending_match(stage)
@@ -176,9 +174,8 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
         [placement] = report.understaffed
         assert (len(placement.assignments), placement.required) == (2, 3)
         assert MatchReferee.objects.filter(match=match).count() == 2
-    with undone():
-        template.referees_per_match = 0
-        template.save()
+    with facet("none"):
+        change(template, referees_per_match=0)
         eligible_referee(league, starts_at=at(tournament, 11), ends_at=at(tournament, 12))
         match = pending_match(stage)
 
@@ -186,9 +183,8 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
         match.refresh_from_db()
         assert match.scheduled_start == at(tournament, 9)
         assert not MatchReferee.objects.exists()
-    with undone():
-        template.referees_per_match = 2
-        template.save()
+    with facet("the stage's own number"):
+        change(template, referees_per_match=2)
         assert referees_needed(stage) == 2
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
         with unlogged_writes("test data: the stage asks for no referees"):

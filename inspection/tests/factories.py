@@ -8,6 +8,7 @@ from django.utils.text import slugify
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.library import bundled
 from inspection.models import ChecklistItem, Inspection
+from tests.helpers import change, make_caller, signed_in, url
 
 
 def plain_checklist(tournament, category: str, name: str):
@@ -16,8 +17,7 @@ def plain_checklist(tournament, category: str, name: str):
     from inspection.checklists import seed_checklist
 
     checklist = seed_checklist(tournament, category, name)
-    checklist.photo_slots, checklist.team_photo = [], False
-    checklist.save(update_fields=["photo_slots", "team_photo"])
+    change(checklist, photo_slots=[], team_photo=False)
     return checklist
 
 
@@ -130,8 +130,7 @@ def league_checklist(league, category="infrared", photos=False):
 
     checklist = ensure_league_checklist(league, str(category))
     if not photos and (checklist.photo_slots or checklist.team_photo):
-        checklist.photo_slots, checklist.team_photo = [], False
-        checklist.save(update_fields=["photo_slots", "team_photo"])
+        change(checklist, photo_slots=[], team_photo=False)
     return checklist
 
 
@@ -203,13 +202,7 @@ FULL_PASS = {
 
 def staff_client(client, tournament, role):
     """``client`` logged in as a new user holding ``role`` in ``tournament``."""
-    from core.tests.factories import UserFactory
-    from tests.helpers import give_permission
-
-    user = UserFactory()
-    give_permission(user, tournament, role)
-    client.force_login(user)
-    return client
+    return signed_in(make_caller(role, tournament), client)
 
 
 def html(response) -> str:
@@ -224,9 +217,7 @@ def robot_url(team, number=1, **query):
 
 
 def league_url(name, league):
-    from django.urls import reverse
-
-    return reverse(name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
+    return url(name, league)
 
 
 def upload(image, name="robot.png", fmt="PNG", **save_kwargs):

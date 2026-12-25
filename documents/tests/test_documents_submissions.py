@@ -3,9 +3,7 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.submissions import filter_rows, submission_rows
 from documents.tests.factories import (
@@ -14,6 +12,7 @@ from documents.tests.factories import (
     key_of,
     seed_standard,
 )
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -28,8 +27,7 @@ def build():
     alpha = TeamFactory(league=se, name="Alpha")
     beta = TeamFactory(league=se, name="Beta")
     gamma = TeamFactory(league=ls, name="Gamma")
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    user = make_caller("host", tournament)
     return {
         "tournament": tournament,
         "se": se,
@@ -56,10 +54,6 @@ def _hand_in(team, template_key, *, late=False):
         submitted_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.UTC),
         late=late,
     )
-
-
-def _url(tournament):
-    return reverse("documents:submissions", kwargs={"slug": tournament.slug})
 
 
 @pytest.mark.sweep
@@ -123,7 +117,8 @@ def test_filters_and_chip_counts(world, client):
     _, shown = filter_rows(rows, query="gam")
     assert {r.team.name for r in shown} == {"Gamma"}
     page = client.get(
-        _url(world["tournament"]), {"status": "missing", "item": "Poster (PDF upload)"}
+        url("documents:submissions", world["tournament"]),
+        {"status": "missing", "item": "Poster (PDF upload)"},
     )
     html = page.content.decode()
     assert page.status_code == 200

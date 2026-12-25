@@ -1,15 +1,14 @@
 """The soccer award ranking: rows from the league's Overall graph, ties, ranks and hand overrides."""
 
 import pytest
-from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.graphs import overall
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from soccer.results.stage_ranking import gameplay_places
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -76,17 +75,17 @@ def facet_query_count_is_fixed_per_league(league):
 def facet_organizer_override_needs_a_reason_shows_and_resets(client, league):
     from auditlog.models import LogEntry
 
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
-    client.force_login(host)
+    signed_in(make_caller("host", league.tournament), client)
     team = TeamFactory(league=league)
     kw = {"slug": league.tournament.slug, "abbrev": "SOC"}
-    url = reverse("soccer:award_ranking_override", kwargs=kw)
-    client.post(url, {"team": team.pk, "total": "42", "reason": "", "action": "set"})
+    address = url("soccer:award_ranking_override", league)
+    client.post(address, {"team": team.pk, "total": "42", "reason": "", "action": "set"})
     league.tournament.refresh_from_db()
     assert "overrides" not in league.tournament.award_scoring  # a reason is required
-    client.post(url, {"team": team.pk, "total": "42", "reason": "Jury recount", "action": "set"})
-    page = client.get(reverse("soccer:ranking_overall", kwargs={"slug": kw["slug"]}))
+    client.post(
+        address, {"team": team.pk, "total": "42", "reason": "Jury recount", "action": "set"}
+    )
+    page = client.get(url("soccer:ranking_overall", slug=kw["slug"]))
     token = page.context["cards"][0]["rows"][0]["override_token"]
     page = page.content.decode()
     assert "overridden" in page and "Jury recount" in page and "42" in page
@@ -95,8 +94,10 @@ def facet_organizer_override_needs_a_reason_shows_and_resets(client, league):
         "Jury recount" in (entry.additional_data or {}).get("override", "")
         for entry in LogEntry.objects.all()
     )
-    client.post(url, {"team": team.pk, "action": "reset", "token": token})
-    stale = client.post(url, {"team": team.pk, "token": token, "total": "42", "reason": "Old copy"})
+    client.post(address, {"team": team.pk, "action": "reset", "token": token})
+    stale = client.post(
+        address, {"team": team.pk, "token": token, "total": "42", "reason": "Old copy"}
+    )
     assert stale.status_code == 409 and stale.context["settings"]["Reason"] == "Old copy"
     league.tournament.refresh_from_db()
     assert league.tournament.award_scoring["overrides"] == {}
@@ -140,8 +141,7 @@ def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
 
 @pytest.fixture
 def host(client, league):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
+    user = make_caller("host", league.tournament)
     client.force_login(user)
     return user
 
@@ -194,13 +194,12 @@ def facet_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_sti
     ]
     # The parts the graph does not have are dashes too, not 0.
     assert [(r.gameplay, r.document_points) for r in ranking.rows] == [(None, None)] * 2
-    html = host_client.get(
-        reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
-    ).content.decode()
+    html = host_client.get(url("soccer:ranking_overall", league)).content.decode()
     assert "has no parts yet, so no score is worked out" in html
-    tournament = league.tournament
-    tournament.award_scoring = {"overrides": {str(first.pk): {"total": 7.0, "reason": "by hand"}}}
-    tournament.save()
+    change(
+        league.tournament,
+        award_scoring={"overrides": {str(first.pk): {"total": 7.0, "reason": "by hand"}}},
+    )
     rows = ar.award_ranking(league).rows
     assert [(r.team.name, r.total, r.rank) for r in rows] == [
         ("First", 7, 1),
@@ -213,8 +212,7 @@ def facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_e
 
     team = TeamFactory(league=league, name="Only")
     stored = RankingSettings.objects.get(league=league).scoring_graph
-    stored.definition = {"version": 1, "nodes": "not a list", "links": []}
-    stored.save()
+    change(stored, definition={"version": 1, "nodes": "not a list", "links": []})
 
     ranking = ar.award_ranking(league)
 
@@ -229,10 +227,10 @@ def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_un
     from core.rule_graph.evaluate import NodeError
 
     team = TeamFactory(league=league, name="Only")
-    league.tournament.award_scoring = {
-        "gameplay_overrides": {str(team.pk): {"points": 5, "reason": "by hand"}}
-    }
-    league.tournament.save()
+    change(
+        league.tournament,
+        award_scoring={"gameplay_overrides": {str(team.pk): {"points": 5, "reason": "by hand"}}},
+    )
     real = overall._evaluate
     monkeypatch.setattr(
         overall,
@@ -251,14 +249,4 @@ def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_un
     assert [(r.total, r.computed_gameplay) for r in ranking.rows] == [(None, None)]
 
 
-def test_the_award_ranking(league, client, host, host_client):
-    """The award ranking: one league per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_gameplay_places_come_from_the_last_complete_stage_derived_from_results,
-        facet_query_count_is_fixed_per_league,
-        facet_organizer_override_needs_a_reason_shows_and_resets,
-        facet_a_final_without_the_tick_after_semis_gives_places_one_to_four,
-        facet_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts,
-        facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_error,
-    )
+test_the_award_ranking = scenario("host_client")

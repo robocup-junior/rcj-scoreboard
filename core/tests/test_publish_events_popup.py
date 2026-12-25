@@ -5,7 +5,6 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationOptIn, OutboundEmail, TeamEvent
@@ -15,7 +14,7 @@ from core.team_events.writes import publish_events, set_cancelled
 from core.tests import team_events_notify_helpers as base
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.factories import MatchFactory, StageFactory
-from tests.helpers import make_caller, publish_items
+from tests.helpers import change, make_caller, post_json, publish_items, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -25,36 +24,24 @@ world = base.world  # a notifying tournament with a league, a team and an opted-
 @pytest.fixture
 def host_client(client, world):
 
-    client.force_login(make_caller("host", world.tournament))
-    return client
+    return signed_in(make_caller("host", world.tournament), client)
 
 
 @pytest.fixture
 def client_for(world):
-    from django.test import Client
 
     def make(kind):
-        c = Client()
-        c.force_login(make_caller(kind, world.tournament))
-        return c
+        return signed_in(make_caller(kind, world.tournament))
 
     return make
-
-
-def url(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
 
 
 def preview(client, tournament, keys):
     return client.get(url("calendar_publish_preview", tournament), {"items": ",".join(keys)}).json()
 
 
-def team_events_url(t, name, **kw):
-    return reverse("tournament:" + name, kwargs={"slug": t.slug, **kw})
-
-
 def _cal_data(client, tournament):
-    html = client.get(team_events_url(tournament, "calendar")).content.decode()
+    html = client.get(url("calendar", tournament)).content.decode()
     return json.loads(
         re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)[1]
     )
@@ -71,8 +58,7 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
     match = MatchFactory(
         stage=stage, home_team=world.team, away_team=base.TeamFactory(league=world.league)
     )
-    match.scheduled_start = base.at(10)
-    match.save()
+    change(match, scheduled_start=base.at(10))
     row = base.make(world, published=False)
     assert NotificationOptIn.objects.filter(tournament=world.tournament).count() == 1
     done = publish_items(host_client, world.tournament, [("event", row.pk), ("match", match.pk)])
@@ -96,9 +82,9 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
     draft.refresh_from_db()
     assert draft.publish_state == "published"
     # Move it: the status line's "Publish the change" is the same pop-up.
-    draft.starts_at = draft.starts_at.replace(hour=15)
-    draft.ends_at = draft.ends_at.replace(hour=16)
-    draft.save()
+    change(
+        draft, starts_at=draft.starts_at.replace(hour=15), ends_at=draft.ends_at.replace(hour=16)
+    )
     items = preview(host_client, world.tournament, [f"event:{draft.pk}"])["items"]
     assert items[0]["what"].startswith("changed: moved") and items[0]["changed"]
     assert publish_items(host_client, world.tournament, [("event", draft.pk)]).status_code == 200
@@ -107,8 +93,7 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
     # The notice buttons work on event keys.
     plan_tournament(world.tournament, timezone.now())  # the people know the published state
     draft = TeamEvent.objects.get(pk=draft.pk)
-    draft.name = "Moved talk"
-    draft.save()
+    change(draft, name="Moved talk")
     done = publish_items(host_client, world.tournament, [("event", draft.pk)], notice="none")
     assert done.status_code == 200
     states = NotifiedItemState.objects.filter(
@@ -122,7 +107,7 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     """The no-JS fallback (?plain=1): scoped to the items asked for, 409 on anything stale."""
     from core.visibility import Visibility
 
-    publish_page = team_events_url(world.tournament, "team_event_publish")
+    publish_page = url("team_event_publish", world.tournament)
     event = base.make(world, published=False)
     other = base.make(world, published=False)
     response = host_client.get(publish_page, {"plain": "1", "items": f"event:{event.pk}"})
@@ -141,8 +126,7 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     # A stale event token is refused.
     target = publish_page + f"?plain=1&items=event:{other.pk}"
     before = other.updated_at.isoformat()
-    other.name = "Changed since preview"
-    other.save()
+    change(other, name="Changed since preview")
     response = host_client.post(target, {"ids": [other.pk], f"event_token_{other.pk}": before})
     other.refresh_from_db()
     assert response.status_code == 409
@@ -152,9 +136,7 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     stage = StageFactory(league=world.league)
     match = MatchFactory(stage=stage, home_team=world.team, visibility=Visibility.INTERNAL)
     sibling = MatchFactory(stage=stage, home_team=world.team, visibility=Visibility.INTERNAL)
-    calendar = host_client.get(
-        team_events_url(world.tournament, "calendar"), {"publish": f"match:{match.pk}"}
-    )
+    calendar = host_client.get(url("calendar", world.tournament), {"publish": f"match:{match.pk}"})
     assert f"?plain=1&amp;items=match%3A{match.pk}" in calendar.content.decode()
     target = publish_page + f"?plain=1&items=match:{match.pk}"
     response = host_client.get(target)
@@ -242,8 +224,7 @@ def test_publish_scope_follows_the_callers_leagues_and_the_audience(client_for, 
 
     # The cached publish scope keeps people-only distinct from everyone.
     event.teams.clear()
-    event.audience = {"people": {"referees": [123]}}
-    event.save()
+    change(event, audience={"people": {"referees": [123]}})
     leagues = [world.league]
     assert scope_league_ids(event, leagues) is None
     assert event_league_ids(event) == set()
@@ -259,7 +240,7 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
     publish_events(world.tournament, [event])
     event = set_cancelled(world.tournament, event, cancelled=True)
     html = host_client.get(
-        team_events_url(world.tournament, "calendar"), {"publish": f"event:{event.pk}"}
+        url("calendar", world.tournament), {"publish": f"event:{event.pk}"}
     ).content.decode()
     data = json.loads(
         re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)[1]
@@ -273,9 +254,7 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
     assert events_for_team(world.team, public=False)[0].status != "cancelled"
     changed = preview(host_client, world.tournament, [f"event:{event.pk}"])
     assert changed["items"][0]["changed"] is True
-    edit = host_client.get(
-        team_events_url(world.tournament, "team_event_edit", pk=event.pk)
-    ).content.decode()
+    edit = host_client.get(url("team_event_edit", event)).content.decode()
     assert "Teams see it as cancelled" not in edit
     assert "Publish the change" in edit
 
@@ -283,13 +262,10 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
     renamed = base.make(world, published=False)
     publish_events(world.tournament, [renamed])
     renamed.refresh_from_db()
-    renamed.name = "Renamed before cancellation"
-    renamed.save()
+    change(renamed, name="Renamed before cancellation")
     for verb in ("team_event_cancel", "team_event_reinstate"):
-        result = host_client.post(
-            team_events_url(world.tournament, verb, pk=renamed.pk),
-            json.dumps({"token": renamed.updated_at.isoformat()}),
-            content_type="application/json",
+        result = post_json(
+            host_client, url(verb, renamed), {"token": renamed.updated_at.isoformat()}
         )
         assert result.status_code == 200
         status = result.json()["state"]["status_html"]
@@ -301,17 +277,13 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
 
     # The cancelled marker is right on the page and in the command's update.
     draft = base.make(world, published=False)
-    edit = team_events_url(world.tournament, "team_event_edit", pk=draft.pk)
+    edit = url("team_event_edit", draft)
     assert "<span data-status-cancelled hidden>" in host_client.get(edit).content.decode()
     for verb, marker in (
         ("team_event_cancel", "<span data-status-cancelled>"),
         ("team_event_reinstate", "<span data-status-cancelled hidden>"),
     ):
-        response = host_client.post(
-            team_events_url(world.tournament, verb, pk=draft.pk),
-            json.dumps({"token": draft.updated_at.isoformat()}),
-            content_type="application/json",
-        )
+        response = post_json(host_client, url(verb, draft), {"token": draft.updated_at.isoformat()})
         assert response.status_code == 200
         assert marker in response.json()["state"]["status_html"]
         draft.refresh_from_db()
@@ -329,8 +301,7 @@ def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
     assert next(row for row in data["events"] if row["id"] == draft.pk)["publishable"] is False
     assert preview(host_client, world.tournament, [f"event:{draft.pk}"])["items"] == []
     fallback = host_client.get(
-        team_events_url(world.tournament, "team_event_publish"),
-        {"plain": "1", "items": f"event:{draft.pk}"},
+        url("team_event_publish", world.tournament), {"plain": "1", "items": f"event:{draft.pk}"}
     )
     assert f'name="ids" value="{draft.pk}"' not in fallback.content.decode()
     assert publish_items(host_client, world.tournament, [("event", draft.pk)]).status_code == 400
@@ -344,9 +315,7 @@ def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
     publish_events(world.tournament, [live])
     live = set_cancelled(world.tournament, live, cancelled=True)
     assert preview(host_client, world.tournament, [f"event:{live.pk}"])["items"]
-    page = host_client.get(
-        team_events_url(world.tournament, "team_event_publish"), {"event": live.pk}
-    )
+    page = host_client.get(url("team_event_publish", world.tournament), {"event": live.pk})
     assert page.status_code == 302 and f"publish=event:{live.pk}" in page["Location"]
     assert publish_items(host_client, world.tournament, [("event", live.pk)]).status_code == 200
     live.refresh_from_db()
@@ -372,11 +341,7 @@ def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
                 f"match:{match.pk}": match.version,
             },
         }
-        response = host_client.post(
-            team_events_url(world.tournament, "calendar_publish"),
-            json.dumps(body),
-            content_type="application/json",
-        )
+        response = post_json(host_client, url("calendar_publish", world.tournament), body)
         assert response.status_code == (409 if stale else 400), stale
         match.refresh_from_db()
         assert match.visibility == "internal"

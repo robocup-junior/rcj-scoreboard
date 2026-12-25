@@ -1,18 +1,15 @@
 """A team's answers are a draft until Submit: per-question autosave, the Submit version reviewers
 read, and the endpoints' gates."""
 
-import json
 import re
 from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.graphs.rubric import scores_for_document
 from documents.models import Document, Submission, SubmissionFile
 from documents.submissions import missing_documents, submission_rows
@@ -27,6 +24,7 @@ from documents.tests.factories import (
     team_contact,
     team_document_url,
 )
+from tests.helpers import change, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -102,7 +100,7 @@ def _url(team, name):
 
 
 def _post(client, team, name, payload=None):
-    return client.post(_url(team, name), json.dumps(payload or {}), content_type="application/json")
+    return post_json(client, _url(team, name), payload or {})
 
 
 def _save(client, team, question_id, value, base=""):
@@ -132,8 +130,7 @@ def _submission(team):
 
 
 def _host(tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    user = make_caller("host", tournament)
     return user
 
 
@@ -289,9 +286,11 @@ def test_submit_checks_refuses_versions_and_follows_edits_files_and_a_closed_dea
     assert default_storage.exists(kept["name"])
 
     # After a closed deadline: sharing still works, nothing else does.
-    config.default_deadline = timezone.now() - timedelta(hours=1)
-    config.late_policy = Document.LatePolicy.CLOSED
-    config.save()
+    change(
+        config,
+        default_deadline=timezone.now() - timedelta(hours=1),
+        late_policy=Document.LatePolicy.CLOSED,
+    )
     before = _submission(team)
     versions, submitted_at, answers = before.versions.count(), before.submitted_at, before.answers
     on = _post(client, team, "share", {"public": True})
@@ -323,19 +322,21 @@ def test_submit_checks_refuses_versions_and_follows_edits_files_and_a_closed_dea
 def test_a_blank_form_is_not_submitted_and_a_late_submit_takes_the_penalty(
     client, team, config, contact
 ):
-    config.blocks = [{"block_id": "b", "title": "B", "questions": [BLOCKS[1]["questions"][0]]}]
-    config.save()
+    change(
+        config, blocks=[{"block_id": "b", "title": "B", "questions": [BLOCKS[1]["questions"][0]]}]
+    )
     response = _post(client, team, "submit", {})
     assert response.status_code == 400 and response.json()["error"]
     assert not Submission.objects.filter(team=team, submitted_at__isnull=False).exists()
 
-    config.blocks = BLOCKS
-    config.save()
+    change(config, blocks=BLOCKS)
     _fill(client, team)
-    config.default_deadline = timezone.now() - timedelta(hours=1)
-    config.late_policy = Document.LatePolicy.ACCEPT_LATE
-    config.late_penalty_percent = 20
-    config.save()
+    change(
+        config,
+        default_deadline=timezone.now() - timedelta(hours=1),
+        late_policy=Document.LatePolicy.ACCEPT_LATE,
+        late_penalty_percent=20,
+    )
 
     response = _post(client, team, "submit", {})
 
@@ -346,16 +347,14 @@ def test_a_blank_form_is_not_submitted_and_a_late_submit_takes_the_penalty(
     assert status_of(submission)["key"] == "late"
 
     # With an extension, a new submit is on time: no late mark, and only a typed penalty stays.
-    submission.deadline = timezone.now() + timedelta(days=1)
-    submission.save()
+    change(submission, deadline=timezone.now() + timedelta(days=1))
     _save(client, team, "q_scale", 2)
     assert _post(client, team, "submit", {}).json()["late"] is False
     submission = _submission(team)
     assert (submission.late, submission.penalty_percent) == (False, 0)
     assert status_of(submission)["key"] == "submitted"
 
-    submission.late, submission.penalty_percent = True, 35
-    submission.save()
+    change(submission, late=True, penalty_percent=35)
     _save(client, team, "q_scale", 3)
     assert _post(client, team, "submit", {}).status_code == 200
     submission = _submission(team)
@@ -366,8 +365,7 @@ def test_the_gates_of_the_endpoints_and_what_staff_do_as_the_team(client, team, 
     assert _post(client, team, "share", {"public": "yes"}).status_code == 400
     assert _post(client, team, "share", {}).status_code == 400
     row = Submission.objects.get(team=team, document=config)
-    row.enabled = False
-    row.save()
+    change(row, enabled=False)
     response = _save(client, team, "q_text", "<p>x</p>")
     assert response.status_code == 409 and "not open" in response.json()["error"]
     assert _post(client, team, "share", {"public": True}).status_code == 409
@@ -377,18 +375,17 @@ def test_the_gates_of_the_endpoints_and_what_staff_do_as_the_team(client, team, 
         name: _url(stranger, name)
         for name in ("answer", "answer_file", "answer_file_remove", "submit")
     }
-    for name, url in pages.items():
-        response = client.post(url, "{}", content_type="application/json")
+    for name, page_url in pages.items():
+        response = client.post(page_url, "{}", content_type="application/json")
         assert response.status_code == 404, name
     assert client.get(pages["answer_file"] + "?question_id=q_pdf&file=1").status_code == 404
     assert not Submission.objects.filter(team=stranger).exists()
     # A visitor who is not signed in is sent to sign in, before any lookup.
     client.logout()
-    for name, url in pages.items():
-        assert client.post(url, "{}", content_type="application/json").status_code == 302, name
+    for name, page_url in pages.items():
+        assert client.post(page_url, "{}", content_type="application/json").status_code == 302, name
 
-    row.enabled = True
-    row.save()
+    change(row, enabled=True)
     host = _host(team.league.tournament)
     client.force_login(host)
     assert _save(client, team, "q_text", "<p>Fast robot</p>").status_code == 200
@@ -446,8 +443,7 @@ def test_a_team_uploads_replaces_removes_and_downloads_files_within_the_limits(
     for closer in served._resource_closers:  # not served.close(): it closes the test's connection
         closer()
     for document in Document.objects.filter(league=team.league):
-        document.requirement = "off"
-        document.save()
+        change(document, requirement="off")
     assert client.get(url).status_code == 404, "a file is not served once the document is off"
 
 
@@ -460,9 +456,11 @@ def test_the_page_shows_the_draft_and_carries_what_the_submit_script_needs(
     assert "multipart/form-data" not in page.content.decode()
     assert client.post(_url(team, "document"), {"q_text": "x"}).status_code == 405
 
-    config.default_deadline = timezone.now() + timedelta(minutes=30)
-    config.late_policy = Document.LatePolicy.CLOSED
-    config.save()
+    change(
+        config,
+        default_deadline=timezone.now() + timedelta(minutes=30),
+        late_policy=Document.LatePolicy.CLOSED,
+    )
     page = client.get(_url(team, "document")).content.decode()
     assert 'data-closes-at-deadline="1"' in page and "portal_submit.js" in page
 
@@ -475,7 +473,6 @@ def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
     because the facets share the two teams, the reviewer and the submitted versions."""
     other = TeamFactory(league=team.league, name="Bravo")
     tournament = team.league.tournament
-    kwargs = {"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": config.pk}
     _fill(client, team)
     _post(client, team, "submit", {})
     drafting = client.__class__()
@@ -486,33 +483,26 @@ def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
     client.force_login(contact)
     _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
     assert _upload(client, team, name="draft.pdf", data=PDF + b"!").status_code == 200
-    config.counts_toward_ranking = True
-    config.save()
+    change(config, counts_toward_ranking=True)
     block = ReviewBlockFactory(document=config, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=team.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     client.force_login(reviewer.user)
-    todo = client.get(reverse("documents:my_reviews", kwargs={"slug": tournament.slug})).content
-    page = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": team.pk}))
+    todo = client.get(url("documents:my_reviews", tournament)).content
+    page = client.get(url("documents:review_team", config, team))
     html = page.content.decode()
     assert "Fast robot" in html and "DRAFT-ONLY" not in html
     assert "tdp.pdf" in html and "draft.pdf" not in html
-    file_url = reverse(
-        "documents:review_file", kwargs={**kwargs, "team_pk": team.pk, "question_id": "q_pdf"}
-    )
+    file_url = url("documents:review_file", config, team, question_id="q_pdf")
     served = client.get(file_url)
     assert served.status_code == 200 and b"".join(served.streaming_content) == PDF
     # My reviews lists the team because of its submission, and not the draft-only team.
     assert "Alpha" in todo.decode() and "Bravo" not in todo.decode()
 
     client.force_login(_host(tournament))
-    served = client.get(
-        reverse(
-            "documents:review_file", kwargs={**kwargs, "team_pk": other.pk, "question_id": "q_pdf"}
-        )
-    )
-    review = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": other.pk}))
+    served = client.get(url("documents:review_file", config, other, question_id="q_pdf"))
+    review = client.get(url("documents:review_team", config, other))
     assert served.status_code == 404
     assert "BRAVO-DRAFT" not in review.content.decode()
 

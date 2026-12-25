@@ -7,8 +7,6 @@ from types import SimpleNamespace
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.core.cache import cache
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, TeamFollow
@@ -16,7 +14,7 @@ from core.notifications.planner import plan_tournament
 from core.tests.factories import FieldFactory
 from core.tests.notification_held_helpers import hold_a_change
 from core.tests.notification_held_helpers import world as world
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 EMAIL = "h1@example.test"
@@ -26,17 +24,13 @@ def _held(world, monkeypatch, combined=False):
     clock = SimpleNamespace(now=world.now)
     monkeypatch.setattr(timezone, "now", lambda: clock.now)
     if combined:
-        conf = NotificationSettings.objects.get(tournament=world.tournament)
-        conf.batch_minutes = 60
-        conf.save(update_fields=["batch_minutes"])
+        change(NotificationSettings.objects.get(tournament=world.tournament), batch_minutes=60)
         template = world.tournament.schedule_template
         template.rest_threshold_minutes = 0
         template.save(update_fields=["rest_threshold_minutes"])
-        world.match.scheduled_start = world.now + dt.timedelta(minutes=45)
-        world.match.save(update_fields=["scheduled_start"])
+        change(world.match, scheduled_start=world.now + dt.timedelta(minutes=45))
         plan_tournament(world.tournament, world.now - dt.timedelta(minutes=10))
-        world.match.field = FieldFactory(tournament=world.tournament, name="Changed field")
-        world.match.save(update_fields=["field"])
+        change(world.match, field=FieldFactory(tournament=world.tournament, name="Changed field"))
         plan_tournament(world.tournament, world.now - dt.timedelta(minutes=5))
         clock.now += dt.timedelta(minutes=30)
     else:
@@ -100,9 +94,7 @@ def test_a_committee_release_of_a_mixed_notice_is_audited_but_a_pure_reminder_is
     _released_by(world, actor, delivery, ["reminder", "change"])
 
     other = "h2@example.test"
-    personal = NotificationOptIn.objects.get(tournament=world.tournament, email=other)
-    personal.changes = False
-    personal.save(update_fields=["changes"])
+    change(NotificationOptIn.objects.get(tournament=world.tournament, email=other), changes=False)
     response = world.client.post(world.act, {"row": f"held-{other}", "do": "send_now"})
 
     assert response.status_code == 302
@@ -113,22 +105,14 @@ def test_a_committee_release_of_a_mixed_notice_is_audited_but_a_pure_reminder_is
 
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_a_visitors_explicit_held_release_keeps_the_archive_audit_redaction(world, monkeypatch):
-    cache.clear()
-    conf = NotificationSettings.objects.get(tournament=world.tournament)
-    conf.public_follow_enabled = True
-    conf.save(update_fields=["public_follow_enabled"])
-    email = "visitor@example.test"
-    follow_url = reverse(
-        "tournament:team_follow",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.home.pk,
-        },
+    change(
+        NotificationSettings.objects.get(tournament=world.tournament), public_follow_enabled=True
     )
+    email = "visitor@example.test"
+    follow_url = url("team_follow", world.home)
     assert world.client.post(follow_url, {"email": email}).status_code == 302
     follow = TeamFollow.objects.get(email=email)
-    assert world.client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
+    assert world.client.post(url("core:notify_confirm", token=follow.token)).status_code == 200
     _held(world, monkeypatch)
 
     assert (
@@ -139,7 +123,7 @@ def test_a_visitors_explicit_held_release_keeps_the_archive_audit_redaction(worl
     entry = LogEntry.objects.get_for_object(delivery).get()
     before = LogEntry.objects.values().get(pk=entry.pk)
     assert entry.actor_id == world.host.pk and email in entry.object_repr
-    archive = reverse("tournament:archive", kwargs={"slug": world.tournament.slug})
+    archive = url("archive", world.tournament)
     assert world.client.post(archive, {"archive": "1"}).status_code == 302
     after = LogEntry.objects.values().get(pk=entry.pk)
     assert email not in json.dumps(after, default=str)

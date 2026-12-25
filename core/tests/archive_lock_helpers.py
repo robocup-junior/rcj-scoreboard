@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pytest
 from django.apps import apps
 from django.core import mail
 from django.core.signals import request_finished
 from django.db import close_old_connections
+
+from tests.helpers import change
 
 UNSAFE = ("post", "put", "patch", "delete")
 
@@ -92,13 +93,4 @@ def request(client, method: str, url: str, data=None, **extra):
 
 
 def set_archived(tournament, archived: bool):
-    tournament.is_archived = archived
-    tournament.save()
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limits():
-    """The sweep sends a lot from one address; keep the per-process rate counters out of it."""
-    from django.core.cache import cache
-
-    cache.clear()
+    change(tournament, is_archived=archived)

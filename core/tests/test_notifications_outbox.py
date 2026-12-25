@@ -9,7 +9,6 @@ from django.core import mail
 from django.core.mail import EmailMultiAlternatives
 from django.core.management import call_command
 from django.test import override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import (
@@ -23,6 +22,7 @@ from core.models import (
 from core.notifications import outbox
 from core.notifications.passes import PLANNERS, register_planner, run_pass
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -77,7 +77,7 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     optin = NotificationOptIn.objects.create(
         tournament=tourney, email="a@example.test", source="self"
     )
-    manage_path = reverse("core:notify_manage", args=[optin.manage_token])
+    manage_path = url("core:notify_manage", token=optin.manage_token)
     delivery = queue(
         tourney,
         payload={
@@ -99,13 +99,13 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}{manage_path}>"
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # Tracked (decided 2026-10-29) and disclosed in the body.
-    assert reverse("core:mail_open", args=[sent.tracking_token]) in message.alternatives[0][0]
+    assert url("core:mail_open", token=sent.tracking_token) in message.alternatives[0][0]
     (link_key,) = sent.click_map
     assert f"{BASE}/mail/click/{sent.tracking_token}/{link_key}/" in message.body
     assert "whether it was opened" in message.body
     assert sent.click_map[link_key] == f"{BASE}/t/x/teams/1/"
 
-    client.get(reverse("core:mail_open", args=[delivery.tracking_token]))
+    client.get(url("core:mail_open", token=delivery.tracking_token))
     delivery.refresh_from_db()
     assert delivery.status == "opened" and delivery.sent_at, "opening shows on the delivery"
     assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a second drain does not resend"
@@ -113,8 +113,7 @@ def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, c
     waiting = queue(tourney, email="b@example.test")
     with override_settings(NOTIFY_SEND_PER_MINUTE=1):
         assert outbox.drain().sent == 0, "a sent, opened mail still counts against the limits"
-    waiting.send_after = timezone.now() + datetime.timedelta(minutes=5)
-    waiting.save(update_fields=["send_after"])
+    change(waiting, send_after=timezone.now() + datetime.timedelta(minutes=5))
     assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a row not yet due waits"
 
 
@@ -123,9 +122,7 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     NotificationSettings.objects.create(tournament=archived, enabled=True)
     off = TournamentFactory()
     NotificationSettings.objects.create(tournament=off, enabled=False)
-    conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.public_follow_enabled = True
-    conf.save()
+    change(NotificationSettings.objects.get(tournament=tourney), public_follow_enabled=True)
     past = (timezone.now() - datetime.timedelta(minutes=1)).isoformat()
     in_archived = queue(archived, email="arch@example.test")
     archived.is_archived = True
@@ -138,8 +135,7 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     )
     opted_out = queue(tourney, email="out@example.test")
     row = NotificationOptIn.objects.get(email="out@example.test")
-    row.opted_out_at = timezone.now()  # V2-4: queued before the opt-out
-    row.save()
+    change(row, opted_out_at=timezone.now())  # V2-4: queued before the opt-out
     team = TeamFactory(league=LeagueFactory(tournament=tourney))
     follow = TeamFollow.objects.create(
         tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
@@ -228,8 +224,7 @@ def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
     done.refresh_from_db()
     assert done.sent_at is None, "a composed row that was already sent is left alone"
 
-    follow.unsubscribed_at = timezone.now()
-    follow.save()
+    change(follow, unsubscribed_at=timezone.now())
     again = queue(tourney, email="f@example.test", consent=False)
     outbox.drain()
     again.refresh_from_db()

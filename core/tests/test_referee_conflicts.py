@@ -6,7 +6,6 @@ import time
 import pytest
 from auditlog.models import LogEntry
 from django.db import DatabaseError, connection, transaction
-from django.urls import reverse
 
 from core.activity.audit import REDACTED
 from core.models import OutboundEmail, Tournament
@@ -19,16 +18,13 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
-from soccer.tests.scheduling_helpers import at, scheduled_match
+from soccer.tests.scheduling_helpers import scheduled_match
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Sibling of the goalkeeper"
-
-
-def _url(name, tour, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
 @pytest.fixture
@@ -131,9 +127,7 @@ def test_the_person_page_offers_soccer_teams_and_logs_each_conflict_change(
     assert response.status_code == 302
     assert _teams(referee) == {"Alpha"}
     row = referee.conflicts.get(team=alpha)
-    host_client.post(
-        _url("referee_conflict_reason", tour, pk=referee.pk, cid=row.pk), {"reason": SECRET}
-    )
+    host_client.post(url("referee_conflict_reason", referee, cid=row.pk), {"reason": SECRET})
     # A kept conflict keeps its reason when the card saves it again.
     _save(host_client, tour, referee.person, {"conflict_teams": [alpha.pk, beta.pk]})
     row.refresh_from_db()
@@ -230,12 +224,12 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
     client_for, tour, referee, conflict, beta
 ):
     RefereeTeamConflictFactory(referee=referee, team=beta, reason="")
-    url = _url("referee_detail", tour, pk=referee.pk)
+    address = url("referee_detail", referee)
     page_url = _page_url(tour, referee)
     host_page = client_for("host").get(page_url).content.decode()
     assert "Conflicts of interest" in host_page
     assert SECRET in host_page
-    assert _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk) in host_page
+    assert url("referee_conflict_reason", referee, cid=conflict.pk) in host_page
 
     committee_page = client_for("soccer.committee").get(page_url).content.decode()
     assert "Alpha (reason recorded)" in committee_page  # the conflict is listed, not its reason
@@ -244,23 +238,23 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
     assert 'name="reason"' not in committee_page
     assert "/reason/" not in committee_page
 
-    page = client_for("referee").get(url).content.decode()  # the lowest caller that opens it
+    page = client_for("referee").get(address).content.decode()  # the lowest caller that opens it
     assert "Conflicts of interest" not in page
     assert SECRET not in page
 
     for _ in range(3):  # windows must not multiply the conflict count, nor the reverse
         referee.person.availability.create(starts_at=at(tour, 9), ends_at=at(tour, 12))
-    response = client_for("soccer.committee").get(_url("referee_list", tour))
+    response = client_for("soccer.committee").get(url("referee_list", tour))
     row = next(r for r in response.context["referees"] if r.pk == referee.pk)
     assert (row.conflict_count, row.availability_count) == (2, 3)
     assert b">Conflicts</th>" in response.content
-    public = client_for("anon").get(_url("referee_list", tour))
+    public = client_for("anon").get(url("referee_list", tour))
     assert b">Conflicts</th>" not in public.content
 
     # Only a host edits the reason (the route's access is in the access matrix).
-    reason_url = _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk)
+    reason_url = url("referee_conflict_reason", referee, cid=conflict.pk)
     other = RefereeFactory(tournament=tour)
-    other_url = _url("referee_conflict_reason", tour, pk=other.pk, cid=conflict.pk)
+    other_url = url("referee_conflict_reason", other, cid=conflict.pk)
     assert client_for("host").get(other_url).status_code == 404  # a conflict of another referee
     response = client_for("host").post(reason_url, {"reason": "Coached them last season"})
     assert response.status_code == 302

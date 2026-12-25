@@ -3,13 +3,13 @@ from django.utils import timezone
 
 from soccer.models import Match
 from soccer.schedule import problems
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from tests.facets import scenario
 
 pytestmark = pytest.mark.django_db
 
 
-def _detects_overlaps_rest_and_feeder_order(tournament, stage):
+def facet_detects_overlaps_rest_and_feeder_order(tournament, stage):
     slot_25(tournament)
     field = open_field(tournament)
     other_field = open_field(tournament)
@@ -37,7 +37,7 @@ def _detects_overlaps_rest_and_feeder_order(tournament, stage):
     assert clash.pk  # the clash row takes part in the field overlap above
 
 
-def _a_clean_schedule_has_no_problems(tournament, stage):
+def facet_a_clean_schedule_has_no_problems(tournament, stage):
     slot_25(tournament)
     field = open_field(tournament)
     scheduled_match(stage, start=at(tournament, 9), field=field)
@@ -45,7 +45,7 @@ def _a_clean_schedule_has_no_problems(tournament, stage):
     assert problems.detect(tournament) == []
 
 
-def _v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, stage):
+def facet_v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, stage):
     from core.models import TeamEvent
 
     slot_25(tournament)
@@ -63,7 +63,7 @@ def _v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, stage):
     assert len(found) == 1 and found[0].match.pk == match.pk
 
 
-def _v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
+def facet_v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
     tournament, stage, league, monkeypatch
 ):
     from itertools import combinations
@@ -111,18 +111,4 @@ def _v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
     )
 
 
-def test_schedule_problems(tournament, stage, league, monkeypatch):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _detects_overlaps_rest_and_feeder_order,
-            _a_clean_schedule_has_no_problems,
-            _v3_12_an_event_for_both_teams_of_a_match_is_one_problem,
-            _v1_17_grouping_finds_the_same_problems_as_comparing_every_pair,
-        ],
-        tournament=tournament,
-        stage=stage,
-        league=league,
-        monkeypatch=monkeypatch,
-    )
+test_schedule_problems = scenario("stage")

@@ -6,7 +6,6 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 
 from rescue.elements.seeds import seed_types
 from rescue.maps import model as map_model
@@ -19,9 +18,9 @@ from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
-from rescue.tests.views_helpers import _map_editor_url, _run_stage
+from rescue.tests.views_helpers import _run_stage
 from rescue.views import map_elements
-from tests.helpers import run_node
+from tests.helpers import run_node, url
 
 pytestmark = pytest.mark.django_db
 
@@ -189,8 +188,8 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, point
 def maze_page(client, tournament, map_=None, stage=None):
     stage = stage or _maze_stage(tournament)
     map_ = map_ or RescueMazeMapFactory(stage=stage, definition=maze_document())
-    url = _map_editor_url(tournament, stage.league, stage, map_)
-    return stage, map_, url, client.get(url)
+    page_url = url("rescue:stage_map_editor", map_)
+    return stage, map_, page_url, client.get(page_url)
 
 
 def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
@@ -239,9 +238,9 @@ def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(
     else:
         stage = _maze_stage(tournament)
         map_ = RescueMazeMapFactory(stage=stage, definition=stored)
-    url = _map_editor_url(tournament, stage.league, stage, map_)
+    page_url = url("rescue:stage_map_editor", map_)
     resp = host_client.post(
-        url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
+        page_url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     )
     html = resp.content.decode()
     for pattern in shown:
@@ -298,18 +297,6 @@ def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
 # --- the cognitive-target PDF -----------------------------------------------------------------
 
 
-def pdf_url(tournament, stage, map_):
-    return reverse(
-        "rescue:stage_map_targets_pdf",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
-
-
 def streams(pdf: bytes) -> str:
     return b"\n".join(re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)).decode("latin-1")
 
@@ -345,7 +332,7 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
         ]
     )
     map_ = RescueMazeMapFactory(stage=stage, name="Final", definition=document)
-    resp = host_client.get(pdf_url(tournament, stage, map_))
+    resp = host_client.get(url("rescue:stage_map_targets_pdf", map_))
     assert resp.status_code == 200 and resp["Content-Type"] == "application/pdf"
     assert "Final-cognitive-targets.pdf" in resp["Content-Disposition"]
     text = streams(resp.content)

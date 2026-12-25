@@ -18,6 +18,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
 )
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at
 
 pytestmark = pytest.mark.django_db
 
@@ -25,18 +26,23 @@ pytestmark = pytest.mark.django_db
 # --- assignment_problems -------------------------------------------------------------
 
 
-@pytest.fixture
-def assigned(tournament, league, stage):
-    """Mia is assigned to scheduled IR#1:3 and is valid for it in every respect."""
+def _mia_and_match(tournament, stage, code):
     ref = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
     )
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
-    )
     match = MatchFactory(
-        stage=stage, code="IR#1:3", scheduled_start=start, duration=datetime.timedelta(minutes=30)
+        stage=stage,
+        code=code,
+        scheduled_start=at(tournament, 10),
+        duration=datetime.timedelta(minutes=30),
     )
+    return ref, match
+
+
+@pytest.fixture
+def assigned(tournament, league, stage):
+    """Mia is assigned to scheduled IR#1:3 and is valid for it in every respect."""
+    ref, match = _mia_and_match(tournament, stage, "IR#1:3")
     MatchRefereeFactory(match=match, referee=ref)  # adds eligibility and a covering window
     return ref, match
 
@@ -104,9 +110,7 @@ def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament,
 
 def test_the_check_uses_the_template_duration_when_a_match_has_none(tournament, league, stage):
     ref = RefereeFactory(tournament=tournament, person__first_name="Tom", person__last_name="Dur")
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
-    )
+    start = at(tournament, 10, 0)
     match = MatchFactory(stage=stage, code="IR#1:4", scheduled_start=start, duration=None)
     PersonAvailabilityFactory(
         referee=ref,
@@ -149,15 +153,7 @@ def assigned_without_checks(tournament, league, stage):
     """Mia is assigned to IR#1:5 by the Assign button, which skips the availability and
     eligibility checks: she has no windows and no leagues, so the assignment is already
     "invalid" before any import."""
-    ref = RefereeFactory(
-        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
-    )
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
-    )
-    match = MatchFactory(
-        stage=stage, code="IR#1:5", scheduled_start=start, duration=datetime.timedelta(minutes=30)
-    )
+    ref, match = _mia_and_match(tournament, stage, "IR#1:5")
     assign_referee(match, ref)
     return ref, match
 

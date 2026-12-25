@@ -12,7 +12,6 @@ narrow boxes."""
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
-from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
@@ -28,6 +27,7 @@ from rescue.tests.views_helpers import _judge_url, _run_stage
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import mount, pick
+from tests.helpers import change, url
 
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
 
@@ -47,7 +47,7 @@ def _draw(field):
 def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_browser(
     host_page, live_server, smoke
 ):
-    page, slug = host_page, smoke.tournament.slug
+    page = host_page
     # Data for every stage: a rescue run (jump), two reviewed matches (alert), a four-team stage.
     rescue_stage = _run_stage(smoke.tournament, stage_type="simulation")
     run = RescueRunFactory(stage=rescue_stage, map=None)
@@ -66,7 +66,7 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
         StageEntryFactory(stage=withdraw_stage, team=TeamFactory(league=smoke.league, name=name))
 
     # Enter in the search of a dialog's list does not accept the dialog.
-    page.goto(reverse("tournament:dashboard", args=[slug]))
+    page.goto(url("dashboard", smoke.tournament))
     page.wait_for_function("window.rcj && rcj.dialog")
     page.evaluate(
         "window.answer = null; rcj.dialog.ask({title: 'Move them?', action: 'Move', select:"
@@ -97,15 +97,13 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
 
     # The dashboard alert opens the review whose kickoff comes first (JS picks the next link
     # across to-do cards).
-    page.goto(live_server.url + reverse("tournament:dashboard", kwargs={"slug": slug}))
+    page.goto(live_server.url + url("dashboard", smoke.tournament))
     page.locator(".toast-item a").click()
-    review = reverse("soccer:match_note_review", kwargs={"slug": slug, "number": sooner.number})
+    review = url("soccer:match_note_review", sooner)
     expect(page).to_have_url(live_server.url + review)
 
     # The match edit form shows "Forfeit side" only while the status is Forfeited.
-    page.goto(
-        reverse("soccer:match_edit", kwargs={"slug": slug, "number": smoke.matches[1].number})
-    )
+    page.goto(url("soccer:match_edit", smoke.matches[1]))
     side = page.locator('[data-reveal-when="status"]')
     expect(side).to_be_hidden()
     status_picker = open_picklist(page, 'input[name="status"]')
@@ -117,24 +115,17 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
 
     # The Fixtures page redraws its cards from the calendar's data: the time names the zone.
     placed = smoke.matches[1]
-    placed.field.short_name = "F9"
-    placed.field.save()
-    page.goto(
-        reverse(
-            "tournament:entry_list",
-            kwargs={"slug": slug, "abbrev": smoke.league.abbrev, "pk": placed.stage.pk},
-        )
-    )
+    change(placed.field, short_name="F9")
+    page.goto(url("entry_list", placed.stage))
     local = placed.scheduled_start.astimezone(ZoneInfo(smoke.tournament.timezone))
     card = page.locator(f'[data-match="{placed.pk}"] [data-where]')
     expect(card).to_have_text(f"{local:%a %H:%M %Z} F9")
 
     # Withdraw on a stage's Fixtures page asks in a pop-up; Cancel changes nothing, the pop-up's
     # Withdraw withdraws the team and comes back to the Fixtures page.
-    kw = {"slug": slug, "abbrev": smoke.league.abbrev, "pk": withdraw_stage.pk}
-    fixtures = reverse("tournament:entry_list", kwargs=kw)
+    fixtures = url("entry_list", withdraw_stage)
     entry = withdraw_stage.entries.get(team__name="Team A")
-    withdraw = reverse("tournament:entry_withdraw", kwargs={**kw, "eid": entry.pk})
+    withdraw = url("entry_withdraw", entry)
     page.goto(fixtures)
     page.wait_for_function("window.rcj && rcj.dialog")
     link = page.locator(f'a[data-withdraw-popup][href="{withdraw}"]').first
@@ -154,10 +145,10 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     assert entry.status == StageEntry.Status.WITHDRAWN
 
     # The calendar's match panel and the referee planner draw their pick lists as closed fields.
-    calendar = reverse("tournament:calendar", kwargs={"slug": slug})
+    calendar = url("calendar", smoke.tournament)
     page.goto(f"{calendar}?select=match:{smoke.matches[2].pk}")
     _draw(page.locator("[data-mp-importance] [data-pl-popover]"))
-    page.goto(reverse("soccer:referee_plan", kwargs={"slug": slug}))
+    page.goto(url("soccer:referee_plan", smoke.tournament))
     _draw(page.locator("[data-pl-popover]").filter(has=page.locator('input[name="stage"]')))
 
     # Clear on a single pick list fires a native change for scripts that save on it (bare page).

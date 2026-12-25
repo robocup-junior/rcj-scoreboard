@@ -12,6 +12,7 @@ from django.db import IntegrityError, transaction
 from soccer.models import MatchReferee, Referee
 from soccer.models.referee import EXPERIENCED_LEVEL
 from soccer.schedule import autoplace as scheduling
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import RefereeFactory
 from soccer.tests.scheduling_helpers import (
     eligible_referee,
@@ -19,7 +20,8 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     with_referees,
 )
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -37,6 +39,7 @@ def facet_three_is_the_experienced_threshold():
     assert not RefereeFactory.build(experience_level=None).is_experienced
 
 
+@pytest.mark.parametrize("value", [Decimal("5.1"), Decimal("-0.1")])
 def facet_model_validation_rejects_values_off_the_scale(value):
     with pytest.raises(ValidationError) as caught:
         RefereeFactory.build(experience_level=value).full_clean(
@@ -45,6 +48,7 @@ def facet_model_validation_rejects_values_off_the_scale(value):
     assert "experience_level" in caught.value.message_dict
 
 
+@pytest.mark.parametrize("value", [Decimal("5.1"), Decimal("-1")])
 def facet_database_rejects_values_off_the_scale(value):
     with pytest.raises(IntegrityError), transaction.atomic():
         RefereeFactory(experience_level=value)
@@ -67,10 +71,8 @@ def facet_most_experienced_first_and_unrated_last():
 
 def facet_experience_edit_is_audited():
     referee = RefereeFactory(experience_level=Decimal("1"))
-    referee.experience_level = Decimal("2.5")
-    referee.past_events = 3
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).filter(action=LogEntry.Action.UPDATE).first()
+    change(referee, experience_level=Decimal("2.5"), past_events=3)
+    entry = log_entries(referee, LogEntry.Action.UPDATE).last()
     assert entry.changes["experience_level"] == ["1.0", "2.5"]
     assert entry.changes["past_events"] == ["None", "3"]
 
@@ -126,19 +128,7 @@ def facet_the_tournament_threshold_drives_the_label_everywhere():
 
 
 def _settings_url(tournament):
-    from django.urls import reverse
-
-    return reverse("tournament:referee_plan_settings", kwargs={"slug": tournament.slug})
-
-
-def _manager(client, tournament):
-    from core.models import TournamentMembership
-    from core.tests.factories import UserFactory
-
-    person = UserFactory()
-    TournamentMembership.objects.create(user=person, tournament=tournament, role="host")
-    client.force_login(person)
-    return person
+    return url("referee_plan_settings", tournament)
 
 
 def _valid(**over):
@@ -161,30 +151,30 @@ def _valid(**over):
 
 
 def facet_a_referee_manager_edits_the_settings_audited_and_the_label_follows(client):
-    from auditlog.models import LogEntry
 
     from soccer.models.refplan import RefereePlanSettings
 
     referee = RefereeFactory(experience_level=Decimal("3.2"))
     tournament = referee.tournament
-    person = _manager(client, tournament)
+    person = make_caller("host", tournament)
+    client.force_login(person)
     assert client.get(_settings_url(tournament)).status_code == 200
     assert not RefereePlanSettings.objects.filter(tournament=tournament).exists()  # GET writes none
     assert client.post(_settings_url(tournament), _valid()).status_code == 302
     settings = RefereePlanSettings.objects.get(tournament=tournament)
     assert settings.experienced_threshold == Decimal("3.5")
     assert not Referee.objects.get(pk=referee.pk).is_experienced
-    entry = LogEntry.objects.get_for_object(settings).latest("pk")
+    entry = log_entries(settings).last()
     assert entry.actor_id == person.pk
     assert client.post(_settings_url(tournament), _valid(w_lunch="99")).status_code == 302
-    assert LogEntry.objects.get_for_object(settings).filter(changes__has_key="w_lunch").exists()
+    assert log_entries(settings, changes__has_key="w_lunch").exists()
 
 
 def facet_the_settings_refuse_inverted_thresholds(client):
     from soccer.models.refplan import RefereePlanSettings
 
     tournament = RefereeFactory().tournament
-    _manager(client, tournament)
+    signed_in(make_caller("host", tournament), client)
     bad = client.post(
         _settings_url(tournament),
         _valid(experienced_threshold="4.5", very_experienced_threshold="3"),
@@ -192,36 +182,4 @@ def facet_the_settings_refuse_inverted_thresholds(client):
     assert bad.status_code == 400 and not RefereePlanSettings.objects.exists()
 
 
-@pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # three_is_the_experienced_threshold
-        facet_three_is_the_experienced_threshold()
-    for p0 in cases("value", [Decimal("5.1"), Decimal("-0.1")]):
-        with facet(request) as get:  # model_validation_rejects_values_off_the_scale
-            facet_model_validation_rejects_values_off_the_scale(**p0)
-    for p0 in cases("value", [Decimal("5.1"), Decimal("-1")]):
-        with facet(request) as get:  # database_rejects_values_off_the_scale
-            facet_database_rejects_values_off_the_scale(**p0)
-    with facet(request) as get:  # most_experienced_first_and_unrated_last
-        facet_most_experienced_first_and_unrated_last()
-    with facet(request) as get:  # experience_edit_is_audited
-        facet_experience_edit_is_audited()
-    with facet(request) as get:  # greedy_prefers_fewer_matches_then_higher_experience
-        facet_greedy_prefers_fewer_matches_then_higher_experience(
-            tournament=get("tournament"), league=get("league"), stage=get("stage")
-        )
-    with facet(request) as get:  # main_referee_is_the_most_experienced_of_those_picked
-        facet_main_referee_is_the_most_experienced_of_those_picked(
-            tournament=get("tournament"), league=get("league"), stage=get("stage")
-        )
-    with facet(request) as get:  # the_tournament_threshold_drives_the_label_everywhere
-        facet_the_tournament_threshold_drives_the_label_everywhere()
-    with facet(
-        request
-    ) as get:  # a_referee_manager_edits_the_settings_audited_and_the_label_follows
-        facet_a_referee_manager_edits_the_settings_audited_and_the_label_follows(
-            client=get("client")
-        )
-    with facet(request) as get:  # the_settings_refuse_inverted_thresholds
-        facet_the_settings_refuse_inverted_thresholds(client=get("client"))
+test_scenarios = scenario()

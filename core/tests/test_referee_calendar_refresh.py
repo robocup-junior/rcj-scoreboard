@@ -8,13 +8,12 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.models import PersonAvailability
 from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import at, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -36,8 +35,8 @@ def world(client):
         person__last_name="Mayer",
         experience_level="1.0",
     )
-    tz = ZoneInfo(tournament.timezone)
-    start = dt.datetime.combine(tournament.start_date, dt.time(8), tzinfo=tz)
+    ZoneInfo(tournament.timezone)
+    start = at(tournament, 8)
     for referee in (anna, jonas):
         PersonAvailability.objects.create(
             person=referee.person, starts_at=start, ends_at=start + dt.timedelta(hours=5)
@@ -50,8 +49,8 @@ def world(client):
         jonas=jonas,
         start=start,
         client=client,
-        url=reverse("tournament:calendar", kwargs={"slug": tournament.slug}),
-        paint=reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),
+        url=url("calendar", tournament),
+        paint=url("calendar_referees_paint", tournament),
         params={
             "by": "people",
             "league": [league.pk, other.pk],

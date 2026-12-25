@@ -4,7 +4,6 @@ import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.roles import Cap
@@ -49,6 +48,7 @@ from soccer.tests.factories import (
     report_match,
 )
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -166,11 +166,9 @@ def test_setup_items_dismissal_and_the_held_back_line(soccer):
 
     # No referees needed when a match takes none.
     template = ScheduleTemplateFactory(tournament=tournament)
-    template.referees_per_match = 0
-    template.save()
+    change(template, referees_per_match=0)
     assert _by_step(_items(soccer), "referees").done
-    template.referees_per_match = 1
-    template.save()
+    change(template, referees_per_match=1)
 
     _setup_done(soccer)
     items = _items(soccer)
@@ -307,13 +305,11 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     assert advance and all(i.ready and i.due == now for i in advance)
     # Fewer qualifiers than places never blocks Advance (the Advance page's own rule):
     # the item is offered, with a hint about the replacements.
-    finals.soccer_config.se_bracket_size = 8
-    finals.soccer_config.save()
+    change(finals.soccer_config, se_bracket_size=8)
     step = _by_step(_items(soccer), "advance")
     assert step.ready and step.hint.startswith("Fewer qualifiers")
     # Advance is done once the target has fixtures.
-    finals.soccer_config.se_bracket_size = 4
-    finals.soccer_config.save()
+    change(finals.soccer_config, se_bracket_size=4)
     for entry in stage.entries.all():
         StageEntryFactory(stage=finals, team=entry.team)
     generate_fixtures(finals)
@@ -336,18 +332,14 @@ def test_a_one_round_swiss_reports_untimed_withdrawn_and_misplaced_matches(socce
     # Low priority: optional, no date (the last bucket), never the next step.
     assert not item.required and item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
     assert next_step([item], HOST) is None
-    response = host_client.post(
-        reverse("tournament:todo_dismiss", kwargs={"slug": soccer.tournament.slug}),
-        {"key": item.key},
-    )
+    response = host_client.post(url("todo_dismiss", soccer), {"key": item.key})
     assert response.status_code == 302
     assert _by_step(_items(soccer), "played_untimed").state == State.DISMISSED
 
     # A withdrawn team with open matches is an urgent item until none is open.
     assert not [i for i in _items(soccer) if i.step == "withdrawn_matches"]
     entry = stage.entries.get(team=withdrawn_match.home_team)
-    entry.status = entry.Status.WITHDRAWN
-    entry.save(update_fields=["status"])
+    change(entry, status=entry.Status.WITHDRAWN)
     item = _by_step(_items(soccer), "withdrawn_matches")
     assert item.title == f"{entry.team.name} withdrew: 1 open match need a decision"
     assert item.required and item.state == State.OPEN
@@ -472,7 +464,7 @@ def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
     assert not _by_step(items, "map", stage).done
     ranking_settings = _by_step(items, "ranking_settings", stage)
     assert not ranking_settings.required
-    runs_tab = reverse("rescue:ranking_runs", kwargs={"slug": rescue.tournament.slug})
+    runs_tab = url("rescue:ranking_runs", rescue)
     assert ranking_settings.url.startswith(runs_tab)  # where the settings are
     rescue_factories.RescueMapFactory(stage=stage, is_finished=True)
     rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
@@ -502,10 +494,9 @@ def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
     DocumentFactory(league=rescue, name="Hidden", requirement="off")
     [item] = _doc_items(rescue, "item_deadline")
     assert item.title == "2 documents in RL have no deadline"
-    assert item.url == reverse("documents:hub", kwargs={"slug": rescue.tournament.slug})
+    assert item.url == url("documents:hub", rescue)
     assert not item.required and not item.done
-    late.default_deadline = datetime.datetime(2099, 3, 1, tzinfo=UTC)
-    late.save()
+    change(late, default_deadline=datetime.datetime(2099, 3, 1, tzinfo=UTC))
     assert _doc_items(rescue, "item_deadline")[0].title == "1 document in RL has no deadline"
 
     # A document that counts toward the ranking needs a rubric (not an unscored one).
@@ -517,23 +508,17 @@ def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
         counts_toward_ranking=True,
         scoring={"unscored": True},
     )
-    poster.counts_toward_ranking = True
-    poster.save()
+    change(poster, counts_toward_ranking=True)
     [item] = _doc_items(rescue, "item_rubric")
     assert item.title == "Poster (RL) has no rubric yet"
     assert item.required and not item.done
-    assert item.url == reverse(
-        "documents:settings",
-        kwargs={"slug": rescue.tournament.slug, "abbrev": "RL", "pk": poster.pk},
-    )
+    assert item.url == url("documents:settings", poster, abbrev="RL")
     # With a rubric it needs reviewers.
     assert _doc_items(rescue, "item_reviewers") == []  # no rubric: nothing to review yet
     ReviewBlockFactory(document=poster)
     assert _doc_items(rescue, "item_rubric") == []
     [item] = _doc_items(rescue, "item_reviewers")
-    assert item.required and item.url == reverse(
-        "documents:reviewers", kwargs={"slug": rescue.tournament.slug}
-    )
+    assert item.required and item.url == url("documents:reviewers", rescue)
     ReviewerFactory(league=rescue)
     assert _doc_items(rescue, "item_reviewers") == []
 

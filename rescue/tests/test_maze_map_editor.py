@@ -10,7 +10,6 @@ editors; the document's own rules are tested in ``test_map_format.py``.
 
 import pytest
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import (
@@ -18,10 +17,7 @@ from rescue.tests.maze_map_editor_helpers import (
     _maze_stage,
     maze_document,
 )
-from rescue.tests.views_helpers import (
-    _map_editor_url,
-    _member,
-)
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -42,9 +38,9 @@ world = module_world(build_world)
 
 
 def post_editor(client, tournament, stage, map_, document, **overrides):
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
     return client.post(
-        _map_editor_url(tournament, stage.league, stage, map_),
+        url("rescue:stage_map_editor", map_),
         _document_post_data(document, **overrides),
     )
 

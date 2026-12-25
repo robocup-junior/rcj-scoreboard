@@ -2,18 +2,18 @@
 a changed setting and a picked document are saved, and the info boxes open with the keyboard. The
 rule graph editor's own behaviour is tested in test_rescue_rule_graph*.py."""
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
 from documents.models import RankingSettings
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
 from tests.browser import rule_graph as rg
+from tests.helpers import url
 
 
 def open_editor(page, smoke, league):
     """From the Scoring graph list, Edit opens the league's editor."""
-    page.goto(reverse("rescue:ranking_graph", kwargs={"slug": smoke.tournament.slug}))
+    page.goto(url("rescue:ranking_graph", smoke.tournament))
     page.get_by_role("link", name=f"Edit the scoring graph of {league.name}").click()
     page.wait_for_function("window.RuleGraph")
 

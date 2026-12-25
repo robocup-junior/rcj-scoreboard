@@ -28,6 +28,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -163,10 +164,12 @@ def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
     host_client, tournament, league
 ):
     # Stored as the tournament's local time, and read back the same file is a no-op.
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date = datetime.date(2027, 3, 3)
-    tournament.end_date = datetime.date(2027, 3, 7)
-    tournament.save()
+    change(
+        tournament,
+        timezone="Europe/Berlin",
+        start_date=datetime.date(2027, 3, 3),
+        end_date=datetime.date(2027, 3, 7),
+    )
     day = tournament.start_date.isoformat()
     cell = "2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00"
     response = _upload(

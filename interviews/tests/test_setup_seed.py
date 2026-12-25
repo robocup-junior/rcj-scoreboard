@@ -5,6 +5,8 @@ import io
 import pytest
 from django.core.management import CommandError, call_command
 
+from tests.helpers import change
+
 pytestmark = pytest.mark.django_db
 
 
@@ -13,7 +15,6 @@ def _seed(tournament):
 
 
 def test_seed_refuses_an_archived_tournament(tournament):
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     with pytest.raises(CommandError, match="archived"):
         _seed(tournament)

@@ -2,7 +2,6 @@
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.models import StageEntry, StageRound
 from core.tests.factories import (
@@ -19,18 +18,17 @@ from soccer.models import (
     Match,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _gen_url(stage):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse("tournament:stage_generate_fixtures_confirm", kwargs=kwargs)
+    return url("stage_generate_fixtures_confirm", stage)
 
 
 def _round_url(stage, name="stage_next_round_confirm"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse(f"tournament:{name}", kwargs=kwargs)
+    return url(name, stage)
 
 
 def _stage(league, stage_type, n, groups=None, **config):
@@ -148,8 +146,7 @@ def swiss_round_two(league):
 
     now = timezone.now()
     for entry in stage.entries.all():
-        entry.frozen_at = now
-        entry.save(update_fields=["frozen_at"])
+        change(entry, frozen_at=now)
     return stage, teams
 
 

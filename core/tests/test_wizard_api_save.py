@@ -1,12 +1,12 @@
 """Real reminder and permission controls for the wizard save boundary."""
 
 import pytest
-from django.urls import reverse
 
 from core.setup import wizard
 from core.tests.notification_settings_helpers import post_reminders
 from core.tests.tournament_views_helpers import _update_payload
 from core.tests.wizard_navigation_save_helpers import Forms
+from tests.helpers import signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -16,16 +16,13 @@ def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
 ):
     """Slow: the save, Continue and Finish moves of the wizard with real pages."""
 
-    from django.test import Client
-
     from core.models import ReminderRule
 
     # An unauthorized API and background save cannot advance.
-    client = Client()
-    client.force_login(scorer)
+    client = signed_in(scorer)
     wizard.enable(tournament)
     response = client.post(
-        reverse("tournament:edit", kwargs={"slug": tournament.slug}),
+        url("edit", tournament),
         _update_payload(tournament, slug="not-authorized"),
         HTTP_X_REQUESTED_WITH="wizard",
     )
@@ -49,8 +46,7 @@ def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
         tournament=tournament, league=league, category="match"
     ).reminders == [{"before": 23}]
     continued = host_client.post(
-        reverse("tournament:setup_move", kwargs={"slug": tournament.slug}),
-        {"action": "continue", "step": "remind"},
+        url("setup_move", tournament), {"action": "continue", "step": "remind"}
     )
     assert continued.status_code == 302
     tournament.refresh_from_db()

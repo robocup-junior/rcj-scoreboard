@@ -1,8 +1,7 @@
 """The generator with ``calendar_fit``: runs keep clear of the tournament calendar."""
 
 import random
-import zoneinfo
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 
 import pytest
 
@@ -13,6 +12,7 @@ from rescue.schedule_plan import calendar_fit
 from rescue.tests.factories import RescueFieldFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.models import FieldAvailability
+from tests.helpers import at
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -29,10 +29,6 @@ class Setup:
         self.stage = _run_stage(self.tournament)
         self.teams = [TeamFactory(league=self.stage.league, name=n) for n in "ABCD"]
         self.fields = [RescueFieldFactory(tournament=self.tournament) for _ in range(2)]
-        self.tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-
-    def at(self, hour, minute=0):
-        return datetime.combine(self.tournament.start_date, time(hour, minute), tzinfo=self.tz)
 
     def item(self, start, end, **kwargs):
         row = TeamEvent.objects.create(
@@ -48,7 +44,7 @@ class Setup:
             maps=["M1", "M2"],
             slot_minutes=[slot, slot],
             break_minutes=BREAK,
-            start_time=self.at(9),
+            start_time=at(self.tournament, 9),
             rng=random.Random(1),
             fit=calendar_fit(self.stage, self.teams, self.fields) if fit else None,
         )
@@ -64,10 +60,10 @@ def _overlaps(run, start, end):
 @pytest.mark.sweep
 def test_runs_skip_a_league_wide_avoid_item_and_continue_after_it(world):
     s = world
-    s.item(s.at(9, 20), s.at(10), scheduling="avoid")
+    s.item(at(s.tournament, 9, 20), at(s.tournament, 10), scheduling="avoid")
     runs = s.generate()
-    assert not any(_overlaps(r, s.at(9, 20), s.at(10)) for r in runs)
-    assert any(r.start >= s.at(10) for r in runs)
+    assert not any(_overlaps(r, at(s.tournament, 9, 20), at(s.tournament, 10)) for r in runs)
+    assert any(r.start >= at(s.tournament, 10) for r in runs)
 
 
 def test_runs_stay_inside_the_hours_of_their_field(world):
@@ -77,16 +73,19 @@ def test_runs_stay_inside_the_hours_of_their_field(world):
             field=field, date=s.tournament.start_date, starts_at=time(10), ends_at=time(14)
         )
     runs = s.generate()
-    assert min(r.start for r in runs) == s.at(10)
-    assert all(r.start + timedelta(minutes=SLOT) <= s.at(14) for r in runs)
+    assert min(r.start for r in runs) == at(s.tournament, 10)
+    assert all(r.start + timedelta(minutes=SLOT) <= at(s.tournament, 14) for r in runs)
 
 
 def test_a_team_in_a_timed_item_gets_no_run_during_it(world):
     s = world
-    s.item(s.at(9), s.at(9, 40), kind="interview").teams.set([s.teams[0]])
+    s.item(at(s.tournament, 9), at(s.tournament, 9, 40), kind="interview").teams.set([s.teams[0]])
     runs = s.generate()
-    assert not any(r.team == s.teams[0] and _overlaps(r, s.at(9), s.at(9, 40)) for r in runs)
-    assert any(r.team == s.teams[0] and r.start >= s.at(9, 40) for r in runs)
+    assert not any(
+        r.team == s.teams[0] and _overlaps(r, at(s.tournament, 9), at(s.tournament, 9, 40))
+        for r in runs
+    )
+    assert any(r.team == s.teams[0] and r.start >= at(s.tournament, 9, 40) for r in runs)
 
 
 @pytest.mark.sweep
@@ -106,5 +105,5 @@ def _round_two_start(runs):
 @pytest.mark.parametrize("starts", [(10, 0), (9, 45)], ids=["ahead", "running"])
 def test_a_round_that_would_overlap_an_avoid_item_after_the_break_starts_after_it(world, starts):
     s = world  # the break ends 09:55: the item is on, or a 20-minute run would reach into it
-    s.item(s.at(*starts), s.at(10, 20), scheduling="avoid")
-    assert _round_two_start(s.generate()) == s.at(10, 20)
+    s.item(at(s.tournament, *starts), at(s.tournament, 10, 20), scheduling="avoid")
+    assert _round_two_start(s.generate()) == at(s.tournament, 10, 20)

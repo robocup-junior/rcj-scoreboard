@@ -1,39 +1,33 @@
 """D-V4-14: the final ranking and the awards are published by hand."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     StageRoundFactory,
     TeamFactory,
-    UserFactory,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 from soccer.tests.standings_views_helpers import completed
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def host(client, public_tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=public_tournament, role="host")
-    return user
+    return make_caller("host", public_tournament)
 
 
 def facet_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     page, publish = _urls(stage)
-    full = reverse(
-        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
-    )
+    full = url("soccer:league_standings", league)
     assert "Final ranking" not in client.get(full).content.decode()
 
     client.force_login(host)
@@ -55,24 +49,22 @@ def facet_final_ranking_is_internal_until_a_host_publishes(client, public_tourna
     assert "Final ranking" not in client.get(full).content.decode()
 
 
-def facet_no_final_ranking_between_swiss_rounds(client, public_tournament, league, host):
+def facet_no_final_ranking_between_swiss_rounds(host_client, public_tournament, league):
     """A3: every match of round 1 is reported, but the stage plays three rounds."""
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
     config = SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
     teams = [StageEntryFactory(stage=stage).team for _ in range(2)]
     completed(stage, *teams, 1, 0, stage_round=StageRoundFactory(stage=stage, index=1))
     page, publish = _urls(stage)
-    client.force_login(host)
-    card = client.get(page).context["card"]
+    card = host_client.get(page).context["card"]
     assert (card["final_ready"], card["is_final_table"]) == (False, False)
-    client.post(publish, {"action": "publish"})
+    host_client.post(publish, {"action": "publish"})
     league.refresh_from_db()
     assert league.final_ranking_published_at is None
     # The host ends the stage after round 1: now it is the final table.
-    config.swiss_rounds = 1
-    config.save()
-    assert client.get(page).context["card"]["final_ready"]
-    client.post(publish, {"action": "publish"})
+    change(config, swiss_rounds=1)
+    assert host_client.get(page).context["card"]["final_ready"]
+    host_client.post(publish, {"action": "publish"})
     league.refresh_from_db()
     assert league.final_ranking_published_at is not None
 
@@ -85,12 +77,11 @@ def facet_only_schedule_editors_may_publish_the_final_ranking(client, public_tou
     assert league.final_ranking_published_at is None
 
 
-def facet_next_url_must_be_local(client, public_tournament, league, host):
+def facet_next_url_must_be_local(host_client, public_tournament, league):
     stage = _finished_stage(public_tournament, league)
     _page, publish = _urls(stage)
-    client.force_login(host)
     for unsafe in ("//evil.example/", "/\\evil.example"):
-        response = client.post(publish, {"action": "publish", "next": unsafe})
+        response = host_client.post(publish, {"action": "publish", "next": unsafe})
         assert response["Location"].startswith("/t/"), unsafe
 
 
@@ -100,8 +91,7 @@ def facet_todo_items_remind_to_publish_the_final_ranking_only(public_tournament,
     assert steps["publish_final_ranking"].done is False
     assert steps["publish_final_ranking"].ready is True
     assert "publish_awards" not in steps  # the awards are staff only: nothing to publish
-    league.final_ranking_published_at = timezone.now()
-    league.save(update_fields=["final_ranking_published_at"])
+    change(league, final_ranking_published_at=timezone.now())
     assert _items(league)["publish_final_ranking"].done
     assert stage.league_id == league.pk
 
@@ -126,14 +116,4 @@ def facet_publish_next_round_todo_is_there_even_without_times(public_tournament,
     assert item.done is True
 
 
-def test_the_overall_results(client, public_tournament, league, host):
-    """The final ranking's publication: one league per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_final_ranking_is_internal_until_a_host_publishes,
-        facet_no_final_ranking_between_swiss_rounds,
-        facet_only_schedule_editors_may_publish_the_final_ranking,
-        facet_next_url_must_be_local,
-        facet_todo_items_remind_to_publish_the_final_ranking_only,
-        facet_publish_next_round_todo_is_there_even_without_times,
-    )
+test_the_overall_results = scenario("league", "host")

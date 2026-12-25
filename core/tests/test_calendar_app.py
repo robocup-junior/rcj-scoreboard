@@ -6,14 +6,12 @@ import re
 import urllib.parse
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, report_match
-from soccer.tests.scheduling_helpers import at
-from tests.helpers import calendar_world, data_of, event, page
+from tests.helpers import at, calendar_world, change, data_of, event, page, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -110,8 +108,7 @@ def test_the_calendar_data_and_its_event_bands(host_client, w):
     assert tables["Band rescue"] == []  # no table serves it: the Events lane only
 
     # An archived tournament shows the calendar without edit rights.
-    w.t.is_archived = True
-    w.t.save()
+    change(w.t, is_archived=True)
     archived = data_of(host_client.get(page(w.t)))
     assert archived["archived"] and not archived["canAdd"]
     assert all(not m["edit"] for m in archived["matches"])
@@ -122,8 +119,7 @@ def test_the_calendar_data_and_its_event_bands(host_client, w):
 
 def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host_client, w):
     # m1: published, changed since (its snapshot differs); m2: published as it is.
-    w.m1.published_snapshot = {"start": None}
-    w.m1.save()
+    change(w.m1, published_snapshot={"start": None})
     internal = MatchFactory(
         stage=w.m1.stage,
         home_team=w.alpha,
@@ -174,7 +170,7 @@ def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host
     ).content.decode()
     nexts = re.findall(r'\?next=([^"]+)"', html)
     assert nexts  # the item's link and "+ Add item"
-    calendar = reverse("tournament:calendar", kwargs={"slug": w.t.slug})
+    calendar = url("calendar", w.t)
     for back in nexts:
         assert urllib.parse.unquote(back) == f"{calendar}?view=list&pub=not,changed"
 
@@ -223,7 +219,7 @@ def test_matches_off_the_grid_wait_in_the_tray_and_the_grid_range_follows_the_pl
     assert {w.m1.pk, later.pk} <= {m["id"] for m in ours}
     assert len({m["groupKey"] for m in ours}) == 1 and all(m["edit"] for m in ours)
     # A played match without a time stays in the results list.
-    results = host_client.get(reverse("soccer:results_entry", kwargs={"slug": w.t.slug}))
+    results = host_client.get(url("soccer:results_entry", w.t))
     assert played.code in results.content.decode()
 
     # A match beyond the margin still widens the grid: nothing is cut off.
@@ -313,8 +309,7 @@ def test_q6_viewers_see_published_matches_and_events_only(
     assert "Staff briefing" not in response.content.decode()
 
     # Internal matches are for schedule editors.
-    w.m1.visibility = "internal"
-    w.m1.save(update_fields=["visibility"])
+    change(w.m1, visibility="internal")
     committee_soccer = client_for("soccer.committee")
     for client in (host_client, committee_soccer):
         assert w.m1.code in {m["code"] for m in data_of(client.get(page(w.t)))["matches"]}
@@ -322,16 +317,11 @@ def test_q6_viewers_see_published_matches_and_events_only(
     assert {m["code"] for m in data_of(response)["matches"]} == {w.m2.code}
     assert w.m1.code not in response.content.decode()
     # The unplaced tray does not count an internal match either.
-    w.m2.visibility = "internal"
-    w.m2.scheduled_start = None
-    w.m2.save(update_fields=["visibility", "scheduled_start"])
+    change(w.m2, visibility="internal", scheduled_start=None)
     assert w.m2.code not in viewer.get(page(w.t)).content.decode()
     # ... and the fixtures pages hide it from viewers.
-    url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": w.t.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    assert w.m1.code not in viewer.get(url).content.decode()
+    page_url = url("soccer:stage_progress", w.t, stage)
+    assert w.m1.code not in viewer.get(page_url).content.decode()
 
 
 # --- the page's toolbar: the grid's size and the paintable tables ----------------------------
@@ -340,41 +330,39 @@ def test_q6_viewers_see_published_matches_and_events_only(
 def test_the_grid_size_is_kept_for_the_user(host_client, tournament):
     from core.tests.factories import FieldFactory
 
-    url = reverse("tournament:calendar_grid_size", kwargs={"slug": tournament.slug})
+    page_url = url("calendar_grid_size", tournament)
 
     def grid():
         html = host_client.get(page(tournament)).content.decode()
         return html.split("data-calendar-host")[1].split(">")[0]
 
     assert "style=" not in grid()
-    r = host_client.post(url, {"w": 900, "h": 520}, content_type="application/json")
+    r = post_json(host_client, page_url, {"w": 900, "h": 520})
     assert r.status_code == 200
     assert 'style="width:900px;height:520px;"' in grid()
     # Back to the default size: nothing is kept.
-    host_client.post(url, {"w": None, "h": None}, content_type="application/json")
+    post_json(host_client, page_url, {"w": None, "h": None})
     assert "style=" not in grid()
     # Not a number of pixels (JSON's Infinity / NaN): refused, nothing kept.
     for raw in ('{"w": Infinity}', '{"h": NaN}'):
-        assert host_client.post(url, raw, content_type="application/json").status_code == 400
+        assert host_client.post(page_url, raw, content_type="application/json").status_code == 400
     assert "style=" not in grid()
 
     # The Fields & rooms page keeps its own size.
     def venue():
-        html = host_client.get(reverse("tournament:locations", kwargs={"slug": tournament.slug}))
+        html = host_client.get(url("locations", tournament))
         return html.content.decode().split("data-calendar-host")[1].split(">")[0]
 
-    r = host_client.post(url + "?page=venue", {"h": 400}, content_type="application/json")
+    r = post_json(host_client, page_url + "?page=venue", {"h": 400})
     assert r.status_code == 200
     assert 'style="height:400px;"' in venue()
     assert "style=" not in grid()  # the calendar keeps its own size
-    bad = host_client.post(url + "?page=nope", {"h": 400}, content_type="application/json")
+    bad = post_json(host_client, page_url + "?page=nope", {"h": 400})
     assert bad.status_code == 400
 
     # The data tells the page which tables can be painted (W-11).
     table = FieldFactory(tournament=tournament)
-    data = host_client.get(
-        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-    ).json()
+    data = host_client.get(url("calendar_data", tournament)).json()
     row = next(t for t in data["tables"] if t["id"] == table.pk)
     assert row["paintable"] is True and row["digest"]
     assert data["canPaint"] is True and data["urls"]["paint"]

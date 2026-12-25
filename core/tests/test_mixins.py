@@ -103,8 +103,7 @@ def test_the_mixins_decide_access_and_keep_a_private_slug_hidden(django_assert_n
     assert private_response.status_code == missing_response.status_code == 302
     assert private_response["Location"] == f"/accounts/login/?next=/pm/{private.slug}/"
     assert missing_response["Location"] == "/accounts/login/?next=/pm/does-not-exist/"
-    viewer = make_caller("viewer", private)
-    client.force_login(viewer)
+    client.force_login(make_caller("viewer", private))
     private_response = client.get(f"/pm/{private.slug}/")
     missing_response = client.get("/pm/does-not-exist/")
     assert private_response.status_code == missing_response.status_code == 404

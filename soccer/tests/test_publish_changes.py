@@ -11,7 +11,6 @@ from auditlog.models import LogEntry
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 
 from core.archive import TournamentArchived
 from core.ical import links
@@ -32,6 +31,7 @@ from soccer.publish.notices import referee_items, team_items
 from soccer.publish.snapshot import published_view
 from soccer.schedule.changes import ScheduleChangeError, change_schedule, swap_changes
 from soccer.stages.summary import fixture_summaries
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -39,13 +39,12 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     report_match,
 )
-from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
 from soccer.tests.publish_changes_helpers import at, publish, publish_changes, resave
 from soccer.tests.publish_changes_helpers import world as world
 from soccer.views.display import upcoming_matches
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
-from tests.helpers import publish_items
+from tests.facets import scenario
+from tests.helpers import change, publish_items, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -64,9 +63,7 @@ def change_notices():
 
 
 def publish_url(w):
-    return reverse(
-        "soccer:stage_publish", kwargs={"slug": w.t.slug, "abbrev": "SO", "pk": w.stage.pk}
-    )
+    return url("soccer:stage_publish", w.stage)
 
 
 def _referee(world, email="ref@example.test", **kw):
@@ -99,7 +96,7 @@ def facet_publishing_keeps_a_snapshot_and_the_three_states(world):
     same.refresh_from_db()
     stamp = same.published_at
     resave(m, field=world.t5)
-    before = LogEntry.objects.filter(object_pk=str(m.pk)).count()
+    before = log_entries(m).count()
     result = publish_changes(world.t)
     assert result.changed == 1
     m.refresh_from_db()
@@ -168,7 +165,7 @@ def facet_a_save_without_publish_shows_published_values_to_readers_until_publish
     assert [(x.scheduled_start, x.home_team) for x in upcoming_matches(world.t)] == [
         (at(14), world.mine)
     ]
-    league_page = reverse("tournament:league_detail", kwargs={"slug": world.t.slug, "abbrev": "SO"})
+    league_page = url("league_detail", world.t, abbrev="SO")
     public_up = Client().get(league_page).context["upcoming_matches"]
     assert [(x.scheduled_start, x.field) for x in public_up] == [(at(14), world.t3)]
     # Staff: the working values, marked.
@@ -176,10 +173,7 @@ def facet_a_save_without_publish_shows_published_values_to_readers_until_publish
     assert [(x.scheduled_start, x.field) for x in staff_up] == [(at(16), world.t5)]
     # The stage schedule page sends everyone to the fixtures calendar (P-C11), banner included.
     page = host_client.get(
-        reverse(
-            "soccer:stage_schedule",
-            kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
-        ),
+        url("soccer:stage_schedule", world.stage),
         follow=True,
     )
     assert "1 match has changes not published" in page.content.decode()
@@ -189,16 +183,14 @@ def facet_a_save_without_publish_shows_published_values_to_readers_until_publish
     # The to-do item links the changes to the publish table.
     todo = _todo_item(world)
     assert todo.title == "Publish 1 change in SO \u00b7 Swiss"
-    assert todo.url == (
-        reverse("tournament:calendar", kwargs={"slug": world.t.slug}) + f"?stage={world.stage.pk}"
-    )
+    assert todo.url == url("calendar", world.t, query={"stage": world.stage.pk})
 
     # The team and league feeds and the portal read the snapshot.
     link = links.get_or_create_link(world.t, "team", team=world.mine)[0]
     league_link = links.get_or_create_link(world.t, "league", league=world.league)[0]
 
     def events(token):
-        response = Client().get(reverse("core:ical_feed", args=[token]))
+        response = Client().get(url("core:ical_feed", token=token))
         assert response.status_code == 200
         return list(icalendar.Calendar.from_ical(response.content).walk("VEVENT"))
 
@@ -207,19 +199,15 @@ def facet_a_save_without_publish_shows_published_values_to_readers_until_publish
         assert event["DTSTART"].dt == at(14)
         assert "Table 3" in str(event["LOCATION"])
     TeamContact.objects.create(team=world.mine, email="mum@example.org", kind="mentor")
-    mum = Client()
-    mum.force_login(UserFactory(email="mum@example.org"))
-    calendar = reverse(
-        "portal:calendar_data", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk}
-    )
+    mum = signed_in(UserFactory(email="mum@example.org"))
+    calendar = url("portal:calendar_data", world.mine)
     tables = lambda: [t["name"] for t in mum.get(calendar).json()["tables"]]  # noqa: E731
     assert tables() == ["Table 3"]
     # A referee's own list and notices read the published version too (P-3).
     (notice,) = referee_items(world.t)
     assert notice.start == at(14)
-    ref_client = Client()
-    ref_client.force_login(user)
-    my_matches = reverse("tournament:my_matches", kwargs={"slug": world.t.slug})
+    ref_client = signed_in(user)
+    my_matches = url("my_matches", world.t)
     html = ref_client.get(my_matches).content.decode()
     assert "Table 3" in html and "Table 5" not in html
 
@@ -416,8 +404,7 @@ def facet_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees(worl
     # Hiding placeholders is limited to the stage of the publish page.
     other_stage = StageFactory(league=world.league, name="Other", order=900)
     elsewhere = Match.objects.get(pk=world.match(2).pk)
-    elsewhere.stage = other_stage
-    elsewhere.save()
+    change(elsewhere, stage=other_stage)
     host_client.post(
         publish_url(world), {"action": "hide_placeholders", "match_ids": [mine.pk, elsewhere.pk]}
     )
@@ -489,8 +476,7 @@ def facet_a_swap_is_one_audited_operation_and_refuses_what_it_cannot_do(world):
     b.refresh_from_db()
     assert (b.scheduled_start, b.field_id) == a_slot
     # The archive lock holds.
-    world.t.is_archived = True
-    world.t.save()
+    change(world.t, is_archived=True)
     with pytest.raises(TournamentArchived):
         change_schedule(
             swap_changes(a, b), confirmed_kinds={"team_rest", "off_grid", "blocked_period"}
@@ -506,9 +492,10 @@ def facet_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_no
     first = world.match(1, home_team=world.mine, away_team=world.rival)
     assert first.duration == dt.timedelta(minutes=40)
     publish(world, first)
-    template = ScheduleTemplate.objects.get(tournament=world.t)
-    template.default_match_duration = dt.timedelta(minutes=50)
-    template.save()
+    change(
+        ScheduleTemplate.objects.get(tournament=world.t),
+        default_match_duration=dt.timedelta(minutes=50),
+    )
     first.refresh_from_db()
     assert first.duration == dt.timedelta(minutes=40)  # never changes retroactively
     assert first.published_snapshot["duration"] == 2400.0 and first.publish_state == PUBLISHED
@@ -530,6 +517,7 @@ def facet_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_no
     LeagueScheduleOverrides.objects.create(
         league=world.league, match_duration=dt.timedelta(minutes=12)
     )
+    world.stage.refresh_from_db()  # its league was read before the override
     assert world.match(3).duration == dt.timedelta(minutes=12)
     assert world.match(4, duration=dt.timedelta(minutes=9)).duration == dt.timedelta(minutes=9)
 
@@ -543,7 +531,7 @@ def facet_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automat
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     other = world.match(2, home_team=world.mine, away_team=world.third)
     publish(world, m, other)
-    edit = reverse("soccer:match_edit", kwargs={"slug": world.t.slug, "number": m.number})
+    edit = url("soccer:match_edit", m)
     m.refresh_from_db()
     response = host_client.post(
         edit,
@@ -568,7 +556,7 @@ def facet_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_butt
     world, host_client
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
-    welcome = reverse("tournament:notification_welcome", kwargs={"slug": world.t.slug})
+    welcome = url("notification_welcome", world.t)
     optin = NotificationOptIn.objects.get(tournament=world.t, email="mum@example.test")
     html = host_client.get(welcome).content.decode()
     assert "send it earlier or again" not in html
@@ -587,25 +575,8 @@ def facet_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_butt
     # Without the count, no snapshot is read for it (a visitor's league page).
     assert fixture_summaries([world.stage], with_changes=False)[world.stage.pk].changed_count == 0
     # The calendar still finds the publish button.
-    calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
+    calendar = url("calendar", world.t)
     assert "data-calendar-publish" in host_client.get(calendar).content.decode()
 
 
-def test_publishing_with_unpublished_changes(
-    public_tournament, world, client, host, host_client, rf
-):
-    """Publishing with unpublished changes: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_publishing_keeps_a_snapshot_and_the_three_states,
-        facet_a_save_without_publish_shows_published_values_to_readers_until_published,
-        facet_publish_changes_notifies_only_changed_matches_and_only_once,
-        facet_publish_changes_by_stage_and_tournament,
-        facet_the_publish_table_ticks_publishes_and_names_its_verbs_the_same_everywhere,
-        facet_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees,
-        facet_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish,
-        facet_a_swap_is_one_audited_operation_and_refuses_what_it_cannot_do,
-        facet_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_not_move,
-        facet_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automatic_pairing,
-        facet_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_button,
-    )
+test_publishing_with_unpublished_changes = scenario("world", "host_client")

@@ -1,11 +1,9 @@
 """#382 past events: prefill from the larger of two counts, shown on hover, never overwritten."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.models import Person
 from core.people.service import link_people
@@ -19,13 +17,14 @@ from core.tests.factories import (
 )
 from soccer.models import Match, Referee
 from soccer.referees.past_events import counts_for, fill_if_blank
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
     report_match,
 )
+from tests.facets import scenario
+from tests.helpers import at, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -34,12 +33,9 @@ def _worked(referee, status=Match.Status.COMPLETED):
     """One assignment of ``referee``, in its own tournament; a played match unless told so."""
     tournament = referee.tournament
     stage = StageFactory(league=LeagueFactory(tournament=tournament))
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
     match = MatchFactory(
         stage=stage,
-        scheduled_start=start,
+        scheduled_start=at(tournament, 9),
         duration=datetime.timedelta(minutes=25),
     )
     MatchRefereeFactory(match=match, referee=referee)
@@ -62,7 +58,7 @@ def _volunteer(user, tournament, ticks):
     return volunteer
 
 
-def _the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tournament):
+def facet_the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tournament):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked_elsewhere(user, 1)
@@ -75,19 +71,19 @@ def _the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tournamen
     )
 
 
-def _this_tournament_does_not_count_as_a_past_event(tournament):
+def facet_this_tournament_does_not_count_as_a_past_event(tournament):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked(referee)
     assert counts_for(referee).system == 0
 
 
-def _a_referee_without_an_account_has_nothing_to_suggest(tournament):
+def facet_a_referee_without_an_account_has_nothing_to_suggest(tournament):
     counts = counts_for(RefereeFactory(tournament=tournament))
     assert counts.suggested is None and "unknown" in counts.hover
 
 
-def _linking_fills_a_blank_but_never_overwrites_a_number(tournament):
+def facet_linking_fills_a_blank_but_never_overwrites_a_number(tournament):
     user = UserFactory(email="ada@example.test")
     _worked_elsewhere(user, 2)
     blank = RefereeFactory(tournament=tournament, person__email="ada@example.test")
@@ -103,7 +99,7 @@ def _linking_fills_a_blank_but_never_overwrites_a_number(tournament):
     assert (entered.person.user, entered.past_events) == (user2, 1)
 
 
-def _fill_if_blank_leaves_a_number_alone(tournament):
+def facet_fill_if_blank_leaves_a_number_alone(tournament):
     user = UserFactory()
     _worked_elsewhere(user, 1)
     referee = RefereeFactory(tournament=tournament, person__user=user, past_events=0)
@@ -112,33 +108,31 @@ def _fill_if_blank_leaves_a_number_alone(tournament):
     assert referee.past_events == 0
 
 
-def _the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tournament):
+def facet_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tournament):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked_elsewhere(user, 1)
     _volunteer(user, tournament, 3)
-    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    html = host_client.get(url, follow=True).content.decode()
+    address = url("referee_detail", referee)
+    html = host_client.get(address, follow=True).content.decode()
     assert 'name="referee-past_events"' in html and 'value="3"' in html
     assert "Worked in our system (played matches): 1" in html and "Volunteer ticked: 3" in html
 
 
-def _the_detail_page_asks_when_the_stored_number_differs(host_client, tournament):
+def facet_the_detail_page_asks_when_the_stored_number_differs(host_client, tournament):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user, past_events=1)
     _worked_elsewhere(user, 1)
     _volunteer(user, tournament, 4)
-    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    html = host_client.get(url, follow=True).content.decode()
+    address = url("referee_detail", referee)
+    html = host_client.get(address, follow=True).content.decode()
     assert "data-past-events-ask" in html and "Use 4" in html
     assert "Worked in our system (played matches): 1" in html  # hover on the number
-    pick = reverse(
-        "tournament:referee_past_events", kwargs={"slug": tournament.slug, "pk": referee.pk}
-    )
+    pick = url("referee_past_events", referee)
     assert host_client.post(pick, {"past_events": "4"}).status_code == 302
     referee.refresh_from_db()
     assert referee.past_events == 4
-    assert "data-past-events-ask" not in host_client.get(url, follow=True).content.decode()
+    assert "data-past-events-ask" not in host_client.get(address, follow=True).content.decode()
 
 
 # --- import ------------------------------------------------------------------------------
@@ -147,18 +141,18 @@ HEADER = "first_name,last_name,past_events\n"
 
 
 def _import(client, tournament, rows, **confirm):
-    upload = reverse("tournament:referee_import", kwargs={"slug": tournament.slug})
+    upload = url("referee_import", tournament)
     body = (HEADER + "".join(f"{row}\n" for row in rows)).encode()
     preview = client.post(upload, {"file": SimpleUploadedFile("r.csv", body)})
     stash = client.session[f"referee_import:{tournament.pk}"]
     data = {"preview_id": stash["preview_id"], "confirm_overwrite": "on", **confirm}
-    client.post(
-        reverse("tournament:referee_import_confirm", kwargs={"slug": tournament.slug}), data
-    )
+    client.post(url("referee_import_confirm", tournament), data)
     return preview
 
 
-def _an_import_that_would_replace_a_number_asks_and_keeps_it_by_default(host_client, tournament):
+def facet_an_import_that_would_replace_a_number_asks_and_keeps_it_by_default(
+    host_client, tournament
+):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Ng", past_events=5
     )
@@ -168,7 +162,7 @@ def _an_import_that_would_replace_a_number_asks_and_keeps_it_by_default(host_cli
     assert referee.past_events == 5
 
 
-def _an_import_takes_the_files_number_only_when_the_host_chose_it(host_client, tournament):
+def facet_an_import_takes_the_files_number_only_when_the_host_chose_it(host_client, tournament):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Ng", past_events=5
     )
@@ -178,7 +172,7 @@ def _an_import_takes_the_files_number_only_when_the_host_chose_it(host_client, t
     assert referee.past_events == 2
 
 
-def _an_import_fills_a_blank_without_asking(host_client, tournament):
+def facet_an_import_fills_a_blank_without_asking(host_client, tournament):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Ng"
     )
@@ -189,7 +183,7 @@ def _an_import_fills_a_blank_without_asking(host_client, tournament):
     assert Referee.objects.filter(tournament=tournament).count() == 1
 
 
-def _only_played_matches_count_as_worked(tournament):
+def facet_only_played_matches_count_as_worked(tournament):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user)
     for status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):
@@ -199,24 +193,4 @@ def _only_played_matches_count_as_worked(tournament):
     assert counts_for(referee).system == 1
 
 
-def test_past_events(tournament, host_client, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover,
-            _this_tournament_does_not_count_as_a_past_event,
-            _a_referee_without_an_account_has_nothing_to_suggest,
-            _linking_fills_a_blank_but_never_overwrites_a_number,
-            _fill_if_blank_leaves_a_number_alone,
-            _the_edit_form_prefills_and_shows_both_numbers_on_hover,
-            _the_detail_page_asks_when_the_stored_number_differs,
-            _an_import_that_would_replace_a_number_asks_and_keeps_it_by_default,
-            _an_import_takes_the_files_number_only_when_the_host_chose_it,
-            _an_import_fills_a_blank_without_asking,
-            _only_played_matches_count_as_worked,
-        ],
-        tournament=tournament,
-        host_client=host_client,
-        host=host,
-    )
+test_past_events = scenario("host_client")

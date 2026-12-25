@@ -10,8 +10,10 @@ Before a pull request is finished, its new tests go through the same steps as a 
 the default run does not grow back:
 
 1. Fold each new test into the existing test of the same behaviour: a new facet in its scenario
-   test (`tests/facets.py`), a new case in its parametrize, or a new check in a test that
-   already builds the same world (`tests/world.py`).
+   (`tests/facets.py`: write a `facet_*` function, the scenario of the module or class runs it),
+   a new case in its parametrize, or a new check in a test that already builds the same world
+   (`tests/world.py`). `tests/helpers.py` has the everyday steps: `url`, `change`, `signed_in`,
+   `make_caller`, `post_json`, `at`, `forms` and `tags`.
 2. Keep a new test file only for a behaviour no existing test builds a world for.
 3. Mark a new test `sweep` when its lines are already covered by the default run and it only
    adds a case: an exhaustive variant, a forged input, a migration.

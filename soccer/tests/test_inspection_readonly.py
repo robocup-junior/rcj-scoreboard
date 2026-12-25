@@ -6,7 +6,6 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.contrib import admin
-from django.urls import reverse
 
 from core.tests.factories import UserFactory
 from inspection.models import (
@@ -25,10 +24,11 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND
 from soccer.models import Match
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
-from tests.helpers import give_permission, pick_rows, picked
+from tests.facets import scenario
+from tests.helpers import change, make_caller, pick_rows, picked, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -36,23 +36,15 @@ FAIL_BODY = {**FULL_PASS, "result": "fail", "crit_handle": "false", "notes": "be
 CONDITIONAL_BODY = {**FULL_PASS, "result": "conditional", "conditions": "Tape the handle"}
 
 
-def client_as(client, tournament, role):
-    user = UserFactory(is_superuser=role == "superuser")
-    if role not in ("superuser",):
-        give_permission(user, tournament, role)
-    client.force_login(user)
-    return client
-
-
 @pytest.fixture
 def anyone(client, tournament):
     """Any signed-in role sees the same read-only page; the inspector stands for them."""
-    return client_as(client, tournament, "soccer.inspector")
+    return signed_in(make_caller("soccer.inspector", tournament), client)
 
 
 @pytest.fixture
 def inspector(client, tournament):
-    return client_as(client, tournament, "soccer.inspector")
+    return signed_in(make_caller("soccer.inspector", tournament), client)
 
 
 def record_url(team, inspection, **query):
@@ -102,7 +94,7 @@ def facet_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, 
     assert (record.result, record.notes) == ("fail", "bent handle")
     assert not record.current_conditions().exists()  # nothing carried over
     # The previous state is in the audit log.
-    assert LogEntry.objects.filter(object_pk=str(record.pk), changes__has_key="notes").count() >= 1
+    assert log_entries(record, changes__has_key="notes").count() >= 1
 
 
 def _every_game_match(team, stage):
@@ -146,7 +138,7 @@ def facet_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team,
     assert inspector.post(robot_url(team), body).status_code == 302
     assert inspector.post(robot_url(team), body).status_code == 302
     record = Inspection.objects.get()
-    entries = LogEntry.objects.get_for_object(record)
+    entries = log_entries(record)
     assert [e.action for e in entries.order_by("pk")] == [
         LogEntry.Action.CREATE,
         LogEntry.Action.UPDATE,
@@ -177,10 +169,7 @@ def facet_clearing_a_conditional_keeps_its_result_and_answers(host_client, team,
     record = Inspection.objects.get()
     answers = list(record.results.order_by("criterion_key").values())
     resp = host_client.post(
-        reverse(
-            "inspection:robot_clear",
-            kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
-        ),
+        url("inspection:robot_clear", team),
         {"robot": 1, "inspection": record.pk, "clear_note": "Taped it"},
     )
     assert resp.status_code == 302
@@ -215,6 +204,7 @@ def _conditional_page(client, team, **kw):
 
 
 # clause: IN-04.ro-6
+@pytest.mark.parametrize("state", ["open", "cleared", "met_at_match"])
 def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
     inspector, team, profile, stage, state
 ):
@@ -226,10 +216,9 @@ def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
         clearer = UserFactory(first_name="Cora", last_name="Mittee")
         inspection.clear("committee", user=clearer, note="Fixed in the pit")
     elif state == "met_at_match":
-        condition.met_at = dt.datetime.now(dt.UTC)
-        condition.met_occasion = KIND.key(match)
-        condition.met_via = "web"
-        condition.save()
+        change(
+            condition, met_at=dt.datetime.now(dt.UTC), met_occasion=KIND.key(match), met_via="web"
+        )
     page = html(inspector.get(record_url(team, inspection)))
     assert "Tape the handle" in page
     if state == "open":
@@ -245,54 +234,11 @@ def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
         assert ">open</span>" not in page
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios_part_1(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    with facet(
-        request
-    ) as get:  # todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection
-        facet_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection(
-            anyone=get("anyone"),
-            tournament=get("tournament"),
-            team=get("team"),
-            profile=get("profile"),
-        )
-    with facet(request) as get:  # a_new_inspection_opens_empty_and_replaces_the_record
-        facet_a_new_inspection_opens_empty_and_replaces_the_record(
-            inspector=get("inspector"), team=get("team"), profile=get("profile")
-        )
-    with facet(request) as get:  # an_identical_new_inspection_is_still_in_the_audit_log
-        facet_an_identical_new_inspection_is_still_in_the_audit_log(
-            inspector=get("inspector"), team=get("team"), league=get("league")
-        )
-
-
-@pytest.mark.django_db
-def test_scenarios_part_2(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request) as get:  # a_condition_replaced_on_a_later_day_keeps_its_own_date
-        facet_a_condition_replaced_on_a_later_day_keeps_its_own_date(
-            inspector=get("inspector"), team=get("team"), stage=get("stage")
-        )
-    with facet(request) as get:  # only_the_current_record_counts
-        facet_only_the_current_record_counts(
-            inspector=get("inspector"), team=get("team"), stage=get("stage"), profile=get("profile")
-        )
-    with facet(request) as get:  # clearing_a_conditional_keeps_its_result_and_answers
-        facet_clearing_a_conditional_keeps_its_result_and_answers(
-            host_client=get("host_client"), team=get("team"), profile=get("profile")
-        )
-    with facet(request) as get:  # django_admin_shows_inspection_records_view_only
-        facet_django_admin_shows_inspection_records_view_only(rf=get("rf"))
-    for p0 in cases("state", ["open", "cleared", "met_at_match"]):
-        with facet(
-            request
-        ) as get:  # the_read_only_page_renders_an_open_cleared_or_match_met_condition
-            facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
-                inspector=get("inspector"),
-                team=get("team"),
-                profile=get("profile"),
-                stage=get("stage"),
-                **p0,
-            )
+test_scenarios_part_1 = scenario(
+    facets=[
+        facet_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection,
+        facet_a_new_inspection_opens_empty_and_replaces_the_record,
+        facet_an_identical_new_inspection_is_still_in_the_audit_log,
+    ]
+)
+test_scenarios_part_2 = scenario()

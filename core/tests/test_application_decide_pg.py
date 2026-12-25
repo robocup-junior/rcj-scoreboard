@@ -7,8 +7,6 @@ approver lifts the veto or another approver sends it."""
 
 import pytest
 from django.contrib.messages import get_messages
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -18,7 +16,7 @@ from core.people.approval_models import ApplicationDecision, ApprovalGroupMember
 from core.people.rejection_notice import send_rejection_notice
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import group_member, make_applicant
-from tests.helpers import decide_data, make_caller, race, race_writes
+from tests.helpers import decide_data, make_caller, race, race_writes, signed_in, url
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -27,12 +25,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def test_a_peer_whose_peer_approval_is_switched_off_while_she_waits_decides_nothing(tournament):
     tournament.volunteers_may_decide_requests = True
     tournament.save(update_fields=["volunteers_may_decide_requests"])
-    peer = Client()
-    peer.force_login(make_caller("soccer.inspector", tournament))
+    peer = signed_in(make_caller("soccer.inspector", tournament))
     person = make_applicant(tournament=tournament)
-    url = reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
+    page_url = url("application_decide", tournament, person)
     body = decide_data(person, "approve")
 
     def switch_peers_off():
@@ -41,7 +36,7 @@ def test_a_peer_whose_peer_approval_is_switched_off_while_she_waits_decides_noth
         locked.save(update_fields=["volunteers_may_decide_requests", "updated_at"])
 
     response = race(
-        tournament, lambda: peer.post(url, body), archive=False, while_blocked=switch_peers_off
+        tournament, lambda: peer.post(page_url, body), archive=False, while_blocked=switch_peers_off
     )
     said = " ".join(str(message) for message in get_messages(response.wsgi_request))
     assert "What you may do with the application from" in said
@@ -72,15 +67,12 @@ def _vetoed(tournament, host):
 def test_removed_approver_cannot_handle_a_rejection(tournament, action):
     person, veto = _vetoed(tournament, make_caller("host", tournament))
     user = group_member(tournament, Side.LOCAL)
-    client = Client()
-    client.force_login(user)
-    url = reverse(
-        "tournament:application_rejection", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
+    client = signed_in(user)
+    page_url = url("application_rejection", tournament, person)
     body = {"action": action, "subject": "Sorry", "body": "<p>No</p>", "notice": veto.pk}
     race(
         tournament,
-        lambda: client.post(url, body),
+        lambda: client.post(page_url, body),
         archive=False,
         while_blocked=lambda: ApprovalGroupMember.objects.filter(user=user).delete(),
     )
@@ -106,16 +98,13 @@ def test_archive_wins_before_rejection_delivery(tournament):
 def test_a_veto_lifted_while_its_rejection_e_mail_goes_out_leaves_the_e_mail_sent(tournament):
     host = make_caller("host", tournament)
     person, veto = _vetoed(tournament, host)
-    lifter = Client()
-    lifter.force_login(make_caller("host", tournament))
-    url = reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
+    lifter = signed_in(make_caller("host", tournament))
+    page_url = url("application_decide", tournament, person)
     body = decide_data(person, "lift")
 
     race_writes(
         lambda: send_rejection_notice(veto, "Sorry", "<p>No</p>", by=host),
-        lambda: lifter.post(url, body),
+        lambda: lifter.post(page_url, body),
     )
     person.refresh_from_db()
     assert person.status == "applied"
@@ -127,16 +116,13 @@ def test_a_veto_lifted_while_its_rejection_e_mail_goes_out_leaves_the_e_mail_sen
 def test_a_rejection_e_mail_another_approver_sends_first_goes_out_once_and_says_so(tournament):
     host = make_caller("host", tournament)
     person, veto = _vetoed(tournament, host)
-    other = Client()
-    other.force_login(make_caller("host", tournament))
-    url = reverse(
-        "tournament:application_rejection", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
+    other = signed_in(make_caller("host", tournament))
+    page_url = url("application_rejection", tournament, person)
     body = {"action": "send", "subject": "Sorry", "body": "<p>No</p>", "notice": veto.pk}
 
     response = race_writes(
         lambda: send_rejection_notice(veto, "Sorry", "<p>No</p>", by=host),
-        lambda: other.post(url, body),
+        lambda: other.post(page_url, body),
     )
     assert "was not sent: it went out already, or the veto was lifted" in _said(response)
     assert OutboundEmail.objects.filter(to_email=person.email).count() == 1

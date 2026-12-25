@@ -5,9 +5,9 @@ hides its placeholders reads "Opponent to be decided" there too."""
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 
 from soccer.tests import test_publish_changes as _base
+from tests.helpers import url
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
@@ -26,14 +26,14 @@ def _open_slot(w, seq=1, *, hide):
 
 
 def _popup(client, w, *matches):
-    u = reverse("tournament:calendar_publish_preview", kwargs={"slug": w.t.slug})
+    u = url("calendar_publish_preview", w.t)
     r = client.get(u, {"items": ",".join(f"match:{m.pk}" for m in matches)})
     assert r.status_code == 200
     return {i["id"]: i for i in r.json()["items"]}
 
 
 def _table(client, w):
-    u = reverse("soccer:stage_publish", kwargs={"slug": w.t.slug, "abbrev": "SO", "pk": w.stage.pk})
+    u = url("soccer:stage_publish", w.stage)
     r = client.get(u)
     assert r.status_code == 200
     return r.content.decode()
@@ -52,7 +52,7 @@ def test_the_previews_name_a_hidden_slot_as_the_public_will_see_it(host_client, 
     assert items[hidden.pk]["public"] == "Mine vs Opponent to be decided"
     assert items[shown.pk]["public"] == "Mine vs Winner SF1"
     # The no-JavaScript publish page says the same.
-    u = reverse("tournament:team_event_publish", kwargs={"slug": world.t.slug})
+    u = url("team_event_publish", world.t)
     plain = host_client.get(u, {"plain": "1", "items": f"match:{hidden.pk}"}).content.decode()
     assert "Mine vs Opponent to be decided" in plain and "Winner SF1" not in plain
 

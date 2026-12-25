@@ -2,8 +2,6 @@
 links, Roles and the standalone / slot manager setting; plus the W3-E1 checks."""
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
@@ -18,7 +16,7 @@ from core.tests.factories import (
 )
 from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist, sign_in
-from tests.helpers import decide_data
+from tests.helpers import change, decide_data, signed_in, url
 
 
 def _sign_in(context, live_server, user):
@@ -27,14 +25,8 @@ def _sign_in(context, live_server, user):
     sign_in(context, live_server, user)
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _open_for_applications(tournament):
-    tournament.is_public = True
-    tournament.accept_volunteer_requests = True
-    tournament.save()
+    change(tournament, is_public=True, accept_volunteer_requests=True)
     tournament.default_roles.clear()  # the picker then starts from the wishes alone
 
 
@@ -60,7 +52,7 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
     applicant = UserFactory()
 
     _sign_in(context, live_server, applicant)
-    page.goto(_url("volunteer_form", tournament))
+    page.goto(url("volunteer_form", tournament))
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
     page.get_by_role("button", name="Add Runner", exact=True).click()
@@ -79,7 +71,7 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
 
     _sign_in(context, live_server, smoke.host)
-    page.goto(_url("applications", tournament))
+    page.goto(url("applications", tournament))
     badge = (
         _sidebar(page)
         .get_by_role("link", name="Volunteer applications")
@@ -135,7 +127,7 @@ def test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick
         expect(dialog).not_to_contain_text("Reload the page")
         _confirm_dialog(page)
 
-    page.goto(_url("people", tournament))
+    page.goto(url("people", tournament))
     row = page.get_by_role("row").filter(has_text="Rita Whistle")
     row.get_by_role("button", name="Roles of Rita Whistle").click()
     refused(row.get_by_role("checkbox", name=role.label))
@@ -154,13 +146,10 @@ def test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick
 def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page, smoke):
     """Show who can share a multi-sport link in the saved and live warning."""
     tournament = smoke.tournament
-    tournament.accept_volunteer_requests = False
-    tournament.volunteers_may_decide_requests = True
-    tournament.save()
+    change(tournament, accept_volunteer_requests=False, volunteers_may_decide_requests=True)
     ensure_default_join_links(tournament)
     for link in tournament.join_links.all():  # only the link below is live
-        link.active = False
-        link.save()
+        change(link, active=False)
     JoinLink.create_for(
         tournament,
         label="Both sports",
@@ -171,7 +160,7 @@ def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page,
         ],
     )
     page = host_page
-    page.goto(_url("join_links", tournament))
+    page.goto(url("join_links", tournament))
     warning = page.locator("[data-join-warning]")
     expect(warning).to_be_visible()
     warning_text = warning.locator("[data-join-warning-text]")
@@ -189,8 +178,7 @@ def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page,
 
     # Stage 2 (the live summary): with volunteers not deciding applications, the line "who sees
     # the links" after a switch is changed is the script's own text, not the server's.
-    tournament.volunteers_may_decide_requests = False
-    tournament.save()
+    change(tournament, volunteers_may_decide_requests=False)
     page.reload()
     shown = page.locator("[data-join-lines] li").last
     expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
@@ -210,18 +198,15 @@ def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_ro
     from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 
     tournament = smoke.tournament
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.accommodation_enabled = True
-    tournament.save(update_fields=["approval_mode", "accommodation_enabled"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL, accommodation_enabled=True)
     AccommodationBlock.objects.create(
         tournament=tournament, name="Everyone else", beds=3, is_default=True
     )
     person = make_applicant(
         tournament=tournament, first_name="Clara", last_name="Jensen", referee=False
     )
-    host = Client()
-    host.force_login(smoke.host)
-    host.post(_url("application_decide", tournament, pk=person.pk), decide_data(person, "hold"))
+    host = signed_in(smoke.host)
+    host.post(url("application_decide", person), decide_data(person, "hold"))
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
     approver = UserFactory()
@@ -236,7 +221,7 @@ def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_ro
     PersonFactory(tournament=tournament, status=Person.Status.APPROVED, user=approver)
     _sign_in(context, live_server, approver)
     page.set_viewport_size({"width": 1600, "height": 900})
-    page.goto(_url("dashboard", tournament))
+    page.goto(url("dashboard", tournament))
 
     card = page.locator(".dash-request").filter(has_text="Clara Jensen")
     confirm = card.get_by_role("button", name="Confirm now", exact=True)

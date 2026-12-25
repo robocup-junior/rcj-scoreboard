@@ -16,7 +16,6 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
@@ -63,7 +62,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
-from tests.helpers import decide_data, race_writes
+from tests.helpers import change, decide_data, race_writes, url
 
 pytestmark = pytest.mark.django_db
 
@@ -73,8 +72,7 @@ State = AccommodationRequest.State
 @pytest.fixture
 def tour(public_tournament):
     """Beds offered, one default block of one bed per night."""
-    public_tournament.accommodation_enabled = True
-    public_tournament.save(update_fields=["accommodation_enabled"])
+    change(public_tournament, accommodation_enabled=True)
     AccommodationBlock.objects.create(
         tournament=public_tournament, name="Everyone else", beds=1, is_default=True
     )
@@ -84,12 +82,6 @@ def tour(public_tournament):
 @pytest.fixture
 def everyone(tour):
     return AccommodationBlock.objects.get(tournament=tour, is_default=True)
-
-
-@pytest.fixture
-def media(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
 
 
 def _keys(tour):
@@ -133,10 +125,6 @@ def _upload(name="ticket.pdf", content=b"%PDF-1.4 ticket"):
     return SimpleUploadedFile(name, content, content_type="application/pdf")
 
 
-def _url(tour, name, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
-
-
 def _day(tour, offset):
     return tour.start_date + datetime.timedelta(days=offset)
 
@@ -163,8 +151,7 @@ def test_an_approver_group_confirms_for_its_side_while_beds_are_offered(tour):
         (ApprovalMode.INTERNATIONAL, Side.LOCAL, True, Side.LOCAL),
         (ApprovalMode.INTERNATIONAL, Side.INTERNATIONAL, False, None),
     ):
-        tour.approval_mode, tour.accommodation_enabled = mode, enabled
-        tour.save(update_fields=["approval_mode", "accommodation_enabled"])
+        change(tour, approval_mode=mode, accommodation_enabled=enabled)
         user = users[group_side]
         assert confirm_side(user, tour, staff_snapshot(user, tour)) == side, (mode, enabled)
 
@@ -173,14 +160,12 @@ def test_an_approver_group_confirms_for_its_side_while_beds_are_offered(tour):
 
 
 def test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough(tour, everyone):
-    everyone.beds = 5
-    everyone.save()
+    change(everyone, beds=5)
     night = _keys(tour)[0]
     by = UserFactory()
     for mode, held in ((ApprovalMode.REGULAR, 1), (ApprovalMode.INTERNATIONAL, 2)):
         AccommodationRequest.objects.all().delete()
-        tour.approval_mode = mode
-        tour.save(update_fields=["approval_mode"])
+        change(tour, approval_mode=mode)
         _bed(_accepted(tour))
         confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
         decline(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
@@ -218,8 +203,7 @@ def _soccer(tour):
 def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_yes(
     tour, side, total, over
 ):
-    tour.approval_mode, tour.accommodation_total_beds = ApprovalMode.INTERNATIONAL, total
-    tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
+    change(tour, approval_mode=ApprovalMode.INTERNATIONAL, accommodation_total_beds=total)
     soccer, field, bed = _soccer(tour)
     night = _keys(tour)[0]
     lines = [f"{name}, {night_label(night)}: 1 bed over (3 of 2)" for name in over]
@@ -246,8 +230,7 @@ def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_y
 def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email(
     tour, first, changed, django_capture_on_commit_callbacks
 ):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=ApprovalMode.INTERNATIONAL)
     person = _accepted(tour)
     bed = _bed(person, nights=_keys(tour)[:2])
     last = Side.LOCAL if first == Side.INTERNATIONAL else Side.INTERNATIONAL
@@ -279,8 +262,7 @@ def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email
 
 @pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alone(tour, everyone):
-    everyone.beds = 20
-    everyone.save()
+    change(everyone, beds=20)
     blocks = {
         name: AccommodationBlock.objects.create(tournament=tour, name=name, beds=5)
         for name in ("LOC alone", "Both sides")
@@ -291,8 +273,7 @@ def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alon
         (ApprovalMode.INTERNATIONAL, False, False),
         (ApprovalMode.REGULAR, False, True),  # one side only: the LOC's yes is the last
     ):
-        tour.approval_mode = mode
-        tour.save(update_fields=["approval_mode"])
+        change(tour, approval_mode=mode)
         bed = _bed(_member(tour, RoleFactory(tournament=tour, beds_loc_only=loc_only)))
 
         assert confirm(bed, side=Side.LOCAL, by=UserFactory()).final is final, (mode, loc_only)
@@ -305,8 +286,7 @@ def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alon
         assert shown is (mode == ApprovalMode.INTERNATIONAL), "role form offers LOC alone"
 
     # The role of the picked block says whether the LOC confirms alone.
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=ApprovalMode.INTERNATIONAL)
     both = RoleFactory(tournament=tour, accommodation_block=blocks["Both sides"])
     loc_alone = RoleFactory(
         tournament=tour, accommodation_block=blocks["LOC alone"], beds_loc_only=True
@@ -325,7 +305,7 @@ def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(tour
         person = make_applicant(tournament=tour, referee=False)
 
         host_client.post(
-            _url(tour, "application_decide", pk=person.pk),
+            url("application_decide", tour, person),
             decide_data(person, "approve", accommodation_block=picked),
         )
 
@@ -345,8 +325,7 @@ def _astray(tour):
         for block in (soccer, rescue, referees)
     }
     person = _member(tour, roles["Soccer"])
-    person.first_name = "Mia"
-    person.save(update_fields=["first_name"])
+    change(person, first_name="Mia")
     set_block(person, soccer.pk)
     bed = _bed(person)
     take_role(person, roles["Soccer"])
@@ -368,15 +347,14 @@ def _block_items(tour, user):
 def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_alone(
     tour, host, host_client
 ):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
+    change(tour, approval_mode=ApprovalMode.INTERNATIONAL)
     person, bed, roles = _astray(tour)
     key = f"volunteers:blocks:{person.pk}"
 
     [item] = _block_items(tour, host).values()
     assert item.key == key and "Soccer" in item.hint and "Rescue" in item.hint
     assert _block_items(tour, _in_group(tour, Side.INTERNATIONAL)) == {}
-    page = host_client.get(_url(tour, "accommodation_confirm", pk=person.pk))
+    page = host_client.get(url("accommodation_confirm", tour, person))
     assert "now name Rescue" in page.content.decode()
 
     # A role inside the picked block matches it; so does one around it.
@@ -400,7 +378,7 @@ def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client):
         _bed(person)
         if page == "people list":
             response = host_client.post(
-                _url(tour, "people_inline_assign"),
+                url("people_inline_assign", tour),
                 {"row": [person.pk], f"row_type_{person.pk}": person.league_type},
                 headers={"X-Requested-With": "fetch"},
             )
@@ -419,33 +397,32 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
 ):
     confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=UserFactory())  # the one bed
     bed = _bed(_accepted(tour))
-    url = _url(tour, "accommodation_confirm", pk=bed.person.pk)
+    page_url = url("accommodation_confirm", tour, bed.person)
     post = {"decision": "approve", "block": str(everyone.pk), "nights": bed.nights}
 
     for override in ("", "Everyone else, an older question"):
-        response = host_client.post(url, post | {"override": override})
+        response = host_client.post(page_url, post | {"override": override})
 
         bed.refresh_from_db()
         assert (response.status_code, bed.state) == (200, State.ASKED)
         assert OutboundEmail.objects.count() == 1  # the first bed's
         assert len(response.context["ask"]) == 2  # the default block and the total
 
-    host_client.post(url, post | {"override": response.context["form"]["override"].value()})
+    host_client.post(page_url, post | {"override": response.context["form"]["override"].value()})
 
     bed.refresh_from_db()
     assert (bed.state, OutboundEmail.objects.count()) == (State.CONFIRMED, 2)
 
 
 def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
-    tour.timezone = "Europe/Berlin"
-    tour.save(update_fields=["timezone"])
+    change(tour, timezone="Europe/Berlin")
     person = _accepted(tour)
     arrival = datetime.datetime(2027, 4, 8, 14, 0, tzinfo=zoneinfo.ZoneInfo(tour.timezone))
     bed = _bed(person, arrival_at=arrival)
 
-    confirm_page = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
-    overview = host_client.get(_url(tour, "accommodation"))
-    own_page = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
+    confirm_page = host_client.get(url("accommodation_confirm", tour, bed.person))
+    overview = host_client.get(url("accommodation", tour))
+    own_page = signed_in(person.user).get(url("volunteer_accommodation", tour))
 
     assert "Arrives Thu 8 Apr, 14:00 CEST." in confirm_page.content.decode()
     assert "arrives Thu 8 Apr, 14:00 CEST" in overview.content.decode()
@@ -479,13 +456,11 @@ def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour,
 @pytest.mark.sweep
 def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start_ticked(tour):
     for before, after, first, last in ((0, 0, 0, 2), (2, 1, -2, 3)):
-        tour.availability_days_before, tour.availability_days_after = before, after
-        tour.save(update_fields=["availability_days_before", "availability_days_after"])
+        change(tour, availability_days_before=before, availability_days_after=after)
         assert _keys(tour) == _keys_at(tour, *range(first, last + 1))
 
     # The nights start ticked from the days the volunteer can help.
-    tour.availability_days_before = tour.availability_days_after = 1
-    tour.save(update_fields=["availability_days_before", "availability_days_after"])
+    change(tour, availability_days_before=1, availability_days_after=1)
     tz = zoneinfo.ZoneInfo(tour.timezone)
     for days in ((0, 1, 2), (-1, 0, 2, 3)):  # the night of each day; two runs of days
         person = _accepted(tour)
@@ -505,22 +480,20 @@ def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start
         datetime.datetime.combine(day, datetime.time(12), tz),
     )
     check_window_in_tournament(tour, *window)
-    tour.availability_days_before = 0
-    tour.save(update_fields=["availability_days_before"])
+    change(tour, availability_days_before=0)
     with pytest.raises(ValidationError):
         check_window_in_tournament(tour, *window)
 
 
 def _decided(person, state):
     bed = _bed(person, note="Late train")
-    bed.state, bed.decided_by, bed.decision_note = state, UserFactory(), "Noted"
-    bed.save()
+    change(bed, state=state, decided_by=UserFactory(), decision_note="Noted")
     return Person.objects.get(pk=person.pk)
 
 
 @pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
-    for state, change, reopened in (
+    for state, edit, reopened in (
         (State.CONFIRMED, {"nights": "all"}, True),
         (State.CONFIRMED, {"arrival_at": "set"}, True),
         (State.CONFIRMED, {"note": "Vegan breakfast"}, False),
@@ -530,7 +503,7 @@ def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
         (State.ASKED, {"nights": "all"}, False),
     ):
         person = _decided(_accepted(tour), state)
-        values = {"note": "Late train"} | change
+        values = {"note": "Late train"} | edit
         if values.get("nights") == "all":
             values["nights"] = _keys(tour)
         if values.get("arrival_at") == "set":
@@ -539,9 +512,9 @@ def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
         bed, said = _ask(person, **values)
 
         bed.refresh_from_db()
-        assert said is reopened, (state, change)
+        assert said is reopened, (state, edit)
         expected = (State.ASKED, "") if reopened else (state, "Noted")
-        assert (bed.state, bed.decision_note) == expected, (state, change)
+        assert (bed.state, bed.decision_note) == expected, (state, edit)
 
 
 def _form(tour, files, stored=None, remove=()):
@@ -551,7 +524,7 @@ def _form(tour, files, stored=None, remove=()):
     )
 
 
-@pytest.mark.usefixtures("media")
+@pytest.mark.usefixtures("media_root")
 def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, monkeypatch):
     for stored, removed, uploads, valid in (
         (0, 0, MAX_FILES, True),
@@ -573,7 +546,7 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
     original = set(bed.files.values_list("pk", flat=True))
     remove = min(original)
     response = signed_in(person.user).post(
-        _url(tour, "volunteer_accommodation"),
+        url("volunteer_accommodation", tour),
         {
             "need_bed": "on",
             "nights": bed.nights,
@@ -593,18 +566,18 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
 
 @pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.usefixtures("media")
+@pytest.mark.usefixtures("media_root")
 def test_two_uploads_cannot_both_take_the_last_slot(tour):
     """Two database connections need real commits and a database flush after the race."""
     person = _accepted(tour)
     bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(9)])
     first, second = signed_in(person.user), signed_in(person.user)
-    url = _url(tour, "volunteer_accommodation")
+    page_url = url("volunteer_accommodation", tour)
     data = {"need_bed": "on", "nights": bed.nights}
 
     response = race_writes(
-        lambda: first.post(url, data | {"files": [_upload("train.pdf")]}),
-        lambda: second.post(url, data | {"files": [_upload("flight.pdf")]}),
+        lambda: first.post(page_url, data | {"files": [_upload("train.pdf")]}),
+        lambda: second.post(page_url, data | {"files": [_upload("flight.pdf")]}),
     )
 
     assert "files" in response.context["form"].errors
@@ -614,7 +587,7 @@ def test_two_uploads_cannot_both_take_the_last_slot(tour):
     }
 
 
-@pytest.mark.usefixtures("media")
+@pytest.mark.usefixtures("media_root")
 def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     tour, host, django_capture_on_commit_callbacks
 ):
@@ -622,10 +595,10 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     person = _accepted(tour)
     bed = _bed(person, uploads=[_upload()])
     client = signed_in(person.user)
-    url = _url(tour, "volunteer_accommodation")
+    page_url = url("volunteer_accommodation", tour)
     data = {"need_bed": "on", "nights": bed.nights, "remove": [bed.files.get().pk]}
-    client.post(url, data)
-    response = client.post(url, data | {"files": [_upload("train.pdf")]})
+    client.post(page_url, data)
+    response = client.post(page_url, data | {"files": [_upload("train.pdf")]})
     assert not bed.files.exists()
     error = response.context["form"].errors["remove"][0]
     assert error in response.content.decode()
@@ -636,7 +609,7 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     readers = {"owner": owner.user, "loc": host, "other": _accepted(tour).user}
     for reader, status in (("owner", 200), ("loc", 200), ("other", 404)):
         response = signed_in(readers[reader]).get(
-            _url(tour, "accommodation_file", file_pk=bed.files.get().pk)
+            url("accommodation_file", tour, file_pk=bed.files.get().pk)
         )
         assert response.status_code == status, reader
         if status == 200:
@@ -647,28 +620,28 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     stored = Path(ProofFile.objects.get(request=bed).file.path)
     assert stored.exists()
     with django_capture_on_commit_callbacks(execute=True):
-        client.post(url, {"nights": _keys(tour)[:1]})
+        client.post(page_url, {"nights": _keys(tour)[:1]})
     assert not AccommodationRequest.objects.filter(person=owner).exists()
     assert not stored.exists()
 
 
 def test_a_request_saved_or_decided_since_the_page_was_opened_is_not_overwritten(tour, host):
     person = _accepted(tour)
-    client, url = signed_in(person.user), _url(tour, "volunteer_accommodation")
+    client, page_url = signed_in(person.user), url("volunteer_accommodation", tour)
 
     def opened():
-        return client.get(url).context["form"]["token"].value()
+        return client.get(page_url).context["form"]["token"].value()
 
     data = {"need_bed": "on", "nights": _keys(tour)[:1]}
     first = opened()
-    assert client.post(url, data | {"token": first, "note": "Late train"}).status_code == 302
+    assert client.post(page_url, data | {"token": first, "note": "Late train"}).status_code == 302
     later = opened()
     bed = AccommodationRequest.objects.get(person=person)
     confirm(bed, side=Side.LOCAL, by=host)
 
     for token in (first, later):  # before the first save, and before the decision
-        for change in ({"note": "Typed here"}, {"need_bed": ""}):
-            response = client.post(url, data | {"token": token, "note": "Typed here"} | change)
+        for edit in ({"note": "Typed here"}, {"need_bed": ""}):
+            response = client.post(page_url, data | {"token": token, "note": "Typed here"} | edit)
             assert response.status_code == 409
             assert response.context["form"]["note"].value() == "Typed here"
             assert response.context["form"]["token"].value() == token
@@ -677,13 +650,13 @@ def test_a_request_saved_or_decided_since_the_page_was_opened_is_not_overwritten
 
     # A request withdrawn meanwhile is not asked again by an older tab.
     kept = opened()
-    client.post(url, {"token": kept})
-    assert client.post(url, data | {"token": kept}).status_code == 409
+    client.post(page_url, {"token": kept})
+    assert client.post(page_url, data | {"token": kept}).status_code == 409
     assert not AccommodationRequest.objects.filter(person=person).exists()
 
 
 @pytest.mark.sweep
-@pytest.mark.usefixtures("media")
+@pytest.mark.usefixtures("media_root")
 def test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times(
     tour, django_capture_on_commit_callbacks
 ):
@@ -740,8 +713,7 @@ def test_the_checklist_step_follows_the_request(tour):
 
         assert steps["accommodation"] == expected, (status, setup)
 
-    tour.accommodation_enabled = False
-    tour.save(update_fields=["accommodation_enabled"])
+    change(tour, accommodation_enabled=False)
     assert "accommodation" not in {row["step"].key for row in checklist(tour, person.user)}
 
 
@@ -806,10 +778,10 @@ def test_the_blocks_are_refused_unless_they_make_one_tree_with_one_default(
         "no default": {"everyone": _row(everyone, is_default="")},
     }
     before = _setup(tour)
-    for case, change in cases.items():
-        rows = base | change
+    for case, edit in cases.items():
+        rows = base | edit
 
-        response = host_client.post(_url(tour, "accommodation_blocks"), _blocks_post(rows.values()))
+        response = host_client.post(url("accommodation_blocks", tour), _blocks_post(rows.values()))
 
         assert response.status_code == 200, case  # the form again, with the error
         assert _setup(tour) == before, case
@@ -818,13 +790,13 @@ def test_the_blocks_are_refused_unless_they_make_one_tree_with_one_default(
 def test_a_single_block_is_the_default_and_a_new_block_can_start_inside_another(
     public_tournament, host_client
 ):
-    url = _url(public_tournament, "accommodation_blocks")
+    page_url = url("accommodation_blocks", public_tournament)
 
-    host_client.post(url, _blocks_post([{"name": "Everyone", "beds": "4"}]))
+    host_client.post(page_url, _blocks_post([{"name": "Everyone", "beds": "4"}]))
 
     block = AccommodationBlock.objects.get()
     assert block.is_default
-    form = host_client.get(f"{url}?inside={block.pk}").context["formset"].forms[-1]
+    form = host_client.get(f"{page_url}?inside={block.pk}").context["formset"].forms[-1]
     assert str(form["parent"].value()) == str(block.pk)
 
 
@@ -832,9 +804,9 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     tour, host_client, everyone
 ):
     referee, judge = RoleFactory(tournament=tour), RoleFactory(tournament=tour)
-    url = _url(tour, "accommodation_blocks")
+    page_url = url("accommodation_blocks", tour)
     host_client.post(
-        url,
+        page_url,
         _blocks_post(
             [
                 _row(everyone),
@@ -845,7 +817,7 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     )
     soccer = AccommodationBlock.objects.get(name="Soccer")
     host_client.post(
-        url,
+        page_url,
         _blocks_post(
             [
                 *(_row(block) for block in AccommodationBlock.objects.order_by("pk")),
@@ -866,7 +838,7 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     set_block(unpicked, judges.pk)
 
     host_client.post(
-        url,
+        page_url,
         _blocks_post(
             [
                 _row(everyone),
@@ -895,8 +867,7 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     )
     _bed(_member(tour, role))
     for builtin in (referee_role(tour), permission_role(tour, "soccer.inspector")):
-        builtin.beds_loc_only = True
-        builtin.save(update_fields=["beds_loc_only"])
+        change(builtin, beds_loc_only=True)
     target = TournamentFactory(slug="next")
     builtins = referee_role(target), permission_role(target, "soccer.inspector")
 

@@ -1,25 +1,15 @@
 """Helpers shared between tests, moved out of ``test_match_edit_view``."""
 
-import pytest
 from django.db.models import F
-from django.urls import reverse
 from django.utils import timezone
 
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-
-
-@pytest.fixture
-def match(stage):
-    return MatchFactory(stage=stage)
+from tests.helpers import url
 
 
 def _url(match):
-    return reverse(
-        "soccer:match_edit",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
+    return url("soccer:match_edit", match)
 
 
 def _post(client, match, **overrides):

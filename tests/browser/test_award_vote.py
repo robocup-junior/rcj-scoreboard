@@ -10,6 +10,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Document, Submission
 from documents.tests.factories import seed_item
 from tests.browser.conftest import open_picklist
+from tests.helpers import change
 
 
 def _shot(page, name):
@@ -96,8 +97,7 @@ def test_the_team_page_leaves_out_the_voters_own_team_and_the_vote_is_picked_by_
     blocks[0]["questions"][0]["options"] = [
         {"key": f"t{t.pk}", "label": t.name, "team_id": t.pk} for t in smoke.league.teams.all()
     ]
-    config.blocks = blocks
-    config.save()
+    change(config, blocks=blocks)
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
     # Stage 1: the voter's own team is not offered.
     options = page.locator("[data-widget=picker] [data-pl-row] label")

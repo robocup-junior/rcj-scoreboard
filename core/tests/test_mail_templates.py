@@ -1,11 +1,11 @@
 """P-M14b: the template pool as two groups, and "Save as template…"."""
 
 import pytest
-from django.urls import reverse
 
 from core.mail.models import MailTemplate
 from core.models import TournamentMembership
 from core.tests.factories import UserFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -19,9 +19,9 @@ def host(client, tournament):
 
 
 def test_save_as_template_creates_a_row_owned_by_the_tournament(client, tournament, host):
-    url = reverse("tournament:mail_template_save_as", kwargs={"slug": tournament.slug})
+    page_url = url("mail_template_save_as", tournament)
     response = client.post(
-        url,
+        page_url,
         {
             "name": "Poster nudge",
             "subject": "Poster, please",
@@ -34,10 +34,12 @@ def test_save_as_template_creates_a_row_owned_by_the_tournament(client, tourname
     assert row.tournament == tournament and not row.is_system and row.created_by == host
     assert row.purpose == "" and "<script>" not in row.html_body and "${team_name}" in row.html_body
     again = client.post(
-        url,
+        page_url,
         {"name": "Poster nudge", "subject": "S", "html_body": ""},
         headers={"Accept": "application/json"},
     )
     assert again.json()["name"] == "Poster nudge (2)"
-    bad = client.post(url, {"name": "", "subject": "S"}, headers={"Accept": "application/json"})
+    bad = client.post(
+        page_url, {"name": "", "subject": "S"}, headers={"Accept": "application/json"}
+    )
     assert bad.status_code == 400

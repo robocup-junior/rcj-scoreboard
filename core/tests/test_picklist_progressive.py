@@ -1,24 +1,13 @@
 """Progressive widget markup and shipped-JS controls, without a browser-layout claim."""
 
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 
 from core.web.widgets import PickList, PickOne
-from tests.helpers import run_node
+from tests.helpers import run_node, tags
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-class Tags(HTMLParser):
-    def __init__(self, html):
-        super().__init__()
-        self.tags = []
-        self.feed(html)
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
 
 
 @pytest.mark.parametrize(
@@ -31,17 +20,17 @@ class Tags(HTMLParser):
 def test_every_picklist_is_a_closed_field_whose_list_works_without_js(widget, label):
     """The field button is hidden until the script runs; without it the list is shown and
     posts; there is no Apply button."""
-    tags = Tags(str(widget.render("team", 2))).tags
-    shell = next(a for _, a in tags if "data-pl-popover" in a)
+    page = tags(str(widget.render("team", 2)))
+    shell = next(a for _, a in page if "data-pl-popover" in a)
     assert shell["data-label"] == label
-    button = next(a for tag, a in tags if tag == "button")
+    button = next(a for tag, a in page if tag == "button")
     assert "data-pl-pop-btn" in button and "hidden" in button
     assert button["aria-expanded"] == "false" and button["aria-haspopup"] == "dialog"
-    panel = next(a for _, a in tags if "data-pl-pop-panel" in a)
+    panel = next(a for _, a in page if "data-pl-pop-panel" in a)
     assert "hidden" not in panel
-    assert [tag for tag, _ in tags].count("button") == 1  # no Apply
+    assert [tag for tag, _ in page].count("button") == 1  # no Apply
     assert any(
-        a.get("name") == "team" and a.get("value") == "2" and "checked" in a for _, a in tags
+        a.get("name") == "team" and a.get("value") == "2" and "checked" in a for _, a in page
     )
 
 

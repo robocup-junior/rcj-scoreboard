@@ -1,31 +1,26 @@
 """A calendar item dragged from one location's column onto another moves there (#553): any
 location, a room or a rescue field alike."""
 
-import json
-
 import pytest
-from django.urls import reverse
 
 from core.models import Field, TeamEvent
-from soccer.tests.scheduling_helpers import at
+from tests.helpers import at, post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _move(client, tournament, item, source, target, **extra):
-    return client.post(
-        reverse("tournament:calendar_event_move", kwargs={"slug": tournament.slug}),
-        json.dumps(
-            {
-                "event": item.pk,
-                "token": TeamEvent.objects.get(pk=item.pk).updated_at.isoformat(),
-                "start": extra.pop("start", at(tournament, 10)).strftime("%Y-%m-%dT%H:%M"),
-                "from": source.pk,
-                "table": target.pk,
-                **extra,
-            }
-        ),
-        content_type="application/json",
+    return post_json(
+        client,
+        url("calendar_event_move", tournament),
+        {
+            "event": item.pk,
+            "token": TeamEvent.objects.get(pk=item.pk).updated_at.isoformat(),
+            "start": extra.pop("start", at(tournament, 10)).strftime("%Y-%m-%dT%H:%M"),
+            "from": source.pk,
+            "table": target.pk,
+            **extra,
+        },
     )
 
 
@@ -58,9 +53,7 @@ def test_dropping_an_item_on_another_location(host_client, tournament):
         item = _item(tournament, f"Briefing {n}", room)
         response = _move(host_client, tournament, item, room, target, start=at(tournament, 11))
         assert response.status_code == 200, response.content
-        data = host_client.get(
-            reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-        ).json()
+        data = host_client.get(url("calendar_data", tournament)).json()
         (shown,) = [e for e in data["events"] if e["id"] == item.pk]
         assert shown["held"] == [target.pk]
         assert "T11:00" in shown["start"]

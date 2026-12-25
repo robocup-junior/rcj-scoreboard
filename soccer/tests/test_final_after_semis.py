@@ -18,7 +18,7 @@ from soccer.models import (
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.ranking_helpers import knockout
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -68,10 +68,4 @@ def facet_a_four_team_final_takes_the_winners_and_the_losers_of_the_semi_finals(
     assert (matches["3RD"].home_team, matches["3RD"].away_team) == (semis.team[2], semis.team[4])
 
 
-def test_a_final_after_semis():
-    """A Final stage after a semi-final stage: one bracket per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_choices_have_no_final_and_third_place_entry_and_the_tick_makes_a_small_final,
-        facet_a_four_team_final_takes_the_winners_and_the_losers_of_the_semi_finals,
-    )
+test_a_final_after_semis = scenario()

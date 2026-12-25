@@ -2,7 +2,6 @@
 who and what is busy, so the three drag paths agree on a person and on a cancelled match."""
 
 import datetime
-import json
 
 import pytest
 
@@ -19,16 +18,11 @@ from rescue.tests.factories import (
 from rescue.tests.views_helpers import _run_stage
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.timing import effective_match_duration
-from soccer.tests.calendar_moves_helpers import api, move_payload, post
+from soccer.tests.calendar_moves_helpers import move_payload
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.scheduling_helpers import (
-    at,
-    eligible_referee,
-    open_field,
-    scheduled_match,
-    slot_25,
-)
+from soccer.tests.scheduling_helpers import eligible_referee, open_field, scheduled_match, slot_25
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at, change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -46,8 +40,7 @@ def w(tournament, league, stage):
     run_stage = _run_stage(tournament)
     w.jo = UserFactory(first_name="Jo", last_name="Judge")
     w.ref = eligible_referee(league, ends_at=at(tournament, 18))
-    w.ref.person.user = w.jo
-    w.ref.person.save()
+    change(w.ref.person, user=w.jo)
     w.match = scheduled_match(stage, start=at(tournament, 9), field=w.table)
     MatchRefereeFactory(match=w.match, referee=w.ref)
     ann = TeamFactory(league=run_stage.league, name="Ann")
@@ -67,7 +60,9 @@ def w(tournament, league, stage):
 
 
 def move_match(client, w, match, hhmm, field):
-    return post(client, api("calendar_move", w.t), move_payload(w, match, hhmm, field))
+    return post_json(
+        client, url("calendar_move", w.t), move_payload(w, match, hhmm, field), tokens=True
+    )
 
 
 def move_run(client, w, hhmm, field):
@@ -79,14 +74,12 @@ def move_run(client, w, hhmm, field):
         "start": f"{w.t.start_date.isoformat()}T{hhmm}",
         "table": field.pk,
     }
-    return client.post(
-        api("calendar_move", w.t), json.dumps(payload), content_type="application/json"
-    )
+    return post_json(client, url("calendar_move", w.t), payload)
 
 
 def move_item(client, w, item, hhmm):
     payload = {"event": item.pk, "start": f"{w.t.start_date.isoformat()}T{hhmm}"}
-    return post(client, api("calendar_event_move", w.t), payload)
+    return post_json(client, url("calendar_event_move", w.t), payload, tokens=True)
 
 
 def assert_warns(response, text):
@@ -124,18 +117,14 @@ def test_holds_end_a_match_where_effective_match_duration_does_and_skip_cancelle
     """The query finds a hold by its end, so it must compute the same end as the model. The
     tournament default is 30 minutes here, so each case gets a different length. All three drag
     paths ask ``holds`` (the referee test above), so a cancelled match is checked once here."""
-    template = w.t.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=30)
-    template.save()
+    change(w.t.schedule_template, default_match_duration=datetime.timedelta(minutes=30))
     overrides = LeagueScheduleOverrides.objects.create(
         league=w.match.stage.league, match_duration=None
     )
     # match duration, league override, tournament default
     for own, override in [(40, 35), (None, 35), (None, None)]:
-        overrides.match_duration = override and datetime.timedelta(minutes=override)
-        overrides.save()
-        w.match.duration = own and datetime.timedelta(minutes=own)
-        w.match.save()
+        change(overrides, match_duration=override and datetime.timedelta(minutes=override))
+        change(w.match, duration=own and datetime.timedelta(minutes=own))
         match = Match.objects.select_related("stage__league").get(pk=w.match.pk)
         held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.table.pk])}
         assert held["match"].end == match.scheduled_start + effective_match_duration(match), (
@@ -168,8 +157,7 @@ def test_holds_end_a_run_where_its_length_does(w):
             if node["type"] == "time":
                 node["settings"]["limit"] = limit
         w.run.stage.rescue_rules.rule_set.save()
-        w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
-        w.run.save()
+        change(w.run, round=slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot))
         run = RescueRun.objects.select_related("round").get(pk=w.run.pk)
         held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.line.pk])}
         assert held["run"].end == run.start_time + run.length, name

@@ -3,7 +3,6 @@
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -17,6 +16,7 @@ from documents.tests.factories import (
     SubmissionFactory,
     post_review_submit,
 )
+from tests.helpers import url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -58,15 +58,7 @@ world = module_world(build_world)
 
 
 def _url(world, page, team):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": team.pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], team)
 
 
 def _page(client, world, team):
@@ -117,7 +109,7 @@ def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinis
     assert "Submit and next team" not in _page(client, world, a).content.decode()
     # Nothing unfinished remains: the My reviews page.
     last = _submit(client, world, a).json()["next_url"]
-    assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
+    assert last == url("documents:my_reviews", world["tournament"])
 
 
 @pytest.mark.sweep

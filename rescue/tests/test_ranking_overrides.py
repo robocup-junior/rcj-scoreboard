@@ -7,7 +7,6 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.test import Client
-from django.urls import reverse
 
 from core.models import PlaceOverride
 from core.roles import Cap
@@ -20,7 +19,7 @@ from rescue.ranking import compute_ranking
 from rescue.ranking_overall import OverallRow, compute_overall
 from rescue.tests.factories import RescueRunFactory
 from rescue.views.tournament_export import tables
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -49,17 +48,15 @@ world = module_world(build_world)
 
 def _as(role, world):
     """A client signed in as ``role`` on the world's tournament."""
-    client = Client()
-    client.force_login(make_caller(role, world["tournament"]))
-    return client
-
-
-def _url(world, tab):
-    return reverse(f"rescue:ranking_{tab}", kwargs={"slug": world["tournament"].slug})
+    return signed_in(make_caller(role, world["tournament"]))
 
 
 def _post(client, world, tab, **data):
-    return client.post(_url(world, tab), {"league": world["league"].pk, **data}, follow=True)
+    return client.post(
+        url(f"rescue:ranking_{tab}", world["tournament"]),
+        {"league": world["league"].pk, **data},
+        follow=True,
+    )
 
 
 def _set(client, world, tab, place=1, reason=REASON, **data):
@@ -74,17 +71,11 @@ def _bravo_first(html):
 
 
 def _stage_page(client, world, name="rescue:stage_ranking"):
-    kw = {
-        "slug": world["tournament"].slug,
-        "abbrev": world["league"].abbrev,
-        "pk": world["stage"].pk,
-    }
-    return client.get(reverse(name, kwargs=kw)).content.decode()
+    return client.get(url(name, world["stage"])).content.decode()
 
 
 def _public(client, world):
-    kw = {"slug": world["tournament"].slug, "abbrev": world["league"].abbrev}
-    return client.get(reverse("soccer:league_standings", kwargs=kw)).content.decode()
+    return client.get(url("soccer:league_standings", world["league"])).content.decode()
 
 
 def _audit_notes():
@@ -101,7 +92,7 @@ def _tokened(client, world, tab, **extra):
 
 
 def _bravo_token(client, world, tab):
-    html = client.get(_url(world, tab)).content.decode()
+    html = client.get(url(f"rescue:ranking_{tab}", world["tournament"])).content.decode()
     pattern = rf'name="team" value="{world["bravo"].pk}">\s*<input type="hidden" name="token" value="([^"]+)"'
     return re.search(pattern, html).group(1)
 

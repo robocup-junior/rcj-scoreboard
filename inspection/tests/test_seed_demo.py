@@ -5,6 +5,7 @@ from django.core.management import CommandError, call_command
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.models import Inspection, InspectionPoint, Photo
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -39,8 +40,7 @@ def test_refuses_without_debug():
 
 def test_refuses_an_archived_tournament():
     tournament, *_ = seeded_tournament()
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     with pytest.raises(CommandError, match="archived"):
         call_command("seed_inspection_demo", slug=tournament.slug, force=True)
     assert counts(tournament)["inspections"] == 0

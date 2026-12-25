@@ -14,7 +14,7 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
 )
-from tests.helpers import scope_audience
+from tests.helpers import at, scope_audience
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -101,7 +101,7 @@ def test_the_audience_of_scope_columns(tournament, world):
 def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
     from core.team_events.writes import save_team_event
 
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=datetime.UTC)
+    start = at(tournament, 10)
     event = save_team_event(
         tournament,
         {

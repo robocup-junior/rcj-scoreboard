@@ -1,34 +1,20 @@
 """Join links for other disciplines must not enlist Soccer referees."""
 
 import pytest
-from django.core.cache import cache
-from django.urls import reverse
 
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person, in_discipline
 from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
-from tests.helpers import decide_data, held_keys, link_keys
+from tests.helpers import change, decide_data, held_keys, link_keys, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-@pytest.fixture(autouse=True)
-def clear_join_rate_cache():
-    cache.clear()
-    yield
-    cache.clear()
-
-
 def _approve(client, tournament, host, request):
     client.force_login(host)
-    response = client.post(
-        reverse(
-            "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": request.pk}
-        ),
-        decide_data(request, "approve"),
-    )
+    response = client.post(url("application_decide", request), decide_data(request, "approve"))
     assert response.status_code == 302
 
 
@@ -36,9 +22,9 @@ def _follow_the_rendered_form(client, discipline, auto_approve, *, check_form=Fa
     """Join through a link of ``discipline`` as its rendered form asks, then (if it waits) have the
     host approve; the discipline is preserved and only a Soccer joiner enlists as a referee."""
     tournament, league, host, link, user = setup_link(client, discipline, auto_approve)
-    url = reverse("core:join_code", args=[link.code])
+    page_url = url("core:join_code", code=link.code)
     if check_form:
-        response = client.get(url)
+        response = client.get(page_url)
         assert response.status_code == 200
         fields = response.context["form"].fields
         # The form only asks Soccer helpers for referee leagues.
@@ -48,7 +34,8 @@ def _follow_the_rendered_form(client, discipline, auto_approve, *, check_form=Fa
             assert b"join as referee" not in response.content
             assert b"You are added to the referee list" not in response.content
     response = client.post(
-        url, {"first_name": "Ava", "last_name": "Helper", **TICK, "wanted_leagues": [league.pk]}
+        page_url,
+        {"first_name": "Ava", "last_name": "Helper", **TICK, "wanted_leagues": [league.pk]},
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)
@@ -59,7 +46,7 @@ def _follow_the_rendered_form(client, discipline, auto_approve, *, check_form=Fa
         client.force_login(user)
     else:
         # The default link has no referee role: a soccer joiner is a volunteer now (Ruling AT).
-        destination = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        destination = url("dashboard", tournament)
     # A soccer joiner offers to referee. An approver gives the referee role on top of the
     # link's; an auto-approve link without it leaves the offer waiting (Ruling AT).
     made_referee = discipline == "soccer" and not link.approves_at_once
@@ -97,12 +84,11 @@ def test_a_rescue_link_does_not_enlist_referees(client):
         league_type="soccer",
     )
     response = client.post(
-        reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper", **TICK},
+        url("core:join_code", code=link.code), {"first_name": "Ava", "last_name": "Helper", **TICK}
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)
-    assert response["Location"] == reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    assert response["Location"] == url("dashboard", tournament)
     assert request.status == Person.Status.APPROVED and request.join_link == link
     assert not held_keys(tournament, user)
     assert "already a volunteer" in client.get(response["Location"]).content.decode()
@@ -118,18 +104,16 @@ def test_a_soccer_link_asks_for_referee_leagues_and_makes_a_referee_only_when_ap
 def test_a_renamed_seeded_onstage_link_remains_onstage(client):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     tournament, _, host, link, user = setup_link(client, "onstage", False)
-    link.label = "Other link"
-    link.save(update_fields=["label"])
+    change(link, label="Other link")
     [link] = ensure_default_join_links(tournament, host)
     client.force_login(host)
-    url = reverse("tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk})
-    assert client.post(url, {"action": "save", "label": "Stage helpers"}).status_code == 302
+    page_url = url("join_link_action", link)
+    assert client.post(page_url, {"action": "save", "label": "Stage helpers"}).status_code == 302
     link.refresh_from_db()
     assert not link.enlists_referee
     client.force_login(user)
     response = client.post(
-        reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper", **TICK},
+        url("core:join_code", code=link.code), {"first_name": "Ava", "last_name": "Helper", **TICK}
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)

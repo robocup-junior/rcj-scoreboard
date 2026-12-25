@@ -11,6 +11,7 @@ from soccer.catigoal import service
 from soccer.catigoal.plan import Action, ImportParams
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import feed
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -143,8 +144,7 @@ def test_a_republished_entry_updates_an_unchanged_event_and_a_hand_edited_one_is
     # A second event hand-edited by name (not by room) is protected the same way.
     other_number = next(n for n in interview_numbers() if n != 216)
     renamed = TeamEvent.objects.get(external_ref__catigoal__number=other_number)
-    renamed.name = "Hand edited"
-    renamed.save()
+    change(renamed, name="Hand edited")
 
     stamp = "2099-01-02T10:00:00"
 

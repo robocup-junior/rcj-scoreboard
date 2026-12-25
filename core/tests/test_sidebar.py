@@ -4,8 +4,8 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from django.test import Client, RequestFactory
-from django.urls import get_resolver, resolve, reverse
+from django.test import RequestFactory
+from django.urls import get_resolver, resolve
 
 from core.models import League
 from core.people.service import give_role, referee_role
@@ -20,11 +20,11 @@ from core.tests.factories import (
 )
 from core.tests.sidebar_helpers import sidebar_html
 from core.web.shell import _TOURNAMENT_SCOPED_NAMESPACES, nav
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, post_json, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
-HOME = reverse("core:home")
+HOME = url("core:home")
 
 
 def nav_for(user, path=HOME, resolver_match=None):
@@ -32,10 +32,6 @@ def nav_for(user, path=HOME, resolver_match=None):
     request.user = user
     request.resolver_match = resolver_match or resolve(path)
     return nav(request)
-
-
-def dashboard(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
 @pytest.mark.sweep
@@ -64,20 +60,20 @@ def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_result
             TournamentMembershipFactory(user=user, tournament=t, role=membership)
         if staff_role:
             give_permission(user, t, staff_role)
-        assert nav_for(user, dashboard(t))["role_label"] == label, (membership, staff_role)
+        assert nav_for(user, url("dashboard", t))["role_label"] == label, (membership, staff_role)
 
     # W-25: the banner says referee, so the chip must not say only the staff role.
     from soccer.tests.factories import RefereeFactory
 
     user = UserFactory()
     referee = RefereeFactory(tournament=t, person__user=user)
-    assert nav_for(user, dashboard(t)).get("role_label") == "Referee"
+    assert nav_for(user, url("dashboard", t)).get("role_label") == "Referee"
     give_permission(user, t, "soccer.inspector")
     # The staff role by its name here (core.people.role_tokens.role_names).
-    assert nav_for(user, dashboard(t))["role_label"] == "Referee, Soccer: Robot inspector"
+    assert nav_for(user, url("dashboard", t))["role_label"] == "Referee, Soccer: Robot inspector"
     # The referee role says referee itself: never twice.
     give_role(referee.person, referee_role(t))
-    assert nav_for(user, dashboard(t))["role_label"] == "Referee, Soccer: Robot inspector"
+    assert nav_for(user, url("dashboard", t))["role_label"] == "Referee, Soccer: Robot inspector"
 
     # An unscoped or unknown slug leaves the tournament keys empty; soccer pages are scoped.
     LeagueFactory(tournament=t)
@@ -90,7 +86,7 @@ def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_result
         assert ctx["nav_tournament_leagues"] == []
         assert ctx["nav_tournament_team_count"] == 0
     assert foreign["current_tournament_slug"] is None
-    path = reverse("soccer:results_entry", kwargs={"slug": t.slug})
+    path = url("soccer:results_entry", t)
     assert nav_for(UserFactory(), path)["current_tournament_slug"] == t.slug
 
     # Who may enter results.
@@ -112,7 +108,7 @@ def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_result
             RegionAdminFactory(user=user, region=t.region)
         elif role == "other_region_admin":
             RegionAdminFactory(user=user)
-        ctx = nav_for(user, dashboard(t))
+        ctx = nav_for(user, url("dashboard", t))
         assert (Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]) is expected, role
 
 
@@ -138,16 +134,16 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     LeagueFactory(tournament=tournament, abbrev="SO", order=1)
     LeagueFactory(tournament=tournament, abbrev="RL", order=2, league_type="rescue")
     LeagueFactory(tournament=tournament, abbrev="RM", order=3, league_type="rescue")
-    page = host_client.get(dashboard(tournament))
+    page = host_client.get(url("dashboard", tournament))
     groups = {group.sport.key: group for group in page.context["nav_sports"]}
     assert [key for key in groups] == ["rescue", "soccer"], "rescue first, no OnStage group"
     assert [league.abbrev for league in groups["rescue"].leagues] == ["RL", "RM"]
     assert [league.abbrev for league in groups["soccer"].leagues] == ["SO"]
     html = page.content.decode()
     aside = html[html.index('<aside class="sidebar"') : html.index("</aside>")]
-    assert f'href="{reverse("rescue:landing", kwargs={"slug": tournament.slug})}"' in aside
-    assert f'href="{reverse("soccer:landing", kwargs={"slug": tournament.slug})}"' in aside
-    assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in aside
+    assert f'href="{url("rescue:landing", tournament)}"' in aside
+    assert f'href="{url("soccer:landing", tournament)}"' in aside
+    assert url("soccer:results_entry", tournament) in aside
 
     # The sport tools follow the caller's roles.
     for staff_role, shown, hidden in [
@@ -159,11 +155,10 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
         if staff_role:
             user = UserFactory()
             give_permission(user, tournament, staff_role)
-        client = Client()
-        client.force_login(user)
+        client = signed_in(user)
         tools = {
             tool.label
-            for group in _sport_groups(client, dashboard(tournament)).values()
+            for group in _sport_groups(client, url("dashboard", tournament)).values()
             for tool in group.tools
         }
         assert shown <= tools, staff_role
@@ -173,40 +168,37 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     assert _post_order(host_client, ["soccer", "rescue"]).status_code == 204
     host_client.logout()
     host_client.force_login(host)
-    assert list(_sport_groups(host_client, dashboard(tournament))) == ["soccer", "rescue"]
+    assert list(_sport_groups(host_client, url("dashboard", tournament))) == ["soccer", "rescue"]
     # Moving the sports one tournament shows leaves the others in their slots.
     tournament.leagues.filter(abbrev="SO").delete()
     LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage", order=4)
-    host.nav_sport_order = []
-    host.save()
+    change(host, nav_sport_order=[])
     _post_order(host_client, ["soccer", "rescue", "onstage"])
     _post_order(host_client, ["onstage", "rescue"])
-    assert list(_sport_groups(host_client, dashboard(tournament))) == ["onstage", "rescue"]
+    assert list(_sport_groups(host_client, url("dashboard", tournament))) == ["onstage", "rescue"]
     host.refresh_from_db()
     assert host.nav_sport_order == ["soccer", "onstage", "rescue"]
     # A bad order is refused and changes nothing.
-    host.nav_sport_order = []
-    host.save()
+    change(host, nav_sport_order=[])
     for keys in (["soccer", "soccer"], ["chess"], "soccer", [1]):
         assert _post_order(host_client, keys).status_code == 400, keys
         host.refresh_from_db()
         assert host.nav_sport_order == [], keys
 
 
-SPORT_ORDER = reverse("core:sport_order")
+SPORT_ORDER = url("core:sport_order")
 
 
 def _post_order(client, keys):
-    return client.post(SPORT_ORDER, {"ordered_ids": keys}, content_type="application/json")
+    return post_json(client, SPORT_ORDER, {"ordered_ids": keys})
 
 
 def _people_links(tournament):
-    slug = {"slug": tournament.slug}
     return {
-        "Everyone": reverse("tournament:people", kwargs=slug),
-        "Volunteer applications": reverse("tournament:applications", kwargs=slug),
-        "Join links": reverse("tournament:join_links", kwargs=slug),
-        "Roles": reverse("tournament:roles", kwargs=slug),
+        "Everyone": url("people", tournament),
+        "Volunteer applications": url("applications", tournament),
+        "Join links": url("join_links", tournament),
+        "Roles": url("roles", tournament),
     }
 
 
@@ -223,8 +215,7 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
     """One world read as host, committee, inspector and referee: a sidebar load each, plus the people/mail/roles pages."""
     tournament = public_tournament
     # Only the committee rule: no peer may decide here.
-    tournament.volunteers_may_decide_requests = False
-    tournament.save(update_fields=["volunteers_may_decide_requests"])
+    change(tournament, volunteers_may_decide_requests=False)
     soccer = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
     rescue = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     make_applicant(tournament=tournament, leagues=[soccer])
@@ -232,27 +223,27 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
     make_applicant(tournament=tournament, leagues=[rescue], referee=False)
     PersonFactory(tournament=tournament, status="declined")
     committee = _committee(tournament)
-    assert nav_for(host, dashboard(tournament))["nav_application_count"] == 3
-    assert nav_for(committee, dashboard(tournament))["nav_application_count"] == 2
+    assert nav_for(host, url("dashboard", tournament))["nav_application_count"] == 3
+    assert nav_for(committee, url("dashboard", tournament))["nav_application_count"] == 2
 
     links = _people_links(tournament)
-    screens = reverse("tournament:screens", args=[tournament.slug])
+    screens = url("screens", tournament)
     host_client = client_for("host")
-    aside = sidebar_html(host_client, dashboard(tournament))
+    aside = sidebar_html(host_client, url("dashboard", tournament))
     # People replaces Volunteers; its folded row carries the badge; Roles is there.
     assert "Volunteer Accounts" not in aside
     assert "<span>Volunteers</span>" not in aside
     assert aside.count("<span>People</span>") == 1
-    for label, url in links.items():
-        assert re.search(rf'href="{url}"><span>{label}</span>', aside), label
+    for label, page_url in links.items():
+        assert re.search(rf'href="{page_url}"><span>{label}</span>', aside), label
     assert re.search(
         r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>3</span>', aside
     )
     # Displays is one item (the chooser and the Next matches menu are gone).
     assert f'href="{screens}"' in aside and "<span>Displays</span>" in aside
     assert 'side-section">Displays<' not in aside
-    assert reverse("tournament:venue_screen", args=[tournament.slug]) not in aside
-    assert reverse("soccer:next_matches", args=[tournament.slug]) not in aside
+    assert url("venue_screen", tournament) not in aside
+    assert url("soccer:next_matches", tournament) not in aside
     # People and Messages fold, and the current group stays open.
     for node, body, page in [
         ("people", "nav-people", "tournament:people"),
@@ -266,25 +257,22 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
             toggle and 'aria-expanded="true"' in toggle.group() and "aria-label=" in toggle.group()
         )
         assert f'id="{body}"' in aside
-        current = sidebar_html(host_client, reverse(page, kwargs={"slug": tournament.slug}))
+        current = sidebar_html(host_client, url(page, tournament))
         assert f'data-nav-node="{node}" data-nav-current>' in current, node
     # The Roles item is active on every roles tab.
     for tab in ("roles", "role_permissions"):
-        tab_aside = sidebar_html(
-            host_client, reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
-        )
+        tab_aside = sidebar_html(host_client, url(tab, tournament))
         assert re.search(rf'active"\s+href="{links["Roles"]}"', tab_aside), tab
 
     # A committee: the badge counts what it may decide, Roles and Everyone but no Join links, and
     # the Roles and Join links items share a gate with their pages.
-    client = Client()
-    client.force_login(committee)
-    aside = sidebar_html(client, dashboard(tournament))
+    client = signed_in(committee)
+    aside = sidebar_html(client, url("dashboard", tournament))
     assert 'title="Waiting for approval (2)">2</span>' in aside
     assert re.search(rf'href="{links["Roles"]}"><span>Roles</span>', aside)
     assert re.search(rf'href="{links["Everyone"]}"><span>Everyone</span>', aside)
     assert f'href="{screens}"' in aside and "<span>Displays</span>" in aside
     # Inspectors and referees get no Displays.
     for who in ("soccer.inspector", "referee"):
-        html = sidebar_html(client_for(who), dashboard(tournament))
+        html = sidebar_html(client_for(who), url("dashboard", tournament))
         assert "<span>Displays</span>" not in html, who

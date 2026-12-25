@@ -20,8 +20,8 @@ from core.tests.team_import_views_helpers import (
     _seed_consented_pat,
     _stash_key,
     _upload,
-    _url,
 )
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -48,7 +48,7 @@ NARROW = tuple(
 
 
 def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_client, league):
-    assert host_client.post(_url("team_import", league)).status_code == 400  # no file
+    assert host_client.post(url("team_import", league)).status_code == 400  # no file
     assert _stash_key(league) not in host_client.session
     for kwargs, expected in (
         ({"body": b"country\nSK\n"}, b"Missing columns"),
@@ -99,7 +99,7 @@ def test_an_old_preview_never_imports_another_file(host_client, league):
 
     # The older tab imports nothing and leaves the newer preview usable.
     stale = _confirm_preview(host_client, league, {"preview_id": old_id}, follow=True)
-    assert stale.redirect_chain == [(_url("team_import", league), 302)]
+    assert stale.redirect_chain == [(url("team_import", league), 302)]
     assert not league.teams.exists()
     _confirm_preview(host_client, league)
     assert [t.name for t in league.teams.all()] == ["New"]
@@ -114,12 +114,12 @@ def test_an_old_preview_never_imports_another_file(host_client, league):
 @pytest.mark.sweep
 def test_confirm_creates_updates_and_rolls_back(host_client, league):
     response = _confirm_preview(host_client, league)
-    assert response.status_code == 302 and response.url == _url("team_import", league)
+    assert response.status_code == 302 and response.url == url("team_import", league)
 
     response = _import(
         host_client, league, "Alice,SK,,,,,", "Bob,US,1,7,Mentor,bob@example.test,Jr"
     )
-    assert response.redirect_chain == [(_url("team_list", league), 302)]
+    assert response.redirect_chain == [(url("team_list", league), 302)]
     bob = Team.objects.get(league=league, name="Bob")
     assert (bob.seed, bob.start_number, bob.mentor_email) == (1, 7, "bob@example.test")
     alice = Team.objects.get(league=league, name="Alice")
@@ -155,7 +155,7 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     _upload(host_client, league, "Dan,SK,,,,,", "Eve,US,,9,,,")
     TeamFactory(league=league, name="Intruder", start_number=9)  # races Eve's start number
     response = _confirm_preview(host_client, league, follow=True)
-    assert response.redirect_chain == [(_url("team_import", league), 302)]
+    assert response.redirect_chain == [(url("team_import", league), 302)]
     assert not Team.objects.filter(name__in=["Dan", "Eve"]).exists()
     assert _stash_key(league) not in host_client.session
     messages = _flash(response)
@@ -164,8 +164,7 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     assert not any("UNIQUE constraint failed" in m for m in messages), messages
 
     # Two teams can swap their start numbers, and a new team can take one that is given up.
-    alice.start_number = 8
-    alice.save()
+    change(alice, start_number=8)
     _import(host_client, league, "Alice,,,7,,,", "Bob,,,8,,,", "Carol,,,43,,,", "Hal,US,,42,,,")
     assert dict(league.teams.values_list("name", "start_number")) == {
         "Alice": 7,
@@ -180,7 +179,7 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     _upload(host_client, league, "Frank,SK,,,,,", "Grace,US,,,,,")
     gone.delete()
     response = _confirm_preview(host_client, league, follow=True)
-    assert response.redirect_chain == [(_url("team_import", league), 302)]
+    assert response.redirect_chain == [(url("team_import", league), 302)]
     assert any("deleted after preview" in m for m in _flash(response))
     assert not Team.objects.filter(name__in=["Frank", "Grace"]).exists()
     assert _stash_key(league) not in host_client.session
@@ -262,7 +261,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
 
     # The example download is a BOM'd CSV with the import header, and importing it unchanged
     # creates its teams and contacts.
-    response = host_client.get(_url("team_import_template", league))
+    response = host_client.get(url("team_import_template", league))
     assert response.status_code == 200
     assert response["Content-Type"] == "text/csv; charset=utf-8"
     assert response["Content-Disposition"] == 'attachment; filename="teams-IR-example.csv"'
@@ -340,8 +339,7 @@ def test_messaging_cells_consent_and_reimports(host_client, host, league):
 
     # A file without the new cells keeps what is stored.
     other = UserFactory()
-    first.consent_by = other
-    first.save()
+    change(first, consent_by=other)
     contact = reimport(contact_name="Pat Old")
     assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
     assert contact.keep_after_archive is True

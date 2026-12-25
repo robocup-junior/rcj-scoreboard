@@ -3,10 +3,8 @@ data, and the referee calendar's filters surviving a switch of view."""
 
 import datetime as dt
 import re
-import zoneinfo
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
@@ -15,16 +13,9 @@ from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.browser.picklist import pick
+from tests.helpers import at, change, url
 
 HALF_HOUR = dt.timedelta(minutes=30)
-
-
-def at(tournament, day, hour, minute=0):
-    """Tournament day ``day`` (0 = the first) at ``hour:minute``, in the tournament's zone."""
-    date = tournament.start_date + dt.timedelta(days=day)
-    return dt.datetime.combine(
-        date, dt.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
 
 
 def pick_day(page, tournament, day):
@@ -54,9 +45,7 @@ def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page
     for key, value in query:
         expected.setdefault(key, []).append(str(value))
 
-    page.goto(
-        reverse("tournament:calendar_referees", kwargs={"slug": t.slug}) + "?" + urlencode(query)
-    )
+    page.goto(url("calendar_referees", t) + "?" + urlencode(query))
     page.get_by_role("button", name="List", exact=True).click()
     expect(page).to_have_url(re.compile(r"[?&]view=list(&|$)"))
     found = query_of(page)
@@ -84,19 +73,22 @@ def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_re
     table_a = FieldFactory(tournament=t, name="Table A")
     table_b = FieldFactory(tournament=t, name="Table B")
     mine = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 9), duration=HALF_HOUR
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 9), duration=HALF_HOUR
     )
     later = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 10), duration=HALF_HOUR
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 10), duration=HALF_HOUR
     )
     other_table = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 11), duration=HALF_HOUR
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 11), duration=HALF_HOUR
     )
     second = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 1, 10), duration=HALF_HOUR
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 10, day=1), duration=HALF_HOUR
     )
     briefing = TeamEvent.objects.create(
-        tournament=t, name="Day two briefing", starts_at=at(t, 1, 8), ends_at=at(t, 1, 8, 30)
+        tournament=t,
+        name="Day two briefing",
+        starts_at=at(t, 8, day=1),
+        ends_at=at(t, 8, 30, day=1),
     )
     briefing.fields.set([room(t, "Main hall")])
     briefing.leagues.set([smoke.league])
@@ -140,11 +132,9 @@ def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_re
     expect(row_later.locator(".cal2-time")).to_have_text("10:00-10:30")
     expect(row_later.locator(".cal2-where")).to_have_text("Table A")
     moved = Match.objects.get(pk=later.pk)
-    moved.scheduled_start = at(t, 0, 14)
-    moved.save()
+    change(moved, scheduled_start=at(t, 14))
     moved = Match.objects.get(pk=other_table.pk)
-    moved.scheduled_start, moved.field = at(t, 0, 8), table_b
-    moved.save()
+    change(moved, scheduled_start=at(t, 8), field=table_b)
 
     page.locator(f'[data-item="match:{mine.pk}"]').get_by_role("checkbox").check()
     page.locator("[data-pub-open]").click()

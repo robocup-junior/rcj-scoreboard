@@ -2,7 +2,6 @@ import re
 from datetime import timedelta
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import StageEntry
@@ -17,6 +16,7 @@ from core.tests.factories import (
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.advance import advance_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -28,9 +28,8 @@ def _tied_source(league):
     )
 
 
-def _url(stage, name="tournament:entry_populate_from_source"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+def _url(stage, name="entry_populate_from_source"):
+    return url(name, stage)
 
 
 def _seeded(target):
@@ -59,7 +58,7 @@ def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(ho
     assert list(target.entries.values_list("team__name", flat=True)) == ["Stray"], "GET writes"
 
     resp = host_client.post(_url(target), follow=True)
-    assert resp.redirect_chain[-1][0] == _url(target, "tournament:entry_list")
+    assert resp.redirect_chain[-1][0] == _url(target, "entry_list")
     assert _seeded(target) == ["T1", "T2", "T3", "T4"]
     assert f"Populated 4 seeded entries from {source.name}." in _flashes(resp)
 
@@ -115,8 +114,7 @@ def _six_teams(league, *, tie, withdraw_leader=False):
     source, teams = _source(league, list("ABCDEF"), results)
     if withdraw_leader:
         leader = source.entries.get(team=teams[0])
-        leader.status = StageEntry.Status.WITHDRAWN
-        leader.save()
+        change(leader, status=StageEntry.Status.WITHDRAWN)
     return source, teams
 
 
@@ -224,7 +222,7 @@ def test_a_source_without_results_refuses_a_reset_and_still_takes_entries_by_han
 
     team = TeamFactory(league=target.league, name="Hand")
     resp = host_client.post(
-        _url(target, "tournament:entry_create"), {"team": team.pk, "group": "", "seed": ""}
+        _url(target, "entry_create"), {"team": team.pk, "group": "", "seed": ""}
     )
     assert resp.status_code == 302
     assert _seeded(target) == ["Hand"]

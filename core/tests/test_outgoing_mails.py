@@ -6,9 +6,7 @@ import json
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.core.cache import cache
 from django.test import override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import Mailing
@@ -19,7 +17,7 @@ from core.tests.notification_held_helpers import hold_a_change
 from core.tests.notification_held_helpers import world as world
 from core.tests.notification_planner_helpers import raw
 from soccer.models import Match
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -54,15 +52,8 @@ def a_draft(world, **kw):
     return Mailing.objects.create(**{**defaults, **kw})
 
 
-@pytest.fixture(autouse=True)
-def _clean_cache():
-    cache.clear()
-
-
 def _detail(world, delivery):
-    return reverse(
-        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": delivery.pk}
-    )
+    return url("mail_detail", delivery)
 
 
 @pytest.mark.sweep
@@ -177,7 +168,7 @@ def test_the_host_acts_on_waiting_rows_held_changes_and_scheduled_mailings(world
     mailing.refresh_from_db()
     assert mailing.status == "draft"
     assert "Zebra document notice" not in html(world)
-    drafts = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    drafts = url("mail_drafts", world.tournament)
     assert "Zebra document notice" in world.client.get(drafts).content.decode()
 
     # a held change: shows when it is collected until; don't send drops it and baselines the
@@ -223,17 +214,16 @@ def test_send_now_on_a_scheduled_message_says_queued_only_when_it_queued_one(wor
 def test_a_committee_sees_and_does_less_than_the_host(client, world):
     """One world and two logins: each check needs the page of its own role."""
     # the old log addresses redirect, mapping the old ``kind`` filter to ``type``
-    slug = world.tournament.slug
     for name in ("mail_sent_log", "notification_log"):
-        url = reverse(f"tournament:{name}", kwargs={"slug": slug})
-        response = client.get(url + "?q=abc")
+        page_url = url(name, world.tournament)
+        response = client.get(page_url + "?q=abc")
         assert response.status_code == 302 and response["Location"] == world.url + "?q=abc"
-    url = reverse("tournament:mail_sent_log", kwargs={"slug": slug})
-    response = client.get(url + "?kind=reminder&kind=change&q=abc")
+    page_url = url("mail_sent_log", world.tournament)
+    response = client.get(page_url + "?kind=reminder&kind=change&q=abc")
     assert response["Location"] == world.url + "?q=abc&type=reminder&type=change"
-    response = client.get(url + "?type=reminder&kind=change")
+    response = client.get(page_url + "?type=reminder&kind=change")
     assert response["Location"] == world.url + "?type=reminder&type=change"
-    assert "kind" not in client.get(url + "?kind=reminder")["Location"]
+    assert "kind" not in client.get(page_url + "?kind=reminder")["Location"]
 
     # a committee cannot see or act on another sport's row
     rescue = LeagueFactory(tournament=world.tournament, abbrev="RL", league_type="rescue")
@@ -251,37 +241,34 @@ def test_a_committee_sees_and_does_less_than_the_host(client, world):
     committee = make_caller("soccer.committee", world.tournament)
     own = a_draft(world, subject="Own", created_by=committee)
     client.force_login(committee)
-    drafts = reverse("tournament:mail_drafts", kwargs={"slug": slug})
+    drafts = url("mail_drafts", world.tournament)
     page = client.get(drafts).content.decode()
     assert "Own" in page and "Mine" not in page
-    client.post(
-        reverse("tournament:mail_draft_delete", kwargs={"slug": slug, "pk": mine.pk}),
-    )
+    client.post(url("mail_draft_delete", mine))
     assert Mailing.objects.filter(pk=mine.pk).exists()
-    client.post(reverse("tournament:mail_draft_delete", kwargs={"slug": slug, "pk": own.pk}))
+    client.post(url("mail_draft_delete", own))
     assert not Mailing.objects.filter(pk=own.pk).exists()
 
 
 def test_the_drafts_page_opens_and_deletes_a_draft(world):
     draft = a_draft(world)
-    slug = world.tournament.slug
-    page = world.client.get(reverse("tournament:mail_drafts", kwargs={"slug": slug})).content
+    page = world.client.get(url("mail_drafts", world.tournament)).content
     page = page.decode()
     assert "Poster reminder" in page and "1 recipient (fixed)" in page
     assert world.host.email in page
     assert f"?draft={draft.pk}" in page and f"mail/drafts/{draft.pk}/delete/" in page
 
-    compose = reverse("tournament:mail_compose", kwargs={"slug": slug})
+    compose = url("mail_compose", world.tournament)
     response = world.client.get(compose, {"draft": draft.pk})
     assert response.context["form"].initial["subject"] == "Poster reminder"
     sections = json.loads(response.context["rule_json"])["audience"]["sections"]
     assert sections[0]["kind"] == "teams" and sections[0]["teams"] == [world.home.pk]
 
-    url = reverse("tournament:mail_draft_delete", kwargs={"slug": slug, "pk": draft.pk})
-    page = world.client.get(url).content.decode()
+    page_url = url("mail_draft_delete", draft)
+    page = world.client.get(page_url).content.decode()
     assert "draft-delete-confirm" in page and "Delete the draft" in page and "never sent" in page
     assert Mailing.objects.filter(pk=draft.pk).exists()  # asking deletes nothing
-    assert world.client.post(url).status_code == 302
+    assert world.client.post(page_url).status_code == 302
     assert not Mailing.objects.filter(pk=draft.pk).exists()
     assert LogEntry.objects.filter(object_pk=str(draft.pk), action=2).exists()
 
@@ -291,21 +278,14 @@ def test_a_dropped_held_change_keeps_its_record_by_scope_and_a_visitors_is_purge
     """A committee drops an in-scope held change and the record stays visible to the in-scope roles
     only; a visitor's dropped record stays private to the host and is purged on archive."""
     LeagueFactory(tournament=world.tournament, league_type="rescue")
-    conf = NotificationSettings.objects.get(tournament=world.tournament)
-    conf.public_follow_enabled = True
-    conf.save(update_fields=["public_follow_enabled"])
-    email = "visitor@example.test"
-    follow_url = reverse(
-        "tournament:team_follow",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.home.pk,
-        },
+    change(
+        NotificationSettings.objects.get(tournament=world.tournament), public_follow_enabled=True
     )
+    email = "visitor@example.test"
+    follow_url = url("team_follow", world.home)
     assert world.client.post(follow_url, {"email": email}).status_code == 302
     follow = TeamFollow.objects.get(email=email)
-    assert world.client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
+    assert world.client.post(url("core:notify_confirm", token=follow.token)).status_code == 200
     hold_a_change(world)
 
     world.client.force_login(make_caller("soccer.committee", world.tournament))
@@ -315,7 +295,7 @@ def test_a_dropped_held_change_keeps_its_record_by_scope_and_a_visitors_is_purge
     response = world.client.post(world.act, {"row": key, "do": "dont_send"})
     assert response.status_code == 302
     dropped = OutboundEmail.objects.get(to_email="h1@example.test", kind="change")
-    lookup = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
+    lookup = url("notification_lookup", world.tournament)
     for role in ("host", "rescue.committee"):  # the committee in scope acted above
         world.client.force_login(make_caller(role, world.tournament))
         page = world.client.get(world.url, {"type": "change", "status": "dropped"})

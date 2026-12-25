@@ -17,15 +17,16 @@ from soccer.models import Match
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25, with_referees
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
-from tests.helpers import scope_audience
+from tests.facets import scenario
+from tests.helpers import change, scope_audience
 
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture
 def world(tournament, league, stage):
     """Two soccer leagues with a team pair each, a Rescue league, and a game in each soccer league
     at 10:00 (so an event at 10:00 overlaps all of them)."""
@@ -95,24 +96,24 @@ def mentions(texts, *matches):
     return {m.code for m in matches if any(m.code in t for t in texts)}
 
 
-def _a_league_event_warns_only_for_its_leagues_matches(tournament, world):
+def facet_a_league_event_warns_only_for_its_leagues_matches(tournament, world):
     texts = warned_matches(tournament, leagues=[world["league"]])
     assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code}
 
 
-def _a_team_event_warns_only_for_those_teams_matches(tournament, world):
+def facet_a_team_event_warns_only_for_those_teams_matches(tournament, world):
     texts = warned_matches(tournament, teams=[world["b2"]])
     assert mentions(texts, world["ma"], world["mb"]) == {world["mb"].code}
     assert any("B2" in t for t in texts) and not any("B1" in t for t in texts)
 
 
-def _a_discipline_event_warns_for_that_disciplines_leagues(tournament, world):
+def facet_a_discipline_event_warns_for_that_disciplines_leagues(tournament, world):
     assert warned_matches(tournament, disciplines=["rescue"]) == set()
     texts = warned_matches(tournament, disciplines=["soccer"])
     assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
 
 
-def _info_only_never_warns_and_does_not_count_as_a_conflict(tournament, world):
+def facet_info_only_never_warns_and_does_not_count_as_a_conflict(tournament, world):
     assert warned_matches(tournament, scheduling="info") == set()
     event = TeamEvent.objects.get(name="Briefing")
     assert event.is_info
@@ -121,7 +122,7 @@ def _info_only_never_warns_and_does_not_count_as_a_conflict(tournament, world):
     assert conflict_count(tournament, [loud])[loud.pk] > 0
 
 
-def _the_problems_scan_flags_a_match_in_the_scope_amber(tournament, world):
+def facet_the_problems_scan_flags_a_match_in_the_scope_amber(tournament, world):
     save_team_event(tournament, data(tournament, leagues=[world["league"]]), confirm=True)
     found = [
         p
@@ -132,7 +133,7 @@ def _the_problems_scan_flags_a_match_in_the_scope_amber(tournament, world):
     assert all(p.severity == "warning" for p in found)
 
 
-def _the_problems_scan_ignores_info_only_events(tournament, world):
+def facet_the_problems_scan_ignores_info_only_events(tournament, world):
     save_team_event(tournament, data(tournament, scheduling="info"), confirm=True)
     assert not [
         p
@@ -145,12 +146,9 @@ def _free_run(tournament, league, **event_scope):
     """Auto-place one pending 25-minute match of ``league`` on a table open 09:00-12:00."""
     slot_25(tournament)
     open_field(tournament, start=datetime.time(9), end=datetime.time(12))
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
 
 
-def _auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournament, league, stage):
+def facet_auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournament, league, stage):
     _free_run(tournament, league)
     other = LeagueFactory(tournament=tournament, abbrev="VIS", league_type="soccer")
     other_stage = StageFactory(league=other, name="Round 1", stage_type="round_robin")
@@ -167,14 +165,13 @@ def _auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournament, l
     autoplace_stage(with_referees(other_stage, 0))
     assert Match.objects.get(pk=ours.pk).scheduled_start == at(tournament, 9, 50)
     assert Match.objects.get(pk=theirs.pk).scheduled_start == at(tournament, 9)
-    league_event.scheduling = "info"
-    league_event.save()
+    change(league_event, scheduling="info")
     again = pending_match(stage)
     autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=again.pk).scheduled_start == at(tournament, 9, 25)
 
 
-def _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues(
+def facet_a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues(
     tournament, league, stage
 ):
     _free_run(tournament, league)
@@ -188,20 +185,18 @@ def _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues(
         kind="blocked",
         grid_after="keep",
     )
-    event.disciplines = "soccer"
-    event.save()
+    change(event, disciplines="soccer")
     match = pending_match(stage)
     autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=match.pk).scheduled_start >= at(tournament, 9, 50)
-    event.disciplines = "rescue"
-    event.save()
+    change(event, disciplines="rescue")
     again = pending_match(stage)
     autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=again.pk).scheduled_start == at(tournament, 9)
     assert rescue.pk
 
 
-def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament, world):
+def facet_the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament, world):
     from core.tests.factories import make_event_block
 
     open_field(tournament, start=datetime.time(9), end=datetime.time(13))
@@ -234,28 +229,11 @@ def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament,
     assert "this overlaps a calendar item: Lunch" in html
 
 
-def test_event_scope_warnings(tournament, league, stage):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one,
-            _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues,
-            Group(
-                "world",
-                [
-                    _a_league_event_warns_only_for_its_leagues_matches,
-                    _a_team_event_warns_only_for_those_teams_matches,
-                    _a_discipline_event_warns_for_that_disciplines_leagues,
-                    _info_only_never_warns_and_does_not_count_as_a_conflict,
-                    _the_problems_scan_flags_a_match_in_the_scope_amber,
-                    _the_problems_scan_ignores_info_only_events,
-                    _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event,
-                ],
-            ),
-        ],
-        tournament=tournament,
-        league=league,
-        stage=stage,
-        lazy={"world": world},
-    )
+test_event_scope_warnings = scenario(
+    "stage",
+    facets=[
+        facet_auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one,
+        facet_a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues,
+    ],
+)
+test_event_scope_warnings_world = scenario("world")

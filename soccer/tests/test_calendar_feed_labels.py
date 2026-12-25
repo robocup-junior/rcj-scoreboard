@@ -5,35 +5,36 @@ caller schedules."""
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.calendar.component import round_groups
 from core.tests.factories import StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM
-from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 
 def calendar_data(client, tournament):
-    return client.get(reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})).json()
+    return client.get(url("calendar_data", tournament)).json()
 
 
 def calendar_page(client, tournament):
-    response = client.get(reverse("tournament:calendar", kwargs={"slug": tournament.slug}))
+    response = client.get(url("calendar", tournament))
     assert response.status_code == 200
     return response.content.decode()
 
 
+@pytest.fixture
 def knockout(tournament, league):
     stage = StageFactory(league=league, name="Finals", stage_type=STAGE_TYPE_SINGLE_ELIM)
     semis = [MatchFactory(stage=stage, scheduled_start=None) for _ in range(2)]
     return stage, semis
 
 
-def _planned_knockout_rows_on_the_calendar_read_winner_sf1(host_client, tournament, knockout):
+def facet_planned_knockout_rows_on_the_calendar_read_winner_sf1(host_client, tournament, knockout):
     stage, (sf1, sf2) = knockout
     planned = dict(
         stage=stage,
@@ -58,7 +59,9 @@ def _planned_knockout_rows_on_the_calendar_read_winner_sf1(host_client, tourname
     assert by_id[unplaced.pk]["day"] is None  # it waits in the tray, with the same words
 
 
-def _the_tray_has_a_rounds_pick_list_grouped_by_league(host_client, tournament, stage, knockout):
+def facet_the_tray_has_a_rounds_pick_list_grouped_by_league(
+    host_client, tournament, stage, knockout
+):
     finals, _ = knockout
     MatchFactory(stage=stage, scheduled_start=None)
 
@@ -72,7 +75,7 @@ def _the_tray_has_a_rounds_pick_list_grouped_by_league(host_client, tournament, 
     assert ">IR Finals<" in rounds and ">IR Round 1<" in rounds
 
 
-def _rounds_are_those_the_caller_moves_in_natural_order():
+def facet_rounds_are_those_the_caller_moves_in_natural_order():
     league = {"id": 1, "name": "Infrared", "abbrev": "IR"}
 
     def item(key, label, edit=True, day=None):
@@ -93,24 +96,7 @@ def _rounds_are_those_the_caller_moves_in_natural_order():
     assert options == [("r2", "IR Swiss R2"), ("r10", "IR Swiss R10")]
 
 
-def test_calendar_feed_labels(host_client, tournament, stage, league, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _rounds_are_those_the_caller_moves_in_natural_order,
-            Group(
-                "knockout",
-                [
-                    _planned_knockout_rows_on_the_calendar_read_winner_sf1,
-                    _the_tray_has_a_rounds_pick_list_grouped_by_league,
-                ],
-            ),
-        ],
-        host_client=host_client,
-        host=host,
-        tournament=tournament,
-        stage=stage,
-        league=league,
-        lazy={"knockout": knockout},
-    )
+test_calendar_feed_labels = scenario(
+    facets=[facet_rounds_are_those_the_caller_moves_in_natural_order]
+)
+test_calendar_feed_labels_knockout = scenario("host_client", "stage", "knockout")

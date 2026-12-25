@@ -7,7 +7,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 
 from core.forms.volunteer import PersonForm
 from core.models import (
@@ -32,7 +31,7 @@ from core.roles import ROLES
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission, permission_assignments, roles
+from tests.helpers import change, make_caller, permission_assignments, roles, url
 
 pytestmark = pytest.mark.django_db
 
@@ -41,10 +40,6 @@ DEFAULTS = {key for key, role in ROLES.items() if not role.committee}
 # What a soccer committee may give, and what it gives by default (never the referee role).
 SOCCER_PEER = {"soccer.inspector", "soccer.reviewer", "soccer.interviewer"}
 SOCCER_DEFAULTS = SOCCER_PEER
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def _narrow(tournament, keys):
@@ -65,8 +60,7 @@ def _held(tournament, email):
 
 @pytest.fixture
 def soccer_chair(tournament):
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
+    user = make_caller("soccer.committee", tournament)
     return user
 
 
@@ -113,7 +107,7 @@ def test_a_tournament_created_in_a_request_logs_its_roles_to_the_creator(
 ):
     """Same trail as saving each role in the request: the creator is the actor, the source ``web``."""
     region_admin_client.post(
-        reverse("core:tournament_create"),
+        url("core:tournament_create"),
         {
             "name": "Made",
             "slug": "made",
@@ -165,8 +159,7 @@ def test_the_default_role_rules(tournament, host, soccer_chair, rf):
     assert RoleAssignment.objects.filter(person__user=user, role=desk).exists()
     # Self-added people follow the setting; host-added ones are unaffected.
     assert default_roles_for(tournament, self_added=True)
-    tournament.default_roles_for_self_added = False
-    tournament.save()
+    change(tournament, default_roles_for_self_added=False)
     assert default_roles_for(tournament, self_added=True) == []
     assert default_keys_given_by(tournament, host)
     # An inactive account gets none.
@@ -192,7 +185,7 @@ def _offered(form) -> set[str]:
 
 def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournament, host):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    page = host_client.get(_url("person_create", tournament))
+    page = host_client.get(url("person_create", tournament))
     form = page.context["form"]
     assert _offered(form) == ALL  # never offers host
     assert set(form.fields["assigned_roles"].initial) == DEFAULTS
@@ -205,7 +198,7 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     assert len(ticked) == len(DEFAULTS)
     keep = sorted(ALL - {"soccer.inspector"})
     response = host_client.post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
@@ -244,7 +237,7 @@ def test_a_committee_add_person_only_offers_ticks_and_grants_roles_it_can_grant(
 ):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     client.force_login(soccer_chair)
-    form = client.get(_url("person_create", tournament)).context["form"]
+    form = client.get(url("person_create", tournament)).context["form"]
     assert _offered(form) == SOCCER_PEER
     assert set(form.fields["assigned_roles"].initial) == SOCCER_DEFAULTS
 
@@ -262,7 +255,7 @@ def _upload(*rows):
 
 
 def _import(client, tournament, rows, **confirm):
-    preview = client.post(_url("people_import", tournament), {"csv_file": _upload(*rows)})
+    preview = client.post(url("people_import", tournament), {"csv_file": _upload(*rows)})
     # Default roles are staff grants, so the preview asks the host to tick the staff box.
     post_confirm(client, tournament, {"confirm_staff": "on", **confirm})
     return preview
@@ -276,7 +269,7 @@ ROWS = [
 
 def test_the_import_preview_pre_ticks_the_defaults_and_lists_who_is_mailed(host_client, tournament):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    preview = host_client.post(_url("people_import", tournament), {"csv_file": _upload(*ROWS)})
+    preview = host_client.post(url("people_import", tournament), {"csv_file": _upload(*ROWS)})
     html = preview.content.decode()
     assert html.count('name="default_roles"') == len(DEFAULTS)  # never a committee role
     for key in DEFAULTS:
@@ -292,7 +285,7 @@ def test_the_import_preview_pre_ticks_the_defaults_and_lists_who_is_mailed(host_
     UserFactory(email="known@example.test")
     kay = {"first_name": "Kay", "last_name": "K", "email": "known@example.test"}
     html = host_client.post(
-        _url("people_import", tournament), {"csv_file": _upload(*ROWS, kay)}
+        url("people_import", tournament), {"csv_file": _upload(*ROWS, kay)}
     ).content.decode()
     assert "Kay K &lt;known@example.test&gt;" in html
     assert "has an account" in html
@@ -331,7 +324,7 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
     ):
         row = {"first_name": email.split("@")[0], "last_name": "X", "email": email}
         row["assigned_roles"] = "Robot inspector"
-        host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
+        host_client.post(url("people_import", tournament), {"csv_file": _upload(row)})
         payload = {"default_roles_shown": "1", "default_roles": selected}
         if confirm_staff:
             payload["confirm_staff"] = "on"
@@ -384,9 +377,8 @@ def test_the_settings_form_shows_groups_and_saves_the_default_roles(host_client,
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     _narrow(tournament, ["rescue.judge"])
     inspector = permission_role(tournament, "soccer.inspector")
-    inspector.name = "Bot desk"
-    inspector.save(update_fields=["name"])
-    response = host_client.get(_url("edit", tournament))
+    change(inspector, name="Bot desk")
+    response = host_client.get(url("edit", tournament))
     html = response.content.decode()
     boxes = [line for line in html.splitlines() if 'name="default_roles"' in line]
     assert len(boxes) == len(DEFAULTS)  # a committee role or Referee is never a default
@@ -406,7 +398,7 @@ def test_the_settings_form_shows_groups_and_saves_the_default_roles(host_client,
     assert "(Soccer)" not in html
     # Saving takes the narrowed set and the switch ...
     response = host_client.post(
-        _url("edit", tournament),
+        url("edit", tournament),
         _settings_post(tournament, default_roles=["rescue.judge", "soccer.inspector"]),
     )
     assert response.status_code == 302
@@ -417,7 +409,7 @@ def test_the_settings_form_shows_groups_and_saves_the_default_roles(host_client,
     desk = Role.objects.create(tournament=tournament, name="Desk")
     tournament.default_roles.add(desk)
     host_client.post(
-        _url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
+        url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
     )
     assert set(tournament.default_roles.all()) == {
         desk,

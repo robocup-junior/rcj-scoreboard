@@ -4,7 +4,6 @@ import datetime as dt
 from types import SimpleNamespace
 
 import pytest
-from django.urls import reverse
 
 from core.audience import Audience, Directory
 from core.models import TeamEvent
@@ -19,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import give_permission, make_caller, permission_assignments
+from tests.helpers import give_permission, make_caller, permission_assignments, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -67,11 +66,7 @@ def event_for(world, values):
 
 
 def delete_team(world, team):
-    url = reverse(
-        "tournament:team_delete",
-        kwargs={"slug": world.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    assert world.client.post(url).status_code == 302
+    assert world.client.post(url("team_delete", team)).status_code == 302
 
 
 def test_team_delete_preserves_published_event_for_surviving_mixed_audience(world):
@@ -90,8 +85,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
             RefereeLeagueEligibilityFactory(referee=survivor, league=world.surviving)
             wanted.append(f"l:referees:{world.surviving.pk}")
         else:
-            survivor = UserFactory()
-            give_permission(survivor, world.tournament, "soccer.committee")
+            survivor = make_caller("soccer.committee", world.tournament)
             wanted.append(f"u:{survivor.pk}")
         event = event_for(world, wanted)
         before = TeamEvent.objects.filter(pk=event.pk).values().get()
@@ -152,7 +146,7 @@ def test_what_survives_a_team_delete_and_what_does_not(world):
     before = TeamEvent.objects.filter(pk=event.pk).values().get()
     # Unticked on Everyone: the row posts no roles against the one it showed.
     row = grant.person
-    assign = reverse("tournament:people_inline_assign", kwargs={"slug": world.tournament.slug})
+    assign = url("people_inline_assign", world.tournament)
     response = world.client.post(
         assign,
         {

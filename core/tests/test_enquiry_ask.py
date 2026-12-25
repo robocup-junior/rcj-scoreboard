@@ -9,12 +9,12 @@ import pytest
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.tests.factories import UserFactory, make_applicant
+from tests.helpers import signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -29,17 +29,6 @@ MESSAGE = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _fresh_budget():
-    cache.clear()  # the budget per hour outlives a test
-    yield
-    cache.clear()
-
-
-def _url(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
-
-
 def _signed_in(client, user=None):
     user = user or UserFactory()
     client.force_login(user)
@@ -47,11 +36,7 @@ def _signed_in(client, user=None):
 
 
 def _show(host_client, tournament, enquiry):
-    return host_client.get(
-        reverse(
-            "tournament:mail_enquiry_detail", kwargs={"slug": tournament.slug, "pk": enquiry.pk}
-        )
-    )
+    return host_client.get(url("mail_enquiry_detail", tournament, enquiry))
 
 
 def test_the_public_contact_form_opens_an_enquiry_for_staff(
@@ -62,8 +47,8 @@ def test_the_public_contact_form_opens_an_enquiry_for_staff(
     address of a volunteer is shown as theirs and as unproven; five messages an hour from one
     address."""
     client = Client()  # signed out; host_client is another client
-    url = _url("contact", public_tournament)
-    response = client.post(url, MESSAGE, follow=True)
+    page_url = url("contact", public_tournament)
+    response = client.post(page_url, MESSAGE, follow=True)
 
     enquiry = Enquiry.objects.get()
     assert (enquiry.tournament, enquiry.source) == (public_tournament, Enquiry.Source.FORM)
@@ -75,19 +60,19 @@ def test_the_public_contact_form_opens_an_enquiry_for_staff(
     assert "Sent. We answer by e-mail." in response.content.decode()
     assert mail.outbox == []
 
-    refused = client.post(url, MESSAGE | {"category": "league"})
+    refused = client.post(page_url, MESSAGE | {"category": "league"})
     assert "Choose the league." in refused.content.decode()
     assert Enquiry.objects.count() == 1
-    client.post(url, MESSAGE | {"category": "league", "sport": "rescue"})
+    client.post(page_url, MESSAGE | {"category": "league", "sport": "rescue"})
     league = Enquiry.objects.latest("pk")
     assert (league.category, league.sport) == (Enquiry.Category.LEAGUE, "rescue")
 
-    spam = client.post(url, MESSAGE | {"website": "https://spam.example"})
+    spam = client.post(page_url, MESSAGE | {"website": "https://spam.example"})
     assert spam.status_code == 302
     assert Enquiry.objects.count() == 2
 
     person = make_applicant(tournament=public_tournament, email="ada@example.org")
-    Client().post(url, MESSAGE)
+    Client().post(page_url, MESSAGE)
     known = Enquiry.objects.latest("pk")
     assert known.person == person
     assert not known.unknown_sender
@@ -99,18 +84,17 @@ def test_the_public_contact_form_opens_an_enquiry_for_staff(
     kept = Enquiry.objects.count()
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
-    answers = [client.post(url, MESSAGE).status_code for _ in range(6)]
+    answers = [client.post(page_url, MESSAGE).status_code for _ in range(6)]
     assert answers == [302] * 5 + [429]
     assert Enquiry.objects.count() == kept + 5
 
 
 def _asked(tournament, message="Do I need a visa?"):
     """A signed-in volunteer who asked a question, on a client of their own."""
-    asker = Client()
-    asker.force_login(UserFactory())
-    url = _url("volunteer_ask", tournament)
-    asker.post(url, {"message": message})
-    return asker, url, Enquiry.objects.latest("pk")
+    asker = signed_in(UserFactory())
+    page_url = url("volunteer_ask", tournament)
+    asker.post(page_url, {"message": message})
+    return asker, page_url, Enquiry.objects.latest("pk")
 
 
 def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
@@ -122,8 +106,8 @@ def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
     mailbox was withdrawn; a reply the form refuses is not kept."""
     client = Client()  # the volunteer; host_client is another client
     user = _signed_in(client)
-    url = _url("volunteer_ask", public_tournament)
-    client.post(url, {"message": "Do I need a visa?"})
+    page_url = url("volunteer_ask", public_tournament)
+    client.post(page_url, {"message": "Do I need a visa?"})
     enquiry = Enquiry.objects.get()
     assert (enquiry.source, enquiry.asker, enquiry.person) == (Enquiry.Source.QUESTION, user, None)
     assert enquiry.from_email == user.email
@@ -133,12 +117,12 @@ def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
 
     service.add_note(enquiry, host, "Internal: ask the embassy desk.")
     service.deliver_reply(service.queue_reply(enquiry, host, "No, not from the EU."))
-    theirs = client.get(url).content.decode()
+    theirs = client.get(page_url).content.decode()
     assert "Do I need a visa?" in theirs
     assert "No, not from the EU." in theirs
     assert "embassy desk" not in theirs
     _signed_in(client, UserFactory())
-    someone_else = client.get(url).content.decode()
+    someone_else = client.get(page_url).content.decode()
     assert "Do I need a visa?" not in someone_else
     assert user.email not in someone_else
 
@@ -148,11 +132,11 @@ def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
         ("no-such-step", "", "Which sizes are there?"),
     ]:
         _signed_in(client, person.user)
-        client.post(url + f"?step={step}", {"message": "Which sizes are there?"})
+        client.post(page_url + f"?step={step}", {"message": "Which sizes are there?"})
         enquiry = Enquiry.objects.latest("pk")
         assert (enquiry.step, enquiry.subject, enquiry.person) == (kept, subject, person), step
 
-    asker, url, enquiry = _asked(public_tournament)
+    asker, page_url, enquiry = _asked(public_tournament)
 
     def refuse(*args, **kwargs):
         raise smtplib.SMTPException("delivery unavailable")
@@ -162,9 +146,9 @@ def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
         reply = service.queue_reply(enquiry, host, "No, not from the EU.")
         assert not service.deliver_reply(reply)
     assert reply.outbound.status == OutboundEmail.Status.ERROR
-    assert "No, not from the EU." in asker.get(url).content.decode()
+    assert "No, not from the EU." in asker.get(page_url).content.decode()
 
-    asker, url, enquiry = _asked(public_tournament)
+    asker, page_url, enquiry = _asked(public_tournament)
     address = "help@example.org"
     settings.ENQUIRY_MAILBOXES = {
         address: {"host": "imap.example.org", "tournament_ids": [public_tournament.pk]}
@@ -174,14 +158,11 @@ def test_a_volunteer_asks_and_reads_the_answers_but_never_a_staff_note(
     settings.ENQUIRY_MAILBOXES = {}  # the mailbox is withdrawn before the e-mail goes out
     assert not service.deliver_reply(reply)
     assert reply.outbound.status == OutboundEmail.Status.DROPPED
-    assert "No, not from the EU." in asker.get(url).content.decode()
+    assert "No, not from the EU." in asker.get(page_url).content.decode()
 
-    asker, url, enquiry = _asked(public_tournament)
-    detail = reverse(
-        "tournament:mail_enquiry_detail",
-        kwargs={"slug": public_tournament.slug, "pk": enquiry.pk},
-    )
+    asker, page_url, enquiry = _asked(public_tournament)
+    detail = url("mail_enquiry_detail", public_tournament, enquiry)
     refused = host_client.post(detail, {"action": "reply", "reply-body": "   "})
     assert refused.status_code == 200  # the form again, with its error; a send redirects
     assert not enquiry.messages.filter(kind=EnquiryMessage.Kind.REPLY).exists()
-    assert "Answer from the organizers" not in asker.get(url).content.decode()
+    assert "Answer from the organizers" not in asker.get(page_url).content.decode()

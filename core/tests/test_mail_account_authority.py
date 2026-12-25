@@ -1,7 +1,6 @@
 """Mail's raw and saved audiences only read accounts currently in this tournament."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.audience import Audience, Directory
@@ -9,14 +8,14 @@ from core.mail.models import Mailing, OutboundEmail
 from core.mail.recipients import evaluate
 from core.notifications.outbox import expand_due_mailings
 from core.tests.factories import UserFactory
-from tests.helpers import give_permission, make_caller
+from tests.helpers import give_permission, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 def test_the_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
     client.force_login(make_caller("host", tournament))
-    path = reverse("tournament:mail_recipients", kwargs={"slug": tournament.slug})
+    path = url("mail_recipients", tournament)
     for named in (False, True):
         outsider = UserFactory(
             first_name="Private" if named else "", last_name="Person" if named else ""

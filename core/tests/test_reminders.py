@@ -5,8 +5,10 @@ import itertools
 import pytest
 from django.http import QueryDict
 
-from core.models import ReminderRule
+from core.models import NotificationSettings, ReminderRule
 from core.notifications import reminders
+from core.tests.factories import TeamFactory
+from tests.helpers import url
 
 ITEM = reminders.Target(
     category="match", discipline="soccer", league_id=5, team_id=7, item_key="soccer.match:12"
@@ -146,16 +148,6 @@ def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
 # -- the pages: the host's editor and the team's own list ---------------
 
 
-from django.urls import reverse  # noqa: E402
-
-from core.models import NotificationSettings  # noqa: E402
-from core.tests.factories import TeamFactory  # noqa: E402
-
-
-def _url(name, tournament, **kw):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kw})
-
-
 @pytest.fixture
 def team(league):
     return TeamFactory(league=league, name="Home FC")
@@ -186,23 +178,19 @@ def _befores(entries):
     return [e["before"] for e in entries if "before" in e]
 
 
-def _team_url(tournament, team):
-    return _url("team_reminders", tournament, abbrev=team.league.abbrev, pk=team.pk)
-
-
 def _team_rule(team):
     return ReminderRule.objects.filter(team=team, category="match").first()
 
 
 def _team_page(host_client, tournament, team):
-    return host_client.get(_url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk))
+    return host_client.get(url("team_edit", team))
 
 
 @pytest.mark.django_db
 def test_the_hosts_page_shows_suggestions_saves_them_and_resets(host_client, tournament):
     # until saved the page shows the suggested reminders, and the reset button says nothing is saved
     """One shared world for several facets of one scenario; a world costs more than a check."""
-    settings = _url("notification_settings", tournament)
+    settings = url("notification_settings", tournament)
     response = host_client.get(settings)
     html = response.content.decode()
     assert "Nothing is saved yet" in html and response.context["reminders_unset"]
@@ -210,14 +198,14 @@ def test_the_hosts_page_shows_suggestions_saves_them_and_resets(host_client, tou
     # Match first, then the other categories; the panel reads the suggested rows until saved.
     labels = [label for _key, label in response.context["reminder_categories"]]
     assert labels[0] == "Match" and "Lunch" in labels
-    api = _url("setup_reminders", tournament)
+    api = url("setup_reminders", tournament)
     data = host_client.get(api, {"category": "briefing", "level": "everyone"}).json()
     assert data["rows"] == [1440, 360, 15]
     assert host_client.get(api, {"category": "shift"}).json()["rows"] == [12]
     assert not NotificationSettings.objects.filter(tournament=tournament).exists()
 
     # saving the suggestions never switches notifications on
-    save = _url("notification_reminders", tournament)
+    save = url("notification_reminders", tournament)
     assert host_client.post(save).status_code == 302
     assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
     assert _befores(_top(tournament, "match").minimum) == [5]
@@ -277,12 +265,12 @@ def test_a_teams_page_names_where_its_reminders_come_from_and_saves_its_own_list
     # a team cannot go below the minimum
     edit_token = _team_page(host_client, tournament, team).context["reminder_token"]
     own = {"own__unit": ["minutes", "minutes"]}
-    host_client.post(_team_url(tournament, team), {"own__value": ["30"], "own__unit": ["minutes"]})
+    host_client.post(url("team_reminders", team), {"own__value": ["30"], "own__unit": ["minutes"]})
     assert _team_rule(team) is None
 
     # it saves its own list; a token from before is refused; the page says what going back replaces
     response = host_client.post(
-        _team_url(tournament, team), {"own__value": ["30", "5"], **own, "token": edit_token}
+        url("team_reminders", team), {"own__value": ["30", "5"], **own, "token": edit_token}
     )
     assert response.status_code == 302
     assert _befores(_team_rule(team).reminders) == [30, 5]
@@ -292,9 +280,9 @@ def test_a_teams_page_names_where_its_reminders_come_from_and_saves_its_own_list
     assert "Back to the tournament&#x27;s" in html or "Back to the tournament's" in html
     assert "Replaces this team" in html and "30 minutes, 5 minutes before" in html
     stale = {"action": "default", "token": edit_token}
-    assert host_client.post(_team_url(tournament, team), stale).status_code == 409
+    assert host_client.post(url("team_reminders", team), stale).status_code == 409
     assert _befores(_team_rule(team).reminders) == [30, 5]
-    host_client.post(_team_url(tournament, team), {"action": "default"})
+    host_client.post(url("team_reminders", team), {"action": "default"})
     assert _team_rule(team) is None
 
     # a wildcard rule covers every event category; no rule at all says so

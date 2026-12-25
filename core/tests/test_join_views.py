@@ -2,17 +2,11 @@
 
 import datetime
 import re
-import time
-import types
 import zoneinfo
 from urllib.parse import quote
 
-import django_ratelimit.core
 import pytest
-from django.core.cache import cache
 from django.db import IntegrityError
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.join import ApplicationForm
@@ -33,39 +27,28 @@ from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from tests.helpers import (
+    change,
     decide_data,
     give_permission,
     held_keys,
     link_keys,
     make_caller,
     roles,
+    signed_in,
     switch_off_join_links,
+    url,
 )
 
 pytestmark = pytest.mark.django_db
 
-ENTRY_URL = reverse("core:join")
+ENTRY_URL = url("core:join")
 #: What someone who joins sends: their name, and the privacy notice confirmed.
 GRACE = {"first_name": "Grace", "last_name": "Hopper", **TICK}
 G_H = {**GRACE, "first_name": "G", "last_name": "H"}
 
 
 def _join_url(code):
-    return reverse("core:join_code", args=[code])
-
-
-@pytest.fixture(autouse=True)
-def _clear_ratelimit_cache():
-    cache.clear()
-    yield
-    cache.clear()
-
-
-@pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """Keep every request in one epoch-aligned rate-limit window (see test_auth_views)."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
+    return url("core:join_code", code=code)
 
 
 @pytest.fixture
@@ -79,10 +62,6 @@ def joiner(client):
     user = UserFactory(first_name="Grace", last_name="Hopper")
     client.force_login(user)
     return user
-
-
-def _my_matches(tournament):
-    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
 
 
 class TestEntryPage:
@@ -99,7 +78,7 @@ class TestEntryPage:
         # Like /r/<token>/, join paths carry a secret, so they never ride in ``next``.
         html = response.content.decode()
         topbar = html[html.index('<header class="topbar"') : html.index("</header>")]
-        assert f'href="{reverse("accounts:login")}"' in topbar
+        assert f'href="{url("accounts:login")}"' in topbar
         assert "next=" not in topbar
 
 
@@ -112,27 +91,25 @@ class TestJoinPage:
         code that is unknown, malformed, archived or switched off is a 404."""
         client.logout()
         hint = b"Sign in or register to join a tournament as a referee."
-        for url in (_join_url(code), _join_url("ZZZZZZZZ")):
-            response = client.get(url)
+        for page_url in (_join_url(code), _join_url("ZZZZZZZZ")):
+            response = client.get(page_url)
             assert response.status_code == 302
-            assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
-            assert hint in client.get(url, follow=True).content
-        assert hint not in client.get(reverse("accounts:login"), {"next": "/t/x/"}).content
+            assert response["Location"] == f"{url('accounts:login')}?next={quote(page_url)}"
+            assert hint in client.get(page_url, follow=True).content
+        assert hint not in client.get(url("accounts:login"), {"next": "/t/x/"}).content
         client.force_login(joiner)
         assert client.get(_join_url(code.lower()))["Location"] == _join_url(code)
 
-        def refused(url, state):
-            response = client.get(url)
+        def refused(page_url, state):
+            response = client.get(page_url)
             assert response.status_code == 404, state
             assert b"join link isn" in response.content, state
 
         refused(_join_url("ZZZZZZZZ"), "unknown")
         refused(_join_url("0000"), "malformed")
-        tournament.is_archived = True
-        tournament.save(update_fields=["is_archived"])
+        change(tournament, is_archived=True)
         refused(_join_url(code), "archived")
-        tournament.is_archived = False
-        tournament.save(update_fields=["is_archived"])
+        change(tournament, is_archived=False)
         switch_off_join_links(tournament)
         refused(_join_url(code), "disabled")
 
@@ -156,10 +133,10 @@ class TestJoinPage:
             response = getattr(client, method)(
                 _join_url(code), {"first_name": "Again", "last_name": "Again"}
             )
-            assert response["Location"] == _my_matches(tournament), method
+            assert response["Location"] == url("my_matches", tournament), method
         monkeypatch.setattr(JoinView, "existing_referee", None)
         response = client.post(_join_url(code), GRACE)
-        assert response["Location"] == _my_matches(tournament)
+        assert response["Location"] == url("my_matches", tournament)
         assert Referee.objects.filter(person__user=joiner).count() == 1
 
     def test_join_creates_referee_eligibility_membership_availability_and_toasts(
@@ -168,8 +145,7 @@ class TestJoinPage:
         """The page names the tournament and prefills the names, asks for leagues (a named
         group, a foreign league is refused) and, posted, creates the referee with its league
         eligibility, the days they can help and a toast for the active hosts only."""
-        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-        tournament.save(update_fields=["day_starts_at", "day_ends_at"])
+        change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
         ir = LeagueFactory(
             tournament=tournament,
             abbrev="IR",
@@ -213,7 +189,7 @@ class TestJoinPage:
             {**GRACE, "leagues": [ir.pk], "available_days": [d.isoformat() for d in days]},
         )
         assert response.status_code == 302
-        assert response["Location"] == _my_matches(tournament)
+        assert response["Location"] == url("my_matches", tournament)
         referee = Referee.objects.get(tournament=tournament, person__user=joiner)
         person = referee.person
         assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
@@ -232,7 +208,7 @@ class TestJoinPage:
             for day in days
         ]
         # The private tournament is now visible to the new referee.
-        assert client.get(_my_matches(tournament)).status_code == 200
+        assert client.get(url("my_matches", tournament)).status_code == 200
 
     def test_a_failure_inside_the_join_rolls_everything_back(
         self, client, joiner, tournament, code, monkeypatch
@@ -275,28 +251,24 @@ class TestRateLimit:
 
 class TestJoinLinkActions:
     def _create(self, tournament):
-        return reverse("tournament:join_link_create", kwargs={"slug": tournament.slug})
+        return url("join_link_create", tournament)
 
     def _url(self, tournament, link):
-        return reverse(
-            "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
-        )
+        return url("join_link_action", tournament, link)
 
     def test_create_links_with_preset_roles(self, client_for, tournament):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-        client, url = client_for("host"), self._create(tournament)
+        client, page_url = client_for("host"), self._create(tournament)
         response = client.post(
-            url,
+            page_url,
             {"action": "create", "label": "Referees", "roles": ["referee"], "roles_shown": "1"},
         )
-        assert response["Location"] == reverse(
-            "tournament:join_links", kwargs={"slug": tournament.slug}
-        )
-        client.post(url, {"action": "create", "label": "Helpers Saturday"})
-        client.post(url, {"action": "create", "label": "  "})  # a link needs a label
+        assert response["Location"] == url("join_links", tournament)
+        client.post(page_url, {"action": "create", "label": "Helpers Saturday"})
+        client.post(page_url, {"action": "create", "label": "  "})  # a link needs a label
         # host is never a preset role, crafted keys are dropped; auto-approve only when ticked
         client.post(
-            url,
+            page_url,
             {
                 "action": "create",
                 "label": "X",
@@ -386,9 +358,7 @@ class TestJoinThroughALink:
         assert response.status_code == 302
         assert response["Location"] == _join_url(request_code)
         assert Person.objects.filter(user=joiner).count() == 1, "a racing double submit"
-        link = tournament.join_links.get()
-        link.active = False
-        link.save()
+        change(tournament.join_links.get(), active=False)
         assert client.get(_join_url(request_code)).status_code == 404
 
     @pytest.mark.sweep
@@ -408,9 +378,7 @@ class TestJoinThroughALink:
         req = Person.objects.get(user=joiner)
         assert [lg.abbrev for lg in req.wish_leagues()] == ["BB", "AA"]
         host = client_for("host")
-        html = host.get(
-            reverse("tournament:applications", kwargs={"slug": tournament.slug})
-        ).content.decode()
+        html = host.get(url("applications", tournament)).content.decode()
         assert "via Helpers Saturday" in html
         ticked = re.findall(r'name="roles"[^>]* value="([^"]+)"[^>]*checked', html)
         # The link's roles, and the referee role of their first wish.
@@ -420,13 +388,7 @@ class TestJoinThroughALink:
                 str(referee_role(tournament).pk),
             ]
         )
-        host.post(
-            reverse(
-                "tournament:application_decide",
-                kwargs={"slug": tournament.slug, "pk": req.pk},
-            ),
-            decide_data(req, "approve"),
-        )
+        host.post(url("application_decide", req), decide_data(req, "approve"))
         assert held_keys(tournament, joiner) == {"soccer.inspector"}
         rows = {
             e.league.abbrev: e.wants
@@ -449,15 +411,8 @@ class TestJoinThroughALink:
             join_link=link,
             leagues=[LeagueFactory(tournament=tournament, league_type="soccer")],
         )
-        approver = Client()
-        approver.force_login(make_caller("soccer.inspector", tournament))
-        approver.post(
-            reverse(
-                "tournament:application_decide",
-                kwargs={"slug": tournament.slug, "pk": req.pk},
-            ),
-            decide_data(req, "approve"),
-        )
+        approver = signed_in(make_caller("soccer.inspector", tournament))
+        approver.post(url("application_decide", req), decide_data(req, "approve"))
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
         assert held_keys(tournament, joiner) <= {"soccer.inspector"}
@@ -553,7 +508,7 @@ class TestAutoApproveLink:
                 "wanted_leagues": [b.pk, c.pk],  # wanting c also means being able to
             },
         )
-        assert response["Location"] == _my_matches(tournament)
+        assert response["Location"] == url("my_matches", tournament)
         referee = Referee.objects.get(tournament=tournament, person__user=joiner)
         assert held_keys(tournament, joiner) == set()
         req = Person.objects.get(user=joiner)

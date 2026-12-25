@@ -12,6 +12,7 @@ from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import set_node
 from rescue.tests.rules_helpers import host_client, rules_stage, scored_run, stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -34,8 +35,7 @@ def _fix_rules(stage, bonus="7"):
 
 def _signed(stage):
     run = scored_run(stage)
-    run.status = SIGNED
-    run.save()
+    change(run, status=SIGNED)
     return run
 
 
@@ -107,8 +107,7 @@ def test_a_signed_run_is_re_scored_only_when_signed_runs_are_included_and_keeps_
 def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included(small):
     stage = small
     run = scored_run(stage)
-    run.score = 99
-    run.save()
+    change(run, score=99)
     _fix_rules(stage)
     assert [r.new for r in rescore.plan(stage, judged=True)] == [None]
     (row,) = rescore.plan(stage, judged=True, include_signed=True)
@@ -177,14 +176,16 @@ def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small, j
 def test_a_judge_log_v2_is_re_scored_with_its_signatures_kept(small):
     stage = small
     run = scored_run(stage)
-    run.judge_log = {
-        "v": 2,
-        "inputs": {},
-        "clock": {"seconds": 60},
-        "signatures": {"judge": "J. Smith"},
-    }
-    run.status = SIGNED
-    run.save()
+    change(
+        run,
+        judge_log={
+            "v": 2,
+            "inputs": {},
+            "clock": {"seconds": 60},
+            "signatures": {"judge": "J. Smith"},
+        },
+        status=SIGNED,
+    )
     _fix_rules(stage)
     user = UserFactory()
     assert rescore.apply(stage, user=user, reason="r", judged=True, include_signed=True) == 1

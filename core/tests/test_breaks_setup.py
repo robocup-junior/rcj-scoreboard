@@ -5,13 +5,13 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.setup import breaks as breaks_setup
 from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TournamentFactory
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -20,10 +20,12 @@ pytestmark = pytest.mark.django_db
 def build_started():
     tournament = TournamentFactory(is_public=False)
     apply_template(tournament)
-    tournament.day_starts_at = datetime.time(8, 30)
-    tournament.day_ends_at = datetime.time(17, 0)
-    tournament.end_date = tournament.start_date + datetime.timedelta(days=2)
-    tournament.save()
+    change(
+        tournament,
+        day_starts_at=datetime.time(8, 30),
+        day_ends_at=datetime.time(17, 0),
+        end_date=tournament.start_date + datetime.timedelta(days=2),
+    )
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     wizard.go(tournament, wizard.Position("breaks"))
     return tournament
@@ -100,13 +102,13 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
     with pytest.raises(TeamEventNeedsConfirmation):
         breaks_setup.create(started, {"lunch": "12:00"})
     assert TeamEvent.objects.count() == before
-    url = reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug})
-    page = host_client.post(url, {"line": ["lunch"], "start__lunch": "12:00"})
+    page_url = url("setup_breaks_add", started)
+    page = host_client.post(page_url, {"line": ["lunch"], "start__lunch": "12:00"})
     html = page.content.decode()
     assert page.status_code == 200 and "Add them anyway" in html and "Avoid period" in html
     assert TeamEvent.objects.count() == before
     done = host_client.post(
-        url, {"line": ["lunch"], "start__lunch": "12:00", "confirm_overlaps": "1"}
+        page_url, {"line": ["lunch"], "start__lunch": "12:00", "confirm_overlaps": "1"}
     )
     assert done.status_code == 302
     assert TeamEvent.objects.filter(name="Lunch").count() == 3  # one per day, drafts

@@ -1,7 +1,6 @@
 """Referee import views: the notify consent and login email columns."""
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
 from core.importing import ImportRefused
@@ -13,7 +12,7 @@ from core.tests.referee_import_views_helpers import _confirm, _flash, _upload
 from documents.models import Reviewer
 from soccer.referees.csv_apply import RefereeWriter
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import make_caller, signed_in
 
 pytestmark = pytest.mark.django_db
 
@@ -176,10 +175,8 @@ def test_a_blank_login_email_unlinks_the_account_only_with_the_tick_and_never_a_
     # A committee cannot unlink someone holding a host's roles: the same gate as a changed e-mail.
     cy, cy_account = _linked(tournament, "Cy")
     give_role(cy.person, permission_role(tournament, "rescue.committee"))
-    chair = UserFactory()
-    give_permission(chair, tournament, "soccer.committee")
-    client = Client()
-    client.force_login(chair)
+    chair = make_caller("soccer.committee", tournament)
+    client = signed_in(chair)
     _login_upload(client, tournament, "Cy,Schulz,,")
     response = _confirm(client, tournament, confirm_overwrite="on", confirm_unlink="on")
     [message] = _flash(response)

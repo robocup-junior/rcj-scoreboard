@@ -1,52 +1,41 @@
 """Calendar hour transfers preserve live defaults and make moved source days explicitly closed."""
 
 import datetime as dt
-import json
 
 import pytest
-from django.urls import reverse
 
 from core.calendar.hours import TournamentHours
 from core.tests.factories import FieldFactory
 from core.tests.hours_helpers import effective_windows
 from soccer.models import FieldAvailability, FieldHoursDay
-from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
-from tests.calendar_tokens import with_tokens
+from tests.facets import scenario
+from tests.helpers import change, post_json, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
+@pytest.fixture
 def fields(tournament, league):
-    tournament.end_date = tournament.start_date + dt.timedelta(days=2)
-    tournament.day_starts_at, tournament.day_ends_at = dt.time(9), dt.time(18)
-    tournament.save()
+    change(
+        tournament,
+        end_date=tournament.start_date + dt.timedelta(days=2),
+        day_starts_at=dt.time(9),
+        day_ends_at=dt.time(18),
+    )
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
     return FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
 
 
 def post_move(client, tournament, source, target, *, move_hours=True, since=None, preview=False):
-    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
-    return client.post(
-        url,
-        json.dumps(
-            with_tokens(
-                {
-                    "source": source.pk,
-                    "target": target.pk,
-                    "since": (since or at(tournament, 14)).strftime("%Y-%m-%dT%H:%M"),
-                    "move_hours": move_hours,
-                    "preview": preview,
-                },
-                client,
-                url,
-            )
-        ),
-        content_type="application/json",
-    )
+    data = {
+        "source": source.pk,
+        "target": target.pk,
+        "since": (since or at(tournament, 14)).strftime("%Y-%m-%dT%H:%M"),
+        "move_hours": move_hours,
+        "preview": preview,
+    }
+    return post_json(client, url("calendar_move_column", tournament), data, tokens=True)
 
 
 def window(field, day, start, end):
@@ -55,7 +44,7 @@ def window(field, day, start, end):
     )
 
 
-def _target_keeps_default_hours_around_transferred_piece_and_existing_matches(
+def facet_target_keeps_default_hours_around_transferred_piece_and_existing_matches(
     host_client, tournament, stage, fields
 ):
     source, target = fields
@@ -74,7 +63,8 @@ def _target_keeps_default_hours_around_transferred_piece_and_existing_matches(
         assert match.field == target and match.scheduled_start == start
 
 
-def _move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
+@pytest.mark.parametrize("painted_first_day", [False, True])
+def facet_move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
     host_client, tournament, stage, fields, painted_first_day
 ):
     source, target = fields
@@ -98,7 +88,7 @@ def _move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
     assert earlier.field == source and earlier.scheduled_start == at(tournament, 9)
 
 
-def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournament, fields):
+def facet_days_before_the_cutover_remain_undecided_live_defaults(host_client, tournament, fields):
     source, target = fields
     first = tournament.start_date
     response = post_move(
@@ -111,7 +101,9 @@ def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournam
     assert effective_windows(source, tournament.end_date) == []
 
 
-def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament, stage, fields):
+def facet_preview_rolls_back_hours_decisions_and_match_moves(
+    host_client, tournament, stage, fields
+):
     source, target = fields
     match = scheduled_match(stage, field=source, start=at(tournament, 14))
     response = post_move(host_client, tournament, source, target, preview=True)
@@ -124,70 +116,35 @@ def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament,
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
 
 
-def _not_moving_hours_and_unprivileged_caller_do_not_decide_default_days(
-    host_client, client, scorer, tournament, fields
+def facet_not_moving_hours_and_unprivileged_caller_do_not_decide_default_days(
+    host_client, scorer, tournament, fields
 ):
     source, target = fields
     response = post_move(host_client, tournament, source, target, move_hours=False)
     assert response.status_code == 200 and not response.json()["availability"]
-    client.force_login(scorer)
-    response = post_move(client, tournament, source, target)
+    host_client.force_login(scorer)
+    response = post_move(host_client, tournament, source, target)
     assert response.status_code == 200 and not response.json()["availability"]
     assert not FieldAvailability.objects.filter(field__in=fields).exists()
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
 
 
-def _transfer_with_missing_match_token_is_refused(host_client, tournament, stage, fields):
+def facet_transfer_with_missing_match_token_is_refused(host_client, tournament, stage, fields):
     source, target = fields
     match = scheduled_match(stage, field=source, start=at(tournament, 14))
-    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
-    response = host_client.post(
-        url,
-        json.dumps(
-            {
-                "source": source.pk,
-                "target": target.pk,
-                "since": at(tournament, 14).strftime("%Y-%m-%dT%H:%M"),
-                "move_hours": True,
-            }
-        ),
-        content_type="application/json",
+    response = post_json(
+        host_client,
+        url("calendar_move_column", tournament),
+        {
+            "source": source.pk,
+            "target": target.pk,
+            "since": at(tournament, 14).strftime("%Y-%m-%dT%H:%M"),
+            "move_hours": True,
+        },
     )
     assert response.status_code == 409
     match.refresh_from_db()
     assert match.field == source
 
 
-def test_table_transfer_default_hours(host_client, tournament, stage, client, scorer, league, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            Group(
-                "fields",
-                [
-                    _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
-                    (
-                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
-                        {"painted_first_day": False},
-                    ),
-                    (
-                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
-                        {"painted_first_day": True},
-                    ),
-                    _days_before_the_cutover_remain_undecided_live_defaults,
-                    _preview_rolls_back_hours_decisions_and_match_moves,
-                    _not_moving_hours_and_unprivileged_caller_do_not_decide_default_days,
-                    _transfer_with_missing_match_token_is_refused,
-                ],
-            ),
-        ],
-        host_client=host_client,
-        host=host,
-        tournament=tournament,
-        stage=stage,
-        client=client,
-        scorer=scorer,
-        league=league,
-        lazy={"fields": fields},
-    )
+test_table_transfer_default_hours = scenario("host_client", "stage", "scorer", "fields")

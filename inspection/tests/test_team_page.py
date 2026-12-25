@@ -11,8 +11,6 @@ from unittest import mock
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connections
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
@@ -27,15 +25,10 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
-    staff_client,
 )
+from tests.helpers import change, make_caller, signed_in, url
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def media(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 @pytest.fixture
@@ -58,22 +51,22 @@ def ask_photos(league, slots=None, *, team_photo=True):
     """The league's checklist asks for these robot photo slots (Top required, Front not) and, by
     default, a team photo."""
     checklist = ChecklistTemplate.objects.get(tournament=league.tournament)
-    checklist.photo_slots = (
-        [
+    change(
+        checklist,
+        photo_slots=[
             {"key": "top", "label": "Top", "required": True},
             {"key": "front", "label": "Front", "required": False},
         ]
         if slots is None
-        else slots
+        else slots,
+        team_photo=team_photo,
     )
-    checklist.team_photo = team_photo
-    checklist.save()
     return checklist
 
 
 @pytest.fixture
 def soccer_inspector(client, tournament):
-    return staff_client(client, tournament, "soccer.inspector")
+    return signed_in(make_caller("soccer.inspector", tournament), client)
 
 
 def page_url(team, robot=None, **query):
@@ -92,10 +85,8 @@ def upload(client, team, robot=None, name="robot.png", slot=None):
         data["robot"] = robot
     if slot:
         data["slot"] = slot
-    url = reverse(
-        "inspection:photo_upload", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
-    )
-    return client.post(url, data)
+    page_url = url("inspection:photo_upload", team)
+    return client.post(page_url, data)
 
 
 def test_rescue_inspector_sees_only_rescue_and_a_single_robot_has_no_picker(
@@ -105,7 +96,7 @@ def test_rescue_inspector_sees_only_rescue_and_a_single_robot_has_no_picker(
     links share it."""
     soccer_team = TeamFactory(league=soccer)
     rescue_team = TeamFactory(league=rescue)
-    staff_client(client, tournament, "rescue.inspector")
+    client.force_login(make_caller("rescue.inspector", tournament))
     assert client.get(page_url(soccer_team)).status_code == 403
     assert client.post(page_url(soccer_team), {"robot": 1, **FULL_PASS}).status_code == 403
     assert not Inspection.objects.exists()
@@ -117,7 +108,7 @@ def test_rescue_inspector_sees_only_rescue_and_a_single_robot_has_no_picker(
     assert "the robot" in form and "Robot 1" not in form
 
     client.force_login(host)
-    hub = client.get(reverse("inspection:hub", kwargs={"slug": tournament.slug})).content.decode()
+    hub = client.get(url("inspection:hub", tournament)).content.decode()
     for team, robots in ((soccer_team, (1, 2)), (rescue_team, (1,))):
         for number in robots:
             assert f"/inspection/teams/{team.pk}/?robot={number}" in hub, "hub links the team page"
@@ -164,8 +155,8 @@ def test_soccer_team_page_shows_every_robot_and_refuses_bad_urls(soccer_inspecto
     assert soccer_inspector.get(page_url(team, 3)).status_code == 404
     assert soccer_inspector.get(page_url(team, 0)).status_code == 404  # no robot 0
     foreign = TeamFactory(league=LeagueFactory())  # a team of another tournament
-    url = reverse("inspection:team", kwargs={"slug": soccer.tournament.slug, "team_pk": foreign.pk})
-    assert soccer_inspector.get(url).status_code == 404
+    address = url("inspection:team", soccer.tournament, foreign)
+    assert soccer_inspector.get(address).status_code == 404
     assert soccer_inspector.get(page_url(team, "²")).status_code == 404  # not a 500
     assert soccer_inspector.get(page_url(team, 1, inspection="²")).status_code == 404
 
@@ -175,9 +166,7 @@ def test_photo_slots_shape_the_form_the_uploads_and_the_save(soccer_inspector, s
     """Slow on purpose: the checklist's photo asks change step by step on one team, so each facet
     builds on the one before."""
     team = TeamFactory(league=soccer)
-    url = reverse(
-        "inspection:photo_upload", kwargs={"slug": soccer.tournament.slug, "team_pk": team.pk}
-    )
+    address = url("inspection:photo_upload", team)
 
     # The team photo shows only when a checklist asks for it.
     ask_photos(soccer, team_photo=False)
@@ -196,13 +185,13 @@ def test_photo_slots_shape_the_form_the_uploads_and_the_save(soccer_inspector, s
     top = Photo.objects.get()
     assert top.slot == "top"
     bad = soccer_inspector.post(
-        url,
+        address,
         {"image": png(), "robot": 1, "slot": "nope"},
         headers={"X-Requested-With": "fetch"},
     )
     assert bad.status_code == 400 and bad.json()["ok"] is False
     assert Photo.objects.count() == 1
-    soccer_inspector.post(url, {"image": png(), "slot": "top"})  # the team photo has no slots
+    soccer_inspector.post(address, {"image": png(), "slot": "top"})  # the team photo has no slots
     team_photo = Photo.objects.get(team=team)
     assert team_photo.slot == "other"
 
@@ -314,9 +303,9 @@ def test_conditions_are_kept_replaced_and_cleared_by_the_committee(
     assert inspection.is_open_conditional
     page = soccer_inspector.get(page_url(team)).content.decode()
     assert "Tape the handle" in page and "Clear conditions" not in page
-    clear = reverse("inspection:robot_clear", kwargs={"slug": tournament.slug, "team_pk": team.pk})
+    clear = url("inspection:robot_clear", team)
     assert soccer_inspector.post(clear, {"robot": 1, "clear_note": "ok"}).status_code == 403
-    staff_client(client, tournament, "soccer.committee")
+    client.force_login(make_caller("soccer.committee", tournament))
     assert "Clear conditions" in client.get(page_url(team)).content.decode()
     cleared = client.post(clear, {"robot": 1, "inspection": inspection.pk, "clear_note": "Taped"})
     assert cleared.status_code == 302
@@ -329,7 +318,7 @@ def test_conditions_are_kept_replaced_and_cleared_by_the_committee(
     assert re.findall(r'data-record-result="(\w+)"', record) == ["cleared"]
 
     # clause: IN-092
-    staff_client(client, tournament, "soccer.inspector")
+    client.force_login(make_caller("soccer.inspector", tournament))
     team = TeamFactory(league=soccer)
     robot = RobotFactory(team=team, number=1)
     yesterday = tournament_today(soccer.tournament) - datetime.timedelta(days=1)
@@ -351,7 +340,7 @@ def test_a_league_without_points_has_no_team_page(client, tournament):
     LeagueInspectionFactory(league=league, robots_per_team=1, mode=None)
     InspectionPointFactory(league=league)
     team = TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="NO"))
-    staff_client(client, tournament, "soccer.inspector")
+    client.force_login(make_caller("soccer.inspector", tournament))
     assert client.get(page_url(team)).status_code == 404
 
 
@@ -361,7 +350,7 @@ def test_two_saves_of_the_same_robot_and_day_at_once_make_one_inspection(tournam
     team = TeamFactory(league=soccer)
     RobotFactory(team=team, number=1)
     url = page_url(team)
-    clients = [staff_client(Client(), tournament, "soccer.inspector") for _ in range(2)]
+    clients = [signed_in(make_caller("soccer.inspector", tournament)) for _ in range(2)]
     barrier = threading.Barrier(2)
 
     def submit(client):
@@ -382,8 +371,7 @@ def test_the_day_rolls_over_at_the_tournaments_own_midnight(soccer_inspector, so
     date would file the evening's save under the wrong day."""
     ask_photos(soccer, [{"key": "top", "label": "Top", "required": True}], team_photo=False)
     tournament = soccer.tournament
-    tournament.timezone = "Pacific/Honolulu"
-    tournament.save(update_fields=["timezone"])
+    change(tournament, timezone="Pacific/Honolulu")
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     evening_day = timezone.now().astimezone(tz).date()
     next_day = evening_day + datetime.timedelta(days=1)
@@ -471,9 +459,7 @@ def test_a_before_each_league_records_inspections_for_the_next_match(soccer_insp
         occasion="match:0",
         inspection_date=tournament_today(team.league.tournament),
     )
-    upload_url = reverse(
-        "inspection:photo_upload", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
-    )
+    upload_url = url("inspection:photo_upload", team)
     form = soccer_inspector.get(page_url(team, 1, new=1, occasion=key)).content.decode()
     assert 'name="occasion"' in form.split("data-photo-upload")[1].split("</form>")[0]
     soccer_inspector.post(upload_url, {"image": png(), "robot": 1, "occasion": key})
@@ -492,8 +478,7 @@ def test_a_before_each_league_records_inspections_for_the_next_match(soccer_insp
     assert "Inspect before the next match" not in page
 
     # With no next match only an extra inspection is offered.
-    match.status = match.Status.CANCELLED
-    match.save()
+    change(match, status=match.Status.CANCELLED)
     page = soccer_inspector.get(page_url(team)).content.decode()
     assert "Inspect for this match" not in page
     assert f"occasion=match%3A{match.pk}" not in page

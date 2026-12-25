@@ -12,6 +12,8 @@ from core.models import Tournament
 from core.tests.factories import TournamentFactory
 from soccer.management.commands import audit_schedule_templates as audit_command
 from soccer.models import ScheduleTemplate
+from soccer.tests.audit_helpers import log_entries
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -32,8 +34,7 @@ def test_report_lists_orphans_archived_too_and_truncates_long_lists(monkeypatch)
     TournamentFactory.create_batch(2)
     assert "No orphans" in _audit()
     _live, archived = _orphans(2)
-    archived.is_archived = True
-    archived.save()
+    change(archived, is_archived=True)
     assert "Found 2 tournament(s)" in _audit(), "a plain report still lists archived orphans"
     monkeypatch.setattr(audit_command, "_PREVIEW", 2)
     _orphans(1)
@@ -47,8 +48,7 @@ def test_repair_creates_missing_templates_only_and_skips_archived_unless_forced(
     healthy = TournamentFactory()
     healthy_pk = healthy.schedule_template.pk
     [archived] = _orphans(1)
-    archived.is_archived = True
-    archived.save()
+    change(archived, is_archived=True)
     output = _audit("--repair")
     assert "Skipped 1 archived tournament(s)" in output and archived.slug in output
     assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
@@ -60,7 +60,7 @@ def test_repair_creates_missing_templates_only_and_skips_archived_unless_forced(
     assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
     assert ScheduleTemplate.objects.get(tournament=healthy).pk == healthy_pk
     template = ScheduleTemplate.objects.get(tournament=live)
-    [entry] = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
+    [entry] = log_entries(template, LogEntry.Action.CREATE)
     assert entry.additional_data["tournament_id"] == live.pk
     assert entry.additional_data["source"] == "cli"
 
@@ -81,7 +81,7 @@ def test_repair_tolerates_concurrent_insert_race():
         _audit("--repair")
     assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1
     template = ScheduleTemplate.objects.get(tournament=orphan)
-    creates = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
+    creates = log_entries(template, LogEntry.Action.CREATE)
     assert creates.count() == 1  # the racing save logged it; the repair must not again
 
 

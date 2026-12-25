@@ -16,6 +16,7 @@ from inspection.library import LIBRARY
 from inspection.models import ChecklistTemplate
 from inspection.points import default_checklist
 from inspection.tests.factories import ChecklistTemplateFactory, criteria_for
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -67,8 +68,7 @@ def test_a_version_is_immutable(tournament):
 def test_switched_off_items_stay_in_the_content_but_not_in_the_checks(tournament):
     checklist = seed_checklist(tournament, "vision")
     item = checklist.items.get(key="ball_zone_ok")
-    item.active = False
-    item.save()
+    change(item, active=False)
     version = checklist.current_version()
     assert any(row["key"] == "ball_zone_ok" and not row["active"] for row in version.items)
     assert "ball_zone_ok" not in [c.key for c in version.criteria()]

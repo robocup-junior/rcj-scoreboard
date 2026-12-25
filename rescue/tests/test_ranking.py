@@ -12,7 +12,8 @@ from core.tests.factories import (
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.views_helpers import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -21,19 +22,10 @@ pytestmark = pytest.mark.django_db
 def build_world():
     """A tournament with a Line stage and a committee member."""
     tournament = TournamentFactory(is_public=False)
-    return tournament, _run_stage(tournament), _staff(tournament, "rescue.committee")
+    return tournament, _run_stage(tournament), make_caller("rescue.committee", tournament)
 
 
 world = module_world(build_world)
-
-
-def _stage_ranking_url(tournament, league, stage):
-    from django.urls import reverse
-
-    return reverse(
-        "rescue:stage_ranking",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
 
 
 def _count(stage, mode, best_n):
@@ -160,24 +152,12 @@ def test_compute_ranking_counts_played_runs_and_ignores_unplayed_ones(world):
 # ---------------------------------------------------------------------------
 
 
-def _stage_ranking_print_url(tournament, league, stage):
-    from django.urls import reverse
-
-    return reverse(
-        "rescue:stage_ranking_print",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
 def test_the_ranking_page_and_its_print_view_list_the_standings_for_the_committee(client, world):
-    tournament, stage, committee = world
+    _tournament, stage, committee = world
     team = TeamFactory(league=stage.league, name="Alpha")
     _played_run(stage=stage, team=team, score=50)
     client.force_login(committee)
-    for url in (
-        _stage_ranking_url(tournament, stage.league, stage),
-        _stage_ranking_print_url(tournament, stage.league, stage),
-    ):
-        resp = client.get(url)
+    for name in ("stage_ranking", "stage_ranking_print"):
+        resp = client.get(url(f"rescue:{name}", stage))
         assert resp.status_code == 200
         assert b"Alpha" in resp.content

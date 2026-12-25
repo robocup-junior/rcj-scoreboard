@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
@@ -25,18 +24,15 @@ from core.tests.factories import (
 from core.tests.notification_review_helpers import at
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 EMAIL = "referee@example.test"
 
 
 def _assign(client, world):
-    url = reverse(
-        "soccer:match_referee_assign",
-        kwargs={"slug": world.tournament.slug, "number": world.match.number},
-    )
-    assert client.post(url, {"referee": world.referee.pk, "role": "main"}).status_code == 302
+    page_url = url("soccer:match_referee_assign", world.match)
+    assert client.post(page_url, {"referee": world.referee.pk, "role": "main"}).status_code == 302
     return MatchReferee.objects.get(match=world.match, referee=world.referee)
 
 
@@ -60,8 +56,7 @@ def world(client, monkeypatch, settings):
         tournament=tournament, person__email=EMAIL, person__user=None, active=True
     )
     optin, _ = optins.record_optin(tournament, EMAIL, source="self")
-    optin.changes = False
-    optin.save()
+    change(optin, changes=False)
     client.force_login(make_caller("host", tournament))
     world = SimpleNamespace(tournament=tournament, match=match, referee=referee, clock=clock)
     world.assignment = _assign(client, world)
@@ -100,7 +95,7 @@ def test_same_referee_assignment_recovers_only_automatically_dropped_unsent_remi
     assert original.item_key == f"soccer.assign:{world.match.pk}:{world.referee.pk}"
     assert original_key.endswith(":m12")
     if outcome == "dont_send":
-        action = reverse("tournament:mail_outgoing_action", kwargs={"slug": world.tournament.slug})
+        action = url("mail_outgoing_action", world.tournament)
         assert (
             client.post(action, {"row": f"mail-{original.pk}", "do": "dont_send"}).status_code
             == 302
@@ -108,14 +103,7 @@ def test_same_referee_assignment_recovers_only_automatically_dropped_unsent_remi
     preserved = OutboundEmail.objects.values().get(pk=original.pk)
     before_sent = len(mail.outbox)
     world.clock.now = at(13, 49)
-    remove = reverse(
-        "soccer:match_referee_remove",
-        kwargs={
-            "slug": world.tournament.slug,
-            "number": world.match.number,
-            "mr_pk": world.assignment.pk,
-        },
-    )
+    remove = url("soccer:match_referee_remove", world.assignment)
     assert client.post(remove).status_code == 302
     assert not MatchReferee.objects.filter(pk=world.assignment.pk).exists()
     assert EMAIL in audience(world.tournament)

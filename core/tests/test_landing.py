@@ -4,7 +4,6 @@ import datetime
 
 import pytest
 from django.conf import settings
-from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -22,13 +21,13 @@ from documents.tests.factories import (
     ReviewerFactory,
 )
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _dashboard(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    return url("dashboard", tournament)
 
 
 @pytest.mark.sweep
@@ -55,8 +54,7 @@ def test_only_reviewer_lands_on_my_reviews_and_any_other_role_on_the_dashboard(c
         if extra == "contact":
             TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
         elif extra == "admin":
-            user.is_superuser = True
-            user.save()
+            change(user, is_superuser=True)
         return user
 
     # (The host, grant and referee roles beside reviewing land the same way: the next test.)
@@ -107,8 +105,7 @@ def test_a_member_of_one_team_lands_in_the_portal_and_anyone_else_on_the_dashboa
         elif case == "reviewer":
             ReviewerFactory(user=user, league=league)
         elif case == "admin":
-            user.is_superuser = True
-            user.save()
+            change(user, is_superuser=True)
         elif case == "removed":
             team.contacts.all().delete()
         return user

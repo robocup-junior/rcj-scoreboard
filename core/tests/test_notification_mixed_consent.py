@@ -2,13 +2,12 @@
 
 import pytest
 from django.core import mail
-from django.core.cache import cache
-from django.urls import reverse
 
 from core.models import OutboundEmail
 from core.notifications import outbox
 from core.notifications.planner import plan_tournament
 from core.tests.notification_consent_helpers import _at, _world
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -27,12 +26,10 @@ pytestmark = pytest.mark.django_db
 def test_queued_mixed_mail_keeps_only_enabled_content(
     client, monkeypatch, settings, remaining, disabled_by
 ):
-    cache.clear()
     settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
     world = _world(monkeypatch)
     plan_tournament(world.tournament, _at(8))
-    world.match.scheduled_start = _at(15)
-    world.match.save(update_fields=["scheduled_start"])
+    change(world.match, scheduled_start=_at(15))
     now = _at(14, 30)
     plan_tournament(world.tournament, now)
     delivery = OutboundEmail.objects.get(tournament=world.tournament, to_email=world.email)
@@ -43,14 +40,14 @@ def test_queued_mixed_mail_keeps_only_enabled_content(
             for kind, key in (("reminder", "reminders"), ("change", "changes"))
             if kind in remaining
         }
-        response = client.post(
-            reverse("core:notify_manage", args=[world.optin.manage_token]), choices
-        )
+        response = client.post(url("core:notify_manage", token=world.optin.manage_token), choices)
         assert response.status_code == 200
     else:
-        world.conf.reminders_enabled = "reminder" in remaining
-        world.conf.changes_enabled = "change" in remaining
-        world.conf.save(update_fields=["reminders_enabled", "changes_enabled"])
+        change(
+            world.conf,
+            reminders_enabled="reminder" in remaining,
+            changes_enabled="change" in remaining,
+        )
 
     result = outbox.drain(now)
 

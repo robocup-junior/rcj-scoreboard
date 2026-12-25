@@ -4,8 +4,6 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 from django.utils import timezone
 from prometheus_client import REGISTRY
 
@@ -21,10 +19,10 @@ from soccer.models import Match, MatchReferee, ScheduleTemplate
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.report import UnplacedReason
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.autoplace_helpers import field as field
 from soccer.tests.autoplace_helpers import no_rest as no_rest
 from soccer.tests.autoplace_helpers import ref as ref
-from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
@@ -35,6 +33,8 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
+from tests.facets import facet
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -44,9 +44,7 @@ def _starts(matches):
 
 
 def _disable_autoplace(stage):
-    template = stage.league.tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
+    change(stage.league.tournament.schedule_template, autoplace_enabled=False)
 
 
 def _drop_template(stage):
@@ -65,21 +63,18 @@ def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
         later = timezone.now() + datetime.timedelta(seconds=5)
         StageEntryFactory(stage=stage, team=team, frozen_at=later)
     match = pending_match(stage, home_team=teams[0], away_team=teams[1])
-    url = reverse(
-        "tournament:stage_autoplace_confirm",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    address = url("stage_autoplace_confirm", stage)
     for breakage, shown in [
         (_disable_autoplace, "Enable automatic scheduling on the tournament"),
         (_drop_template, "Tournament has no schedule template."),
     ]:
-        with undone():
+        with facet(shown):
             breakage(stage)
-            html = host_client.post(url).content.decode()
+            html = host_client.post(address).content.decode()
             match.refresh_from_db()
             assert "Nothing was scheduled" in html and shown in html, shown
             assert match.scheduled_start is None, shown
-    host_client.post(url)
+    host_client.post(address)
     match.refresh_from_db()
     assert match.scheduled_start is not None
 
@@ -126,12 +121,7 @@ def test_placement_scenario_dry_run_rerun_report_audit_and_metric(tournament, le
         m.refresh_from_db()
         assert m.scheduled_start is not None and m.field in fields
         assert MatchReferee.objects.filter(match=m).count() == 1
-    entry = LogEntry.objects.filter(
-        content_type__app_label="soccer",
-        content_type__model="match",
-        object_id=matches[0].pk,
-        action=LogEntry.Action.UPDATE,
-    ).latest("timestamp")
+    entry = log_entries(matches[0], LogEntry.Action.UPDATE).last()
     assert entry.actor_id == actor.id
     assert placeholder.is_pairing_pending and placeholder.status_label == "Pairing pending"
     for mr in MatchReferee.objects.filter(match__stage=stage):
@@ -139,9 +129,7 @@ def test_placement_scenario_dry_run_rerun_report_audit_and_metric(tournament, le
     before = _starts(matches)
     slot = (placeholder.scheduled_start, placeholder.field_id)
 
-    placeholder.away_team = teams[2]
-    placeholder.away_placeholder = ""
-    placeholder.save()
+    change(placeholder, away_team=teams[2], away_placeholder="")
 
     assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0
     assert _starts(matches) == before
@@ -220,7 +208,7 @@ def test_pending_swiss_rows_keep_preassigned_referees_and_reserve_their_time(tou
         for i in (1, 2)
     ]
     kept = assign_referee(matches[0], ref, role=MatchReferee.Role.ASSISTANT)
-    audit = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(MatchReferee))
+    audit = log_entries(MatchReferee)
     before = audit.count()
 
     report = scheduling.autoplace_stage(stage)
@@ -265,21 +253,18 @@ def test_automatic_placement_respects_preassigned_referee_constraints(tournament
             assert report.placed[0].assignments == [(ref, MatchReferee.Role.MAIN)]
 
     for constraint in ("availability", "occupied", "unusable"):
-        with undone():
+        with facet(constraint):
             if constraint == "availability":
-                window = ref.person.availability.get()
-                window.starts_at = at(tournament, 9, 25)
-                window.save()
+                change(ref.person.availability.get(), starts_at=at(tournament, 9, 25))
             elif constraint == "occupied":
                 open_field(tournament)  # another field is free; only the retained referee waits
                 other = scheduled_match(StageFactory(league=league), field=field)
                 assign_referee(other, ref)
             if constraint == "unusable":
-                ref.active = False  # an inactive referee, then one with no league eligibility
-                ref.save()
+                # an inactive referee, then one with no league eligibility
+                change(ref, active=False)
                 assert_unplaced()
-                ref.active = True
-                ref.save()
+                change(ref, active=True)
                 ref.league_eligibilities.all().delete()
                 assert_unplaced()
             else:

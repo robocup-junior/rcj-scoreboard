@@ -6,9 +6,10 @@ import pytest
 
 from core.tests.factories import make_event_block
 from soccer.schedule import ripple
-from soccer.tests.calendar_moves_helpers import api, post, shift_body
+from soccer.tests.calendar_moves_helpers import shift_body
 from soccer.tests.ripple_helpers import chain, versions
 from soccer.tests.scheduling_helpers import at
+from tests.helpers import post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -27,12 +28,12 @@ def test_confirmed_shift_accepts_the_actual_soft_block_kind(host_client, tournam
     result = ripple.preview(stage, versions(matches), 25)
     assert not result.errors and any(c.kind == "soft_block" for c in result.collisions)
 
-    url = api("calendar_shift", tournament)
+    address = url("calendar_shift", tournament)
     payload = shift_body(None, matches, 25)
-    asked = post(host_client, url, payload)
+    asked = post_json(host_client, address, payload, tokens=True)
     assert asked.status_code == 409
     confirm = {"shift": True, "published": True, "token": asked.json()["token"]}
-    confirmed = post(host_client, url, {**payload, "confirm": confirm})
+    confirmed = post_json(host_client, address, {**payload, "confirm": confirm}, tokens=True)
 
     assert confirmed.status_code == 200, confirmed.content
     matches[0].refresh_from_db()

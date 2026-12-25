@@ -1,8 +1,5 @@
-import json
-
 import pytest
 from django.http import QueryDict
-from django.urls import reverse
 
 from core.forms.calendar import _IdList
 from core.ids import parse_pk, parse_pks
@@ -11,6 +8,7 @@ from core.numbering import natural_name_key
 from core.tests.factories import FieldFactory
 from core.web.widgets import RankedPicker
 from soccer.tests.factories import MatchFactory
+from tests.helpers import post_json, url
 
 #: Text that ``str.isdigit()``, ``int()`` and the ORM each take differently.
 NASTY = ["²", "x", "", " 1", "１", "\x00", "9" * 400]  # noqa: RUF001 - a full-width 1
@@ -45,9 +43,6 @@ def test_the_parsers_of_posted_text_answer_or_refuse_any_text(nasty):
 )
 def test_malformed_text_in_a_request_is_never_a_server_error(host_client, tournament, stage, nasty):
     """Slow because it sends one text to every page that reads an id or a number."""
-
-    def url(name, **kwargs):
-        return reverse(name, kwargs={"slug": tournament.slug, **kwargs})
 
     match = MatchFactory(stage=stage)
     field = FieldFactory(tournament=tournament)
@@ -92,13 +87,13 @@ def test_malformed_text_in_a_request_is_never_a_server_error(host_client, tourna
     posted_forms = (("soccer:stage_publish", {"action": "publish", "match_ids": nasty}),)
     host_client.raise_request_exception = False
     sent = [
-        *((name, data, host_client.get(url(name), data)) for name, data in gets),
+        *((name, data, host_client.get(url(name, tournament), data)) for name, data in gets),
         *(
-            (name, data, host_client.post(url(name), json.dumps(data), "application/json"))
+            (name, data, post_json(host_client, url(name, tournament), data))
             for name, data in posted_json
         ),
         *(
-            (name, data, host_client.post(url(name, **on_stage), data))
+            (name, data, host_client.post(url(name, tournament, **on_stage), data))
             for name, data in posted_forms
         ),
     ]

@@ -23,7 +23,6 @@ from core.tests.referee_import_views_helpers import (
     _logged_since,
     _stash_key,
     _upload,
-    _url,
 )
 from core.tests.referee_import_views_helpers import vis as vis
 from soccer.models import Match, Referee
@@ -36,7 +35,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
-from tests.helpers import file_errors
+from tests.helpers import at, change, file_errors, url
 
 pytestmark = pytest.mark.django_db
 
@@ -47,12 +46,6 @@ def _windows(person, tournament):
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
         for a in person.availability.order_by("starts_at")
     ]
-
-
-def _at(tournament, hour):
-    return datetime.datetime.combine(
-        tournament.start_date, datetime.time(hour, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
 
 
 def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, league):
@@ -85,7 +78,7 @@ def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, leagu
     assert _stash_key(tournament) not in host_client.session
 
     response = _confirm(host_client, tournament)
-    assert response.redirect_chain == [(_url("referee_import", tournament), 302)]
+    assert response.redirect_chain == [(url("referee_import", tournament), 302)]
     assert any("expired" in m for m in _flash(response))
     assert not Referee.objects.filter(tournament=tournament).exists()
 
@@ -108,7 +101,7 @@ def test_a_new_file_previews_confirms_and_is_audited(host_client, tournament, le
     preview_id = stash["preview_id"]
 
     response = _confirm(host_client, tournament)
-    assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
+    assert response.redirect_chain == [(url("referee_list", tournament), 302)]
     assert "Import complete: 2 created, 0 overwritten." in _flash(response)
     mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert (mia.person.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
@@ -140,7 +133,7 @@ def test_a_new_file_previews_confirms_and_is_audited(host_client, tournament, le
     first_id = host_client.session[_stash_key(tournament)]["preview_id"]
     body = json.dumps([{"first_name": "Jonas", "last_name": "Weber", "eligible_leagues": "IR"}])
     response = host_client.post(
-        _url("referee_import", tournament),
+        url("referee_import", tournament),
         {"file": _file(name="refs.json", body=body.encode())},
     )
     assert b"1 new" in response.content
@@ -184,7 +177,7 @@ def test_a_preview_goes_stale_when_the_tournament_changes(host_client, tournamen
 def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_client, tournament):
     # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
     odd = LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
-    response = host_client.get(_url("referee_import_template", tournament))
+    response = host_client.get(url("referee_import_template", tournament))
     rows = list(csv.reader(io.StringIO(response.content.decode())))
     leagues = COLUMNS.index("eligible_leagues")
     assert [row[leagues] for row in rows[1:]] == ["'-2+3", "'-2+3"]
@@ -195,7 +188,7 @@ def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_clie
 
     LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
     LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
-    response = host_client.get(_url("referee_import_template", tournament))
+    response = host_client.get(url("referee_import_template", tournament))
     assert response.status_code == 200
     assert response["Content-Type"].startswith("text/csv")
     assert "attachment" in response["Content-Disposition"]
@@ -253,8 +246,7 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
 
     # Only names + experience in the file: leagues, windows, conflicts and the account are not in
     # it. Hand edits between preview and confirm, on fields the file never had, survive too.
-    mia.person.user = UserFactory()
-    mia.person.save()
+    change(mia.person, user=UserFactory())
     RefereeTeamConflictFactory(referee=mia, team=TeamFactory(league=league, name="Kickbots 2"))
     _upload(host_client, tournament, "Mia,Schulz,5", header="first_name,last_name,experience")
     assert host_client.session[_stash_key(tournament)]["columns"] == [
@@ -262,11 +254,10 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
         "first_name",
         "last_name",
     ]
-    extra = _at(tournament, 18)
+    extra = at(tournament, 18)
     mia.person.availability.create(starts_at=extra, ends_at=extra + datetime.timedelta(hours=1))
     mia.league_eligibilities.all().delete()
-    mia.active = False
-    mia.save()
+    change(mia, active=False)
     _commit(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert mia.experience_level == 5
@@ -324,7 +315,7 @@ def test_unchanged_rows_need_no_tick_and_only_a_change_is_logged(host_client, to
         tournament=tournament, person__first_name="Nina", person__last_name="Hahn"
     )
     RefereeLeagueEligibilityFactory(referee=nina, league=league)
-    start = _at(tournament, 9)
+    start = at(tournament, 9)
     for _ in range(2):
         PersonAvailability.objects.create(
             person=nina.person, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
@@ -344,7 +335,7 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
         )
         match = MatchFactory(
             stage=stage,
-            scheduled_start=_at(tournament, 10),
+            scheduled_start=at(tournament, 10),
             duration=datetime.timedelta(minutes=30),
         )
         MatchRefereeFactory(match=match, referee=referee)
@@ -388,7 +379,7 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
     _upload(host_client, tournament, f'Joe,Schulz,yes,,IR,"{day} 09:00-12:00",')
     assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
     late = MatchFactory(
-        stage=stage, scheduled_start=_at(tournament, 14), duration=datetime.timedelta(minutes=30)
+        stage=stage, scheduled_start=at(tournament, 14), duration=datetime.timedelta(minutes=30)
     )
     MatchRefereeFactory(match=late, referee=joe)
     availability_before = joe.person.availability.count()
@@ -402,7 +393,7 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
         tournament=tournament, person__first_name="Zed", person__last_name="Schulz"
     )
     start_match = MatchFactory(
-        stage=stage, scheduled_start=_at(tournament, 14), duration=datetime.timedelta(minutes=30)
+        stage=stage, scheduled_start=at(tournament, 14), duration=datetime.timedelta(minutes=30)
     )
     assign_referee(start_match, zed)  # no window, no eligibility: invalid before the import
     response = _upload(

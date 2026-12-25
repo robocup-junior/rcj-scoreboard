@@ -5,7 +5,6 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 
 from core.forms.league import LeagueForm
 from core.tests.factories import (
@@ -18,9 +17,9 @@ from soccer.referees.assignments import assign_referee
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChangeError
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
-from soccer.tests.schedule_changes_helpers import MIN, change, change_schedule
+from soccer.tests.schedule_changes_helpers import MIN, change_schedule, slot_change
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -32,11 +31,13 @@ from soccer.tests.scheduling_helpers import (
 )
 from soccer.views.autoplace import build_plan
 from tests.audit_guard import unlogged_writes
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 
-def _league_and_match_overrides_share_timing_and_validation(stage):
+def facet_league_and_match_overrides_share_timing_and_validation(stage):
     override = LeagueScheduleOverrides.objects.create(league=stage.league, match_duration=18 * MIN)
     match = pending_match(stage, duration=None)
     assert effective_match_duration(match) == 18 * MIN
@@ -50,7 +51,7 @@ def _league_and_match_overrides_share_timing_and_validation(stage):
         override.full_clean()
 
 
-def _shared_field_allows_back_to_back_slots_of_different_leagues(tournament, league, stage):
+def facet_shared_field_allows_back_to_back_slots_of_different_leagues(tournament, league, stage):
     other_league = LeagueFactory(tournament=tournament)
     other_stage = StageFactory(league=other_league)
     for lg in (league, other_league):
@@ -64,10 +65,8 @@ def _shared_field_allows_back_to_back_slots_of_different_leagues(tournament, lea
     assert match.scheduled_start == at(tournament, 9, 20)
 
 
-def _tournament_zero_ref_setting_places_without_referee_setup(stage):
-    template = stage.league.tournament.schedule_template
-    template.referees_per_match = 0
-    template.save()
+def facet_tournament_zero_ref_setting_places_without_referee_setup(stage):
+    change(stage.league.tournament.schedule_template, referees_per_match=0)
     open_field(stage.league.tournament)
     match = pending_match(stage)
     plan = build_plan(stage)
@@ -80,7 +79,7 @@ def _tournament_zero_ref_setting_places_without_referee_setup(stage):
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def _equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
+def facet_equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
     tournament = league.tournament
     open_field(tournament)
     knockout = StageFactory(league=league, stage_type="single_elim")
@@ -91,7 +90,7 @@ def _equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
     assert MatchReferee.objects.get(match=match).referee == high
 
 
-def _a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
+def facet_a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
     open_field(stage.league.tournament)
     high = eligible_referee(stage.league, experience_level=4)
     eligible_referee(stage.league, experience_level=1)
@@ -100,7 +99,7 @@ def _a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
     assert MatchReferee.objects.get(match=match).referee == high
 
 
-def _a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
+def facet_a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
     """A 4-team round robin, 2 qualify: A 6, B 3, C 3, D 0 with A-D and B-C left."""
     from core.tests.factories import StageEntryFactory, TeamFactory
     from soccer.models import SoccerStageConfig
@@ -128,7 +127,7 @@ def _a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
     assert MatchReferee.objects.get(match=match).referee == high
 
 
-def _autoplace_tries_a_later_referee_availability_boundary(stage):
+def facet_autoplace_tries_a_later_referee_availability_boundary(stage):
     tournament = stage.league.tournament
     slot_25(tournament)
     open_field(tournament)
@@ -141,20 +140,20 @@ def _autoplace_tries_a_later_referee_availability_boundary(stage):
     assert match.scheduled_start == at(tournament, 10, 15)
 
 
-def _manual_schedules_without_field_availability_and_bumps_version(stage, host):
+def facet_manual_schedules_without_field_availability_and_bumps_version(stage, host):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
-    change_schedule([change(match, field, at(stage.league.tournament, 10))], actor=host)
+    change_schedule([slot_change(match, field, at(stage.league.tournament, 10))], actor=host)
     match.refresh_from_db()
     assert (match.scheduled_start, match.field, match.version) == (
         at(stage.league.tournament, 10),
         field,
         1,
     )
-    assert LogEntry.objects.filter(object_pk=str(match.pk), actor=host).exists()
+    assert log_entries(match, actor=host).exists()
 
 
-def _schedule_change_audit_entry_is_displayable(stage, host):
+def facet_schedule_change_audit_entry_is_displayable(stage, host):
     # auditlog's display code calls len() on every value; ints or dicts crash the admin.
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -163,7 +162,7 @@ def _schedule_change_audit_entry_is_displayable(stage, host):
     replaced = MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
     match.refresh_from_db()
     refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
-    change_schedule([change(match, field, on_grid, refs=refs)], actor=host)
+    change_schedule([slot_change(match, field, on_grid, refs=refs)], actor=host)
     entries = LogEntry.objects.filter(actor=host)
     entry = entries.get(content_type__model="match", object_pk=str(match.pk))
     assert set(entry.changes) == {"scheduled_start", "field"}
@@ -179,7 +178,8 @@ def _schedule_change_audit_entry_is_displayable(stage, host):
 
 
 # A team in two places at once is not here: it is confirmed, not refused (test_warning_registry).
-def _manual_rejects_conflicts_without_writing(stage, problem):
+@pytest.mark.parametrize("problem", ["field", "window", "league", "referee", "foreign"])
+def facet_manual_rejects_conflicts_without_writing(stage, problem):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = pending_match(stage)
@@ -203,72 +203,72 @@ def _manual_rejects_conflicts_without_writing(stage, problem):
         field.leagues.add(LeagueFactory(tournament=tournament))
     version = match.version
     with pytest.raises(ScheduleChangeError):
-        change_schedule([change(match, field, at(tournament, 10), refs=refs)])
+        change_schedule([slot_change(match, field, at(tournament, 10), refs=refs)])
     match.refresh_from_db()
     assert match.scheduled_start is None
     assert match.version == version
     assert not match.match_referees.exists()
 
 
-def _manual_names_a_conflict_of_interest_and_writes_nothing(stage):
+def facet_manual_names_a_conflict_of_interest_and_writes_nothing(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = pending_match(stage)
     ref = eligible_referee(stage.league)
     RefereeTeamConflictFactory(referee=ref, team=match.away_team)
     with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+        change_schedule([slot_change(match, field, at(tournament, 10), refs=[ref])])
     assert exc.value.errors == [
         f"{match.code}: {ref}: conflict of interest with the away team ({match.away_team.name})."
     ]
     assert not match.match_referees.exists()
 
 
-def _a_confirmed_conflicted_referee_moves_with_the_match(stage):
+def facet_a_confirmed_conflicted_referee_moves_with_the_match(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = pending_match(stage)
     ref = eligible_referee(stage.league)
-    change_schedule([change(match, field, at(tournament, 10))])
+    change_schedule([slot_change(match, field, at(tournament, 10))])
     match.refresh_from_db()
     RefereeTeamConflictFactory(referee=ref, team=match.away_team)
     assign_referee(match, ref, confirm_conflict=True)  # confirmed on the match page
     match.refresh_from_db()
 
-    change_schedule([change(match, field, at(tournament, 11))])
+    change_schedule([slot_change(match, field, at(tournament, 11))])
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 11)
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
 
 
-def _existing_referee_is_checked_on_kickoff_change(stage):
+def facet_existing_referee_is_checked_on_kickoff_change(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     ref = eligible_referee(stage.league, ends_at=at(tournament, 10))
     match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
     with pytest.raises(ScheduleChangeError, match="unavailable"):
-        change_schedule([change(match, field, at(tournament, 10))])
+        change_schedule([slot_change(match, field, at(tournament, 10))])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
     assert match.match_referees.get().referee == ref
 
 
-def _batch_shift_ignores_selected_old_slots_and_preserves_spacing(stage):
+def facet_batch_shift_ignores_selected_old_slots_and_preserves_spacing(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     matches = [
         scheduled_match(stage, field=field, start=at(tournament, 9, minute)) for minute in (0, 30)
     ]
-    change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
+    change_schedule([slot_change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
     for match, minute in zip(matches, (30, 60), strict=True):
         match.refresh_from_db()
         assert match.scheduled_start == at(tournament, 9) + minute * MIN
         assert match.version == 1
 
 
-def _batch_shift_rejects_every_row_when_one_clashes(stage):
+def facet_batch_shift_rejects_every_row_when_one_clashes(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     matches = [
@@ -276,35 +276,33 @@ def _batch_shift_rejects_every_row_when_one_clashes(stage):
     ]
     scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 10))
     with pytest.raises(ScheduleChangeError):
-        change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
+        change_schedule([slot_change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
     for match, minute in zip(matches, (0, 30), strict=True):
         match.refresh_from_db()
         assert match.scheduled_start == at(tournament, 9, minute)
         assert match.version == 0
 
 
-def _stale_version_rejects_including_referee_assignment_changes(stage):
+def facet_stale_version_rejects_including_referee_assignment_changes(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field)
     assign_referee(match, eligible_referee(stage.league))
     with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([change(match, field, at(tournament, 10))])
+        change_schedule([slot_change(match, field, at(tournament, 10))])
     assert exc.value.stale
     match.refresh_from_db()
     assert match.version == 1
     assert match.scheduled_start == at(tournament, 9)
 
 
-def _match_code_is_scoped_to_tournament(host_client, tournament):
+def facet_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
-    path = reverse(
-        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
-    )
+    path = url("soccer:match_schedule", tournament, foreign)
     assert host_client.get(path).status_code == 404
 
 
-def _league_form_roundtrip_null_and_override(league):
+def facet_league_form_roundtrip_null_and_override(league):
     payload = {
         "name": league.name,
         "abbrev": league.abbrev,
@@ -327,7 +325,8 @@ def _league_form_roundtrip_null_and_override(league):
     assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
 
 
-def _league_form_preserves_short_stored_slots(league, seconds):
+@pytest.mark.parametrize("seconds", [90, 20])
+def facet_league_form_preserves_short_stored_slots(league, seconds):
     LeagueScheduleOverrides.objects.create(
         league=league, match_duration=datetime.timedelta(seconds=seconds)
     )
@@ -350,11 +349,11 @@ def _league_form_preserves_short_stored_slots(league, seconds):
     )
 
 
-def _field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
+def facet_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     """The form validated the field before the lock; a field gone by then is a clean error."""
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
-    stale = change(match, field, at(stage.league.tournament, 10))
+    stale = slot_change(match, field, at(stage.league.tournament, 10))
     type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([stale], actor=host)
@@ -363,14 +362,14 @@ def _field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     assert match.scheduled_start is None
 
 
-def _a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
+def facet_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     ref = eligible_referee(stage.league)
     match = pending_match(stage, home_team=None, away_team=None, home_placeholder="Round 2 pairing")
     assert match.is_pairing_pending
 
-    change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+    change_schedule([slot_change(match, field, at(tournament, 10), refs=[ref])])
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 10)
@@ -380,56 +379,21 @@ def _a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     assert row.referee == ref
 
 
-@pytest.mark.sweep
-def test_schedule_changes_part_1(stage, tournament, league, host, host_client):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 1 of 2.)"""
-    run_variants(
-        [
-            _shared_field_allows_back_to_back_slots_of_different_leagues,
-            _equal_workload_goes_to_the_more_experienced_for_a_knockout_match,
-            _a_hand_set_importance_decides_who_gets_the_experienced_referee,
-            _a_league_match_that_can_decide_who_qualifies_gets_the_experienced,
-            (_manual_rejects_conflicts_without_writing, {"problem": "field"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "window"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "league"}),
-            _batch_shift_ignores_selected_old_slots_and_preserves_spacing,
-            _batch_shift_rejects_every_row_when_one_clashes,
-            _stale_version_rejects_including_referee_assignment_changes,
-            (_league_form_preserves_short_stored_slots, {"seconds": 90}),
-            _field_deleted_after_the_form_is_refused_under_the_lock,
-            _a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
+test_schedule_changes_part_1 = pytest.mark.sweep(
+    scenario(
+        "stage",
+        "host",
+        facets=[
+            facet_shared_field_allows_back_to_back_slots_of_different_leagues,
+            facet_equal_workload_goes_to_the_more_experienced_for_a_knockout_match,
+            facet_a_hand_set_importance_decides_who_gets_the_experienced_referee,
+            facet_a_league_match_that_can_decide_who_qualifies_gets_the_experienced,
+            facet_batch_shift_ignores_selected_old_slots_and_preserves_spacing,
+            facet_batch_shift_rejects_every_row_when_one_clashes,
+            facet_stale_version_rejects_including_referee_assignment_changes,
+            facet_field_deleted_after_the_form_is_refused_under_the_lock,
+            facet_a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
         ],
-        stage=stage,
-        tournament=tournament,
-        league=league,
-        host=host,
-        host_client=host_client,
     )
-
-
-def test_schedule_changes_part_2(stage, tournament, league, host, host_client):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 2 of 2.)"""
-    run_variants(
-        [
-            _league_and_match_overrides_share_timing_and_validation,
-            _tournament_zero_ref_setting_places_without_referee_setup,
-            _autoplace_tries_a_later_referee_availability_boundary,
-            _manual_schedules_without_field_availability_and_bumps_version,
-            _schedule_change_audit_entry_is_displayable,
-            (_manual_rejects_conflicts_without_writing, {"problem": "referee"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "foreign"}),
-            _manual_names_a_conflict_of_interest_and_writes_nothing,
-            _a_confirmed_conflicted_referee_moves_with_the_match,
-            _existing_referee_is_checked_on_kickoff_change,
-            _match_code_is_scoped_to_tournament,
-            _league_form_roundtrip_null_and_override,
-            (_league_form_preserves_short_stored_slots, {"seconds": 20}),
-        ],
-        stage=stage,
-        tournament=tournament,
-        league=league,
-        host=host,
-        host_client=host_client,
-    )
+)
+test_schedule_changes_part_2 = scenario("stage", "host_client")

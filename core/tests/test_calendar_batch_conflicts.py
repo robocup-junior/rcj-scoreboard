@@ -1,7 +1,5 @@
 """Proposed events warn about conflicts within their own batch."""
 
-import datetime
-
 import pytest
 
 from core.audience import Audience
@@ -9,15 +7,9 @@ from core.models import TeamEvent
 from core.team_events.service import TeamEventNeedsConfirmation
 from core.team_events.writes import probe_items, save_team_events
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
-from tests.helpers import scope_audience
+from tests.helpers import at, scope_audience
 
 pytestmark = pytest.mark.django_db
-
-
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(
-        tournament.start_date, datetime.time(hour, minute), tzinfo=datetime.UTC
-    )
 
 
 def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):

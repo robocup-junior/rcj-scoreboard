@@ -9,8 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage, StageEntry, StageRound, Team
@@ -35,20 +33,13 @@ from soccer.models import (
 from soccer.services.advance import advance_state, placement_summary
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.services.stage_source import expected_team_ids, source_has_results, source_is_complete
-from soccer.tests.advance_wizard_helpers import (
-    _advance,
-    _hidden,
-    _seeds,
-    _team,
-    _teams_step,
-    _url,
-    _walk,
-)
+from soccer.tests.advance_wizard_helpers import _advance, _hidden, _seeds, _team, _teams_step, _walk
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.auto_seed_helpers import _source, _target
-from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import facet, scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -112,7 +103,7 @@ def facet_skipping_every_step_gives_what_one_click_advance_gives(
                 reported_at=timezone.now(),
             )
     resp = _walk(host_client, target)
-    assert resp.status_code == 302 and resp.url == _url(target, "soccer:advance_placement")
+    assert resp.status_code == 302 and resp.url == url("soccer:advance_placement", target)
     got = _snapshot(target)
     assert got[0] == want[0]  # the same seeds
     strip = lambda rows: [(c.rsplit("#", 1)[-1], h, a) for c, h, a in rows]  # noqa: E731
@@ -122,7 +113,7 @@ def facet_skipping_every_step_gives_what_one_click_advance_gives(
 def _skip(client, target, *names, **extra):
     ids = [_team(target, n).pk for n in names]
     return client.post(
-        _url(target, "soccer:advance_confirm"), {"selection": "1", "advance": ids, **extra}
+        url("soccer:advance_confirm", target), {"selection": "1", "advance": ids, **extra}
     )
 
 
@@ -137,9 +128,9 @@ def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
     one before it, so the facets share a world instead of building a source ranking each)."""
     TeamFactory(league=league, name="Guest")
     target = advanceable(n=6, size=4)
-    preview_url = _url(target, "soccer:advance_preview")
-    seeding_url = _url(target, "soccer:advance_seeding")
-    gen_url = _url(target, "soccer:advance_generate")
+    preview_url = url("soccer:advance_preview", target)
+    seeding_url = url("soccer:advance_seeding", target)
+    gen_url = url("soccer:advance_generate", target)
 
     # V1-28: the step bar marks the span, and nothing is ticked yet.
     html = host_client.get(preview_url).content.decode()
@@ -160,9 +151,9 @@ def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
     assert b"advance-resumed" not in host_client.get(preview_url).content
     _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
     assert b"advance-resumed" in host_client.get(preview_url).content
-    created = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(StageEntry),
-        action=LogEntry.Action.CREATE,
+    created = log_entries(
+        StageEntry,
+        LogEntry.Action.CREATE,
         object_pk__in=[str(pk) for pk in target.entries.values_list("pk", flat=True)],
     )
     assert created.count() == 4, "the selection is audited"
@@ -172,13 +163,9 @@ def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
     assert refused.url == seeding_url
     assert _seeds(target) == {"Team1": 1, "Team2": 2, "Team3": 3, "Team4": 4}
     resp = host_client.post(seeding_url, {f"seed-{_entry(target, 'Team3').pk}": 1})
-    assert resp.url == _url(target, "soccer:advance_pairings")
+    assert resp.url == url("soccer:advance_pairings", target)
     assert _seeds(target) == {"Team3": 1, "Team1": 2, "Team2": 3, "Team4": 4}
-    log = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(StageEntry),
-        object_pk=str(_entry(target, "Team3").pk),
-        action=LogEntry.Action.UPDATE,
-    )
+    log = log_entries(_entry(target, "Team3"), LogEntry.Action.UPDATE)
     assert log.exists() and log.first().actor == host, "the seed override is audited"
     # V1-8: a larger number puts the team exactly there.
     host_client.post(seeding_url, {f"seed-{_entry(target, 'Team1').pk}": 3})
@@ -197,9 +184,7 @@ def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
 
     # Changing the teams first names who goes and who comes; nothing is written yet.
     ids = [_team(target, n).pk for n in ("Team1", "Team2", "Team3", "Team5")]
-    resp = host_client.post(
-        _url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids}
-    )
+    resp = host_client.post(url("soccer:advance_teams", target), {"selection": "1", "advance": ids})
     html = resp.content.decode()
     assert resp.status_code == 200
     assert "removes 1 team (Team4) and adds 1 (Team5)" in html
@@ -219,7 +204,7 @@ def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
         r'name="entries_token" value="([^"]+)"', host_client.get(seeding_url).content.decode()
     )
     ok = host_client.post(seeding_url, {"entries_token": fresh.group(1), f"seed-{entry.pk}": 3})
-    assert ok.url == _url(target, "soccer:advance_pairings")
+    assert ok.url == url("soccer:advance_pairings", target)
 
     # Pairings write nothing, and Generate refuses a stale preview (V1-7: keeping the hand edits).
     benched = _team(target, "Team2").pk
@@ -246,8 +231,8 @@ def facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
 ):
     TeamFactory(league=league, name="Guest")
     target = advanceable(n=6, size=4)
-    seeding_url = _url(target, "soccer:advance_seeding")
-    preview_url = _url(target, "soccer:advance_preview")
+    seeding_url = url("soccer:advance_seeding", target)
+    preview_url = url("soccer:advance_preview", target)
 
     # New teams are slotted in by their source rank.
     _teams_step(host_client, target, "Team2", "Team3", "Team4", "Team5")
@@ -295,7 +280,7 @@ def facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
     assert resp.status_code == 200 and "<strong>Replaces:</strong>" in html
     assert "removes 1 team (Team6) and adds 1 (Team4)" in html
     assert 'name="confirm_replace"' in html
-    assert f'action="{_url(target, "soccer:advance_confirm")}"' in html
+    assert f'action="{url("soccer:advance_confirm", target)}"' in html
     assert "Team6" in _seeded(target) and not Match.objects.filter(stage=target).exists()
     resp = _advance(host_client, target, confirm_replace="1")
     assert resp.status_code == 302
@@ -308,19 +293,19 @@ def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement
 ):
     TeamFactory(league=league, name="Guest", start_number=99)
     target = advanceable(n=6, size=4)
-    html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
+    html = host_client.get(url("soccer:advance_placement", target)).content.decode()
     assert 'id="placement-nothing"' in html  # a stage without matches has nothing to place
 
     # Teams: untick Team4, bring in Guest (a league team outside the source).
     resp = _teams_step(host_client, target, "Team1", "Team2", "Team3", "Guest")
-    assert resp.url == _url(target, "soccer:advance_seeding")
+    assert resp.url == url("soccer:advance_seeding", target)
     assert _seeded(target) == ["Team1", "Team2", "Team3", "Guest"]
 
     # Seeding: Team3 becomes the top seed.
     body = {f"seed-{e.pk}": e.seed for e in target.entries.all()}
     body[f"seed-{_entry(target, 'Team3').pk}"] = 1
-    resp = host_client.post(_url(target, "soccer:advance_seeding"), body)
-    assert resp.url == _url(target, "soccer:advance_pairings")
+    resp = host_client.post(url("soccer:advance_seeding", target), body)
+    assert resp.url == url("soccer:advance_pairings", target)
     assert _seeded(target) == ["Team3", "Team1", "Team2", "Guest"]
 
     # Pairings: swap the away team of the first semi with the home team of the second.
@@ -338,9 +323,9 @@ def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement
     assert "Team3" in host_client.get(resp.url, edits).content.decode()
 
     # Generate carries the edits, and the matches keep them.
-    gen = host_client.get(_url(target, "soccer:advance_generate"), edits).content.decode()
-    resp = host_client.post(_url(target, "soccer:advance_generate"), _hidden(gen))
-    assert resp.url == _url(target, "soccer:advance_placement")
+    gen = host_client.get(url("soccer:advance_generate", target), edits).content.decode()
+    resp = host_client.post(url("soccer:advance_generate", target), _hidden(gen))
+    assert resp.url == url("soccer:advance_placement", target)
     semis = list(Match.objects.filter(stage=target, code__regex=r"SF\d").order_by("sequence"))
     assert [(m.home_team.name, m.away_team.name) for m in semis] == [
         ("Team3", "Team1"),
@@ -352,17 +337,17 @@ def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement
     assert set(_seeded(target)) == {"Team1", "Team2", "Team3", "Guest"}
 
     # Placement without planned times: the tools are offered and nothing is placed.
-    url = _url(target, "soccer:advance_placement")
-    html = host_client.get(url).content.decode()
+    address = url("soccer:advance_placement", target)
+    html = host_client.get(address).content.decode()
     assert 'id="placement-kept"' not in html
     assert "None of them has a time yet" in html
-    assert _url(target, "tournament:stage_autoplace_confirm") in html
-    assert _url(target, "soccer:stage_schedule") in html
+    assert url("tournament:stage_autoplace_confirm", target) in html
+    assert url("soccer:stage_schedule", target) in html
     assert "Suggested" in html
     assert not target.matches.filter(scheduled_start__isnull=False).exists()
 
     # V1-24: planning the referees needs the referee right.
-    assert b"Plan the referees" in host_client.get(url).content
+    assert b"Plan the referees" in host_client.get(address).content
     original = StaffSnapshot.caps
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
@@ -370,40 +355,38 @@ def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement
         "caps",
         lambda self, *a, **k: original(self, *a, **k) - {Cap.REFEREES_MANAGE},
     )
-    page = host_client.get(url)
+    page = host_client.get(address)
     assert page.status_code == 200 and b"Plan the referees" not in page.content
     monkeypatch.undo()
 
     # After generate the earlier steps lead to placement, and the Teams page says why.
     for name in ("advance_seeding", "advance_pairings", "advance_generate"):
-        resp = host_client.get(_url(target, f"soccer:{name}"))
-        assert resp.url == url, name
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
+        resp = host_client.get(url(f"soccer:{name}", target))
+        assert resp.url == address, name
+    html = host_client.get(url("soccer:advance_preview", target)).content.decode()
     assert "already has fixtures" in html
 
 
 def facet_planned_times_are_kept_and_the_rest_can_be_placed(host_client, advanceable, tournament):
     target = advanceable(n=4, size=4)
-    host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+    host_client.post(url("tournament:stage_plan_fixtures_confirm", target))
     start = timezone.make_aware(
         datetime.datetime.combine(tournament.start_date, datetime.time(9, 0))
     )
     rows = list(Match.objects.filter(stage=target).order_by("sequence"))
     for i, match in enumerate(rows[:2]):
-        match.scheduled_start = start + datetime.timedelta(hours=i)
-        match.save(update_fields=["scheduled_start"])
+        change(match, scheduled_start=start + datetime.timedelta(hours=i))
     assert _walk(host_client, target).status_code == 302
-    url = _url(target, "soccer:advance_placement")
+    address = url("soccer:advance_placement", target)
     summary = placement_summary(target)
     assert (summary.total, summary.placed, summary.unplaced) == (3, 2, 1)
-    html = host_client.get(url).content.decode()
+    html = host_client.get(address).content.decode()
     assert "2 of them already have a time" in html and "1 still needs a time" in html
     assert 'id="placement-tools"' in html
 
-    rows[2].scheduled_start = start + datetime.timedelta(hours=2)
-    rows[2].save(update_fields=["scheduled_start"])
+    change(rows[2], scheduled_start=start + datetime.timedelta(hours=2))
     before = {m.code: m.scheduled_start for m in target.matches.all()}
-    html = host_client.get(url).content.decode()
+    html = host_client.get(address).content.decode()
     assert 'id="placement-kept"' in html and "3 of them already have a time" in html
     assert "Nothing is left to schedule." in html and 'id="placement-tools"' not in html
     assert {m.code: m.scheduled_start for m in target.matches.all()} == before
@@ -413,7 +396,7 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     host_client, advanceable, tournament
 ):
     target = advanceable(n=4, size=2, draws=True)
-    preview_url = _url(target, "soccer:advance_preview")
+    preview_url = url("soccer:advance_preview", target)
     html = host_client.get(preview_url).content.decode()
     assert 'id="advance-tie"' in html and "decided by start number" in html
     assert 'id="advance-tied"' in html and 'name="tie_ok"' in html
@@ -421,7 +404,7 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     # The one-click Advance asks for the same decision.
     resp = _advance(host_client, target)
     assert resp.url == preview_url and not target.entries.exists()
-    with undone():
+    with facet("tie_ok"):
         resp = _advance(host_client, target, tie_ok="1")
         assert "/advance/report/" in resp.url
         assert _seeded(target) == ["Team1", "Team2"]
@@ -432,25 +415,18 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     assert any("level at the cut line" in m for m in _flashes(resp))
     # Keeping the order is the decision; so is ticking the other tied team.
     resp = _teams_step(host_client, target, "Team1", "Team2", tie_ok="1")
-    assert resp.url == _url(target, "soccer:advance_seeding")
+    assert resp.url == url("soccer:advance_seeding", target)
     assert _seeded(target) == ["Team1", "Team2"]
     resp = _teams_step(host_client, target, "Team1", "Team3")
-    assert resp.url == _url(target, "soccer:advance_seeding")
+    assert resp.url == url("soccer:advance_seeding", target)
     assert set(_seeded(target)) == {"Team1", "Team3"}
 
     # The wizard and the tie page agree.
     state = advance_state(target)
     assert state.plan.snapshot is not None
     assert state.source is not None
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={
-            "slug": target.league.tournament.slug,
-            "abbrev": target.league.abbrev,
-            "pk": target.pk,
-        },
-    )
-    html = host_client.get(url).content.decode()
+    address = url("entry_populate_from_source", target)
+    html = host_client.get(address).content.decode()
     assert "Confirm qualification decided by start number" in html
 
     # V1-9: skipping the steps needs the tick on a tie at the cut.
@@ -464,8 +440,7 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
 
     # The wizard writes nothing when the tournament is archived.
     held = set(target.entries.values_list("team_id", flat=True))
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     resp = _teams_step(host_client, target, "Team1", "Team2")
     assert resp.status_code == 423
     assert set(target.entries.values_list("team_id", flat=True)) == held
@@ -476,11 +451,8 @@ def facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_
 ):
     target = advanceable(n=4, size=4, complete=False)
     Match.objects.filter(stage=target.soccer_config.seed_source_stage).delete()
-    url = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
-    page = host_client.get(url)
+    address = url("league_detail", league)
+    page = host_client.get(address)
     assert all(stage.next_step is None for stage in page.context["stages"])
     html = page.content.decode()
     assert 'data-advance-reason="source_no_results"' in html
@@ -496,17 +468,17 @@ def facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_
     for picked in ({}, {"selected_team_ids": everyone}):
         with pytest.raises(AutoSeedError, match="no results yet"):
             auto_seed_from_source(target, **picked)
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
+    html = host_client.get(url("soccer:advance_preview", target)).content.decode()
     assert 'id="advance-no-results"' in html and 'id="advance-form"' not in html
     resp = _teams_step(host_client, target, "Team1", "Team2")
-    assert resp.url == _url(target, "soccer:advance_preview")
+    assert resp.url == url("soccer:advance_preview", target)
     assert not target.entries.exists()
     for name in ("advance_seeding", "advance_pairings", "advance_generate"):
-        assert host_client.get(_url(target, f"soccer:{name}")).status_code == 302
-    resp = host_client.post(_url(target, "soccer:advance_generate"), {})
+        assert host_client.get(url(f"soccer:{name}", target)).status_code == 302
+    resp = host_client.post(url("soccer:advance_generate", target), {})
     assert resp.status_code == 302 and not Match.objects.filter(stage=target).exists()
     # The one-click path refuses too, in the same words.
-    resp = host_client.post(_url(target, "soccer:advance_confirm"))
+    resp = host_client.post(url("soccer:advance_confirm", target))
     report = host_client.get(resp.url).content.decode()
     assert "has no results yet" in report and not target.entries.exists()
 
@@ -517,13 +489,13 @@ def facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placeme
     target = advanceable(n=4, size=4)
     ids = [t.pk for t in Team.objects.filter(league=target.league)]
     body = {"selection": "1", "advance": ids}
-    first = host_client.post(_url(target, "soccer:advance_confirm"), body)
-    assert first.status_code == 302 and first.url == _url(target, "soccer:advance_report")
-    second = host_client.post(_url(target, "soccer:advance_confirm"), body)
-    assert second.status_code == 302 and second.url == _url(target, "soccer:advance_report")
+    first = host_client.post(url("soccer:advance_confirm", target), body)
+    assert first.status_code == 302 and first.url == url("soccer:advance_report", target)
+    second = host_client.post(url("soccer:advance_confirm", target), body)
+    assert second.status_code == 302 and second.url == url("soccer:advance_report", target)
     page = host_client.get(second.url)
     assert b"already has fixtures" not in page.content
-    assert _url(target, "soccer:advance_placement") in page.content.decode()  # the same step
+    assert url("soccer:advance_placement", target) in page.content.decode()  # the same step
     assert b"Generated" in page.content or b"match" in page.content
 
 
@@ -541,7 +513,7 @@ def test_one_click_rechecks_readiness_after_the_saved_source_is_reopened(
     assert not advance_state(target).is_eligible
 
     response = host_client.post(
-        _url(target, "soccer:advance_confirm"), {"selection": "1", "advance": selected}
+        url("soccer:advance_confirm", target), {"selection": "1", "advance": selected}
     )
 
     assert response.status_code == 302
@@ -584,15 +556,12 @@ def facet_v1_4_reset_to_source_ignores_rows_planned_ahead(host_client, league):
         home_placeholder="Seed 1",
         away_placeholder="Seed 4",
     )
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": first.pk},
-    )
+    address = url("entry_populate_from_source", first)
 
-    assert host_client.get(url).status_code == 200  # the confirm page, not "unfreeze it first"
+    assert host_client.get(address).status_code == 200  # the confirm page, not "unfreeze it first"
 
     MatchFactory(stage=first)  # a real fixture: now it refuses
-    assert host_client.get(url).status_code == 302
+    assert host_client.get(address).status_code == 302
 
 
 @pytest.mark.parametrize("one_click", [False, True])
@@ -614,7 +583,7 @@ def test_v1_15_source_planned_swiss_rounds_are_kept_until_generation(
     ids = [t.pk for t in Team.objects.filter(league=source.league).order_by("start_number")[:2]]
 
     response = host_client.post(
-        _url(target, "soccer:advance_confirm" if one_click else "soccer:advance_teams"),
+        url("soccer:advance_confirm" if one_click else "soccer:advance_teams", target),
         {"selection": "1", "advance": ids, "confirm_replace": "1"},
     )
 
@@ -623,8 +592,8 @@ def test_v1_15_source_planned_swiss_rounds_are_kept_until_generation(
     if not one_click:
         assert planned.count() == 4  # still planned: the host may leave the wizard here
 
-        html = host_client.get(_url(target, "soccer:advance_generate")).content.decode()
-        host_client.post(_url(target, "soccer:advance_generate"), _hidden(html))
+        html = host_client.get(url("soccer:advance_generate", target)).content.decode()
+        host_client.post(url("soccer:advance_generate", target), _hidden(html))
 
     assert Match.objects.filter(stage=target).exists()
     assert not Match.objects.filter(stage=source, stage_round__paired_at__isnull=True).exists()
@@ -639,9 +608,7 @@ def _planned_world(league):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2, league=league)
     tournament = league.tournament
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = 0
-    template.save(update_fields=["rest_threshold_minutes"])
+    change(tournament.schedule_template, rest_threshold_minutes=0)
     open_field(tournament, end=datetime.time(18))
     generate_fixtures(stage, fingerprint=review_fixtures(stage).proposal.fingerprint())
     scheduling.autoplace_stage(with_referees(stage, 0))
@@ -666,15 +633,13 @@ def _planned_world(league):
 
 def _post_next_round(client, stage, **extra):
     body = {"fingerprint": review_fixtures(stage).proposal.fingerprint(), **extra}
-    return client.post(_url(stage, "tournament:stage_next_round"), body)
+    return client.post(url("tournament:stage_next_round", stage), body)
 
 
 def test_filling_a_planned_row_checks_its_teams(host_client, league, monkeypatch):
     """V1-16: the teams paired into a planned row get the usual overlap and rest checks."""
     stage, planned = _planned_world(league)
-    template = league.tournament.schedule_template
-    template.rest_threshold_minutes = 30
-    template.save()
+    change(league.tournament.schedule_template, rest_threshold_minutes=30)
     now = [planned[0].scheduled_start - datetime.timedelta(minutes=31)]
     monkeypatch.setattr(fill_checks, "timezone", SimpleNamespace(now=lambda: now[0]))
     first = _post_next_round(host_client, stage)
@@ -706,66 +671,39 @@ def facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_clie
     target = advanceable(n=4, size=4, complete=False)  # the source still has matches to play
     with unlogged_writes("test data: a stage whose source is only implied by its position"):
         SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=None)
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={
-            "slug": target.league.tournament.slug,
-            "abbrev": target.league.abbrev,
-            "pk": target.pk,
-        },
-    )
+    address = url("entry_populate_from_source", target)
 
-    response = host_client.post(url)
+    response = host_client.post(address)
 
     assert response.status_code == 302
     assert not target.entries.exists()
     assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
 
 
-def test_the_advance_wizard_steps_part_1(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 1 of 4.)"""
-    run_facets(
-        locals(),
+test_the_advance_wizard_steps_part_1 = scenario(
+    "host_client",
+    "advanceable",
+    facets=[
         facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms,
         facet_v1_2_expected_team_ids_follow_the_receiving_stages_place_range,
         facet_v1_4_reset_to_source_ignores_rows_planned_ahead,
-    )
-
-
-def test_the_advance_wizard_steps_part_2(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 2 of 4.)"""
-    run_facets(
-        locals(),
+    ],
+)
+test_the_advance_wizard_steps_part_2 = scenario(
+    "host_client",
+    "advanceable",
+    facets=[
         facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes,
         facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick,
-    )
-
-
-def test_the_advance_wizard_steps_part_3(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 3 of 4.)"""
-    run_facets(
-        locals(),
+    ],
+)
+test_the_advance_wizard_steps_part_3 = scenario(
+    "host_client",
+    "advanceable",
+    facets=[
         facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows,
         facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
         facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
-    )
-
-
-@pytest.mark.sweep
-def test_the_advance_wizard_steps_part_4(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 4 of 4.)"""
-    run_facets(
-        locals(),
-        facet_skipping_every_step_gives_what_one_click_advance_gives,
-        facet_planned_times_are_kept_and_the_rest_can_be_placed,
-        facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement,
-        facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link,
-    )
+    ],
+)
+test_the_advance_wizard_steps_part_4 = pytest.mark.sweep(scenario("host_client", "advanceable"))

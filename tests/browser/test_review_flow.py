@@ -17,7 +17,7 @@ from documents.tests.factories import (
     SubmissionFileFactory,
 )
 from tests.browser.conftest import sign_in
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 PDF = (
     b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
@@ -98,18 +98,9 @@ def world(db):
 
 
 def review_url(world, team, page="team"):
-    from django.urls import reverse
 
     name = "review_team" if page == "team" else f"review_{page}"
-    return reverse(
-        f"documents:{name}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["document"].pk,
-            "team_pk": team.pk,
-        },
-    )
+    return url(f"documents:{name}", world["document"], team)
 
 
 def score(page, question, points):
@@ -244,8 +235,7 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
 
     # A refused score is marked red until it changes (on Beta, same page). An organizer narrows
     # the scale while the page is open: 6 is no longer a valid score.
-    q_code.scale_most = 3
-    q_code.save()
+    change(q_code, scale_most=3)
     score(page, q_code, 6)
     bar = page.locator(f'.review-question[data-question="{q_code.pk}"] .score-bar')
     expect(bar).to_have_class(re.compile("is-invalid"))

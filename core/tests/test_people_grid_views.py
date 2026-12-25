@@ -15,11 +15,11 @@ from core.tests.factories import (
     RoleFactory,
     UserFactory,
 )
-from core.tests.people_views_helpers import FETCH, _committee, _grid_save, _url
+from core.tests.people_views_helpers import FETCH, _committee, _grid_save
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
-from tests.facets import run_facets
-from tests.helpers import give_permission, held_keys, permission_assignments
+from tests.facets import scenario
+from tests.helpers import give_permission, held_keys, make_caller, permission_assignments, url
 
 pytestmark = pytest.mark.django_db
 
@@ -34,16 +34,16 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
         tournament=tournament, league_type="rescue", staff_roles=["rescue.judge"]
     )
     _committee(client, tournament, "rescue")
-    base = _url("people_inline_assign", tournament)
+    base = url("people_inline_assign", tournament)
 
     # Each forged role on one of the two URLs of the grid's save (one request per rule).
-    for url, forged in (
+    for page_url, forged in (
         (f"{base}?sport=rescue", ["rescue.judge", "rescue.committee"]),
         (base, ["rescue.judge", "soccer.inspector"]),
         (f"{base}?sport=rescue", [str(referee_role(tournament).pk)]),
     ):
         response = client.post(
-            url,
+            page_url,
             {
                 "row": [person.pk],
                 f"row_type_{person.pk}": "rescue",
@@ -52,14 +52,14 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
             },
             headers=FETCH,
         )
-        assert response.status_code == 403, (url, forged)
+        assert response.status_code == 403, (page_url, forged)
         assert response.json()["ok"] is False
     assert held_keys(tournament, person.user) == {"rescue.judge"}
     # The committee sets a role's rules; its form never renames or moves the role.
     custom = vocabulary["maze"]
     before = (custom.name, custom.sport)
     response = client.post(
-        _url("role_edit", tournament, pk=custom.pk),
+        url("role_edit", custom),
         {"name": "Renamed", "position": 0, "sport": "soccer", "description": "Keeps the maze log."},
     )
     assert response.status_code == 302
@@ -70,14 +70,14 @@ def facet_grid_post_by_committee_for_committee_role_is_forbidden(client, tournam
 def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabulary):
     # A sport committee adds people too, with the roles it may give.
     chair = _committee(client, tournament, "rescue")
-    form = client.get(_url("person_create", tournament)).context["form"]
+    form = client.get(url("person_create", tournament)).context["form"]
     offered = {
         value for _group, choices in form.fields["assigned_roles"].choices for value, _ in choices
     }
     assert "rescue.judge" in offered and "rescue.committee" not in offered
     assert "soccer.inspector" not in offered and "notes" not in form.fields
     response = client.post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Bea",
             "last_name": "Judge",
@@ -98,7 +98,7 @@ def facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(
     _committee(client, tournament, "rescue")
     # Another sport's role is not offered to it either (facet_add_person_by_email_with_roles).
     response = client.post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Ghost",
             "last_name": "Writer",
@@ -123,7 +123,7 @@ def facet_the_grid_sends_no_sign_in_mail_for_the_referee_role(host_client, tourn
     }
 
     for _ in range(2):
-        response = host_client.post(_url("people_inline_assign", tournament), data, headers=FETCH)
+        response = host_client.post(url("people_inline_assign", tournament), data, headers=FETCH)
         assert response.json()["ok"]
 
     # It grants no permissions, so there is nothing to sign in for: no mail.
@@ -146,9 +146,7 @@ def facet_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     RoleAssignmentFactory(person=ada, role=vocabulary["timekeeper"])
     PersonFactory(tournament=tournament, last_name="Fan", league_type="soccer")
 
-    response = host_client.get(
-        _url("people", tournament), {"view": "grid", "league_type": "rescue"}
-    )
+    response = host_client.get(url("people", tournament), {"view": "grid", "league_type": "rescue"})
 
     assert list(response.context["people"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
@@ -193,7 +191,7 @@ def facet_the_inline_save_writes_only_the_posted_rows_with_their_roles_as_posted
         RoleAssignmentFactory(person=volunteer, role=timekeeper)
 
     host_client.post(
-        _url("people_inline_assign", tournament),
+        url("people_inline_assign", tournament),
         {
             "row": [changed.pk, cleared.pk],
             f"row_type_{changed.pk}": "rescue",
@@ -225,7 +223,7 @@ def facet_autosave_refuses_a_row_it_cannot_save(host_client, tournament):
         ({"row": ["999999"]}, "Nothing to save."),
     ):
         response = host_client.post(
-            _url("people_inline_assign", tournament), posted, headers={"x-requested-with": "fetch"}
+            url("people_inline_assign", tournament), posted, headers={"x-requested-with": "fetch"}
         )
 
         assert response.status_code == 400, message
@@ -240,7 +238,7 @@ def facet_inline_save_ignores_foreign_rows_and_roles(host_client, tournament, vo
     volunteer = PersonFactory(tournament=tournament)
 
     host_client.post(
-        _url("people_inline_assign", tournament),
+        url("people_inline_assign", tournament),
         {
             "row": [volunteer.pk, foreign.pk],
             f"row_roles_{volunteer.pk}": [foreign_role.pk],
@@ -255,7 +253,7 @@ def facet_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tourna
     judge = PersonFactory(tournament=tournament, staff_roles=["rescue.judge"])
 
     for params in ({}, {"view": "grid"}):
-        body = host_client.get(_url("people", tournament), params).content.decode()
+        body = host_client.get(url("people", tournament), params).content.decode()
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
 
 
@@ -263,7 +261,7 @@ def facet_deleting_a_custom_role_drops_its_assignments(host_client, tournament, 
     volunteer = PersonFactory(tournament=tournament)
     RoleAssignmentFactory(person=volunteer, role=vocabulary["maze"])
 
-    response = host_client.post(_url("role_delete", tournament, pk=vocabulary["maze"].pk))
+    response = host_client.post(url("role_delete", vocabulary["maze"]))
 
     assert response.status_code == 302
     assert not Role.objects.filter(pk=vocabulary["maze"].pk).exists()
@@ -274,7 +272,7 @@ def facet_a_role_only_autosave_hands_back_refreshed_statistics(host_client, tour
     volunteer = PersonFactory(tournament=tour)
     for posted, expected in (([vocabulary["maze"].pk], 1), ([], 0)):  # adding, then removing
         response = host_client.post(
-            _url("people_inline_assign", tour),
+            url("people_inline_assign", tour),
             {"row": [volunteer.pk], f"row_roles_{volunteer.pk}": posted},
             headers={"x-requested-with": "fetch"},
         )
@@ -286,7 +284,7 @@ def facet_a_role_only_autosave_hands_back_refreshed_statistics(host_client, tour
 
 def facet_creating_a_role_across_leagues_returns_to_setup(host_client, tour, vocabulary):
     response = host_client.post(
-        _url("role_create", tour),
+        url("role_create", tour),
         {
             "name": "Judge",
             "position": 1,
@@ -294,7 +292,7 @@ def facet_creating_a_role_across_leagues_returns_to_setup(host_client, tour, voc
         },
         follow=True,
     )
-    assert response.redirect_chain[-1][0] == _url("roles", tour)
+    assert response.redirect_chain[-1][0] == url("roles", tour)
     assert "Created RES Judge, SOC Judge." in str(next(iter(response.context["messages"])))
     assert set(
         Role.objects.filter(tournament=tour, name="Judge").values_list("league__abbrev", flat=True)
@@ -348,7 +346,7 @@ def facet_the_grid_warns_before_a_reviewer_role_drops_reviews(host_client, tourn
     _submitted_reviews_by(counted.user, vocabulary["rescue"], 3)
 
     for layout in ({}, {"view": "grid"}):
-        html = host_client.get(_url("people", tournament), layout).content.decode()
+        html = host_client.get(url("people", tournament), layout).content.decode()
 
         assert html.count("will no longer count") == 1, layout
         assert "3 submitted reviews will no longer count" in html, layout
@@ -387,9 +385,9 @@ def facet_unlinking_a_reviewer_on_the_person_form_asks_first(host_client, tourna
     account = person.user
     _submitted_reviews_by(account, vocabulary["rescue"], 2)
     data = {"first_name": "Rita", "last_name": "Reviewer", "email": person.email}
-    url = _url("person_edit", tournament, pk=person.pk)
+    page_url = url("person_edit", person)
 
-    refused = host_client.post(url, data)
+    refused = host_client.post(page_url, data)
 
     assert refused.status_code == 400
     html = refused.content.decode()
@@ -402,7 +400,7 @@ def facet_unlinking_a_reviewer_on_the_person_form_asks_first(host_client, tourna
     assert person.user_id == account.pk
     assert counting_reviews(account, tournament, "rescue") == 2
 
-    saved = host_client.post(url, {**data, "confirm_reviews": "on"})
+    saved = host_client.post(page_url, {**data, "confirm_reviews": "on"})
 
     assert saved.status_code == 302
     person.refresh_from_db()
@@ -415,7 +413,7 @@ def facet_a_ticked_box_names_who_gave_it(host_client, host, tournament, vocabula
     give_permission(person.user, tournament, "rescue.judge", by=host)
 
     for layout in ({}, {"view": "grid"}):
-        html = host_client.get(_url("people", tournament), layout).content.decode()
+        html = host_client.get(url("people", tournament), layout).content.decode()
         assert f'title="Given by {host.email}"' in html, layout
 
 
@@ -424,15 +422,15 @@ def facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
 ):
     desk = permission_role(tournament, "soccer.inspector")
     permission_role(tournament, "rescue.judge")
-    url = _url("role_edit", tournament, pk=desk.pk)
+    page_url = url("role_edit", desk)
     # An organizer's form offers the name, the position, the description and the role's own
     # acceptance e-mail, never what it carries; the requirements are their own rows.
     fields = "name position description acceptance_subject acceptance_body"
-    form = host_client.get(url).context["form"]
+    form = host_client.get(page_url).context["form"]
     assert {field.name for field in form.visible_fields()} == set(fields.split())
 
     response = host_client.post(
-        url,
+        page_url,
         {"name": "Score desk", "position": 3, "permission": "soccer.committee", "is_referee": "on"},
     )
     assert response.status_code == 302
@@ -442,7 +440,7 @@ def facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
 
     # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
-    everyone = host_client.get(_url("people", tournament))
+    everyone = host_client.get(url("people", tournament))
     assert ("soccer.inspector", "Score desk") in [
         row for _group, rows in everyone.context["role_pick"] for row in rows
     ]
@@ -452,21 +450,22 @@ def facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert "You have a role at" in message.subject and "Score desk" in message.html_body
 
     for taken in ("RESCUE JUDGE", "Soccer committee", "soccer: referee"):
-        response = host_client.post(url, {"name": taken, "position": 0})
+        response = host_client.post(page_url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
     desk.refresh_from_db()
     assert desk.name == "Score desk"
     # Its own label, and the name it had before, are fine again.
     assert (
-        host_client.post(url, {"name": "Soccer: Robot inspector", "position": 0}).status_code == 302
+        host_client.post(page_url, {"name": "Soccer: Robot inspector", "position": 0}).status_code
+        == 302
     )
 
     _committee(client, tournament, "soccer")
     desk.refresh_from_db()
     name = desk.name
     age_row = f"req-{tournament.qualifications.get(name='Age').pk}-minimum"
-    response = client.post(url, {"name": "Mine", "position": 0, age_row: 16})
+    response = client.post(page_url, {"name": "Mine", "position": 0, age_row: 16})
     assert response.status_code == 302
     desk.refresh_from_db()
     assert desk.name == name
@@ -482,8 +481,8 @@ def facet_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament)
     )
     assert applicant.wished_sports() == {"rescue"}
 
-    url = _url("role_edit", tournament, pk=reviewer.pk)
-    assert host_client.post(url, {"name": "Paper checker", "position": 0}).status_code == 302
+    page_url = url("role_edit", reviewer)
+    assert host_client.post(page_url, {"name": "Paper checker", "position": 0}).status_code == 302
 
     applicant = Person.objects.get(pk=applicant.pk)
     assert applicant.preferred_roles == [{"rank": 1, "role_name": "Paper checker", "league": None}]
@@ -496,7 +495,7 @@ def facet_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email(
     referee = referee_role(tour)
     token = str(referee.pk)
     response = host_client.post(
-        _url("person_create", tour),
+        url("person_create", tour),
         {"first_name": "Rae", "last_name": "Ferry", "email": "", "assigned_roles": [token]},
     )
     assert response.status_code == 302, response.context["form"].errors
@@ -511,14 +510,14 @@ def facet_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email(
 
 def facet_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client, tour):
     referee = referee_role(tour)
-    response = host_client.get(_url("roles", tour))
+    response = host_client.get(url("roles", tour))
     body = response.content.decode()
     entry = next(e for e in response.context["builtin_roles"] if e["role"] == referee)
     assert entry["name"] == "Soccer: Referee"
     assert len(response.context["builtin_roles"]) == len(ROLES) + 1
     assert referee not in response.context["volunteer_roles"]
     assert 'aria-label="Modify Soccer: Referee"' in body
-    delete = _url("role_delete", tour, pk=referee.pk)
+    delete = url("role_delete", referee)
     assert f'href="{delete}"' not in body
     assert host_client.get(delete).status_code == 404
     assert host_client.post(delete).status_code == 404
@@ -529,10 +528,8 @@ def facet_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tour
     from core.people.service import assignable_roles
 
     referee = referee_role(tournament)
-    soccer = UserFactory()
-    give_permission(soccer, tournament, "soccer.committee")
-    rescue = UserFactory()
-    give_permission(rescue, tournament, "rescue.committee")
+    soccer = make_caller("soccer.committee", tournament)
+    rescue = make_caller("rescue.committee", tournament)
     assert referee in assignable_roles(soccer, tournament)
     assert referee not in assignable_roles(rescue, tournament)
 
@@ -548,7 +545,7 @@ def facet_the_inline_save_takes_the_tournament_lock(host_client, tournament, mon
         patch.setattr(
             archive, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
         )
-        host_client.post(_url("people_inline_assign", tournament), {"row": [person.pk]})
+        host_client.post(url("people_inline_assign", tournament), {"row": [person.pk]})
 
     assert locked == [tournament.pk]
 
@@ -567,34 +564,4 @@ def _submitted_reviews_by(user, league, count):
         ReviewFactory(submission=submission, reviewer=user, submitted_at=timezone.now())
 
 
-def test_the_people_grid_and_roles_page(
-    client, tournament, vocabulary, host_client, tour, host, monkeypatch
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_grid_post_by_committee_for_committee_role_is_forbidden,
-        facet_add_person_by_email_with_roles,
-        facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give,
-        facet_the_grid_sends_no_sign_in_mail_for_the_referee_role,
-        facet_the_grid_lays_out_filtered_rows_against_the_roles_that_matter,
-        facet_the_inline_save_writes_only_the_posted_rows_with_their_roles_as_posted,
-        facet_autosave_refuses_a_row_it_cannot_save,
-        facet_inline_save_ignores_foreign_rows_and_roles,
-        facet_the_list_posts_back_the_staff_roles_each_row_shows,
-        facet_deleting_a_custom_role_drops_its_assignments,
-        facet_a_role_only_autosave_hands_back_refreshed_statistics,
-        facet_creating_a_role_across_leagues_returns_to_setup,
-        facet_the_grid_gives_and_takes_a_reviewer_role_with_its_league_rows,
-        facet_the_grid_adds_no_role_to_a_deactivated_account,
-        facet_the_grid_warns_before_a_reviewer_role_drops_reviews,
-        facet_unticking_a_reviewer_role_on_the_grid_drops_the_scores,
-        facet_unlinking_a_reviewer_on_the_person_form_asks_first,
-        facet_a_ticked_box_names_who_gave_it,
-        facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries,
-        facet_renaming_a_role_keeps_the_wishes_that_name_it,
-        facet_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email,
-        facet_roles_page_lists_the_referee_role_among_the_built_ins_only,
-        facet_picker_offers_the_referee_role_to_a_soccer_committee_only,
-        facet_the_inline_save_takes_the_tournament_lock,
-    )
+test_the_people_grid_and_roles_page = scenario("vocabulary", "host_client")

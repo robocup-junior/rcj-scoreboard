@@ -8,10 +8,8 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 from PIL import Image
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue import map_render
 from rescue.maps import format as map_format
@@ -31,7 +29,8 @@ from rescue.tests.line_map_helpers import (
     line_doc,
     without_input,
 )
-from rescue.tests.views_helpers import _map_editor_url, _member, _run_stage
+from rescue.tests.views_helpers import _run_stage
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -48,7 +47,7 @@ DRAWN = {
 def build_world():
     """A tournament with a Line stage and a host."""
     tournament = TournamentFactory(is_public=False)
-    return tournament, _run_stage(tournament), _member(tournament, TournamentMembership.Role.HOST)
+    return tournament, _run_stage(tournament), make_caller("host", tournament)
 
 
 world = module_world(build_world)
@@ -72,7 +71,7 @@ def host_client(client, world):
 
 def line_map(tournament, doc=None, *, stage, **map_fields):
     map_ = RescueMapFactory(stage=stage, definition=doc or line_doc(["h* h"]), **map_fields)
-    return stage, map_, _map_editor_url(tournament, stage.league, stage, map_)
+    return (stage, map_, url("rescue:stage_map_editor", map_))
 
 
 def line_page(client, tournament, doc=None, *, stage, **map_fields):
@@ -125,8 +124,7 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
     key = palette.key_of(site)
-    copy.source = None  # what deleting the library tile does to the copy
-    copy.save()
+    change(copy, source=None)  # what deleting the library tile does to the copy
     assert palette.key_of(copy) == key  # the id the maps embed stays
     env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
@@ -230,8 +228,7 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
         line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS),
         stage=stage,
     )
-    map_.width, map_.length, map_.height = 1, 1, 2  # stale: the save takes them from the document
-    map_.save()
+    change(map_, width=1, length=1, height=2)  # stale: the save takes them from the document
     shown = resp.context["map_document"]  # the page's copy, with the ways through each design
     assert all(d["routes"] for d in shown["tile_set"]["designs"].values() if d["paths"])
     # The path is worked out from the route, and the victims are the form's.
@@ -288,15 +285,7 @@ def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls(stage):
 
 def test_the_png_button_downloads_one_floor_of_the_saved_map(host_client, tournament, stage):
     stage, map_, _url = line_map(tournament, line_doc(["h* h"]), stage=stage)
-    png = reverse(
-        "rescue:stage_map_png",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "map_pk": map_.pk,
-        },
-    )
+    png = url("rescue:stage_map_png", map_)
     resp = host_client.get(png)
     assert (resp.status_code, resp["Content-Type"]) == (200, "image/png")
     assert Image.open(io.BytesIO(resp.content)).size == (128, 64)

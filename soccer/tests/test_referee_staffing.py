@@ -7,12 +7,12 @@ import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.schedule_template import ScheduleTemplateForm
 from soccer.models import MatchReferee, RefereePlanSettings, SoccerStageConfig
 from soccer.schedule.timing import referee_staffing_for
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -20,7 +20,8 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_soccer_stage,
 )
-from tests.facets import facet
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -51,23 +52,18 @@ def facet_the_default_maximum_is_one_more_than_the_minimum(tournament, stage):
 def facet_the_maximum_comes_from_the_stage_then_the_tournament_and_stops_at_5():
     stage, _ = make_soccer_stage()
     template = stage.league.tournament.schedule_template
-    template.referees_per_match, template.referees_per_match_max = 2, 4
-    template.save()
+    change(template, referees_per_match=2, referees_per_match_max=4)
     assert referee_staffing_for(stage) == (2, 4)
     _set(stage, referees_per_match=3, referees_per_match_max=5)
     assert referee_staffing_for(stage) == (3, 5)
-    template.referees_per_match = 5
-    template.referees_per_match_max = None
-    template.save()
+    change(template, referees_per_match=5, referees_per_match_max=None)
     _set(stage, referees_per_match=None, referees_per_match_max=None)
     assert referee_staffing_for(stage) == (5, 5)
 
 
 def facet_a_stage_minimum_above_the_tournament_maximum_lifts_the_maximum():
     stage, _ = make_soccer_stage()
-    template = stage.league.tournament.schedule_template
-    template.referees_per_match_max = 2
-    template.save()
+    change(stage.league.tournament.schedule_template, referees_per_match_max=2)
     _set(stage, referees_per_match=4)
     assert referee_staffing_for(stage) == (4, 4)
 
@@ -113,10 +109,7 @@ def facet_the_stage_config_checks_its_maximum():
 
 
 def facet_the_stage_form_saves_the_staffing_fields(host_client, tournament, league, stage):
-    url = reverse(
-        "tournament:stage_edit",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    address = url("stage_edit", stage)
     config = SoccerStageConfigFactory(stage=stage)
     payload = {
         "name": stage.name,
@@ -125,11 +118,11 @@ def facet_the_stage_form_saves_the_staffing_fields(host_client, tournament, leag
         "referees_per_match": 2,
         "referees_per_match_max": 3,
     }
-    assert host_client.post(url, payload).status_code == 302
+    assert host_client.post(address, payload).status_code == 302
     config.refresh_from_db()
     assert (config.referees_per_match, config.referees_per_match_max) == (2, 3)
     payload["referees_per_match_max"] = 1
-    assert host_client.post(url, payload).status_code == 400  # max below min
+    assert host_client.post(address, payload).status_code == 400  # max below min
     config.refresh_from_db()
     assert config.referees_per_match_max == 3
 
@@ -165,85 +158,29 @@ def match(stage):
     return MatchFactory(stage=stage, scheduled_start=start)
 
 
-def _pin_url(match, mr):
-    return reverse(
-        "soccer:match_referee_pin",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number, "mr_pk": mr.pk},
-    )
-
-
 def facet_a_manual_assignment_is_pinned(host_client, match, tournament):
     referee = RefereeFactory(tournament=tournament)
-    url = reverse(
-        "soccer:match_referee_assign", kwargs={"slug": tournament.slug, "number": match.number}
-    )
-    host_client.post(url, {"referee": referee.pk, "role": "main"})
+    address = url("soccer:match_referee_assign", match)
+    host_client.post(address, {"referee": referee.pk, "role": "main"})
     assert MatchReferee.objects.get(match=match, referee=referee).pinned is True
 
 
 def facet_pin_and_unpin_are_audited_and_visible(host_client, match, tournament):
     row = MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=tournament))
     assert row.pinned is False
-    assert host_client.post(_pin_url(match, row), {"pinned": "on"}).status_code == 302
+    assert (
+        host_client.post(url("soccer:match_referee_pin", row), {"pinned": "on"}).status_code == 302
+    )
     row.refresh_from_db()
     assert row.pinned is True
-    entry = LogEntry.objects.filter(
-        content_type__model="matchreferee", object_pk=row.pk, action=LogEntry.Action.UPDATE
-    ).latest("pk")
+    entry = log_entries(row, LogEntry.Action.UPDATE).last()
     assert entry.changes["pinned"] == ["False", "True"]
     assert entry.actor is not None
-    page = host_client.get(
-        reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
-    )
+    page = host_client.get(url("soccer:match_edit", match))
     assert b"Pinned" in page.content
-    assert host_client.post(_pin_url(match, row), {}).status_code == 302
+    assert host_client.post(url("soccer:match_referee_pin", row), {}).status_code == 302
     row.refresh_from_db()
     assert row.pinned is False
 
 
-@pytest.mark.django_db
-def test_scenarios(request, tournament):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, tournament) as get:  # the_default_maximum_is_one_more_than_the_minimum
-        facet_the_default_maximum_is_one_more_than_the_minimum(
-            tournament=tournament, stage=get("stage")
-        )
-    with facet(
-        request, tournament
-    ) as get:  # the_maximum_comes_from_the_stage_then_the_tournament_and_stops_at_5
-        facet_the_maximum_comes_from_the_stage_then_the_tournament_and_stops_at_5()
-    with facet(
-        request, tournament
-    ) as get:  # a_stage_minimum_above_the_tournament_maximum_lifts_the_maximum
-        facet_a_stage_minimum_above_the_tournament_maximum_lifts_the_maximum()
-    with facet(
-        request, tournament
-    ) as get:  # the_schedule_form_rejects_a_maximum_below_the_minimum_or_above_5
-        facet_the_schedule_form_rejects_a_maximum_below_the_minimum_or_above_5(
-            tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # the_database_refuses_a_maximum_below_the_minimum_or_above_5
-        facet_the_database_refuses_a_maximum_below_the_minimum_or_above_5(tournament=tournament)
-    with facet(request, tournament) as get:  # the_stage_config_checks_its_maximum
-        facet_the_stage_config_checks_its_maximum()
-    with facet(request, tournament) as get:  # the_stage_form_saves_the_staffing_fields
-        facet_the_stage_form_saves_the_staffing_fields(
-            host_client=get("host_client"),
-            tournament=tournament,
-            league=get("league"),
-            stage=get("stage"),
-        )
-    with facet(request, tournament) as get:  # plan_settings_are_created_lazily_with_the_defaults
-        facet_plan_settings_are_created_lazily_with_the_defaults(tournament=tournament)
-    with facet(request, tournament) as get:  # plan_settings_are_audited_and_constrained
-        facet_plan_settings_are_audited_and_constrained(tournament=tournament)
-    with facet(request, tournament) as get:  # a_manual_assignment_is_pinned
-        facet_a_manual_assignment_is_pinned(
-            host_client=get("host_client"), match=get("match"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # pin_and_unpin_are_audited_and_visible
-        facet_pin_and_unpin_are_audited_and_visible(
-            host_client=get("host_client"), match=get("match"), tournament=tournament
-        )
+test_scenarios = scenario("tournament")

@@ -1,13 +1,12 @@
 """A document's ``max_length`` limits all its written answers together (#291); a question's own
 ``max_length`` still limits that one answer. Blank means no limit."""
 
-import json
-
 import pytest
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
+from tests.helpers import change, post_json
 
 pytestmark = pytest.mark.django_db
 
@@ -35,7 +34,7 @@ def team(client):
 
 def _post(client, team, name, payload):
     url = team_document_url(team.league.tournament, team, None, name)
-    return client.post(url, json.dumps(payload), content_type="application/json")
+    return post_json(client, url, payload)
 
 
 def _save(client, team, question_id, value):
@@ -48,8 +47,7 @@ def _answers(team):
 
 def _set_limit(team, limit):
     document = Document.objects.get(league=team.league)
-    document.max_length = limit
-    document.save(update_fields=["max_length"])
+    change(document, max_length=limit)
 
 
 def test_the_document_limit_counts_the_written_answers_together_and_the_page_shows_it(client, team):

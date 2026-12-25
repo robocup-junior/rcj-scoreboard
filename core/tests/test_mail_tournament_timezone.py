@@ -3,12 +3,11 @@
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.tests.factories import TournamentFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -32,11 +31,11 @@ def test_outgoing_timestamp_matches_tournament_day_filter_at_local_midnight(
         send_after=INSTANT,
     )
     before = OutboundEmail.objects.filter(pk=delivery.pk).values().get()
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
+    page_url = url("mail_outgoing", tournament)
     with timezone.override("UTC"):
-        response = client.get(url, {"day": day})
+        response = client.get(page_url, {"day": day})
         other_day = (dt.date.fromisoformat(day) - dt.timedelta(days=1)).isoformat()
-        excluded = client.get(url, {"day": other_day})
+        excluded = client.get(page_url, {"day": other_day})
     assert response.status_code == excluded.status_code == 200
     assert [row.pk for row in response.context["future"]] == [delivery.pk]
     assert response.context["f"].days == {dt.date.fromisoformat(day)}

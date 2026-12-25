@@ -10,15 +10,15 @@ Pure functions, no DB: plain pytest functions, no ``pytestmark``.
 from html.parser import HTMLParser
 
 import pytest
-from django.urls import reverse
 
 from core.richtext import sanitize_answer_html, sanitize_host_html
+from tests.helpers import url
 
 _IMAGE_KEY = "A" * 43
 
 
 def _own_image_src(slug="cup", key=_IMAGE_KEY):
-    return reverse("documents:answer_image", kwargs={"slug": slug, "key": key})
+    return url("documents:answer_image", slug=slug, key=key)
 
 
 # ---------------------------------------------------------------------------

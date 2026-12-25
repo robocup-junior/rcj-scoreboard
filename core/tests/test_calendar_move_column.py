@@ -3,11 +3,11 @@
 import json
 
 import pytest
-from django.urls import reverse
 
 from soccer.models import FieldAvailability, Match
-from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from soccer.tests.scheduling_helpers import open_field, scheduled_match, slot_25
 from tests.calendar_tokens import displayed_tokens, with_tokens
+from tests.helpers import at, change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -15,9 +15,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def _setup(tournament):
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
 
 
 _pairs = iter(range(1, 100))
@@ -39,12 +36,7 @@ def on(stage, field, hour, minute=0, **kwargs):
 
 
 def move(client, tournament, **body):
-    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
-    return client.post(
-        url,
-        json.dumps(with_tokens(body, client, url)),
-        content_type="application/json",
-    )
+    return post_json(client, url("calendar_move_column", tournament), body, tokens=True)
 
 
 def local(tournament, hour):
@@ -119,22 +111,12 @@ def test_moving_matches_to_another_column(
     broken, spare = pair(tournament)
     late = on(stage, broken, 11)
     gone = on(stage, broken, 12)
-    gone.status = Match.Status.CANCELLED
-    gone.save()
+    change(gone, status=Match.Status.CANCELLED)
     tokens = displayed_tokens(host, tournament)
     assert f"match:{gone.pk}" not in tokens
-    response = host_client.post(
-        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
-        json.dumps(
-            {
-                "source": broken.pk,
-                "target": spare.pk,
-                "since": local(tournament, 10),
-                "tokens": tokens,
-            }
-        ),
-        content_type="application/json",
-    )
+    body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
+    column = url("calendar_move_column", tournament)
+    response = post_json(host_client, column, body | {"tokens": tokens})
     assert response.status_code == 200, response.json()
     late.refresh_from_db()
     assert late.field == spare
@@ -142,10 +124,9 @@ def test_moving_matches_to_another_column(
     # A stale token is refused with 409 and nothing moves.
     broken, spare = pair(tournament)
     a = on(stage, broken, 10)
-    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
-    body = with_tokens({"matches": [a.pk], "target": spare.pk}, host_client, url)
+    body = with_tokens({"matches": [a.pk], "target": spare.pk}, host_client, column)
     Match.objects.filter(pk=a.pk).update(version=a.version + 1)  # someone saved it meanwhile
-    response = host_client.post(url, json.dumps(body), content_type="application/json")
+    response = post_json(host_client, column, body)
     assert response.status_code == 409
     assert response.json()["stale"] is True
     a.refresh_from_db()
@@ -179,7 +160,7 @@ def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
 
     day = tournament.start_date.isoformat()
     response = host_client.post(
-        reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug}),
+        url("calendar_paint", tournament),
         {
             "fields": [broken.pk],
             "dates": [day],

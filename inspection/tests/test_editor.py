@@ -1,11 +1,11 @@
 """The checklist editor: one form, one Save; versions move on only when the content did."""
 
 import pytest
-from django.urls import reverse
 
 from inspection.checklists import seed_checklist
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import InspectionFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -17,9 +17,7 @@ def checklist(tournament):
 
 @pytest.fixture
 def edit(tournament, checklist):
-    return reverse(
-        "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
-    )
+    return url("inspection:checklist_edit", checklist)
 
 
 def keys(checklist):
@@ -91,8 +89,7 @@ def test_the_editor_refuses_bad_input_and_one_save_edits_adds_reorders_and_remov
     data = editor_data(checklist, name="Draft")
     data["token"] = host_client.get(edit).context["editor"].token
     item = checklist.items.first()
-    item.label = "Height with antenna"
-    item.save()
+    change(item, label="Height with antenna")
     response = host_client.post(edit, data)
     assert response.status_code == 409
     assert response.context["editor"].name == "Draft"
@@ -164,8 +161,7 @@ def test_the_editor_saves_photo_slots_and_the_version_moves_only_with_content(
     assert checklist.team_photo is False
     # So is an item's limit; reading the version again makes no new one.
     weight = checklist.items.get(key="weight_g")
-    weight.limit = 1400.0
-    weight.save()
+    change(weight, limit=1400.0)
     latest = checklist.current_version()
     assert latest.number == now.number + 2 and checklist.current_version() == latest
 

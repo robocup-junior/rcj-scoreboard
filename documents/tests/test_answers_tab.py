@@ -2,12 +2,12 @@
 submitted version, in a card per document."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, SubmissionFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -28,11 +28,6 @@ def _choice(qid, title, *, max_choices=1):
 
 def _block(block_id, title, *questions):
     return {"block_id": block_id, "title": title, "questions": list(questions)}
-
-
-def _url(tournament, **query):
-    url = reverse("documents:answers", kwargs={"slug": tournament.slug})
-    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
 def _submit(team, document, answers):
@@ -68,7 +63,7 @@ def _sections(page):
 
 def _bare(client, tournament):
     """A visit with no filter (a saved one would otherwise come back)."""
-    return client.get(_url(tournament, clear=1))
+    return client.get(url("documents:answers", tournament, query={"clear": 1}))
 
 
 def _names(page):
@@ -84,9 +79,8 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     )
     # Submitted "a", then changed the draft to "b" without submitting again.
     changed = _submit(TeamFactory(league=soccer, name="Changed"), award, {"pick": ["a"]})
-    changed.answers = {"pick": ["b"]}
-    changed.save()
-    card = client.get(_url(tournament)).context["cards"][0]
+    change(changed, answers={"pick": ["b"]})
+    card = client.get(url("documents:answers", tournament)).context["cards"][0]
     assert [(r["label"], r["votes"]) for r in card["sections"][0]["rows"]] == [("Alpha", 1)]
     assert card["voted"] == 1, "only submitted versions count"
 
@@ -94,7 +88,7 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     _submit(TeamFactory(league=soccer, name="Two"), award, {"pick": ["a"]})
     _submit(TeamFactory(league=soccer, name="Three"), award, {"pick": ["b"]})
     TeamFactory(league=soccer, name="Silent")
-    page = client.get(_url(tournament))
+    page = client.get(url("documents:answers", tournament))
     assert page.status_code == 200
     card = page.context["cards"][0]
     first = card["sections"][0]
@@ -105,22 +99,22 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     assert "<p>Kind</p>" in html and "Voting" in html and "Whom do you vote for?" in html
     assert 'data-sortable id="answers-' in html and 'data-sort-value="3"' in html
 
-    page = client.get(_url(tournament, block="Feedback"))
+    page = client.get(url("documents:answers", tournament, query={"block": "Feedback"}))
     assert _sections(page) == [("Award vote", "Feedback", "How was it?")]
     assert "Whom do you vote for?" not in page.content.decode()
 
     DocumentFactory(
         league=soccer, name="Other", blocks=[_block("o", "Elsewhere", _choice("z", "Pick"))]
     )
-    page = client.get(_url(tournament, block="Feedback"))
+    page = client.get(url("documents:answers", tournament, query={"block": "Feedback"}))
     assert [c["config"].pk for c in page.context["cards"]] == [award.pk]
     assert "1 of 2 documents" in page.content.decode()
-    assert _sections(client.get(_url(tournament, q="whom"))) == [
+    assert _sections(client.get(url("documents:answers", tournament, query={"q": "whom"}))) == [
         ("Award vote", "Voting", "Whom do you vote for?")
     ]
-    page = client.get(_url(tournament, document="Other"))
+    page = client.get(url("documents:answers", tournament, query={"document": "Other"}))
     assert _names(page) == ["Other"]
-    nothing = client.get(_url(tournament, q="zzz"))
+    nothing = client.get(url("documents:answers", tournament, query={"q": "zzz"}))
     assert nothing.context["cards"] == []
     assert "No choice questions match these filters" in nothing.content.decode()
 
@@ -146,6 +140,5 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
         ("(an option that was removed)", 1),
     ]
 
-    award.requirement = "off"
-    award.save()
+    change(award, requirement="off")
     assert "Award vote" not in _names(_bare(client, tournament)), "an off document is left out"

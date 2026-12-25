@@ -6,7 +6,6 @@ import pytest
 from django.utils import timezone
 
 pytest.importorskip("core.notifications.items")  # needs #184
-from django.urls import reverse
 
 from core.fields.locations import room
 from core.models import NotifiedItemState, OutboundEmail, TeamEvent
@@ -19,6 +18,7 @@ from core.team_events.writes import publish_events, set_cancelled
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from core.tests.team_events_notify_helpers import SECRET, at, build_world, make
 from tests.facets import facet
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -51,8 +51,7 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         items = team_event_items(world.tournament)
         assert {i.scope for i in items} == {("team", world.team.pk)}
         assert all(not i.public for i in items)
-        published.public = True
-        published.save()
+        change(published, public=True)
         assert all(i.public for i in team_event_items(world.tournament))
         plan(world, at(13, 30))
         assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
@@ -66,8 +65,7 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         assert reminder.lines == ["Interview, Thu 14 Mar 14:00 UTC, Room B."]
         assert SECRET not in str(reminder.payload) and SECRET not in reminder.subject
         # An archived tournament plans nothing more.
-        world.tournament.is_archived = True
-        world.tournament.save(update_fields=["is_archived"])
+        change(world.tournament, is_archived=True)
         assert plan(world, at(13, 50)) == []
         assert deliveries().count() == 1
 
@@ -107,11 +105,9 @@ def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings)
         settings.PUBLIC_BASE_URL = "https://scoreboard.example"
         row = make(world)
         plan(world, at(8))
-        row.starts_at, row.ends_at = at(15), at(15, 15)
-        row.save()
+        change(row, starts_at=at(15), ends_at=at(15, 15))
         plan(world, at(9))
-        row.starts_at, row.ends_at = at(14), at(14, 15)
-        row.save()
+        change(row, starts_at=at(14), ends_at=at(14, 15))
         plan(world, at(9, 20))
         assert not deliveries("change")
         row.fields.set([room(world.tournament, "Room C")])
@@ -147,8 +143,7 @@ def test_a_changed_end_is_told_but_not_to_a_state_from_before_ends_were_tracked(
     plan(world, at(8, 1))
     plan(world, at(8, 12))
     assert not deliveries("change")
-    row.ends_at = at(16)
-    row.save()
+    change(row, ends_at=at(16))
     plan(world, at(9))
     plan(world, at(9, 11))
     (line,) = deliveries("change").get().lines
@@ -199,7 +194,7 @@ def test_publish_counts_and_the_confirm_page(client, world):
     from tests.helpers import publish_items
 
     preview = host_client.get(
-        reverse("tournament:calendar_publish_preview", kwargs={"slug": world.tournament.slug}),
+        url("calendar_publish_preview", world.tournament),
         {"items": f"event:{first.pk},event:{second.pk}"},
     ).json()
     assert preview["notify"]["addresses"] == 2 and preview["notify"]["teams"] == 2
@@ -267,8 +262,7 @@ def test_staff_running_an_event_are_items_get_reminders_and_changes_by_their_opt
         make(world).staff_referees.add(nobody)
         referee = staff_referee(world, optin=False)
         optin, _ = optins.record_optin(world.tournament, "ref@example.test", source="self")
-        optin.reminders = False
-        optin.save()
+        change(optin, reminders=False)
         row = make(world)
         row.staff_referees.add(referee)
         row.staff_users.add(silent)
@@ -315,16 +309,16 @@ def test_an_account_toggles_its_own_emails_and_a_host_records_its_consent(world,
     from tests.helpers import make_caller
 
     user = staff_account(world, optin=False)
-    url = reverse("tournament:my_notifications", kwargs={"slug": world.tournament.slug})
+    page_url = url("my_notifications", world.tournament)
     client.force_login(user)
-    assert client.post(url, {"action": "on"}).status_code == 302
+    assert client.post(page_url, {"action": "on"}).status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
 
     # The host records another account's consent and it welcomes at once.
     other = staff_account(world, "other@example.test", optin=False)
     make(world)  # something published: the welcome mail waits for the first publish
     client.force_login(make_caller("host", world.tournament))
-    people = reverse("tournament:team_event_people", kwargs={"slug": world.tournament.slug})
+    people = url("team_event_people", world.tournament)
     assert client.post(people, {f"notify_{other.pk}": "on"}).status_code == 400
     assert not optins.has_active_optin(world.tournament, other.email)
     response = client.post(people, {f"notify_{other.pk}": "on", f"consent_{other.pk}": "on"})

@@ -6,7 +6,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
-from django.urls import reverse
 
 from core.names import copied, free_name, spaced
 from documents.library import LIBRARY as DOCUMENTS
@@ -20,6 +19,7 @@ from interviews.templates_lib import LIBRARY as INTERVIEWS
 from interviews.tests.factories import InterviewTemplateFactory
 from rescue.rules import library as rescue_library
 from rescue.rules.models import RescueRuleSet
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -48,19 +48,21 @@ def _documents_snapshot(row):
 
 
 def _documents_change(row):
-    row.description = "<p>Changed</p>"
-    row.blocks = [{**row.blocks[0], "title": "Changed"}]
-    row.rubric = [*row.rubric, {"title": "Added"}]
-    row.save()
+    change(
+        row,
+        description="<p>Changed</p>",
+        blocks=[{**row.blocks[0], "title": "Changed"}],
+        rubric=[*row.rubric, {"title": "Added"}],
+    )
 
 
 def _checklist_make():
     import_checklists()
-    row = ChecklistTemplate.objects.get(tournament__isnull=True, name="Rescue Line")
-    row.team_photo = True
-    row.photo_slots = [{"key": "front", "label": "Front", "required": True}]
-    row.save()
-    return row
+    return change(
+        ChecklistTemplate.objects.get(tournament__isnull=True, name="Rescue Line"),
+        team_photo=True,
+        photo_slots=[{"key": "front", "label": "Front", "required": True}],
+    )
 
 
 def _checklist_snapshot(row):
@@ -72,9 +74,7 @@ def _checklist_snapshot(row):
 
 def _checklist_change(row):
     row.items.order_by("position").first().delete()
-    row.photo_slots = []
-    row.team_photo = False
-    row.save()
+    change(row, photo_slots=[], team_photo=False)
 
 
 def _interview_snapshot(row):
@@ -82,9 +82,7 @@ def _interview_snapshot(row):
 
 
 def _interview_change(row):
-    row.description = "Changed"
-    row.rubric = row.rubric[:1]
-    row.save()
+    change(row, description="Changed", rubric=row.rubric[:1])
 
 
 def _rules_make():
@@ -97,9 +95,7 @@ def _rules_snapshot(row):
 
 
 def _rules_change(row):
-    row.notes = "Changed"
-    row.definition = {**row.definition, "name": "Changed"}
-    row.save()
+    change(row, notes="Changed", definition={**row.definition, "name": "Changed"})
 
 
 LIBRARIES = {
@@ -160,17 +156,17 @@ def _copies(library):
 
 
 def _copy(client, library, row):
-    return client.post(reverse(library.copy_route, kwargs={"pk": row.pk}))
+    return client.post(url(library.copy_route, row))
 
 
 def test_the_copy_row_action(admin_client, client_for, tournament, library):
     row = library.make()
     before = library.snapshot(row)
     total = _site_rows(library).count()
-    copy_url = reverse(library.copy_route, kwargs={"pk": row.pk})
+    copy_url = url(library.copy_route, row)
 
     # The library page offers it on every row; it is POST only.
-    html = admin_client.get(reverse(library.list_route)).content.decode()
+    html = admin_client.get(url(library.list_route)).content.decode()
     assert f'action="{copy_url}"' in html
     assert "csrfmiddlewaretoken" in html
     assert admin_client.get(copy_url).status_code == 405
@@ -180,7 +176,7 @@ def test_the_copy_row_action(admin_client, client_for, tournament, library):
     copy = _copies(library).get()
     assert _site_rows(library).count() == total + 1
     assert response.status_code == 302
-    assert response.url == reverse(library.edit_route, kwargs={"pk": copy.pk})
+    assert response.url == url(library.edit_route, copy)
     assert copy.name == f"Copy of {row.name}"
     assert copy.source_id is None
     assert library.snapshot(copy) == before

@@ -4,7 +4,6 @@ from collections import Counter
 from unittest import mock
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, UserFactory
@@ -13,8 +12,9 @@ from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.models import Match
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import make_soccer_stage
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = pytest.mark.sweep
 
@@ -192,7 +192,7 @@ def facet_mid_save_failure_rolls_back_matches_and_freeze():
 def facet_create_log_entry_records_fixture_fields():
     stage, _ = make_soccer_stage(entries=2)
     [match] = generate_fixtures(stage, actor=UserFactory())
-    changes = LogEntry.objects.get_for_object(match).get().changes_dict
+    changes = log_entries(match).get().changes_dict
     assert changes["stage"][1] == str(stage.pk)
     assert changes["sequence"][1] == str(match.sequence)
     assert changes["home_team"][1] == str(match.home_team_id)
@@ -201,18 +201,4 @@ def facet_create_log_entry_records_fixture_fields():
     assert changes["is_bye"][1] == "False"
 
 
-@pytest.mark.django_db
-def test_round_robin_generation():
-    """Round-robin generation and its refusals: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_refuses_stage_without_entries,
-        facet_refuses_group_without_active_entries,
-        facet_persists_scheduled_matches_in_sequence_with_codes,
-        facet_double_leg_two_teams_swap_home_and_away,
-        facet_groups_interleave_round_first_and_copy_the_group,
-        facet_only_solo_groups_refuses_without_freezing,
-        facet_solo_group_beside_a_playable_group_warns_and_freezes,
-        facet_mid_save_failure_rolls_back_matches_and_freeze,
-        facet_create_log_entry_records_fixture_fields,
-    )
+test_round_robin_generation = pytest.mark.django_db(scenario())

@@ -3,7 +3,6 @@
 import datetime as dt
 
 import pytest
-from django.core.cache import cache
 
 from core.models import NotificationSettings, ReminderRule
 from core.notifications import optin as optins
@@ -12,6 +11,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, Team
 from soccer.models import Match, ScheduleTemplate
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 UTC = dt.UTC
 
@@ -20,17 +20,10 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=UTC)
 
 
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
-
-
 @pytest.fixture
 def world(public_tournament):
     t = public_tournament
-    t.timezone = "UTC"
-    t.start_date, t.end_date = dt.date(2030, 3, 14), dt.date(2030, 3, 16)
-    t.save()
+    change(t, timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16))
     ScheduleTemplate.objects.get_or_create(
         tournament=t, defaults={"default_match_duration": dt.timedelta(minutes=20)}
     )
@@ -38,8 +31,7 @@ def world(public_tournament):
     # One reminder 30 minutes before (the old single lead time), as reminder rules.
     # The seed's match, shift and wildcard rows ("" is everything else, already 30 minutes).
     for rule in ReminderRule.objects.filter(tournament=t, category__in=["match", "shift", ""]):
-        rule.reminders, rule.minimum = [{"before": 30}], []
-        rule.save()
+        change(rule, reminders=[{"before": 30}], minimum=[])
     league = LeagueFactory(tournament=t, abbrev="SO", name="Soccer")
     stage = StageFactory(league=league, name="Swiss", status="open")
     mine = TeamFactory(league=league, name="Mine")

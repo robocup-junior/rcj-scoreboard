@@ -12,6 +12,7 @@ from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, TODO, check, to_do_c
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.graph_builder import GraphBuilder
+from tests.helpers import change
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 
@@ -104,20 +105,17 @@ def test_only_the_score_affecting_part_of_a_stored_layout_makes_a_new_rule_versi
     first = rule_set.current_version()
     assert first.layout == starter(maze()) and rule_set.current_version() == first
 
-    rule_set.layout = starter(maze())
-    rule_set.save()
+    change(rule_set, layout=starter(maze()))
     stored = rule_set.current_version()
     assert stored != first  # a stored layout is part of the version from now on
 
     renamed = copy.deepcopy(rule_set.layout)
     renamed["pages"] = {"scoring": {"labels": {"lop": "Lack"}}}
-    rule_set.layout = renamed
-    rule_set.save()
+    change(rule_set, layout=renamed)
     assert rule_set.current_version() == stored  # a label is cosmetic
 
     renamed["inputs"]["in_blue"]["weights"] = True  # how an input is entered changes scores
-    rule_set.layout = renamed
-    rule_set.save()
+    change(rule_set, layout=renamed)
     assert rule_set.current_version() not in (first, stored)
 
 

@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import StageFactory
 from soccer.tests.factories import MatchFactory, report_match
+from tests.helpers import change
 
 SELECTED = re.compile(r"\bsel\b")
 
@@ -19,8 +20,7 @@ def test_the_tray_headings_the_round_filter_and_the_stage_page_count(host_page, 
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
     first, waiting, third = smoke.matches
-    waiting.scheduled_start = None
-    waiting.save()
+    change(waiting, scheduled_start=None)
     finals = StageFactory(league=smoke.league, name="Finals")
     group = MatchFactory(stage=smoke.stage, scheduled_start=None)
     final = MatchFactory(stage=finals, scheduled_start=None)

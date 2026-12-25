@@ -23,7 +23,7 @@ from inspection.tests import factories as isf
 from rescue.tests import factories as rescue_factories
 from soccer.models import MatchCapabilityToken, Referee
 from soccer.tests import factories as soccer_factories
-from tests.helpers import entry_markers
+from tests.helpers import change, entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -322,8 +322,9 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
         team.league.tournament_id,
         other.pk,
     ], "log_updated stamps each object's own tournament"
-    team.league = factories.LeagueFactory(tournament=team.league.tournament)
-    team.save()  # moving within its tournament is allowed
+    change(
+        team, league=factories.LeagueFactory(tournament=team.league.tournament)
+    )  # moving within its tournament is allowed
 
 
 @pytest.mark.sweep
@@ -401,8 +402,7 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
         tournament=tournament, experience_level=3, past_events=None
     )
-    referee.active = False
-    referee.save()
+    change(referee, active=False)
     referee.delete()
     created, updated, deleted = LogEntry.objects.filter(content_type__model="referee").order_by(
         "pk"
@@ -493,13 +493,15 @@ def test_volunteer_personal_data_stays_masked(tournament):
         languages="Basque",
         referee_answers={"conflict_note": "my cousin coaches Zebra"},
     )
-    volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
-    volunteer.languages = "Welsh"
-    volunteer.age = 31
-    volunteer.english_proficiency = "native"
-    volunteer.notes = ""
-    volunteer.first_name = "Renamed"
-    volunteer.save()
+    change(
+        volunteer,
+        referee_answers={"conflict_note": "my aunt coaches Yak"},
+        languages="Welsh",
+        age=31,
+        english_proficiency="native",
+        notes="",
+        first_name="Renamed",
+    )
     created, updated = LogEntry.objects.get_for_object(volunteer).order_by("pk")
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]

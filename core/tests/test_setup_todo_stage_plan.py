@@ -9,7 +9,6 @@ no longer points at the dropped "Copy all teams" button.
 import dataclasses
 
 import pytest
-from django.urls import reverse
 
 from core.scopes import StaffSnapshot
 from core.setup import wizard
@@ -20,6 +19,7 @@ from soccer.models import (
 )
 from soccer.stages import series
 from soccer.tests.factories import SoccerStageConfigFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -52,10 +52,6 @@ def _stage(league, stage_type, order, **config):
     stage = StageFactory(league=league, stage_type=stage_type, order=order)
     SoccerStageConfigFactory(stage=stage, **config)
     return stage
-
-
-def _series_url(league):
-    return reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
 
 
 def test_adding_a_stage_moves_the_tick_and_a_stage_with_fixtures_still_takes_it(soccer):
@@ -105,7 +101,7 @@ def _post(client, league, rows, follow=False, **extra):
         data[f"s.{league.abbrev}.{i}.name"] = name
         data[f"s.{league.abbrev}.{i}.kind"] = kind
         data.update({f"s.{league.abbrev}.{i}.{k}": v for k, v in more.items()})
-    return client.post(_series_url(league), data, follow=follow)
+    return client.post(url("stage_series", league), data, follow=follow)
 
 
 @pytest.mark.sweep
@@ -123,7 +119,7 @@ def test_the_stages_page_shows_and_saves_the_tick(host_client, soccer):
     empty = _league(tournament, "EM")
     groups = _league(tournament, "GP")
     series.apply_series(groups, [series.Row(name="Groups", kind=series.GROUPS, groups=2)])
-    html = host_client.get(_series_url(soccer)).content.decode()
+    html = host_client.get(url("stage_series", soccer)).content.decode()
     assert "s.SO.0.last" not in html
     assert 'name="s.SO.1.last_seen" value="1"' in html
     assert _last_box(html, "SO", 1) + ">" in html
@@ -131,7 +127,7 @@ def test_the_stages_page_shows_and_saves_the_tick(host_client, soccer):
     assert _last_box(html, "GP", 0) + ">" in html
 
     # The link opens the Stages step for a host.
-    response = host_client.get(_series_url(empty))
+    response = host_client.get(url("stage_series", empty))
     assert response.status_code == 200
     assert 'id="series-EM"' in response.content.decode()
 
@@ -163,11 +159,7 @@ def test_the_stages_page_shows_and_saves_the_tick(host_client, soccer):
 
     # An empty stage's team lists do not mention the dropped "Copy all teams" button.
     stage = _stage(empty, STAGE_TYPE_ROUND_ROBIN, 1)
-    url = reverse(
-        "tournament:entry_list",
-        kwargs={"slug": tournament.slug, "abbrev": empty.abbrev, "pk": stage.pk},
-    )
-    html = host_client.get(url).content.decode()
+    html = host_client.get(url("entry_list", stage)).content.decode()
     # Both empty states are on the page: the fixtures page's and the teams panel's.
     assert "No teams in this stage yet." in html
     assert "No teams yet." in html

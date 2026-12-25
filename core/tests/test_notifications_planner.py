@@ -28,7 +28,7 @@ from core.tests.notification_planner_helpers import at, change_world, deliveries
 from core.tests.notification_planner_helpers import world as world
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller, queue_due
+from tests.helpers import change, make_caller, queue_due, url
 
 pytestmark = pytest.mark.django_db
 
@@ -113,11 +113,9 @@ def test_nothing_is_planned_or_sent_while_a_switch_is_off(world):
     assert queue_due(at(13, 40)) == 0
     raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(enabled=True)
     assert queue_due(at(13, 40, day=10)) == 0  # outside the dates
-    world.tournament.is_archived = True
-    world.tournament.save()
+    change(world.tournament, is_archived=True)
     assert queue_due(at(13, 40)) == 0
-    world.tournament.is_archived = False
-    world.tournament.save()
+    change(world.tournament, is_archived=False)
     assert not deliveries()
 
     ghost = TeamFactory(league=world.league, name="Ghost FC")
@@ -337,7 +335,6 @@ def test_a_changed_fact_is_named_in_the_notice_or_is_no_change(item_key, old, ne
 def test_tracked_change_mail_still_reserves_the_recipient_cap(
     world, client, monkeypatch, tracking, queue_age_minutes
 ):
-    from django.urls import reverse
 
     from core.notifications import outbox
 
@@ -354,11 +351,11 @@ def test_tracked_change_mail_still_reserves_the_recipient_cap(
         assert outbox.drain(at(9, 10)).sent == 1
     first.refresh_from_db()
     if tracking == "open":
-        response = client.get(reverse("core:mail_open", args=[first.tracking_token]))
+        response = client.get(url("core:mail_open", token=first.tracking_token))
         assert response.status_code == 200
     else:
         key = next(iter(first.click_map))
-        response = client.get(reverse("core:mail_click", args=[first.tracking_token, key]))
+        response = client.get(url("core:mail_click", token=first.tracking_token, link_key=key))
         assert response.status_code == 302
     first.refresh_from_db()
     assert first.status == ("opened" if tracking == "open" else "clicked")
@@ -478,8 +475,7 @@ def test_change_notices_and_enrolling_start_one_day_before_the_tournament(world)
     from core.models import ReminderRule
 
     set_short_notice(world, 0)
-    world.conf.email_unactivated_referees = True
-    world.conf.save(update_fields=["email_unactivated_referees"])
+    change(world.conf, email_unactivated_referees=True)
     RefereeFactory(tournament=world.tournament, person__email="r@example.test", person__user=None)
     ReminderRule.objects.create(
         tournament=world.tournament,
@@ -555,10 +551,8 @@ def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
 
 @pytest.mark.sweep
 def test_long_titles_and_addresses_fit_the_columns(world):
-    world.home.name = "H" * 120
-    world.home.save()
-    world.away.name = "A" * 120
-    world.away.save()
+    change(world.home, name="H" * 120)
+    change(world.away, name="A" * 120)
     long_email = "x" * 240 + "@e.test"
     world.home.contacts.create(email=long_email, kind="mentor")
     optins.record_optin(world.tournament, long_email, source="host")

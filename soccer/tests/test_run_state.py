@@ -30,7 +30,8 @@ from soccer.services.auto_seed import (
 from soccer.stages import run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
@@ -62,6 +63,14 @@ def _played(stage, home, away, home_goals, away_goals, **kwargs):
     )
 
 
+@pytest.mark.parametrize(
+    "stages, expected",
+    [
+        ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
+        ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
+        ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
+    ],
+)
 def facet_current_stage_for_league(stages, expected):
     league = LeagueFactory()
     created = []
@@ -74,6 +83,7 @@ def facet_current_stage_for_league(stages, expected):
     assert got == (None if expected is None else created[expected])
 
 
+@pytest.mark.parametrize("kinds, total, blocking", [(["bye"], 0, 0)])
 def facet_match_counts(stage, kinds, total, blocking):
     for kind in kinds:
         _match(stage, kind)
@@ -104,6 +114,7 @@ def facet_round_robin_multi_group_standings():
     assert len(rs.standings_overall) == 4
 
 
+@pytest.mark.parametrize("group", [1])
 def facet_swiss_standings_never_grouped(group):
     stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
     t1, t2 = _entered(stage, 2, group=group)
@@ -165,8 +176,7 @@ def _gate_frozen(source):
     target = _ready_target(source)
     entry = StageEntryFactory(stage=target)
     # After creation, so the frozen_at >= entered_at constraint can't race auto_now_add.
-    entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
-    entry.save(update_fields=["frozen_at"])
+    change(entry, frozen_at=timezone.now() + datetime.timedelta(seconds=1))
     return target
 
 
@@ -176,6 +186,17 @@ def _gate_source_incomplete(source):
     return target
 
 
+@pytest.mark.parametrize(
+    "gate, reason",
+    [
+        (_gate_no_config, Reason.TARGET_NO_CONFIG),
+        (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
+        (_gate_other_seed_source, Reason.SOURCE_NO_RESULTS),
+        (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
+        (_gate_frozen, Reason.TARGET_FROZEN),
+        (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
+    ],
+)
 def facet_ineligible_reason_matches_auto_seed_refusal(gate, reason):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = gate(source)
@@ -214,9 +235,7 @@ def test_the_standings_page_marks_the_teams_that_advance_seeds():
     assert (cut.line_after, cut.second_after, cut.decided_by) == (None, None, "")
     place_overrides.QUALIFICATION.set(source, first[2], True, "Jury", UserFactory())
     place_overrides.QUALIFICATION.set(source, second[1], True, "Jury", UserFactory())
-    entry = source.entries.get(team=second[1])
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save()
+    change(source.entries.get(team=second[1]), status=StageEntry.Status.WITHDRAWN)
     ids, _cut = marked()
     assert ids == {first[0].pk, first[1].pk, first[2].pk, second[0].pk}
 
@@ -252,6 +271,9 @@ def test_the_standings_of_a_stage_cost_the_same_queries_however_many_groups(
         run_state.get_stage_run_state(Stage.objects.get(pk=source.pk))
 
 
+@pytest.mark.parametrize(
+    ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
+)
 def facet_swiss_and_round_robin_targets_take_every_source_team(stage_type, config):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _complete_rr_source(source)
@@ -280,6 +302,7 @@ def facet_single_elim_source_keeps_parity():
             auto_seed_from_source(target)
 
 
+@pytest.mark.parametrize("n_teams, bracket_size, qualifying", [(4, 4, 4), (3, 8, 3)])
 def facet_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _complete_rr_source(source, n_teams)
@@ -292,6 +315,7 @@ def facet_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying
     )
 
 
+@pytest.mark.parametrize("gate", [_gate_no_config, _gate_other_seed_source])
 def facet_cut_is_none_without_a_seed_linked_se_target(gate):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     gate(source)
@@ -308,62 +332,15 @@ def facet_only_single_elim_stages_carry_a_final_ranking():
     assert run_state.get_stage_run_state(league_table).final_ranking is None
 
 
-@pytest.mark.django_db
-def test_scenarios_part_1(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 3.)"""
-    for p0 in cases(
-        "gate, reason",
-        [
-            (_gate_no_config, Reason.TARGET_NO_CONFIG),
-            (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
-            (_gate_other_seed_source, Reason.SOURCE_NO_RESULTS),
-            (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
-            (_gate_frozen, Reason.TARGET_FROZEN),
-            (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
-        ],
-    ):
-        with facet(request):  # ineligible_reason_matches_auto_seed_refusal
-            facet_ineligible_reason_matches_auto_seed_refusal(**p0)
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios_part_2(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
-    with facet(request) as get:  # match_counts
-        facet_match_counts(stage=get("stage"), kinds=["bye"], total=0, blocking=0)
-    for p0 in cases(
-        ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
-    ):
-        with facet(request) as get:  # swiss_and_round_robin_targets_take_every_source_team
-            facet_swiss_and_round_robin_targets_take_every_source_team(**p0)
-    with facet(request) as get:  # single_elim_source_keeps_parity
-        facet_single_elim_source_keeps_parity()
-    for p0 in cases("n_teams, bracket_size, qualifying", [(4, 4, 4), (3, 8, 3)]):
-        with facet(request) as get:  # cut_splits_standings_at_bracket_size
-            facet_cut_splits_standings_at_bracket_size(**p0)
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios_part_3(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 3 of 3.)"""
-    for p0 in cases(
-        "stages, expected",
-        [
-            ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
-            ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
-            ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
-        ],
-    ):
-        with facet(request):  # current_stage_for_league
-            facet_current_stage_for_league(**p0)
-    with facet(request):  # round_robin_multi_group_standings
-        facet_round_robin_multi_group_standings()
-    with facet(request):  # swiss_standings_never_grouped
-        facet_swiss_standings_never_grouped(group=1)
-    for p0 in cases("gate", [_gate_no_config, _gate_other_seed_source]):
-        with facet(request):  # cut_is_none_without_a_seed_linked_se_target
-            facet_cut_is_none_without_a_seed_linked_se_target(**p0)
-    with facet(request):  # only_single_elim_stages_carry_a_final_ranking
-        facet_only_single_elim_stages_carry_a_final_ranking()
+test_scenarios_part_1 = scenario(facets=[facet_ineligible_reason_matches_auto_seed_refusal])
+test_scenarios_part_2 = pytest.mark.sweep(
+    scenario(
+        facets=[
+            facet_match_counts,
+            facet_swiss_and_round_robin_targets_take_every_source_team,
+            facet_single_elim_source_keeps_parity,
+            facet_cut_splits_standings_at_bracket_size,
+        ]
+    )
+)
+test_scenarios_part_3 = pytest.mark.sweep(scenario())

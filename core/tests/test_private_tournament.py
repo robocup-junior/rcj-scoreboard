@@ -2,7 +2,6 @@
 404, and a signed-out caller is sent to sign in."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import League, TeamContact
 from core.tests.factories import (
@@ -14,7 +13,7 @@ from core.tests.factories import (
 )
 from documents.tests.factories import ReviewerFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import get_home, give_permission
+from tests.helpers import change, get_home, give_permission, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -29,33 +28,7 @@ def world(tournament):
     )
     team = TeamFactory(league=soccer)
     StageFactory(league=soccer)
-    return {"slug": tournament.slug, "soccer": soccer, "rescue": rescue, "team": team}
-
-
-def _keep_list_urls(world):
-    """Pages of the public keep-list (core.mixins.PUBLIC_PAGES)."""
-    scope = {"slug": world["slug"]}
-    league = {**scope, "abbrev": world["soccer"].abbrev}
-    return [
-        reverse("tournament:dashboard", kwargs=scope),
-        reverse("soccer:league_standings", kwargs=league),
-    ]
-
-
-def _member_urls(world, sport="soccer"):
-    """Read pages for people linked to the tournament: the public gets a 404 even on a public one.
-    The league page is of ``sport``: another sport's staff are the public on league pages."""
-    scope = {"slug": world["slug"]}
-    league = {**scope, "abbrev": world[sport].abbrev}
-    return [
-        reverse("tournament:team_list_all", kwargs=scope),
-        reverse("tournament:team_list", kwargs=league),
-    ]
-
-
-def _internal_urls(world):
-    scope = {"slug": world["slug"]}
-    return [reverse("tournament:edit", kwargs=scope)]
+    return {"soccer": soccer, "rescue": rescue, "team": team}
 
 
 def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
@@ -64,17 +37,23 @@ def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
     """Signed out: sent to sign in. Signed in without a link: 404 and no home entry. Public: the
     keep-list shows to every account, the member pages stay 404. A judge is refused the internal
     pages (403)."""
-    urls = [*_keep_list_urls(world), *_member_urls(world), *_internal_urls(world)]
-    for url in urls:
-        response = client.get(url)
-        assert response.status_code == 302, url
-        assert response["Location"] == f"/accounts/login/?next={url}", url
+    pages = [
+        "dashboard",  # the public keep-list (core.mixins.PUBLIC_PAGES)
+        "soccer:league_standings",
+        "team_list_all",  # for people linked to the tournament
+        "team_list",
+        "edit",  # internal
+    ]
+    for page in pages:
+        page_url = url(page, world["soccer"])
+        response = client.get(page_url)
+        assert response.status_code == 302, page
+        assert response["Location"] == f"/accounts/login/?next={page_url}", page
 
     client.force_login(UserFactory())
     assert tournament.name not in client.get("/").content.decode()
 
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
+    change(tournament, is_public=True)
     assert tournament.name in client.get("/").content.decode()
 
 
@@ -97,7 +76,7 @@ def test_every_kind_of_link_sees_the_private_tournament(client, world, tournamen
         user = UserFactory()
         attach(world, user)
         client.force_login(user)
-        sport = "rescue" if link == "reviewer" else "soccer"
-        for url in _member_urls(world, sport)[1:]:  # the league's team list (its sport's staff)
-            assert client.get(url).status_code == 200, (link, url)
+        # The league's team list; another sport's staff are the public on league pages.
+        league = world["rescue" if link == "reviewer" else "soccer"]
+        assert client.get(url("team_list", league)).status_code == 200, link
         assert tournament.name in get_home(client).content.decode(), link

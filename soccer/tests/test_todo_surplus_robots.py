@@ -1,14 +1,14 @@
 """The dashboard to-do for robots above a league's robots per team."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo, visible_items
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
-from soccer.tests.calendar_moves_helpers import Group, run_variants
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -31,6 +31,7 @@ def soccer(public_tournament):
     return league
 
 
+@pytest.fixture
 def team(soccer):
     team = TeamFactory(league=soccer)
     for number in range(1, RPT + 1):
@@ -48,12 +49,10 @@ def _prefix(league):
 
 
 def _post(client, name, tournament, key):
-    return client.post(
-        reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}), {"key": key}
-    )
+    return client.post(url(name, tournament), {"key": key})
 
 
-def _present_only_with_surplus_robots(soccer, team):
+def facet_present_only_with_surplus_robots(soccer, team):
     assert _surplus(soccer) == []
     RobotFactory(team=team, number=RPT + 1)
     (item,) = _surplus(soccer)
@@ -62,26 +61,23 @@ def _present_only_with_surplus_robots(soccer, team):
     assert item.state == "open"
 
 
-def _a_league_without_inspection_setup_has_no_item(public_tournament):
+def facet_a_league_without_inspection_setup_has_no_item(public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="NS", league_type="soccer")
     RobotFactory(team=TeamFactory(league=league), number=5)
     assert _surplus(league) == []
 
 
-def _title_hint_and_url_for_several_robots(soccer, team):
+def facet_title_hint_and_url_for_several_robots(soccer, team):
     RobotFactory(team=team, number=3)
     RobotFactory(team=TeamFactory(league=soccer), number=4)
     (item,) = _surplus(soccer)
     assert item.key.startswith(f"{_prefix(soccer)}:")
     assert item.title == TITLE_MANY.format(n=2)
     assert item.hint == HINT
-    assert item.url == reverse(
-        "soccer:inspection_surplus_robots",
-        kwargs={"slug": soccer.tournament.slug, "abbrev": soccer.abbrev},
-    )
+    assert item.url == url("soccer:inspection_surplus_robots", soccer)
 
 
-def _dismissing_hides_it_and_is_logged(host_client, soccer, team):
+def facet_dismissing_hides_it_and_is_logged(host_client, soccer, team):
     from auditlog.models import LogEntry
 
     RobotFactory(team=team, number=3)
@@ -94,7 +90,7 @@ def _dismissing_hides_it_and_is_logged(host_client, soccer, team):
     assert after.state == "dismissed"
 
 
-def _it_comes_back_when_the_number_changes(host_client, soccer, team):
+def facet_it_comes_back_when_the_number_changes(host_client, soccer, team):
     RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     _post(host_client, "todo_dismiss", soccer.tournament, item.key)
@@ -113,19 +109,18 @@ def _it_comes_back_when_the_number_changes(host_client, soccer, team):
     assert _surplus(soccer) == []
 
 
-def _it_goes_when_the_surplus_is_removed_or_the_number_raised(soccer, team):
+def facet_it_goes_when_the_surplus_is_removed_or_the_number_raised(soccer, team):
     surplus = RobotFactory(team=team, number=3)
     assert len(_surplus(soccer)) == 1
     surplus.delete()
     assert _surplus(soccer) == []
     RobotFactory(team=team, number=3)
-    profile = soccer.inspection_setup
-    profile.robots_per_team = 3
-    profile.save()
+    change(soccer.inspection_setup, robots_per_team=3)
     assert _surplus(soccer) == []
 
 
-def _a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, team, role):
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def facet_a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, team, role):
     RobotFactory(team=team, number=3)
     client = client_for(role)
     staff = HOST if role == "host" else StaffSnapshot(grants=frozenset({"soccer.committee"}))
@@ -136,7 +131,8 @@ def _a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, team, 
     assert TodoDismissal.objects.get().key == item.key
 
 
-def _others_cannot_act_on_it(client_for, soccer, team, role):
+@pytest.mark.parametrize("role", ["soccer.inspector", "rescue.committee"])
+def facet_others_cannot_act_on_it(client_for, soccer, team, role):
     RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     staff = StaffSnapshot(grants=frozenset({role}))
@@ -147,7 +143,7 @@ def _others_cannot_act_on_it(client_for, soccer, team, role):
     assert not TodoDismissal.objects.exists()
 
 
-def _other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
+def facet_other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
     first = RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     assert (item.title, item.hint) == (TITLE_ONE, HINT)
@@ -160,20 +156,17 @@ def _other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
     assert back.key != item.key and back.state == "open"
 
 
-def _the_dashboard_shows_the_item_with_its_link(host_client, soccer, team):
+def facet_the_dashboard_shows_the_item_with_its_link(host_client, soccer, team):
     RobotFactory(team=team, number=3)
     RobotFactory(team=team, number=4)
-    page = host_client.get(reverse("tournament:dashboard", kwargs={"slug": soccer.tournament.slug}))
+    page = host_client.get(url("dashboard", soccer))
     html = page.content.decode()
-    url = reverse(
-        "soccer:inspection_surplus_robots",
-        kwargs={"slug": soccer.tournament.slug, "abbrev": soccer.abbrev},
-    )
+    address = url("soccer:inspection_surplus_robots", soccer)
     assert TITLE_MANY.format(n=2) in html
-    assert f'href="{url}"' in html
+    assert f'href="{address}"' in html
 
 
-def _the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament):
+def facet_the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -200,37 +193,10 @@ def _the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament)
     assert counts[0] == counts[1], counts
 
 
-def test_todo_surplus_robots(soccer, public_tournament, host_client, client_for, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _a_league_without_inspection_setup_has_no_item,
-            _the_query_count_does_not_grow_with_the_inspected_leagues,
-            Group(
-                "team",
-                [
-                    _present_only_with_surplus_robots,
-                    _title_hint_and_url_for_several_robots,
-                    _dismissing_hides_it_and_is_logged,
-                    _it_comes_back_when_the_number_changes,
-                    _it_goes_when_the_surplus_is_removed_or_the_number_raised,
-                    (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "host"}),
-                    (
-                        _a_host_and_a_soccer_committee_see_and_dismiss_it,
-                        {"role": "soccer.committee"},
-                    ),
-                    (_others_cannot_act_on_it, {"role": "soccer.inspector"}),
-                    (_others_cannot_act_on_it, {"role": "rescue.committee"}),
-                    _other_robots_with_the_same_count_bring_it_back,
-                    _the_dashboard_shows_the_item_with_its_link,
-                ],
-            ),
-        ],
-        soccer=soccer,
-        public_tournament=public_tournament,
-        host_client=host_client,
-        host=host,
-        client_for=client_for,
-        lazy={"team": team},
-    )
+test_todo_surplus_robots = scenario(
+    facets=[
+        facet_a_league_without_inspection_setup_has_no_item,
+        facet_the_query_count_does_not_grow_with_the_inspected_leagues,
+    ]
+)
+test_todo_surplus_robots_team = scenario("host_client", "team")

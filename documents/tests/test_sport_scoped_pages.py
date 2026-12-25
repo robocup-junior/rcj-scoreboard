@@ -3,18 +3,13 @@ under it, collapsible cards remember their state client-side, and no saved filte
 on another tab, another sport's page or the all-sports page."""
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.models import DocumentType
+from tests.helpers import url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, tournament, **query):
-    url = reverse(name, kwargs={"slug": tournament.slug})
-    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
 def build():
@@ -55,11 +50,11 @@ def test_templates_in_a_sport_list_only_that_sport_and_everyone(
     for name, audience in (("Soc", "soccer"), ("Res", "rescue"), ("All", "")):
         _make(tournament, name + " mine", audience)
         DocumentType.objects.create(tournament=None, name=name + " lib", audience=audience)
-    url = _url("documents:tournament_types", tournament)
+    page_url = url("documents:tournament_types", tournament)
 
-    page = client.get(url, {"sport": "soccer"})
+    page = client.get(page_url, {"sport": "soccer"})
     assert {r["type"].name for r in page.context["types"]} == {"Soc mine", "All mine"}
     assert {r["row"].name for r in page.context["library"]["rows"]} == {"Soc lib", "All lib"}
     assert [label for label, _ in page.context["league_groups"]] == ["Soccer"]
 
-    assert len(client.get(url).context["types"]) == 3
+    assert len(client.get(page_url).context["types"]) == 3

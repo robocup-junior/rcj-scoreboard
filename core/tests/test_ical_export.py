@@ -12,7 +12,6 @@ from auditlog.models import LogEntry
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.test import Client, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
@@ -28,15 +27,11 @@ from core.tests.factories import (
 )
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 LONDON = ZoneInfo("Europe/London")
-
-
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
 
 
 @pytest.fixture
@@ -91,7 +86,7 @@ def touch(match, **fields):
 
 
 def feed_url(link):
-    return reverse("core:ical_feed", args=[link.token])
+    return url("core:ical_feed", token=link.token)
 
 
 def fetch(link, client=None, **headers):
@@ -274,8 +269,8 @@ def test_the_token_route(world):
     # An unknown, a malformed and a revoked token are the same 404.
     links.revoke_link(link)
     revoked = fetch(link)
-    unknown = Client().get(reverse("core:ical_feed", args=["a" * 43]))
-    malformed = Client().get(reverse("core:ical_feed", args=["short"]))
+    unknown = Client().get(url("core:ical_feed", token="a" * 43))
+    malformed = Client().get(url("core:ical_feed", token="short"))
     assert {revoked.status_code, unknown.status_code, malformed.status_code} == {404}
     assert revoked.content == unknown.content == malformed.content
     # The token never reaches the audit log, whose entries are create, rotate and revoke.
@@ -319,8 +314,7 @@ def test_the_token_route(world):
     assert link.last_used_at > timezone.now() - dt.timedelta(minutes=5)
     assert not LogEntry.objects.filter(changes__has_key="last_used_at").exists()
     CalendarExportLink.objects.filter(pk=link.pk).update(last_used_at=None)
-    t.is_archived = True
-    t.save()
+    change(t, is_archived=True)
     assert fetch(link).status_code == 200
     link.refresh_from_db()
     assert link.last_used_at is None
@@ -337,17 +331,11 @@ def test_a_token_and_an_address_are_limited_apart(world, small_limits):
     assert client.get(feed_url(link)).status_code == 429
     other = league_link(world["tournament"], world["league"])
     assert client.get(feed_url(other)).status_code == 200  # per-token buckets are apart
-    unknown = [
-        client.get(reverse("core:ical_feed", args=[f"{i:043d}"])).status_code for i in range(3)
-    ]
+    unknown = [client.get(url("core:ical_feed", token=f"{i:043d}")).status_code for i in range(3)]
     assert unknown == [404, 404, 429], "unknown tokens are limited by address, not by token"
 
 
 # --- the links page -------------------------------------------------------------------------
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 @pytest.mark.sweep
@@ -368,10 +356,10 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     assert event.token in html  # the host sees the URL
     assert "Rotate..." in html and "Revoke..." in html
     old = event.token
-    host_client.post(url("ical_link_rotate", t, pk=event.pk))
+    host_client.post(url("ical_link_rotate", t, event))
     event.refresh_from_db()
     assert event.token != old
-    host_client.post(url("ical_link_revoke", t, pk=event.pk))
+    host_client.post(url("ical_link_revoke", t, event))
     event.refresh_from_db()
     assert event.revoked_at is not None
     # a second create after a revoke makes a fresh active link
@@ -379,7 +367,7 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     assert CalendarExportLink.objects.filter(scope="event", revoked_at__isnull=True).count() == 1
     # another tournament's link cannot be rotated
     foreign = links.get_or_create_link(TournamentFactory(), "event")[0]
-    assert host_client.post(url("ical_link_rotate", t, pk=foreign.pk)).status_code == 404
+    assert host_client.post(url("ical_link_rotate", t, foreign)).status_code == 404
     foreign.refresh_from_db()
     assert foreign.rotated_at is None
 

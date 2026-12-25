@@ -31,7 +31,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from django.urls import reverse
+
+from tests.helpers import url
 
 ROOT = Path(__file__).resolve().parents[2]
 GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
@@ -492,9 +493,6 @@ PAGES = [
 ]
 
 
-LEAGUE_PAGES = {"tournament:league_detail"}
-
-
 class _RenderedText(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -523,11 +521,7 @@ def test_no_banned_word_in_rendered_pages(host_client, tournament, league):
     problems: dict[str, int] = {}
     rendered = 0
     for name in PAGES:
-        kwargs = {"slug": tournament.slug}
-        if name in LEAGUE_PAGES:
-            kwargs["abbrev"] = league.abbrev
-        url = reverse(name, kwargs=kwargs)
-        response = host_client.get(url, follow=True)
+        response = host_client.get(url(name, league), follow=True)
         assert response.status_code == 200, f"{name} answered {response.status_code}"
         rendered += 1
         collector = _RenderedText()

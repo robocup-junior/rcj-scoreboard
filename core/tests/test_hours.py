@@ -5,7 +5,6 @@ import json
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.calendar.hours import TournamentHours, league_window, move_text
 from core.tests.factories import FieldFactory, LeagueFactory
@@ -14,7 +13,8 @@ from soccer.models import FieldAvailability, FieldHoursDay
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.occupancy import _build_preload
 from soccer.tests.factories import FieldAvailabilityFactory, FieldHoursDayFactory
-from soccer.tests.scheduling_helpers import at, pending_match, slot_25
+from soccer.tests.scheduling_helpers import pending_match, slot_25
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -22,8 +22,7 @@ T = datetime.time
 
 
 def day_window(league, start, end):
-    league.day_starts_at, league.day_ends_at = start, end
-    league.save()
+    change(league, day_starts_at=start, day_ends_at=end)
     return league
 
 
@@ -51,13 +50,11 @@ def test_the_hours_of_a_table(tournament, day):
     assert effective_windows(table, day) == [], "no hours anywhere means no default"
 
     # A league without hours takes the tournament's; so does a table with no league.
-    tournament.day_starts_at, tournament.day_ends_at = T(9), T(17)
-    tournament.save()
+    change(tournament, day_starts_at=T(9), day_ends_at=T(17))
     assert effective_windows(table, day) == [(T(9), T(17))]
     nothing.delete()
     assert effective_windows(table, day) == [(T(9), T(17))]
-    tournament.day_starts_at = tournament.day_ends_at = None
-    tournament.save()
+    change(tournament, day_starts_at=None, day_ends_at=None)
 
     se = day_window(LeagueFactory(tournament=tournament, abbrev="SE"), T(8), T(12))
     sl = day_window(LeagueFactory(tournament=tournament, abbrev="SL"), T(13), T(18))
@@ -133,7 +130,7 @@ def _paint(client, tournament, table, **extra):
         "next": "/t/x/calendar/",
         **extra,
     }
-    return client.post(reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug}), data)
+    return client.post(url("calendar_paint", tournament), data)
 
 
 def _stored(table, day):
@@ -178,7 +175,7 @@ def test_painting_hours_on_a_day_nobody_decided(host_client, tournament, se, sl,
     )
     before = created.count()
     audited = FieldFactory(tournament=tournament)
-    paint_url = reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug})
+    paint_url = url("calendar_paint", tournament)
     digest = TournamentHours(tournament, [audited]).digest(audited)
     response = host_client.post(
         paint_url,

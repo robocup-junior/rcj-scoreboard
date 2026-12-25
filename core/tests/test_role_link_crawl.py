@@ -11,7 +11,6 @@ from collections import deque
 from urllib.parse import urlsplit
 
 import pytest
-from django.urls import reverse
 
 from core.models import League, TournamentMembership
 from core.tests.factories import (
@@ -28,7 +27,7 @@ from rescue.constants import (
 )
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import give_permission, make_scorer
+from tests.helpers import change, give_permission, make_scorer, url
 
 pytestmark = pytest.mark.django_db
 
@@ -119,8 +118,8 @@ def _links(html, prefix):
 
 def _crawl(client, tournament):
     prefix = f"/t/{tournament.slug}/"
-    start = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    login = reverse("accounts:login")
+    start = url("dashboard", tournament)
+    login = url("accounts:login")
 
     queue = deque([(start, start, 0)])
     seen = {start}
@@ -153,7 +152,6 @@ def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
 @pytest.mark.parametrize("caller", [c for c in CALLERS if c != "signed-in, no role"])
 def test_no_link_leads_a_role_to_a_refusal_in_a_private_tournament(client, world, caller):
     tournament = world["tournament"]
-    tournament.is_public = False
-    tournament.save(update_fields=["is_public"])
+    change(tournament, is_public=False)
     client.force_login(CALLERS[caller](world))
     assert _crawl(client, tournament) == []

@@ -1,7 +1,6 @@
 """Team events: model rules, busy time, warnings, writers and the series generator (#435)."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
@@ -28,17 +27,11 @@ from core.team_events.writes import (
 )
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import MatchFactory, RefereeFactory
-from tests.helpers import scope_audience
+from tests.helpers import at, change, scope_audience
 
 pytestmark = pytest.mark.django_db
 
 UTC = datetime.UTC
-
-
-def at(tournament, hour, minute=0, *, day=0):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    date = tournament.start_date + datetime.timedelta(days=day)
-    return datetime.datetime.combine(date, datetime.time(hour, minute), tzinfo=tz)
 
 
 SCOPE = ("leagues", "teams", "staff_referees", "staff_users")
@@ -255,8 +248,7 @@ def test_publish_without_a_place_then_an_archived_tournament_refuses_every_write
     assert nobody.publish_state == "published"
 
     event = make(tournament, teams=[team], name="Later", **slot(tournament, 12))
-    tournament.is_archived = True
-    tournament.save(update_fields=["is_archived"])
+    change(tournament, is_archived=True)
     with pytest.raises(TournamentArchived):
         save_team_event(tournament, data(tournament))
     with pytest.raises(TournamentArchived):

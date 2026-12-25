@@ -41,9 +41,8 @@ from core.tests.access_matrix_helpers import (
     send,
     url_for,
 )
-from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits: autouse fixture)
+from core.tests.archive_lock_helpers import (
     Snapshot,
-    _fresh_rate_limits,
     request,
     set_archived,
     unsafe_methods,

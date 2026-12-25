@@ -26,6 +26,7 @@ from tests.browser.map_builder import (
     tool,
     walls,
 )
+from tests.helpers import change
 
 RINGS = {
     "colours": {"K": -2, "R": -1, "Y": 0, "G": 1, "B": 2},
@@ -443,8 +444,7 @@ def test_the_form_saves_and_an_unsaved_map_warns_before_leaving_and_the_draft_co
     drag(page, (2, 1), (3, 1))
     draft_written(page)
     map_.refresh_from_db()
-    map_.name = "Edited while I was away"
-    map_.save()
+    change(map_, name="Edited while I was away")
     kinds = []
     page.once("dialog", lambda d: (kinds.append(d.type), d.accept()))
     page.reload()

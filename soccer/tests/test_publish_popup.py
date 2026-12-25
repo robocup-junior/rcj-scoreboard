@@ -4,7 +4,6 @@ import datetime as dt
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
@@ -13,16 +12,12 @@ from core.publish import notice as publish_notice
 from core.publish.state import CHANGED
 from soccer.publish import matches as publishing
 from soccer.tests import publish_changes_helpers as _base
-from tests.helpers import publish_items
+from tests.helpers import publish_items, url
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
 
 pytestmark = pytest.mark.django_db
-
-
-def url(w, name):
-    return reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})
 
 
 def _changed(w, seq, minutes):
@@ -45,7 +40,7 @@ def test_the_preview_lists_urgent_changes_and_the_three_notice_buttons_do_what_t
     publish(world, unchanged)
     drop, now, unknown = _changed(world, 4, 300), _changed(world, 5, 300), _changed(world, 6, 300)
     r = host_client.get(
-        url(world, "calendar_publish_preview"),
+        url("calendar_publish_preview", world.t),
         {"items": f"match:{urgent.pk},match:{far.pk},match:{unchanged.pk}"},
     )
     j = r.json()

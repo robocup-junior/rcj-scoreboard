@@ -1,7 +1,6 @@
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
@@ -18,6 +17,7 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory, ModuleFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -46,7 +46,7 @@ def _fresh(stage):
 def get_detail(client):
     def get(match):
         _token, raw, _ = mint_scorer_token(match)
-        resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+        resp = client.get(url("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         assert resp.status_code == 200
         return resp.json()
 
@@ -151,14 +151,17 @@ def test_team_notes_follow_the_team_when_it_switches_sides(stage, get_detail):
 
 
 def test_timing_follows_the_schedule_template(stage, get_detail):
-    template = stage.league.tournament.schedule_template
-    template.default_match_duration = dt.timedelta(minutes=30)
-    template.default_period_duration = dt.timedelta(minutes=12)
-    template.default_half_time_duration = dt.timedelta(minutes=6)
-    template.save()
+    change(
+        stage.league.tournament.schedule_template,
+        default_match_duration=dt.timedelta(minutes=30),
+        default_period_duration=dt.timedelta(minutes=12),
+        default_half_time_duration=dt.timedelta(minutes=6),
+    )
     match = _match(stage)
-    match.field = FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3")
-    match.save(update_fields=["field"])
+    change(
+        match,
+        field=FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3"),
+    )
     body = get_detail(match)
     assert body["field"] == body["venue"] == "F3"  # soccer-referee-app still reads ``venue``
     assert (
@@ -172,8 +175,7 @@ def test_timing_follows_the_schedule_template(stage, get_detail):
 
 def test_short_match_override_keeps_the_live_clock_inside_its_slot(stage, get_detail):
     match = _match(stage)
-    match.duration = dt.timedelta(minutes=17)
-    match.save()
+    change(match, duration=dt.timedelta(minutes=17))
     body = get_detail(match)
     assert (
         body["slot_duration_seconds"],
@@ -297,8 +299,7 @@ def test_robot_can_play_follows_the_missing_inspection_setting(stage, get_detail
         stage_n = _fresh(stage)
         match = _inspected_match(stage_n, [None], [PASS])
         setup = LeagueInspection.objects.get(league=stage_n.league)
-        setup.on_missing = on_missing
-        setup.save()
+        change(setup, on_missing=on_missing)
         body = get_detail(match)
         (robot,) = body["home_inspection_robots"]
         assert robot["can_play"] is expected, on_missing

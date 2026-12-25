@@ -5,8 +5,8 @@ import pytest
 
 from core.models import PersonQualification, Qualification, RoleRequirement
 from core.tests.factories import PersonFactory, RoleFactory
-from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -16,7 +16,7 @@ Kind = Qualification.Kind
 def test_creating_a_qualification_checks_its_levels_against_its_kind(host_client, tournament):
     rows = level_rows(("", "Bronze", 1), ("", "Gold", 3), ("", "Silver", 2), ("", "", ""))
     response = host_client.post(
-        _url("qualification_create", tournament),
+        url("qualification_create", tournament),
         {"name": "Licence", "kind": Kind.LEVELS, "position": 0, **rows},
     )
     assert response.status_code == 302
@@ -35,7 +35,7 @@ def test_creating_a_qualification_checks_its_levels_against_its_kind(host_client
     ]:
         rows = level_rows(*(("", name, index) for index, name in enumerate(names, 1)))
         response = host_client.post(
-            _url("qualification_create", tournament),
+            url("qualification_create", tournament),
             {"name": "Licence", "kind": kind, "position": 0, **rows},
         )
         assert response.status_code == 400
@@ -58,20 +58,20 @@ def first_aid(tournament):
 def test_deleting_a_qualification_warns_then_removes_its_values_and_minimums(
     host_client, tournament, first_aid
 ):
-    url = _url("qualification_delete", tournament, pk=first_aid.pk)
+    page_url = url("qualification_delete", first_aid)
     age = tournament.qualifications.get(person_field=Qualification.PersonField.AGE)
     RoleRequirement.objects.create(
         role=RoleFactory(tournament=tournament), qualification=age, minimum="16"
     )
 
-    page = host_client.get(url)
+    page = host_client.get(page_url)
 
     assert page.status_code == 200
     assert page.context["confirm_warning"] == (
         "This also deletes the values of 2 person(s) and what 1 role(s) ask for it."
     )
 
-    response = host_client.post(url)
+    response = host_client.post(page_url)
 
     assert response.status_code == 302
     assert not Qualification.objects.filter(pk=first_aid.pk).exists()
@@ -81,6 +81,6 @@ def test_deleting_a_qualification_warns_then_removes_its_values_and_minimums(
         (age.pk, "16")
     ]
     # A builtin qualification has no delete page.
-    assert host_client.get(_url("qualification_delete", tournament, pk=age.pk)).status_code == 404
-    assert host_client.post(_url("qualification_delete", tournament, pk=age.pk)).status_code == 404
+    assert host_client.get(url("qualification_delete", age)).status_code == 404
+    assert host_client.post(url("qualification_delete", age)).status_code == 404
     assert Qualification.objects.filter(pk=age.pk).exists()

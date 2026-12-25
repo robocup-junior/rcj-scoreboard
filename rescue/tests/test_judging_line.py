@@ -9,9 +9,7 @@ import json
 
 import pytest
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.rules.adapters.line import build_line_path_tiles
@@ -19,30 +17,17 @@ from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import (
     _map_with_two_checkpoints,
-    _member,
     _run_stage,
-    _staff,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-def _judge_url(tournament, league, stage, run):
-    return reverse(
-        "rescue:stage_run_judge_line",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-
-
 def _post(client, tournament, stage, run, payload):
     return client.post(
-        _judge_url(tournament, stage.league, stage, run),
+        url("rescue:stage_run_judge_line", run),
         {"judge_log_json": json.dumps(payload)},
     )
 
@@ -54,8 +39,8 @@ def build_world():
     return (
         tournament,
         stage,
-        _member(tournament, TournamentMembership.Role.HOST),
-        _staff(tournament, "rescue.committee"),
+        make_caller("host", tournament),
+        make_caller("rescue.committee", tournament),
     )
 
 
@@ -78,7 +63,7 @@ def _score(client, world, run, tiles, **payload):
 
 @pytest.mark.sweep
 def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client, world):
-    tournament, stage, host, _committee = world
+    _tournament, _stage, host, _committee = world
     client.force_login(host)
     run = _run(world)
     payload = {
@@ -89,7 +74,7 @@ def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client
         "showedUp": False,
     }
     resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
+        url("rescue:stage_run_judge_line", run),
         {"judge_log_json": json.dumps(payload)},
     )
     assert resp.status_code in (302, 303)
@@ -184,14 +169,12 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
 
     client.force_login(committee)  # a run signed after the page was loaded
     running = _run(world, status=RescueRun.Status.RUNNING)
-    url = _judge_url(tournament, stage.league, stage, running)
-    assert client.get(url).context["locked"] is False
+    page_url = url("rescue:stage_run_judge_line", running)
+    assert client.get(page_url).context["locked"] is False
     signed = RescueRun.objects.get(pk=running.pk)
-    signed.status = RescueRun.Status.SIGNED
-    signed.score = signed.raw_score = 42
-    signed.save()
+    change(signed, status=RescueRun.Status.SIGNED, score=42, raw_score=42)
     resp = client.post(
-        url, {"judge_log_json": json.dumps({"tiles": {"1": ["checkpoint"]}, "showedUp": True})}
+        page_url, {"judge_log_json": json.dumps({"tiles": {"1": ["checkpoint"]}, "showedUp": True})}
     )
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]

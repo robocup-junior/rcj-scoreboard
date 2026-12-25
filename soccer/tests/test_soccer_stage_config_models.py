@@ -19,6 +19,7 @@ from soccer.models import (
     max_rounds_for,
 )
 from soccer.tests.factories import SoccerStageConfigFactory
+from tests.helpers import change
 
 RR, SWISS, SE = STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM
 
@@ -168,8 +169,7 @@ def test_db_constraints_back_the_clean_and_deletion_semantics():
     config = SoccerStageConfigFactory(stage=rr)
     with pytest.raises(IntegrityError), transaction.atomic():
         SoccerStageConfigFactory(stage=rr)
-    config.takes_to_place = 2
-    config.save()
+    change(config, takes_to_place=2)
     config.refresh_from_db()
     assert config.takes_to_place == 2
 

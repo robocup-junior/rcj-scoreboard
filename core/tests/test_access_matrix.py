@@ -27,7 +27,6 @@ from io import BytesIO
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from PIL import Image
 
 from core.roles import ROLES, Cap
@@ -75,6 +74,7 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
 )
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -125,15 +125,15 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
         for sport in route.sports:
             bare = url_for(route, route_kwargs(route, world, sport))
             queries = (f"?{q.format(**abbrevs)}" for q in QUERIES.get(route.name, ()))
-            for url in (bare, *(bare + query for query in queries)):
+            for address in (bare, *(bare + query for query in queries)):
                 for method in ("get", "post"):
                     want = expected_outcome(
                         route, caller, method.upper(), public=public, sport=sport, world=world
                     )
-                    response = send(client, method, url)
+                    response = send(client, method, address)
                     if note := crash_note(client, response):
                         mismatches.append(
-                            f"SERVER ERROR {method.upper()} {route.label} [{sport or '-'}] {url} "
+                            f"SERVER ERROR {method.upper()} {route.label} [{sport or '-'}] {address} "
                             f"caller={kind} tournament={'public' if public else 'private'} "
                             f"(expected {want.name}): {note}"
                         )
@@ -141,7 +141,7 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
                     got = observed_outcome(response)
                     if want != got:
                         mismatches.append(
-                            f"{method.upper()} {route.label} [{sport or '-'}] {url}: "
+                            f"{method.upper()} {route.label} [{sport or '-'}] {address}: "
                             f"expected {want.name} ({want.value}), got {got.name}"
                         )
     assert not mismatches, f"{kind} on a {'public' if public else 'private'} tournament:\n" + (
@@ -341,7 +341,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
 def _global_url(route: Route, world: World) -> str:
     if "(?P<" in route.pattern:  # regex routes cannot be filled in by hand
         if route.name:
-            return reverse(route.name, kwargs=_global_kwargs(route, world))
+            return url(route.name, **_global_kwargs(route, world))
         return "/admin/nothing-here/"  # the admin's catch-all
     return url_for(route, _global_kwargs(route, world))
 

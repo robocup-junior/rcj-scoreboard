@@ -4,6 +4,7 @@ import factory
 from django.utils import timezone
 
 from interviews.management.commands.seed_interviews_demo import RUBRIC  # 6 + 6 + 10 = 22 points
+from tests.helpers import make_caller
 
 
 class InterviewTemplateFactory(factory.django.DjangoModelFactory):
@@ -34,12 +35,7 @@ class InterviewFactory(factory.django.DjangoModelFactory):
 
 def interviewer_user(tournament, sport="soccer"):
     """A new user holding ``sport``'s interviewer role in ``tournament``."""
-    from core.tests.factories import UserFactory
-    from tests.helpers import give_permission
-
-    user = UserFactory()
-    give_permission(user, tournament, f"{sport}.interviewer")
-    return user
+    return make_caller(f"{sport}.interviewer", tournament)
 
 
 def score_by_title(interview, team, interviewer, points, *, submitted=True, assign=True, **extra):

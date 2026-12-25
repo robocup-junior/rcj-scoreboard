@@ -9,17 +9,16 @@ from soccer.calendar import moves as calendar_moves
 from soccer.models import LeagueScheduleOverrides
 from soccer.schedule.changes import change_schedule, swap_changes
 from soccer.schedule.timing import effective_match_duration
-from soccer.tests.calendar_moves_helpers import api, post, swap_payload, undone
+from soccer.tests.calendar_moves_helpers import swap_payload
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
+from tests.facets import facet
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
 def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tournament, league):
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = 0
-    template.grid_anchor = datetime.time(9)
-    template.save()
+    change(tournament.schedule_template, rest_threshold_minutes=0, grid_anchor=datetime.time(9))
     other = LeagueFactory(tournament=tournament)
     LeagueScheduleOverrides.objects.create(
         league=league, match_duration=datetime.timedelta(minutes=40)
@@ -45,11 +44,11 @@ def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tou
             verdict = calendar_moves.evaluate(changes)
             assert not verdict.refused, verdict.refused
             payload = swap_payload(a, b)
-            asked = post(host_client, api("calendar_swap", tournament), payload)
+            asked = post_json(host_client, url("calendar_swap", tournament), payload, tokens=True)
             assert asked.status_code == 409, asked.content
-            confirmed = post(
+            confirmed = post_json(
                 host_client,
-                api("calendar_swap", tournament),
+                url("calendar_swap", tournament),
                 {
                     **payload,
                     "confirm": {
@@ -58,6 +57,7 @@ def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tou
                         "accepted": asked.json()["accepted"],
                     },
                 },
+                tokens=True,
             )
             assert confirmed.status_code == 200, confirmed.content
         a.refresh_from_db()
@@ -69,7 +69,5 @@ def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tou
         )
 
     for interface in ("service", "calendar"):
-        with undone():
+        with facet(interface, a, b):
             swap(interface)
-        a.refresh_from_db()
-        b.refresh_from_db()

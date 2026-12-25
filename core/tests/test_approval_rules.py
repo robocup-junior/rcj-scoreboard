@@ -5,8 +5,6 @@ import datetime
 from types import SimpleNamespace
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -33,7 +31,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from soccer.models import Referee
-from tests.helpers import decide_data, make_caller, shown_rules, submitted
+from tests.helpers import change, decide_data, make_caller, shown_rules, signed_in, submitted, url
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -235,8 +233,7 @@ def test_who_holds_which_side_of_an_application(tournament, host):
     # A junior exec approves for the international side in international mode only.
     junior = make_caller("junior_exec", tournament)
     for mode, expected in ((REGULAR, frozenset()), (INTERNATIONAL, {INTL})):
-        tournament.approval_mode = mode
-        tournament.save(update_fields=["approval_mode"])
+        change(tournament, approval_mode=mode)
         assert Approver(junior, tournament).sides(applicant) == expected, mode
 
     # Nobody holds a side on their own application.
@@ -256,34 +253,29 @@ class TournamentlessUser:
         return TournamentFactory(region=tournament.region)
 
 
-def _decide_url(tournament, person):
-    return reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
+def _decide(client, tournament, person, decision, **data):
+    """``decision`` posted from a page loaded now (:func:`tests.helpers.decide_data`)."""
+    return client.post(
+        url("application_decide", tournament, person), decide_data(person, decision, **data)
     )
 
 
-def _decide(client, tournament, person, decision, **data):
-    """``decision`` posted from a page loaded now (:func:`tests.helpers.decide_data`)."""
-    return client.post(_decide_url(tournament, person), decide_data(person, decision, **data))
-
-
 def _dashboard(client, tournament):
-    return client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    return client.get(url("dashboard", tournament))
 
 
 def _waiting(client, tournament):
-    return client.get(reverse("tournament:applications", kwargs={"slug": tournament.slug}))
+    return client.get(url("applications", tournament))
 
 
 def _groups(client, tournament, **data):
     """An organizer's change to the approval groups, from the Settings tab."""
-    url = reverse("tournament:applications_groups", kwargs={"slug": tournament.slug})
-    return client.post(url, data)
+    page_url = url("applications_groups", tournament)
+    return client.post(page_url, data)
 
 
 def _peers_on(tournament):
-    tournament.volunteers_may_decide_requests = True
-    tournament.save(update_fields=["volunteers_may_decide_requests"])
+    change(tournament, volunteers_may_decide_requests=True)
 
 
 def _said(response) -> str:
@@ -296,12 +288,6 @@ RIGHTS = "What you may do with the application from"  # their groups, roles or p
 OFFER = "is no longer one you can give"
 
 
-def _client(user):
-    client = Client()
-    client.force_login(user)
-    return client
-
-
 def _mails(tournament, purpose):
     rows = OutboundEmail.objects.filter(tournament=tournament).order_by("id")
     return [row for row in rows if purpose in row.types]
@@ -311,14 +297,12 @@ def _ran_out(host_client, tournament, person, helper):
     """``person`` held by the host with ``helper`` picked, the hold ended a minute ago."""
     _decide(host_client, tournament, person, "hold", roles_shown="1", roles=[helper.pk])
     person.refresh_from_db()
-    person.hold_until = timezone.now() - datetime.timedelta(minutes=1)
-    person.save(update_fields=["hold_until"])
+    change(person, hold_until=timezone.now() - datetime.timedelta(minutes=1))
 
 
 @pytest.fixture
 def international(tournament):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL)
 
 
 @pytest.mark.sweep
@@ -336,7 +320,7 @@ def test_one_side_holds_and_the_other_confirms(host, host_client, tournament, in
     waiting = _mails(tournament, Purpose.APPROVAL_WAITING)
     assert [mail.to_email for mail in waiting] == [committee.email]
 
-    _decide(_client(committee), tournament, person, "confirm")
+    _decide(signed_in(committee), tournament, person, "confirm")
     person.refresh_from_db()
     assert (person.status, person.held_side, person.hold_until) == (S.APPROVED, "", None)
     steps = person.application_decisions.order_by("id").values_list("action", "side")
@@ -347,7 +331,7 @@ def test_one_side_holds_and_the_other_confirms(host, host_client, tournament, in
     person = make_applicant(tournament=tournament)
     _decide(host_client, tournament, person, "hold")
     for organizer in (None, make_caller("host", tournament)):
-        client = host_client if organizer is None else _client(organizer)
+        client = host_client if organizer is None else signed_in(organizer)
         _decide(client, tournament, person, "confirm")
         person.refresh_from_db()
         assert person.status == S.HELD
@@ -361,7 +345,7 @@ def test_one_side_holds_and_the_other_confirms(host, host_client, tournament, in
     _decide(host_client, tournament, person, "confirm")
     person.refresh_from_db()
     assert person.status == S.HELD
-    _decide(_client(group_member(tournament, INTL)), tournament, person, "confirm")
+    _decide(signed_in(group_member(tournament, INTL)), tournament, person, "confirm")
     person.refresh_from_db()
     assert person.status == S.APPROVED
 
@@ -380,7 +364,7 @@ def test_a_confirmation_keeps_the_roles_of_the_hold_and_gives_none_outside_its_o
     forged = RoleFactory(tournament=tournament, name="Gate")
     said = _said(
         _decide(
-            _client(mia),
+            signed_in(mia),
             tournament,
             person,
             "confirm",
@@ -396,7 +380,7 @@ def test_a_confirmation_keeps_the_roles_of_the_hold_and_gives_none_outside_its_o
     add_role_picks(Approver(mia, tournament), [person])
     # The hold's role is ticked; her group is offered the applicant's wishes too, unticked.
     assert [tick.key for tick in person.role_picks if tick.checked] == [str(helper.pk)]
-    _decide(_client(mia), tournament, person, "confirm", roles_shown="1", roles=[helper.pk])
+    _decide(signed_in(mia), tournament, person, "confirm", roles_shown="1", roles=[helper.pk])
     person.refresh_from_db()
     assert person.status == S.APPROVED
     # Given as the approver's who picked it.
@@ -409,7 +393,7 @@ def test_a_confirmation_keeps_the_roles_of_the_hold_and_gives_none_outside_its_o
 def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
     host_client, tournament, international
 ):
-    committee = _client(make_caller("soccer.committee", tournament))
+    committee = signed_in(make_caller("soccer.committee", tournament))
     helper = RoleFactory(tournament=tournament)
     decision = "confirm"
     person = make_applicant(tournament=tournament)
@@ -429,8 +413,7 @@ def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
         if stuck == "no approve step":
             person.application_decisions.filter(action=A.APPROVE).delete()
         else:
-            person.user.is_active = False
-            person.user.save(update_fields=["is_active"])
+            change(person.user, is_active=False)
         person.refresh_from_db()
         response = _decide(committee, tournament, person, "decline")
         assert "hold has run out" not in _said(response), stuck
@@ -444,16 +427,16 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
     host_client, tournament, international
 ):
     helper = RoleFactory(tournament=tournament, name="Helper")
-    committee = _client(make_caller("soccer.committee", tournament))
+    committee = signed_in(make_caller("soccer.committee", tournament))
 
     # A start-hold dialog left open cannot confirm a hold started meanwhile; the reload names
     # the step that is open now (confirming the hold) and nothing was said to be accepted.
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _dashboard(committee, tournament).content.decode()
     assert "Approve and start hold" in page
     _decide(host_client, tournament, person, "hold", roles_shown="1", roles=[helper.pk])
-    said = _said(committee.post(url, submitted(page, url, "hold")))
+    said = _said(committee.post(page_url, submitted(page, page_url, "hold")))
     assert CHANGED in said and "Accepted" not in said and "Approved" not in said
     person.refresh_from_db()
     assert (person.status, person.held_side) == (S.HELD, LOCAL)
@@ -464,7 +447,7 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
     assert not OutboundEmail.objects.filter(to_email=person.email).exists()
     page = _dashboard(committee, tournament).content.decode()
     assert "Confirm now" in page
-    committee.post(url, submitted(page, url, "confirm"))
+    committee.post(page_url, submitted(page, page_url, "confirm"))
     person.refresh_from_db()
     assert person.status == S.APPROVED
     given = RoleAssignment.objects.filter(person=person).values_list("role", flat=True)
@@ -472,13 +455,13 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
 
     # A junior exec's page from before a hold cannot accept without the hold's roles.
     roles = [RoleFactory(tournament=tournament, name=f"Role {n}").pk for n in range(3)]
-    mia = _client(junior_exec(tournament))
+    mia = signed_in(junior_exec(tournament))
     person = make_applicant(tournament=tournament, first_name="Mira")
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _dashboard(mia, tournament).content.decode()
     _decide(host_client, tournament, person, "hold", roles_shown="1", roles=roles)
-    stale = {**submitted(page, url, "decline"), "decision": "hold", "roles_shown": "1"}
-    assert CHANGED in _said(mia.post(url, stale))
+    stale = {**submitted(page, page_url, "decline"), "decision": "hold", "roles_shown": "1"}
+    assert CHANGED in _said(mia.post(page_url, stale))
     person.refresh_from_db()
     assert person.status == S.HELD
     assert [d.roles for d in person.application_decisions.all()] == [roles]
@@ -486,7 +469,9 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
 
     # A decision that does not say what its page showed is refused.
     person = make_applicant(tournament=tournament)
-    response = host_client.post(_decide_url(tournament, person), {"decision": "approve"})
+    response = host_client.post(
+        url("application_decide", tournament, person), {"decision": "approve"}
+    )
     assert CHANGED in _said(response)
     person.refresh_from_db()
     assert person.status == S.APPLIED
@@ -498,40 +483,39 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
     user = make_caller("soccer.inspector", tournament)
     group = ApprovalGroup.objects.create(tournament=tournament, name="Abroad", side=INTL)
     group_row = ApprovalGroupMember.objects.create(group=group, user=user)
-    client = _client(user)
+    client = signed_in(user)
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _dashboard(client, tournament).content.decode()
     assert "Approve and start hold" in page
     _groups(host_client, tournament, action="remove", member=group_row.pk)
     assert not ApprovalGroupMember.objects.filter(pk=group_row.pk).exists()
-    assert RIGHTS in _said(client.post(url, submitted(page, url, "hold")))
+    assert RIGHTS in _said(client.post(page_url, submitted(page, page_url, "hold")))
     person.refresh_from_db()
     assert person.status == S.APPLIED
     assert not person.application_decisions.exists()
     assert not RoleAssignment.objects.filter(person=person).exists()
 
     peer_person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, peer_person)
+    page_url = url("application_decide", tournament, peer_person)
     page = _dashboard(client, tournament).content.decode()
     _groups(host_client, tournament, action="add", group=group.pk, email=user.email)
     assert ApprovalGroupMember.objects.filter(user=user).exists()
-    assert RIGHTS in _said(client.post(url, submitted(page, url, "approve")))
+    assert RIGHTS in _said(client.post(page_url, submitted(page, page_url, "approve")))
     peer_person.refresh_from_db()
     assert peer_person.status == S.APPLIED
     assert not peer_person.application_decisions.exists()
 
     # A start-hold dialog from before the mode changed does not accept.
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _dashboard(committee, tournament).content.decode()
-    kwargs = {"slug": tournament.slug}
-    settings = host_client.get(reverse("tournament:applications_settings", kwargs=kwargs))
-    rules = reverse("tournament:applications_rules", kwargs=kwargs)
+    settings = host_client.get(url("applications_settings", tournament))
+    rules = url("applications_rules", tournament)
     host_client.post(rules, {**shown_rules(settings), "approval_mode": REGULAR})
     tournament.refresh_from_db()
     assert tournament.approval_mode == REGULAR
-    assert CHANGED in _said(committee.post(url, submitted(page, url, "hold")))
+    assert CHANGED in _said(committee.post(page_url, submitted(page, page_url, "hold")))
     person.refresh_from_db()
     assert person.status == S.APPLIED
 
@@ -542,27 +526,27 @@ def test_a_junior_exec_who_gives_no_role_gets_a_note_instead_of_an_empty_hold_di
     host_client, tournament, international
 ):
     helper = RoleFactory(tournament=tournament, name="Helper")
-    mia = _client(junior_exec(tournament))
+    mia = signed_in(junior_exec(tournament))
     # No wish either: her group would be offered a wished role.
     person = make_applicant(tournament=tournament, referee=False)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _dashboard(mia, tournament).content.decode()
     assert f'id="accept-{person.pk}"' not in page and "Approve and start hold" not in page
     assert "you cannot start the hold" in page
-    assert submitted(page, url, "decline")  # she may still veto
+    assert submitted(page, page_url, "decline")  # she may still veto
 
     # Once the other side holds it, she confirms it with the hold's roles.
     _decide(host_client, tournament, person, "hold", roles_shown="1", roles=[helper.pk])
     page = _dashboard(mia, tournament).content.decode()
     assert "Confirm now" in page
-    mia.post(url, submitted(page, url, "confirm"))
+    mia.post(page_url, submitted(page, page_url, "confirm"))
     person.refresh_from_db()
     assert person.status == S.APPROVED
 
 
 @pytest.mark.django_db
 def test_a_veto_is_lifted_only_by_the_side_that_vetoed(host_client, tournament, international):
-    committee = _client(make_caller("soccer.committee", tournament))
+    committee = signed_in(make_caller("soccer.committee", tournament))
     person = make_applicant(tournament=tournament)
     _decide(host_client, tournament, person, "decline")
     person.refresh_from_db()
@@ -583,8 +567,8 @@ def test_a_veto_is_lifted_only_by_the_side_that_vetoed(host_client, tournament, 
     ours, theirs = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
     _decide(host_client, tournament, ours, "decline")  # the local side's veto
     _decide(committee, tournament, theirs, "decline")  # the international side's
-    member = _client(group_member(tournament, LOCAL))
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    member = signed_in(group_member(tournament, LOCAL))
+    dashboard = url("dashboard", tournament)
     assert member.get(dashboard).context["liftable_vetoes"] == [ours]
     _decide(member, tournament, theirs, "lift")
     _decide(member, tournament, ours, "lift")
@@ -597,18 +581,19 @@ def test_a_veto_is_lifted_only_by_the_side_that_vetoed(host_client, tournament, 
 @pytest.mark.django_db
 def test_a_peer_accepts_a_waiting_application_and_does_nothing_else(tournament, international):
     today = timezone.localdate(timezone=tournament_tz(tournament))
-    tournament.volunteers_may_decide_requests = True
-    tournament.peer_approval_from = today + datetime.timedelta(days=1)
-    tournament.save(update_fields=["volunteers_may_decide_requests", "peer_approval_from"])
-    peer = _client(make_caller("soccer.inspector", tournament))
+    change(
+        tournament,
+        volunteers_may_decide_requests=True,
+        peer_approval_from=today + datetime.timedelta(days=1),
+    )
+    peer = signed_in(make_caller("soccer.inspector", tournament))
     person = make_applicant(tournament=tournament)
 
     # Peers decide only from the set date.
     _decide(peer, tournament, person, "approve")
     person.refresh_from_db()
     assert person.status == S.APPLIED
-    tournament.peer_approval_from = today
-    tournament.save(update_fields=["peer_approval_from"])
+    change(tournament, peer_approval_from=today)
 
     _decide(peer, tournament, person, "decline")
     person.refresh_from_db()
@@ -624,12 +609,12 @@ def test_a_peer_accepts_a_waiting_application_and_does_nothing_else(tournament, 
 def test_regular_decisions(host_client, tournament):
     # One approval accepts and a second changes nothing.
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     body = decide_data(person, "approve")
-    host_client.post(url, body)
-    _decide(_client(make_caller("soccer.committee", tournament)), tournament, person, "decline")
+    host_client.post(page_url, body)
+    _decide(signed_in(make_caller("soccer.committee", tournament)), tournament, person, "decline")
     # A double click posts the same form again: refused, it gives nothing twice.
-    assert CHANGED in _said(host_client.post(url, body))
+    assert CHANGED in _said(host_client.post(page_url, body))
     person.refresh_from_db()
     assert person.status == S.APPROVED
     assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
@@ -641,11 +626,11 @@ def test_regular_decisions(host_client, tournament):
 
     # An accept dialog from before the application was sent again does nothing.
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _waiting(host_client, tournament).content.decode()
     helper = RoleFactory(tournament=tournament, name="Helper")
     record_application(tournament, person.user, first_name="Ada", last_name="L", wishes=[helper])
-    assert CHANGED in _said(host_client.post(url, submitted(page, url, "approve")))
+    assert CHANGED in _said(host_client.post(page_url, submitted(page, page_url, "approve")))
     person.refresh_from_db()
     assert person.status == S.APPLIED
     assert not person.application_decisions.exists()
@@ -653,24 +638,24 @@ def test_regular_decisions(host_client, tournament):
     # An accept dialog gives nothing when a role it ticked is gone.
     gate = RoleFactory(tournament=tournament, name="Gate")
     person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
+    page_url = url("application_decide", tournament, person)
     page = _waiting(host_client, tournament).content.decode()
-    ticked = {**submitted(page, url, "approve"), "roles": [helper.pk, gate.pk]}
+    ticked = {**submitted(page, page_url, "approve"), "roles": [helper.pk, gate.pk]}
     gate.delete()  # another organizer deletes it while the dialog is open
-    assert OFFER in _said(host_client.post(url, ticked))
+    assert OFFER in _said(host_client.post(page_url, ticked))
     person.refresh_from_db()
     assert person.status == S.APPLIED
     assert not RoleAssignment.objects.filter(person=person).exists()
 
     # A group member decides an applicant of any league.
     person = make_applicant(tournament=tournament)
-    _decide(_client(group_member(tournament, LOCAL)), tournament, person, "decline")
+    _decide(signed_in(group_member(tournament, LOCAL)), tournament, person, "decline")
     person.refresh_from_db()
     assert person.status == S.DECLINED
 
     # A group member sees no Volunteer applications: a veto posted without ``next`` goes on to
     # the rejection e-mail and, once it is skipped, to the dashboard.
-    member = _client(group_member(tournament, LOCAL))
+    member = signed_in(group_member(tournament, LOCAL))
     person = make_applicant(tournament=tournament)
     editor = _decide(member, tournament, person, "decline")["Location"]
     page = member.get(editor)
@@ -678,7 +663,7 @@ def test_regular_decisions(host_client, tournament):
     done = member.post(
         editor, {"action": "skip", "next": back, "notice": page.context["notice"].pk}
     )
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    dashboard = url("dashboard", tournament)
     assert (back, done["Location"]) == (dashboard, dashboard)
     assert member.get(dashboard).status_code == 200
 

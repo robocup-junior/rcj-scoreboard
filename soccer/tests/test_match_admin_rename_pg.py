@@ -13,7 +13,7 @@ from soccer.match_codes import renaming_matches
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
 from soccer.models.schedule import ScheduleTemplate
 from soccer.tests.factories import make_soccer_stage
-from tests.helpers import race_writes
+from tests.helpers import change, race_writes
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -42,8 +42,7 @@ def test_admin_match_add_during_league_rename_takes_the_new_prefix(admin_client,
         ScheduleTemplate.objects.select_for_update().get(tournament_id=tournament.pk)
         current = League.objects.get(pk=league_pk)
         with renaming_matches(current):
-            current.abbrev = "NEW"
-            current.save()
+            change(current, abbrev="NEW")
 
     response = race_writes(
         rename_while_the_post_waits,

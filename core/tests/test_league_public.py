@@ -2,35 +2,29 @@
 results the committee has published."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory
 from rescue.models import RescuePublishedRound
 from rescue.tests.factories import RescueRoundFactory
 from soccer.tests.factories import MatchFactory, report_match
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _page(client, league):
     """The page's public panels: Schedule, then Results when something is published."""
-    url = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
-    html = client.get(url).content.decode()
+    html = client.get(url("league_detail", league)).content.decode()
     return html.split('<div class="panel" id="stages-panel">')[0]
 
 
 def _standings(stage):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse("soccer:stage_standings", kwargs=kwargs)
+    return url("soccer:stage_standings", stage)
 
 
 def _full(league):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return reverse("soccer:league_standings", kwargs=kwargs)
+    return url("soccer:league_standings", league)
 
 
 def _league(tournament, abbrev, league_type="soccer"):
@@ -38,8 +32,7 @@ def _league(tournament, abbrev, league_type="soccer"):
 
 
 def _publish_final_ranking(league):
-    league.final_ranking_published_at = timezone.now()
-    league.save(update_fields=["final_ranking_published_at"])
+    change(league, final_ranking_published_at=timezone.now())
 
 
 def test_the_league_page_for_visitors_and_people_below_the_committee(client_for, public_tournament):
@@ -51,7 +44,7 @@ def test_the_league_page_for_visitors_and_people_below_the_committee(client_for,
     MatchFactory(stage=StageFactory(league=quiet))
     html = _page(anon, quiet)
     assert 'id="league-standings"' not in html
-    data_url = reverse("tournament:public_calendar", kwargs={"slug": public_tournament.slug})
+    data_url = url("public_calendar", public_tournament)
     assert f'"data": "{data_url}?league=S1"' in html
 
     # The standings panel heads the full standings link, for a visitor and a referee; a stage
@@ -100,7 +93,7 @@ def test_the_league_page_for_visitors_and_people_below_the_committee(client_for,
     report_match(MatchFactory(stage=done), 2, 1)
     report_match(MatchFactory(stage=current), 3, 0)
     MatchFactory(stage=current)
-    html = anon.get(_url(league)).content.decode()
+    html = anon.get(url("league_detail", league)).content.decode()
     panel = html.split('id="league-standings"')[1].split('<div class="panel" id="stages-panel">')[0]
     assert "Second round" in panel and "Full standings" in panel
     assert 'class="card-link"' not in html
@@ -126,7 +119,7 @@ def test_the_league_page_for_visitors_and_people_below_the_committee(client_for,
     rescue = _league(public_tournament, "RL", "rescue")
     html = _page(anon, rescue)
     assert 'id="league-schedule"' in html
-    assert reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}) not in html
+    assert url("soccer:schedule", public_tournament) not in html
     assert 'id="league-schedule"' not in _page(client_for("soccer.committee"), quiet)
     rescue_committee = client_for("rescue.committee")
     assert 'id="league-schedule"' not in _page(rescue_committee, rescue)
@@ -141,8 +134,7 @@ def test_the_sport_overview_and_the_dashboard_below_the_committee(client_for, pu
     rescue = _league(public_tournament, "RL", "rescue")
     day = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
     RescuePublishedRound.objects.create(stage=day, round=RescueRoundFactory(stage=day))
-    slug = public_tournament.slug
-    landing = reverse("soccer:landing", kwargs={"slug": slug})
+    landing = url("soccer:landing", public_tournament)
 
     # The overview hides the referees below the committee.
     for role, button in (("anon", "View"), ("soccer.committee", "Manage")):
@@ -153,19 +145,10 @@ def test_the_sport_overview_and_the_dashboard_below_the_committee(client_for, pu
     soccer = client_for("anon").get(landing).content.decode()
     assert f'<a class="pill" href="{_full(league)}">Round robin</a>' in soccer
     assert '<span class="pill">Knockout</span>' in soccer
-    rescue_html = client_for("anon").get(reverse("rescue:landing", kwargs={"slug": slug}))
+    rescue_html = client_for("anon").get(url("rescue:landing", public_tournament))
     assert f'<a class="pill" href="{_full(rescue)}">Day 1</a>' in rescue_html.content.decode()
 
     # Below the committee the dashboard has no leagues, teams, referees line.
-    html = (
-        client_for("soccer.inspector")
-        .get(reverse("tournament:dashboard", kwargs={"slug": slug}))
-        .content.decode()
-    )
+    html = client_for("soccer.inspector").get(url("dashboard", public_tournament)).content.decode()
     tasks = html.split("data-my-tasks")[1].split("</ul>")[0]
-    assert reverse("tournament:referee_list", kwargs={"slug": slug}) not in tasks
-
-
-def _url(league):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return reverse("tournament:league_detail", kwargs=kwargs)
+    assert url("referee_list", public_tournament) not in tasks

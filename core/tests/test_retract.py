@@ -2,12 +2,7 @@
 the request (with its reason) waits for the organizers, who are told, and the volunteer can
 cancel it meanwhile. Only an application that may go can be retracted."""
 
-import time
-import types
-
-import django_ratelimit.core
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import ApplicationMarker, PendingToast
@@ -17,20 +12,12 @@ from core.people.retract import RetractRefused, request_retraction
 from core.tests.factories import UserFactory, make_applicant
 from core.tests.person_page_helpers import person_url
 from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from soccer.models import Match, Referee
-from tests.helpers import decide_data, give_permission, make_caller
+from tests.helpers import change, decide_data, give_permission, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 NOTICE = "the organizers of this tournament keep your name, e-mail, the date and the reason"
-
-
-@pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """Keep every request in one rate-limit window (as in test_volunteer_form)."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
 @pytest.fixture
@@ -49,11 +36,11 @@ def me(volunteer):
 
 
 def _url(tour):
-    return reverse("tournament:volunteer_retract", kwargs={"slug": tour.slug})
+    return url("volunteer_retract", tour)
 
 
 def _page(client, tour):
-    return client.get(reverse("tournament:volunteer_form", kwargs={"slug": tour.slug}))
+    return client.get(url("volunteer_form", tour))
 
 
 def _html(response) -> str:
@@ -102,7 +89,7 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
     assert all("See their page" in toast.text for toast in toasts)
 
     # only organizers read the reason
-    approved = reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
+    approved = url("applications_approved", tour)
     host = signed_in(host_user)
     chair = signed_in(soccer_chair)
     for client, reads in ((host, True), (chair, False)):
@@ -136,15 +123,14 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
     # a decline drops a pending request
     """One shared world for several facets of one scenario; a world costs more than a check."""
     person = make_applicant(tournament=tour, user=UserFactory(), league_type="soccer")
-    person.retraction_requested_at, person.retraction_reason = timezone.now(), "Exams."
-    person.save()
+    change(person, retraction_requested_at=timezone.now(), retraction_reason="Exams.")
     host = signed_in(make_caller("host", tour))
-    decide = reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": person.pk})
+    decide = url("application_decide", person)
     assert host.post(decide, decide_data(person, "decline")).status_code == 302
     person.refresh_from_db()
     assert person.status == Person.Status.DECLINED
     assert person.retraction_requested_at is None and person.retraction_reason == ""
-    declined = reverse("tournament:applications_declined", kwargs={"slug": tour.slug})
+    declined = url("applications_declined", tour)
     listed = host.get(declined).content.decode()
     assert person.last_name in listed and "Asked to retract" not in listed
 
@@ -176,8 +162,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
         request_retraction(volunteer, "")
 
     # an archived tournament refuses
-    tour.is_archived = True
-    tour.save(update_fields=["is_archived"])
+    change(tour, is_archived=True)
     assert me.post(_url(tour), {"reason": ""}).status_code in (403, 404, 423)
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None

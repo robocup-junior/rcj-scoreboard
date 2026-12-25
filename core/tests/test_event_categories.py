@@ -5,7 +5,6 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.notifications.models import ReminderRule
@@ -13,12 +12,9 @@ from core.seeded import ListError
 from core.team_events import categories as cats
 from core.team_events.models import EventCategory
 from core.tests.factories import TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def make_event(tournament, **fields):
@@ -77,19 +73,16 @@ def test_the_seed_the_first_category_as_the_kind_and_adding_and_deleting_categor
     # The kind is the first category.
     event = make_event(tournament, kind="lunch")
     assert event.categories == ["lunch"]
-    event.categories = ["ceremony", "lunch"]
-    event.save()
+    change(event, categories=["ceremony", "lunch"])
     event.refresh_from_db()
     assert event.kind == "ceremony" and event.categories == ["ceremony", "lunch"]
-    event.kind = "interview"
-    event.save()
+    change(event, kind="interview")
     event.refresh_from_db()
     assert event.categories == ["interview", "ceremony", "lunch"]
     # Its label follows the category; ensure is idempotent and keeps edits.
     assert event.get_kind_display() == "Interview"
     row = tournament.event_categories.get(key="interview")
-    row.label = "Jury talk"
-    row.save()
+    change(row, label="Jury talk")
     assert TeamEvent.objects.get(pk=event.pk).get_kind_display() == "Jury talk"
     cats.ensure(tournament)
     assert tournament.event_categories.get(key="interview").label == "Jury talk"
@@ -199,8 +192,7 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert boxes and not any(b'value="match"' in box for box in boxes)
     # The calendar data carries the colour of the first category.
     briefing = tournament.event_categories.get(key="briefing")
-    briefing.colour, briefing.label = "#112233", "Jury briefing"
-    briefing.save()
+    change(briefing, colour="#112233", label="Jury briefing")
     event = make_event(tournament, kind="briefing")
     response = host_client.get(url("calendar_data", tournament))
     shown = next(e for e in response.json()["events"] if e["id"] == event.pk)

@@ -1,21 +1,16 @@
 """The Templates tab and the site library: card order, delete from the row, the filter bars."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import UserPreference
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import DocumentType
 from documents.tests.factories import add_document, tournament_type
-from tests.helpers import give_permission, pick_rows
+from tests.helpers import make_caller, pick_rows, url
 
 pytestmark = pytest.mark.django_db
 
-SITE = reverse("documents:types")
-
-
-def _url(tournament):
-    return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+SITE = url("documents:types")
 
 
 def _make(tournament, name, audience=""):
@@ -33,7 +28,11 @@ def _superuser(client):
 
 
 def _delete(client, tournament, doc_type):
-    return client.post(_url(tournament), {"action": "delete", "type": doc_type.pk}, follow=True)
+    return client.post(
+        url("documents:tournament_types", tournament),
+        {"action": "delete", "type": doc_type.pk},
+        follow=True,
+    )
 
 
 def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
@@ -45,18 +44,18 @@ def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
     _make(tournament, "Gamma form", "")
     _site("Alpha site", "soccer")
     _site("Beta site", "rescue")
-    url = _url(tournament)
+    page_url = url("documents:tournament_types", tournament)
 
-    page = client.get(url, {"q": "", "league": league.pk})  # SOC: Everyone's and soccer's
+    page = client.get(page_url, {"q": "", "league": league.pk})  # SOC: Everyone's and soccer's
     assert {r["type"].name for r in page.context["types"]} == {"Alpha form", "Gamma form"}
     assert {r["row"].name for r in page.context["library"]["rows"]} == {"Alpha site"}
 
-    restored = client.get(url)  # saved: the league filter comes back
+    restored = client.get(page_url)  # saved: the league filter comes back
     assert "Showing your saved filter" in restored.content.decode()
     assert {r["type"].name for r in restored.context["types"]} == {"Alpha form", "Gamma form"}
     assert UserPreference.objects.filter(tournament=tournament, key="documents_types").exists()
 
-    cleared = client.get(url, {"clear": 1})
+    cleared = client.get(page_url, {"clear": 1})
     assert len(cleared.context["types"]) == 3
 
     spare = _make(tournament, "Spare form")
@@ -74,11 +73,10 @@ def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
     soccer = _make(tournament, "Soccer form", "soccer")
     everyone = _make(tournament, "Common form", "")
     mine = _make(tournament, "Rescue form", "rescue")
-    committee = UserFactory()
-    give_permission(committee, tournament, "rescue.committee")
+    committee = make_caller("rescue.committee", tournament)
     client.force_login(committee)
     for foreign in (soccer, everyone):
-        assert client.post(url, {"action": "delete", "type": foreign.pk}).status_code == 404
+        assert client.post(page_url, {"action": "delete", "type": foreign.pk}).status_code == 404
         assert DocumentType.objects.filter(pk=foreign.pk).exists()
     assert _delete(client, tournament, mine).status_code == 200
     assert not DocumentType.objects.filter(pk=mine.pk).exists()

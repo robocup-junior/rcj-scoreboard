@@ -4,7 +4,7 @@ import pytest
 
 from core.tests.factories import StageEntryFactory, TeamFactory
 from soccer.stages.forms import StageEntryForm
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -20,9 +20,4 @@ def facet_team_choices_are_unentered_teams_of_the_stage_league(stage):
     assert _team_choices(StageEntryForm(stage=stage)) == {free.pk}
 
 
-def test_the_stage_entry_form_offers_and_saves(stage):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_team_choices_are_unentered_teams_of_the_stage_league,
-    )
+test_the_stage_entry_form_offers_and_saves = scenario("stage")

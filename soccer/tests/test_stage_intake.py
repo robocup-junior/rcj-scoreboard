@@ -5,7 +5,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -30,7 +29,8 @@ from soccer.services.stage_source import expected_team_ids, source_status
 from soccer.stages.intake import capacity, cut_for, group_lines, places_label, second_cut_for
 from soccer.stages.run_state import get_stage_run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -84,9 +84,7 @@ def _names(stage):
 
 
 def _withdraw(source, team):
-    entry = StageEntry.objects.get(stage=source, team=team)
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save()
+    change(StageEntry.objects.get(stage=source, team=team), status=StageEntry.Status.WITHDRAWN)
 
 
 def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks(
@@ -130,10 +128,7 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     _withdraw(source, teams[2])
     state = advance_state(Stage.objects.get(name="Finals"))
     assert state.is_eligible and "3 withdrawn" in state.plan.note
-    page = reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    page = url("league_detail", league)
     html = host_client.get(page).content.decode()
     assert "advance/preview/" in html and "data-next-step-hint" in html
     assert "3 withdrawn" in html
@@ -158,9 +153,8 @@ def facet_the_teams_advance_entered_are_the_expected_ones(league, swiss8):
 
 
 def _edit(host_client, league, stage, source, **extra):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
     return host_client.post(
-        reverse("tournament:stage_edit", kwargs=kwargs),
+        url("stage_edit", stage),
         {
             "name": stage.name,
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
@@ -190,17 +184,14 @@ def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
 
     # The reset page lists the pick list with the places ticked; a plain post uses them, a post
     # with the host's ticks overrides them.
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": consolation.pk},
-    )
-    body = host_client.get(url).content.decode()
+    address = url("entry_populate_from_source", consolation)
+    body = host_client.get(address).content.decode()
     assert 'name="advance"' in body and 'name="selection"' in body
     assert body.count('aria-label="Advance') == 8
     assert body.count("checked") >= 4
-    host_client.post(url)
+    host_client.post(address)
     assert _names(consolation) == ["T5", "T6", "T7", "T8"]
-    host_client.post(url, {"selection": "1", "advance": [teams[i].pk for i in (0, 5, 6, 7)]})
+    host_client.post(address, {"selection": "1", "advance": [teams[i].pk for i in (0, 5, 6, 7)]})
     assert _names(consolation) == ["T1", "T6", "T7", "T8"]
 
 
@@ -244,14 +235,4 @@ def facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_it
     )
 
 
-def test_the_stage_intake(client, host, host_client, league, swiss8):
-    """Receiving stages take their places from a source: one source, each facet rolled back (run_facets), so the Swiss source is built once."""
-    run_facets(
-        locals(),
-        facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks,
-        facet_the_teams_advance_entered_are_the_expected_ones,
-        facet_groups_are_cut_place_by_place,
-        facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list,
-        facet_capacity_is_one_rule_for_knockouts_and_other_stages,
-        facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row,
-    )
+test_the_stage_intake = scenario("host_client", "swiss8")

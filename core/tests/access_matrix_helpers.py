@@ -125,7 +125,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
     make_soccer_stage,
 )
-from tests.helpers import make_caller
+from tests.helpers import at, make_caller
 
 # ---------------------------------------------------------------------------
 # Routes
@@ -368,12 +368,8 @@ def _team_event(tournament, league, team):
     event = TeamEvent.objects.create(
         tournament=tournament,
         name="Interview",
-        starts_at=datetime.datetime.combine(
-            tournament.start_date, datetime.time(9), tzinfo=datetime.UTC
-        ),
-        ends_at=datetime.datetime.combine(
-            tournament.start_date, datetime.time(9, 15), tzinfo=datetime.UTC
-        ),
+        starts_at=at(tournament, 9),
+        ends_at=at(tournament, 9, 15),
     )
     event.leagues.add(league)
     event.teams.add(team)
@@ -402,9 +398,7 @@ def build_world(public: bool) -> World:
     so_team = so_entry.team
     match = MatchFactory(
         stage=soccer_stage,
-        scheduled_start=datetime.datetime.combine(
-            tournament.start_date, datetime.time(10), tzinfo=datetime.UTC
-        ),
+        scheduled_start=at(tournament, 10),
     )
     referee = RefereeFactory(tournament=tournament)
     robot = RobotFactory(team=so_team, number=1)

@@ -4,7 +4,6 @@ import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory
@@ -19,18 +18,14 @@ from documents.tests.factories import (
     key_of,
     seed_standard,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 
 def _config_url(league, kind):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": kind if isinstance(kind, int) else item_pk(league, kind),
-        },
+    return url(
+        "documents:settings", league, pk=kind if isinstance(kind, int) else item_pk(league, kind)
     )
 
 

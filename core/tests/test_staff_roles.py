@@ -4,7 +4,6 @@ The pages that give and take roles are tested in core/tests/test_people_views.py
 """
 
 import pytest
-from django.urls import reverse
 
 from core.models import League
 from core.people.service import grantable_keys
@@ -16,8 +15,8 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from tests.facets import facet, run_facets
-from tests.helpers import give_permission, make_scorer
+from tests.facets import scenario
+from tests.helpers import give_permission, make_caller, make_scorer, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -45,8 +44,7 @@ def so(tournament):
 
 
 def facet_judge_holds_no_capability_anywhere(tournament, rl, so):
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
+    judge = make_caller("rescue.judge", tournament)
 
     assert ROLES["rescue.judge"].caps == frozenset()
     for cap in Cap:
@@ -56,8 +54,7 @@ def facet_judge_holds_no_capability_anywhere(tournament, rl, so):
 
 
 def facet_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so):
-    keeper = UserFactory()
-    give_permission(keeper, tournament, "soccer.committee")
+    keeper = make_caller("soccer.committee", tournament)
     later = LeagueFactory(tournament=tournament, abbrev="SX", league_type=League.Type.SOCCER)
 
     assert can(keeper, tournament, Cap.RESULTS_ENTER, league=so)
@@ -70,8 +67,7 @@ def facet_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, s
 
 
 def facet_committee_grants_own_sport_but_never_committee(tournament):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
+    chair = make_caller("rescue.committee", tournament)
 
     assert grantable_keys(chair, tournament) == {
         "rescue.inspector",
@@ -82,50 +78,42 @@ def facet_committee_grants_own_sport_but_never_committee(tournament):
 
 
 def facet_judge_cannot_grant(tournament):
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
+    judge = make_caller("rescue.judge", tournament)
     assert grantable_keys(judge, tournament) == set()
 
 
 # -- Below the committee: the Dashboard and your own entries, the leagues on the dashboard --
 
 
-def _dashboard_url(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-
-
 def _page_and_aside(client, tournament):
-    html = client.get(_dashboard_url(tournament)).content.decode()
+    html = client.get(url("dashboard", tournament)).content.decode()
     start = html.index('<aside class="sidebar"')
     end = html.index("</aside>", start)
     return html[:start] + html[end:], html[start:end]
 
 
+# The reviewer: the facet below.
+@pytest.mark.parametrize("role", ["rescue.judge", "soccer.inspector"])
 def facet_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
-    client, tournament, rl, so
+    client, tournament, rl, so, role
 ):
-    for role in ["rescue.judge", "soccer.inspector"]:  # the reviewer: the facet below
-        with facet((role,)):
-            StageFactory(league=rl, league_app="rescue", stage_type="line")
-            holder = give_permission(UserFactory(), tournament, role).person.user
-            client.force_login(holder)
-            slug = tournament.slug
+    StageFactory(league=rl, league_app="rescue", stage_type="line")
+    holder = give_permission(UserFactory(), tournament, role).person.user
+    client.force_login(holder)
 
-            main, aside = _page_and_aside(client, tournament)
+    main, aside = _page_and_aside(client, tournament)
 
-            assert _dashboard_url(tournament) in aside
-            for name in (
-                "tournament:league_list",
-                "tournament:team_list_all",
-                "tournament:locations",
-            ):
-                assert reverse(name, kwargs={"slug": slug}) not in aside, name
-            for league in (rl, so):
-                league_page = reverse(
-                    "tournament:league_detail", kwargs={"slug": slug, "abbrev": league.abbrev}
-                )
-                assert league_page not in aside
-                assert league_page in main
+    assert url("dashboard", tournament) in aside
+    for name in (
+        "tournament:league_list",
+        "tournament:team_list_all",
+        "tournament:locations",
+    ):
+        assert url(name, tournament) not in aside, name
+    for league in (rl, so):
+        league_page = url("league_detail", league)
+        assert league_page not in aside
+        assert league_page in main
 
 
 def facet_reviewer_sidebar_has_my_reviews_and_the_league_on_the_dashboard(client, tournament, rl):
@@ -137,59 +125,41 @@ def facet_reviewer_sidebar_has_my_reviews_and_the_league_on_the_dashboard(client
 
     main, aside = _page_and_aside(client, tournament)
 
-    assert reverse("documents:my_reviews", kwargs={"slug": tournament.slug}) in aside
-    league_page = reverse(
-        "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
-    )
+    assert url("documents:my_reviews", tournament) in aside
+    league_page = url("league_detail", rl)
     assert league_page not in aside
     assert league_page in main
 
 
 def facet_committee_without_any_league_still_opens_everyone(client, tournament):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
+    client.force_login(make_caller("rescue.committee", tournament))
 
-    assert Cap.STAFF_GRANT in client.get(_dashboard_url(tournament)).context["nav_caps"]
-    assert (
-        client.get(reverse("tournament:people", kwargs={"slug": tournament.slug})).status_code
-        == 200
-    )
+    assert Cap.STAFF_GRANT in client.get(url("dashboard", tournament)).context["nav_caps"]
+    assert client.get(url("people", tournament)).status_code == 200
 
 
 def facet_judge_sees_the_public_rescue_pages_on_the_landing(client, tournament, rl):
     StageFactory(league=rl, league_app="rescue", stage_type="line")
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-    slug = tournament.slug
+    client.force_login(make_caller("rescue.judge", tournament))
 
-    landing = client.get(reverse("rescue:landing", kwargs={"slug": slug}))
+    landing = client.get(url("rescue:landing", tournament))
 
-    league_page = reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev})
+    league_page = url("league_detail", rl)
     landing_html = landing.content.decode()
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
 
 
-def test_staff_roles_grant_and_reach_what_they_should(tournament, rl, so, client):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_judge_holds_no_capability_anywhere,
-        facet_grant_covers_the_whole_sport_including_later_leagues,
-        facet_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar,
-        facet_reviewer_sidebar_has_my_reviews_and_the_league_on_the_dashboard,
-        facet_judge_sees_the_public_rescue_pages_on_the_landing,
-    )
+test_staff_roles_grant_and_reach_what_they_should = scenario("rl", "so", "client")
 
 
-def test_staff_roles_in_a_tournament_without_leagues(tournament, client):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
+test_staff_roles_in_a_tournament_without_leagues = scenario(
+    "tournament",
+    "client",
+    facets=[
         facet_no_role_holds_a_tournament_capability,
         facet_committee_grants_own_sport_but_never_committee,
         facet_judge_cannot_grant,
         facet_committee_without_any_league_still_opens_everyone,
-    )
+    ],
+)

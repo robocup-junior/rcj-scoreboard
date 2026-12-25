@@ -11,7 +11,7 @@ from core.calendar.filters import field_state, parse
 from core.fields import types as field_types
 from core.models import Field
 from core.tests.factories import FieldFactory
-from tests.helpers import calendar_world, data_of, event, page
+from tests.helpers import calendar_world, change, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
@@ -36,8 +36,7 @@ def test_the_filter_offers_every_field_type_and_keeps_items_by_their_locations(h
     arena = field_types.add_type(w.t, "Arena", group="rescue")
     field_types.rename_type(arena, "Big arena")
     field_types.add_type(w.t, "Mini", group="soccer")
-    w.f1.table_type = "1v1"
-    w.f1.save()
+    change(w.f1, table_type="1v1")
 
     response = host_client.get(page(w.t))
 
@@ -55,8 +54,7 @@ def test_the_filter_offers_every_field_type_and_keeps_items_by_their_locations(h
     ]
 
     # Several picked types keep their items and stay in the page.
-    w.f2.table_type = "2v2"
-    w.f2.save()
+    change(w.f2, table_type="2v2")
     nowhere = event(w.t)
     response = host_client.get(page(w.t, view="list", field_type="1v1,line,nonsense"))
     assert response.context["page_state"]["fieldTypes"] == ["1v1", "line"]

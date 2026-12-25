@@ -27,6 +27,7 @@ from rescue.tests.rules_helpers import (
     use_definition,
 )
 from rescue.tests.views_helpers import _rescue_league, _run_stage
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -89,8 +90,7 @@ def test_a_stage_without_a_rule_set_is_refused_not_given_one_while_scoring(plain
 def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_corrected(small):
     stage = small
     run = scored_run(stage)
-    run.score = 99  # corrected in the run form
-    run.save()
+    change(run, score=99)  # corrected in the run form
     _edit_bonus(stage, "7")
     assert [r.why for r in rescore.plan(stage)] == ["Score corrected by hand: kept"]
     assert rescore.stale_count(stage) == 0

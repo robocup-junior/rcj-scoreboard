@@ -2,7 +2,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import PersonFactory, TournamentFactory
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -24,11 +24,4 @@ def facet_gender_and_age_are_kept_and_optional():
     assert (blank.gender, blank.age) == ("", None)
 
 
-def test_a_person_keeps_its_defaults_and_unique_emails():
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_status_defaults_to_approved,
-        facet_email_unique_per_tournament_ignoring_case,
-        facet_gender_and_age_are_kept_and_optional,
-    )
+test_a_person_keeps_its_defaults_and_unique_emails = scenario()

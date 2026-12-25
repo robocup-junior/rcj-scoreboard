@@ -8,8 +8,6 @@ The default run races one writer per kind of refusal; the sweeps (``@pytest.mark
 other writers, which take the same lock the same way.
 """
 
-import json
-
 import pytest
 from django.urls import reverse
 
@@ -36,7 +34,7 @@ from soccer.models import (
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
-from tests.helpers import race
+from tests.helpers import post_json, race, url
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -45,7 +43,7 @@ pytestmark = [
 
 
 def test_tournament_edit_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    page_url = url("edit", tournament)
     payload = {
         "name": "Renamed",
         "slug": tournament.slug,
@@ -54,7 +52,7 @@ def test_tournament_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
         "timezone": tournament.timezone,
         "description": tournament.description,
     }
-    response = race(tournament, lambda: host_client.post(url, payload))
+    response = race(tournament, lambda: host_client.post(page_url, payload))
     assert response.status_code == 423
     tournament.refresh_from_db()
     assert tournament.is_archived
@@ -112,9 +110,9 @@ def test_admin_deletes_wait_for_the_tournament_lock(admin_client, tournament, st
 @pytest.mark.sweep
 def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
-    url = reverse("tournament:locations", kwargs={"slug": league.tournament.slug})
+    page_url = url("locations", league.tournament)
     data = {"action": "save", "pk": field.pk, "name": "Renamed 1", "table_type": "other"}
-    response = race(league.tournament, lambda: host_client.post(url, data))
+    response = race(league.tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     field.refresh_from_db()
     assert field.name == "Main Pitch"
@@ -147,9 +145,9 @@ def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
 
 @pytest.mark.sweep
 def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    page_url = url("locations_add", tournament)
     data = {"group": "room", "prefix": "Late", "count": "1"}
-    response = race(tournament, lambda: host_client.post(url, data))
+    response = race(tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     assert not Field.objects.filter(tournament=tournament).exists()
 
@@ -160,33 +158,23 @@ def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_clien
 @pytest.mark.sweep
 def test_stage_entry_withdraw_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
-    kwargs = {
-        "slug": stage.league.tournament.slug,
-        "abbrev": stage.league.abbrev,
-        "pk": stage.pk,
-        "eid": entry.pk,
-    }
-    url = reverse("tournament:entry_withdraw", kwargs=kwargs)
-    response = race(stage.league.tournament, lambda: host_client.post(url))
+    page_url = url("entry_withdraw", stage, entry)
+    response = race(stage.league.tournament, lambda: host_client.post(page_url))
     assert response.status_code == 423
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.ACTIVE
 
 
 def _soccer_url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
-    return reverse(f"soccer:{name}", kwargs=kwargs)
+    return url(f"soccer:{name}", match)
 
 
 @pytest.mark.sweep
 def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     match = MatchFactory(stage=stage)
-    body = json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version})
-    url = _soccer_url("match_result_json", match)
-    response = race(
-        stage.league.tournament,
-        lambda: host_client.post(url, data=body, content_type="application/json"),
-    )
+    body = {"home_goals": 2, "away_goals": 1, "version": match.version}
+    address = _soccer_url("match_result_json", match)
+    response = race(stage.league.tournament, lambda: post_json(host_client, address, body))
     assert response.status_code == 423
     assert response.json() == {"ok": False, "reason": "archived"}
     match.refresh_from_db()
@@ -222,12 +210,9 @@ def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
     )
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=42)
-    url = reverse(
-        "rescue:stage_run_edit",
-        kwargs={"slug": tournament.slug, "abbrev": "RSC", "pk": stage.pk, "run_pk": run.pk},
-    )
+    page_url = url("rescue:stage_run_edit", tournament, stage, run, abbrev="RSC")
     data = {"action": "reset", "version": token_for(run)}
-    response = race(tournament, lambda: host_client.post(url, data))
+    response = race(tournament, lambda: host_client.post(page_url, data))
     assert response.status_code == 423
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)
@@ -244,7 +229,6 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     contact = TeamContact.objects.create(
         team=team, email="a@example.test", discord_handle="wolf", consent_at=now()
     )
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
     data = {
         "name": "Wolves",
         "contacts-TOTAL_FORMS": "1",
@@ -257,7 +241,7 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     }
     response = race(
         league.tournament,
-        lambda: host_client.post(reverse("tournament:team_edit", kwargs=kwargs), data),
+        lambda: host_client.post(url("team_edit", team), data),
         while_blocked=lambda: purge_unconsented_messaging(league.tournament),
     )
     assert response.status_code == 423

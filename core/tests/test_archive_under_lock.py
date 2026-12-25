@@ -19,7 +19,6 @@ from functools import partial
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
@@ -83,9 +82,9 @@ from soccer.tests.factories import (
     make_soccer_stage,
     report_match,
 )
-from soccer.tests.scheduling_helpers import at, open_field, pending_match
+from soccer.tests.scheduling_helpers import open_field, pending_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import stage_entry_tokens
+from tests.helpers import at, change, post_json, stage_entry_tokens, url
 
 pytestmark = pytest.mark.django_db
 
@@ -253,14 +252,6 @@ def test_the_same_writers_still_write_while_the_tournament_is_live(
 # -- Fields & rooms panel and leagues: the "Changes are locked" page --------------------
 
 
-def _locations_url(tournament):
-    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
-
-
-def _add_url(tournament):
-    return reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
-
-
 def _add_data(league=None, prefix="Field"):
     """The Add fields page's POST: one numbered soccer field, for ``league`` when given."""
     data = {"group": "soccer", "table_type": "1v1", "prefix": prefix, "count": "1"}
@@ -272,7 +263,7 @@ def field_create_writes(w, name):
     yield w.tournament
     before = _pks(Field.objects)
     data = _add_data(w.league if name == "field_create" else None)
-    _assert_locked_page(w.client.post(_add_url(w.tournament), data))
+    _assert_locked_page(w.client.post(url("locations_add", w.tournament), data))
     assert _pks(Field.objects) == before
 
 
@@ -286,7 +277,7 @@ def field_panel_writes(w, name):
     data = {"action": action, "pk": field.pk, "name": "Renamed 1", "table_type": "2v2"}
     if name == "field_edit":
         data["leagues"] = [w.league.pk]
-    _assert_locked_page(w.client.post(_locations_url(w.tournament), data))
+    _assert_locked_page(w.client.post(url("locations", w.tournament), data))
     field.refresh_from_db()
     assert (field.name, field.table_type) == (pitch, "other")
 
@@ -294,7 +285,7 @@ def field_panel_writes(w, name):
 @writer
 def league_create(w):
     yield w.tournament
-    url = reverse("tournament:league_create", kwargs={"slug": w.tournament.slug})
+    page_url = url("league_create", w.tournament)
     data = {
         "name": "Late League",
         "abbrev": "LTE",
@@ -304,21 +295,21 @@ def league_create(w):
         "points_loss": 0,
         "bye_home_goals": 10,
     }
-    _assert_locked_page(w.client.post(url, data))
+    _assert_locked_page(w.client.post(page_url, data))
     assert not w.tournament.leagues.filter(abbrev="LTE").exists()
 
 
 @writer
 def tournament_delete(w):
     yield w.tournament
-    url = reverse("tournament:delete", kwargs={"slug": w.tournament.slug})
-    _assert_locked_page(w.client.post(url, {"confirm_slug": w.tournament.slug}))
+    page_url = url("delete", w.tournament)
+    _assert_locked_page(w.client.post(page_url, {"confirm_slug": w.tournament.slug}))
     assert Tournament.objects.filter(pk=w.tournament.pk).exists()
 
 
 @writer
 def referee_import_confirm(w):
-    upload = reverse("tournament:referee_import", kwargs={"slug": w.tournament.slug})
+    upload = url("referee_import", w.tournament)
     row = {"first_name": "Tim", "last_name": "Roth", "eligible_leagues": "IR"}
     body = (",".join(COLUMNS) + "\n" + ",".join(row.get(c, "") for c in COLUMNS) + "\n").encode()
     response = w.client.post(upload, {"file": SimpleUploadedFile("refs.csv", body)})
@@ -327,7 +318,7 @@ def referee_import_confirm(w):
     assert stash["summary"]["create"] == 1
     yield w.tournament
     before = _pks(Referee.objects)
-    confirm = reverse("tournament:referee_import_confirm", kwargs={"slug": w.tournament.slug})
+    confirm = url("referee_import_confirm", w.tournament)
     _assert_locked_page(w.client.post(confirm, {"preview_id": stash["preview_id"]}))
     assert _pks(Referee.objects) == before
 
@@ -338,14 +329,10 @@ def person_page(w):
         tournament=w.tournament, person__first_name="Ada", person__last_name="Lovelace"
     )
     yield w.tournament
-    url = _tournament_url("person_edit", w.tournament, pk=referee.person_id)
+    page_url = url("person_edit", w.tournament, pk=referee.person_id)
     data = person_page_data(referee.person, first_name="Renamed")
-    _assert_locked_page(w.client.post(url, data))
+    _assert_locked_page(w.client.post(page_url, data))
     assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
-
-
-def _tournament_url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 # -- Schedule changes ---------------------------------------------------------------------
@@ -374,8 +361,7 @@ def _stage_with_open_field():
     """A stage whose tournament could place a match: no referees needed, one open field."""
     stage = StageFactory()
     template = stage.league.tournament.schedule_template
-    template.referees_per_match = 0
-    template.save()
+    change(template, referees_per_match=0)
     open_field(stage.league.tournament)
     return stage
 
@@ -449,8 +435,7 @@ def _scheduled(stage):
 
 
 def _referee_url(name, match, **extra):
-    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number, **extra}
-    return reverse(f"soccer:{name}", kwargs=kwargs)
+    return url(f"soccer:{name}", match, **extra)
 
 
 @writer
@@ -501,8 +486,7 @@ def service_update_conflicts(w):
 
 
 def _stage_url(name, stage, **extra):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse(f"tournament:{name}", kwargs={**kwargs, **extra})
+    return url(name, stage, **extra)
 
 
 def _entries(stage):
@@ -572,10 +556,10 @@ def stage_unfreeze(w):
 def stage_series_save(w):
     yield w.tournament
     before = _pks(w.league.stages)
-    url = reverse("tournament:stage_series", kwargs={"slug": w.tournament.slug})
+    page_url = url("stage_series", w.tournament)
     a = w.league.abbrev
     response = w.client.post(
-        url,
+        page_url,
         {
             "save_league": a,
             f"s.{a}.0.name": "Swiss",
@@ -591,8 +575,7 @@ def stage_series_save(w):
 
 
 def _soccer_url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
-    return reverse(f"soccer:{name}", kwargs=kwargs)
+    return url(f"soccer:{name}", match)
 
 
 def _result(match):
@@ -626,11 +609,7 @@ def results_grid(w):
     yield w.tournament
     before = _result(match)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
-    response = w.client.post(
-        _soccer_url("match_result_json", match),
-        data=json.dumps(body),
-        content_type="application/json",
-    )
+    response = post_json(w.client, _soccer_url("match_result_json", match), body)
     _assert_locked_json(response)
     assert _result(match) == before
 
@@ -693,14 +672,12 @@ def _delete_target(name, w):
         return stage, _stage_url(name, stage), {}
     if name == "league_delete":
         league = LeagueFactory(tournament=w.tournament)
-        kwargs = {"slug": w.tournament.slug, "abbrev": league.abbrev}
-        return league, reverse(f"tournament:{name}", kwargs=kwargs), {"confirm": "1"}
+        return league, url(name, league), {"confirm": "1"}
     if name == "team_delete":
         team = TeamFactory(league=w.league)
-        kwargs = {"slug": w.tournament.slug, "abbrev": w.league.abbrev, "pk": team.pk}
-        return team, reverse(f"tournament:{name}", kwargs=kwargs), {}
+        return team, url(name, team), {}
     volunteer = PersonFactory(tournament=w.tournament)
-    return volunteer, _tournament_url(name, w.tournament, pk=volunteer.pk), {}
+    return volunteer, url(name, w.tournament, volunteer), {}
 
 
 @writers("stage_delete", "league_delete", "team_delete", "person_delete")
@@ -722,10 +699,8 @@ def league_delete_asks_first(w):
     league = LeagueFactory(tournament=w.tournament)
     StageFactory(league=league)  # setup: the delete asks before it deletes
     yield w.tournament
-    url = reverse(
-        "tournament:league_delete", kwargs={"slug": w.tournament.slug, "abbrev": league.abbrev}
-    )
-    response = w.client.post(url)
+    page_url = url("league_delete", w.tournament, league)
+    response = w.client.post(page_url)
     if w.archived:
         _assert_locked_page(response)
     else:
@@ -738,9 +713,7 @@ def league_delete_asks_first(w):
 
 @writer
 def team_import_confirm(w):
-    upload = reverse(
-        "tournament:team_import", kwargs={"slug": w.tournament.slug, "abbrev": w.league.abbrev}
-    )
+    upload = url("team_import", w.tournament, w.league)
     body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nLate,,,,,,\n"
     csv_file = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
     assert w.client.post(upload, {"csv_file": csv_file}).status_code == 200
@@ -756,7 +729,7 @@ def volunteer_import_confirm(w):
     header = ",".join(VOLUNTEER_COLUMNS)
     row = ",".join(names.get(column, "") for column in VOLUNTEER_COLUMNS)
     csv_file = SimpleUploadedFile("volunteers.csv", f"{header}\n{row}\n".encode())
-    upload = _tournament_url("people_import", w.tournament)
+    upload = url("people_import", w.tournament)
     assert w.client.post(upload, {"csv_file": csv_file}).status_code == 200
     yield w.tournament
     before = _pks(Person.objects)
@@ -778,16 +751,15 @@ def _rescue_stage(tournament, abbrev, stage_type=RESCUE_STAGE_TYPE_LINE):
 
 
 def _rescue_url(name, stage, **extra):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse(f"rescue:{name}", kwargs={**kwargs, **extra})
+    return url(f"rescue:{name}", stage, **extra)
 
 
 @writer
 def rescue_stage_create(w):
     league = LeagueFactory(tournament=w.tournament, league_type=League.Type.RESCUE, abbrev="RSC")
     yield w.tournament
-    url = reverse("rescue:stage_create", kwargs={"slug": w.tournament.slug, "abbrev": "RSC"})
-    response = w.client.post(url, {"name": "Line run", "stage_type": RESCUE_STAGE_TYPE_LINE})
+    page_url = url("rescue:stage_create", w.tournament, abbrev="RSC")
+    response = w.client.post(page_url, {"name": "Line run", "stage_type": RESCUE_STAGE_TYPE_LINE})
     if w.archived:
         _assert_locked_page(response)
         assert not league.stages.exists()
@@ -890,8 +862,7 @@ def rescue_map_check_writes(w, name):
     yield w.tournament
     url = _rescue_url(name, stage, map_pk=map_.pk)
     if name == "stage_map_check_tick":  # JSON in, so JSON out
-        body = json.dumps({"tiles": ["0,0,0"], "ticked": True})
-        _assert_locked_json(w.client.post(url, body, content_type="application/json"))
+        _assert_locked_json(post_json(w.client, url, {"tiles": ["0,0,0"], "ticked": True}))
     else:
         _assert_locked_page(w.client.post(url, {"action": "draft"}))
     map_.refresh_from_db()
@@ -906,9 +877,10 @@ def test_league_reorder_answers_json_callers_in_their_shape(host_client, tournam
     leagues = [LeagueFactory(tournament=tournament, abbrev=f"O{n}", order=n) for n in (1, 2, 3)]
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     _archive(tournament)
-    url = reverse("tournament:league_reorder", kwargs={"slug": tournament.slug})
-    body = json.dumps({"ordered_ids": [lg.pk for lg in reversed(leagues)]})
-    response = host_client.post(url, data=body, content_type="application/json")
+    page_url = url("league_reorder", tournament)
+    response = post_json(
+        host_client, page_url, {"ordered_ids": [lg.pk for lg in reversed(leagues)]}
+    )
     _assert_locked_json(response)
     assert [League.objects.get(pk=lg.pk).order for lg in leagues] == [1, 2, 3]
 
@@ -921,7 +893,7 @@ def test_tournament_edit_does_not_unarchive_an_archive_after_dispatch(
         _archive(loaded)
 
     monkeypatch.setattr("core.mixins.archive_lock", archive_late)
-    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    page_url = url("edit", tournament)
     payload = {
         "name": "Renamed",
         "slug": tournament.slug,
@@ -930,7 +902,7 @@ def test_tournament_edit_does_not_unarchive_an_archive_after_dispatch(
         "timezone": tournament.timezone,
         "description": tournament.description,
     }
-    _assert_locked_page(host_client.post(url, payload))
+    _assert_locked_page(host_client.post(page_url, payload))
     tournament.refresh_from_db()
     assert tournament.is_archived
     assert tournament.name != "Renamed"
@@ -968,14 +940,10 @@ def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
 
 def test_stage_reorder_rechecks_the_archive_under_the_lock(host_client, league, dispatch_sees_live):
     stages = [StageFactory(league=league, order=n) for n in (1, 2)]
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    page_url = url("stage_reorder", league)
 
     def reorder(ordered):
-        body = json.dumps({"ordered_ids": [s.pk for s in ordered]})
-        return host_client.post(url, data=body, content_type="application/json")
+        return post_json(host_client, page_url, {"ordered_ids": [s.pk for s in ordered]})
 
     assert reorder(reversed(stages)).status_code == 204
     assert [Stage.objects.get(pk=s.pk).order for s in stages] == [2, 1]

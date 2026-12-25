@@ -9,12 +9,11 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import TeamEvent
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRound, RescueRun, RunPerson
 from rescue.tests.factories import (
@@ -27,10 +26,8 @@ from rescue.tests.views_helpers import (
     _judge_url,
     _rescue_league,
     _run_stage,
-    _runs_url,
-    _staff,
 )
-from tests.helpers import give_permission
+from tests.helpers import at, change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -59,7 +56,7 @@ class World:
             if stage_type == RESCUE_STAGE_TYPE_SIMULATION
             else [RescueMapFactory(stage=self.stage, name=f"Map {i + 1}") for i in range(rounds)]
         )
-        self.user = _staff(self.t, "rescue.committee")
+        self.user = make_caller("rescue.committee", self.t)
         if client is not None:
             self.login(client)
 
@@ -70,10 +67,7 @@ class World:
 
     @property
     def url(self):
-        return _runs_url(self.t, self.stage.league, self.stage)
-
-    def at(self, hour, minute=0):
-        return datetime.combine(DAY, time(hour, minute), tzinfo=self.tz)
+        return url("rescue:stage_runs", self.stage)
 
     def generate(self, **extra):
         data = {
@@ -144,8 +138,7 @@ def test_the_generator_form_takes_its_start_from_the_tournament_and_flags_the_ni
     morning = _items(w.generate(start_time=f"{DAY}T09:00"))
     assert not any("is in the night" in r for it in morning for r in it["reasons"])
 
-    w.t.day_starts_at, w.t.day_ends_at = time(8, 30), time(18)
-    w.t.save()
+    change(w.t, day_starts_at=time(8, 30), day_ends_at=time(18))
     form = client.get(w.url).context["generator_form"]
     assert 'value="2026-07-17T08:30"' in str(form["start_time"])
     assert form["maps"].value() == [m.pk for m in w.maps]
@@ -200,32 +193,22 @@ def test_a_simulation_stage_has_no_map_change_time_and_the_seated_judge_scores_t
     assert starts[0] == "09:00" and len(starts) == 12  # 4 teams x 3 rounds, one field
 
     run = RescueRunFactory(stage=w.stage, map=None, field=w.fields[0])
-    jo = UserFactory()
-    give_permission(jo, w.t, "rescue.judge")
+    jo = make_caller("rescue.judge", w.t)
     RunPerson.objects.create(run=run, user=jo, role="rescue.judge")
     client.force_login(jo)
-    url = reverse(
-        "rescue:stage_run_judge_simulation",
-        kwargs={
-            "slug": w.t.slug,
-            "abbrev": w.stage.league.abbrev,
-            "pk": w.stage.pk,
-            "run_pk": run.pk,
-        },
-    )
+    page_url = url("rescue:stage_run_judge_simulation", run)
 
-    scored = client.post(url, {"score": 340, "minutes": 7, "seconds": 23})
+    scored = client.post(page_url, {"score": 340, "minutes": 7, "seconds": 23})
 
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 340)
     # Back to the judge screen (the judge has no Runs page), which opens.
-    assert scored.status_code == 302 and scored["Location"] == url
-    assert client.get(url).status_code == 200
+    assert scored.status_code == 302 and scored["Location"] == page_url
+    assert client.get(page_url).status_code == 200
     # Once signed it is locked: the judge is sent back to the screen, nothing changes.
-    run.status = RescueRun.Status.SIGNED
-    run.save()
-    again = client.post(url, {"score": 1, "minutes": 0, "seconds": 0})
-    assert again.status_code == 302 and again["Location"] == url
+    change(run, status=RescueRun.Status.SIGNED)
+    again = client.post(page_url, {"score": 1, "minutes": 0, "seconds": 0})
+    assert again.status_code == 302 and again["Location"] == page_url
     run.refresh_from_db()
     assert run.score == 340
 
@@ -236,7 +219,7 @@ def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(clien
 
     client.post(w.url, {"action": "add_rounds", "count": 3, "slot_minutes": 12})
     client.post(
-        _runs_url(w.t, w.stage.league, technical),
+        url("rescue:stage_runs", technical),
         {"action": "add_rounds", "count": 1, "slot_minutes": 20},
     )
 
@@ -249,8 +232,7 @@ def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(clien
     # A generated run lasts its own round's run length.
     w.rounds = list(w.stage.rescue_rounds.order_by("name"))[:2]
     w.maps = [RescueMapFactory(stage=w.stage, name=f"Map {n}") for n in (1, 2)]
-    w.rounds[1].slot_minutes = 30
-    w.rounds[1].save()
+    change(w.rounds[1], slot_minutes=30)
     lengths = {
         (it["label"].split(" · ")[0], minutes)
         for it in _items(w.generate())
@@ -313,7 +295,7 @@ def test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged(clie
     state = preview.context["plan_state"]
     assert w.save(items, plan_state=state).status_code == 302
     run = RescueRun.objects.get(team_id=moved["team"], round_id=moved["round"])
-    assert (run.start_time, run.field_id) == (w.at(15), moved["table"])  # where it was dropped
+    assert (run.start_time, run.field_id) == (at(w.t, 15), moved["table"])  # where it was dropped
     runs = RescueRun.objects.filter(stage=w.stage).order_by("pk")
     # Preview rolled back both reservations.
     assert list(runs.values_list("number", "code")) == [
@@ -348,7 +330,7 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     assert not RescueRun.objects.exists()
     w.save(items, source="csv")
     run = RescueRun.objects.get()
-    assert (run.round, run.team.name, run.start_time) == (w.rounds[0], "Team 0", w.at(10))
+    assert (run.round, run.team.name, run.start_time) == (w.rounds[0], "Team 0", at(w.t, 10))
 
     bad = client.post(
         w.url, {"action": "import_csv", "file": _csv(f"R9,Nobody,Map 1,F1,{DAY}T10:00,1")}
@@ -368,10 +350,10 @@ def test_every_selected_field_is_used_and_an_avoid_lunch_is_skipped(client):
         name="Lunch",
         kind="lunch",
         scheduling="avoid",
-        starts_at=w.at(9, 30),
-        ends_at=w.at(10, 30),
+        starts_at=at(w.t, 9, 30),
+        ends_at=at(w.t, 10, 30),
     )
-    lunch = (w.at(9, 30), w.at(10, 30))
+    lunch = (at(w.t, 9, 30), at(w.t, 10, 30))
     for it in _items(w.generate()):
         start = datetime.fromisoformat(it["start"]).replace(tzinfo=w.tz)
         end = datetime.fromisoformat(it["end"]).replace(tzinfo=w.tz)
@@ -380,8 +362,7 @@ def test_every_selected_field_is_used_and_an_avoid_lunch_is_skipped(client):
 
 def test_a_judge_seated_while_scheduling_or_later_is_flagged_when_double_booked(client, world):
     w = world.login(client)
-    jo = UserFactory(first_name="Jo", last_name="Judge")
-    give_permission(jo, w.t, "rescue.judge")
+    jo = make_caller("rescue.judge", w.t, first_name="Jo", last_name="Judge")
 
     # One judge for both fields: the runs that start together clash on Jo.
     items = _items(w.generate(judges=[jo.pk]))
@@ -400,7 +381,7 @@ def test_a_judge_seated_while_scheduling_or_later_is_flagged_when_double_booked(
             team=w.teams[0],
             field=f,
             map=w.maps[0],
-            start_time=w.at(16),
+            start_time=at(w.t, 16),
         )
         for f in w.fields
     ]

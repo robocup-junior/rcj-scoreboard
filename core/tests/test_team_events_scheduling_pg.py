@@ -14,14 +14,13 @@ from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import (
-    at,
     open_field,
     pending_match,
     scheduled_match,
     slot_25,
     with_referees,
 )
-from tests.helpers import race, scope_audience
+from tests.helpers import at, race, scope_audience
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -50,9 +49,6 @@ def _save_event(tournament, team):
 
 def test_auto_place_waits_for_an_event_being_saved_and_then_honours_it(tournament, league, stage):
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
     open_field(tournament)
     team = TeamFactory(league=league)
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))

@@ -4,7 +4,6 @@ phone tabs, the progress bar, and rubric sections that carry their title for lin
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -17,6 +16,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -56,16 +56,8 @@ world = module_world(build_world)
 
 def _get(client, world):
     client.force_login(world["reviewer"].user)
-    url = reverse(
-        "documents:review_team",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": world["team"].pk,
-        },
-    )
-    response = client.get(url)
+    page_url = url("documents:review_team", world["config"], world["team"])
+    response = client.get(page_url)
     assert response.status_code == 200
     return response.content.decode()
 
@@ -86,18 +78,14 @@ def test_the_review_page_has_two_panes_and_goes_read_only_when_submitted_or_arch
         assert f'data-block-id="{block_id}"' in html
 
     tournament = world["tournament"]
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
+    change(tournament, is_archived=True, archived_at=timezone.now())
     html = _get(client, world)
     assert "data-review-form" not in html and "data-review-submit" not in html
     assert re.search(r"data-review-progress[^>]*>\s*12 of 18 scored", html)
     assert "data-review-bar" in html
-    tournament.is_archived = False
-    tournament.save()
+    change(tournament, is_archived=False)
 
-    review.submitted_at = timezone.now()
-    review.save()
+    change(review, submitted_at=timezone.now())
     html = _get(client, world)
     assert "data-review-form" not in html and "data-review-submit" not in html
     assert "data-autosave-status" not in html

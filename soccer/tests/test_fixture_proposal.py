@@ -13,6 +13,7 @@ from soccer.models import (
     Match,
 )
 from soccer.tests.factories import make_soccer_stage
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -54,9 +55,7 @@ def test_planning_writes_nothing_the_fingerprint_guards_the_roster_and_committin
     )  # stable for unchanged input
 
     # A changed roster makes the fingerprint stale and writes nothing.
-    entry = stage.entries.order_by("pk").first()
-    entry.seed = 99
-    entry.save(update_fields=["seed"])
+    change(stage.entries.order_by("pk").first(), seed=99)
     assert review_fixtures(stage).proposal.fingerprint() != fingerprint
     with pytest.raises(StaleProposal):
         generate_fixtures(stage, fingerprint=fingerprint)

@@ -19,6 +19,8 @@ from core.forms.team import TeamForm
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.referees.forms import RefereeCardForm
 from soccer.tests.factories import RefereeFactory
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -86,7 +88,7 @@ def league():
     return LeagueFactory(tournament=TournamentFactory())
 
 
-def _team_form_saves_several_organizations_and_regions_home_first(league):
+def facet_team_form_saves_several_organizations_and_regions_home_first(league):
     form = TeamForm(
         data=_team_data(
             organizations="  Gymnasium Nord ;Robo Club; gymnasium nord",
@@ -103,13 +105,13 @@ def _team_form_saves_several_organizations_and_regions_home_first(league):
     assert home_region(team.regions) == "usa"
 
 
-def _team_form_shows_stored_organizations_as_text(league):
+def facet_team_form_shows_stored_organizations_as_text(league):
     team = TeamFactory(league=league, organizations=["A", "B"])
     html = str(TeamForm(instance=team, league=league)["organizations"])
     assert 'value="A; B"' in html
 
 
-def _team_form_rejects_a_region_off_the_list(league):
+def facet_team_form_rejects_a_region_off_the_list(league):
     form = TeamForm(data=_team_data(home_region="atlantis"), league=league)
     assert not form.is_valid()
     assert "home_region" in form.errors
@@ -118,13 +120,13 @@ def _team_form_rejects_a_region_off_the_list(league):
     assert "other_regions" in form.errors
 
 
-def _team_form_needs_a_home_region_before_other_regions(league):
+def facet_team_form_needs_a_home_region_before_other_regions(league):
     form = TeamForm(data=_team_data(other_regions=["germany"]), league=league)
     assert not form.is_valid()
     assert "home_region" in form.errors
 
 
-def _team_form_invalid_home_region_gets_no_second_error(league):
+def facet_team_form_invalid_home_region_gets_no_second_error(league):
     form = TeamForm(
         data=_team_data(home_region="atlantis", other_regions=["germany"]), league=league
     )
@@ -133,7 +135,7 @@ def _team_form_invalid_home_region_gets_no_second_error(league):
     assert "Choose a home region first." not in form.errors["home_region"]
 
 
-def _team_form_allows_at_most_five_regions(league):
+def facet_team_form_allows_at_most_five_regions(league):
     four = ["germany", "austria", "japan", "india"]
     assert TeamForm(
         data=_team_data(home_region="usa", other_regions=four), league=league
@@ -145,7 +147,7 @@ def _team_form_allows_at_most_five_regions(league):
     assert "other_regions" in form.errors
 
 
-def _team_form_shows_stored_regions_home_first_and_others_selected(league):
+def facet_team_form_shows_stored_regions_home_first_and_others_selected(league):
     team = TeamFactory(league=league, regions=["austria", "germany", "japan"])
     form = TeamForm(instance=team, league=league)
     assert form["home_region"].value() == "austria"
@@ -158,7 +160,7 @@ def _team_form_shows_stored_regions_home_first_and_others_selected(league):
     assert "<select" not in html
 
 
-def _team_form_edit_replaces_the_stored_list(league):
+def facet_team_form_edit_replaces_the_stored_list(league):
     team = TeamFactory(league=league, regions=["austria", "germany"])
     form = TeamForm(
         data=_team_data(name=team.name, home_region="germany"), instance=team, league=league
@@ -169,7 +171,7 @@ def _team_form_edit_replaces_the_stored_list(league):
     assert team.regions == ["germany"]
 
 
-def _team_form_rejects_too_many_organizations(league):
+def facet_team_form_rejects_too_many_organizations(league):
     form = TeamForm(
         data=_team_data(organizations="; ".join(f"School {i}" for i in range(11))), league=league
     )
@@ -177,18 +179,16 @@ def _team_form_rejects_too_many_organizations(league):
     assert "organizations" in form.errors
 
 
-def _blank_affiliation_is_allowed_and_empty(league):
+def facet_blank_affiliation_is_allowed_and_empty(league):
     form = TeamForm(data=_team_data(), league=league)
     assert form.is_valid(), form.errors
     team = form.save()
     assert (team.organizations, team.regions) == ([], [])
 
 
-def _team_affiliation_edit_is_audited(league):
+def facet_team_affiliation_edit_is_audited(league):
     team = TeamFactory(league=league)
-    team.organizations = ["Gymnasium Nord", "Robo Club"]
-    team.regions = ["germany", "austria"]
-    team.save()
+    change(team, organizations=["Gymnasium Nord", "Robo Club"], regions=["germany", "austria"])
     entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
     assert set(entry.changes) >= {"organizations", "regions"}
     assert "germany" in entry.changes["regions"][1]
@@ -198,7 +198,8 @@ def _team_affiliation_edit_is_audited(league):
 # --- referee card ---------------------------------------------------------------------------
 
 
-def _referee_card_rejects_an_unknown_region():
+@pytest.mark.sweep
+def test_the_referee_card_saves_refuses_and_audits_the_affiliation():
     referee = RefereeFactory()
     form = RefereeCardForm(
         data={"referee-home_region": "nowhere"},
@@ -209,20 +210,4 @@ def _referee_card_rejects_an_unknown_region():
     assert "home_region" in form.errors
 
 
-def test_the_team_form_cleans_saves_shows_and_audits_the_affiliation(league):
-    _team_form_saves_several_organizations_and_regions_home_first(league)
-    _team_form_shows_stored_organizations_as_text(league)
-    _team_form_rejects_a_region_off_the_list(league)
-    _team_form_needs_a_home_region_before_other_regions(league)
-    _team_form_invalid_home_region_gets_no_second_error(league)
-    _team_form_allows_at_most_five_regions(league)
-    _team_form_shows_stored_regions_home_first_and_others_selected(league)
-    _team_form_edit_replaces_the_stored_list(league)
-    _team_form_rejects_too_many_organizations(league)
-    _blank_affiliation_is_allowed_and_empty(league)
-    _team_affiliation_edit_is_audited(league)
-
-
-@pytest.mark.sweep
-def test_the_referee_card_saves_refuses_and_audits_the_affiliation():
-    _referee_card_rejects_an_unknown_region()
+test_the_team_form_cleans_saves_shows_and_audits_the_affiliation = scenario("league")

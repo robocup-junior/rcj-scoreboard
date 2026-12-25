@@ -4,31 +4,14 @@ import datetime
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation
 from core.team_events.writes import save_team_events
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.helpers import as_add_events, scope_audience
+from tests.helpers import as_add_events, at, change, post_json, scope_audience, url
 
 pytestmark = pytest.mark.django_db
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def at(tournament, hour, minute=0, day=0):
-    return datetime.datetime.combine(
-        tournament.start_date + datetime.timedelta(days=day),
-        datetime.time(hour, minute),
-        tzinfo=datetime.UTC,
-    )
-
-
-def post_json(client, name, tournament, body):
-    return client.post(url(name, tournament), json.dumps(body), content_type="application/json")
 
 
 def make_teams(league, count):
@@ -43,8 +26,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     table = FieldFactory(tournament=tournament)
     response = post_json(
         host_client,
-        "event_plan",
-        tournament,
+        url("event_plan", tournament),
         {
             "mode": "per_team",
             "name": "Interview",
@@ -64,8 +46,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     # Instances go on consecutive days.
     response = post_json(
         host_client,
-        "event_plan",
-        tournament,
+        url("event_plan", tournament),
         {"mode": "multiple", "name": "Lunch", "length": 60, "instances": 2, "start": "12:00"},
     )
     items = response.json()["items"]
@@ -73,14 +54,19 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     assert items[0]["day"] != items[1]["day"] and {i["s"] for i in items} == {720}
 
     # Bad requests are refused with words.
-    assert post_json(host_client, "event_plan", tournament, {"mode": "sideways"}).status_code == 400
     assert (
-        post_json(host_client, "event_plan", tournament, {"mode": "once", "length": 0}).status_code
+        post_json(host_client, url("event_plan", tournament), {"mode": "sideways"}).status_code
         == 400
     )
     assert (
         post_json(
-            host_client, "event_probe", tournament, {"items": [{"start": "x", "end": "y"}]}
+            host_client, url("event_plan", tournament), {"mode": "once", "length": 0}
+        ).status_code
+        == 400
+    )
+    assert (
+        post_json(
+            host_client, url("event_probe", tournament), {"items": [{"start": "x", "end": "y"}]}
         ).status_code
         == 400
     )
@@ -89,8 +75,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     from soccer.tests.factories import MatchFactory, StageFactory
 
     match = MatchFactory(stage=StageFactory(league=league), home_team=teams[0], away_team=teams[1])
-    match.scheduled_start = at(tournament, 9)
-    match.save()
+    change(match, scheduled_start=at(tournament, 9))
     body = {
         "mode": "per_team",
         "name": "Interview",
@@ -100,7 +85,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
         "day": tournament.start_date.isoformat(),
         "start": "09:00",
     }
-    placed = post_json(host_client, "event_plan", tournament, body).json()["items"]
+    placed = post_json(host_client, url("event_plan", tournament), body).json()["items"]
     assert placed[0]["s"] >= 9 * 60 + 15  # the match plus the transition time
     # Dragged on top of the match: amber, with the reason.
     moved = [
@@ -110,9 +95,9 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
             "end": f"{tournament.start_date.isoformat()}T09:10",
         }
     ]
-    probed = post_json(host_client, "event_probe", tournament, {**body, "items": moved}).json()[
-        "items"
-    ]
+    probed = post_json(
+        host_client, url("event_probe", tournament), {**body, "items": moved}
+    ).json()["items"]
     assert probed[0]["level"] == "amber" and "plays" in probed[0]["reasons"][0]
 
     # An avoid period is red on a proposed item.
@@ -131,8 +116,7 @@ def test_the_plan_and_probe_endpoints_place_items_and_refuse_bad_requests(
     item = {"start": f"{day}T10:15", "end": f"{day}T10:30", "tables": [], "name": "Talk"}
     probed = post_json(
         host_client,
-        "event_probe",
-        tournament,
+        url("event_probe", tournament),
         {"audience": [f"l:teams:{league.pk}"], "items": [item]},
     ).json()["items"]
     assert probed[0]["level"] == "red" and "Avoid period" in probed[0]["reasons"][0]
@@ -206,8 +190,7 @@ def test_a_batch_is_saved_through_one_write_path(tournament, league):
     teams = make_teams(league, 2)
     # A batch with warnings asks once, and Cancel writes none.
     match = MatchFactory(stage=StageFactory(league=league), home_team=teams[0], away_team=teams[1])
-    match.scheduled_start = at(tournament, 10)
-    match.save()
+    change(match, scheduled_start=at(tournament, 10))
     items = [
         {
             "start": at(tournament, 10),

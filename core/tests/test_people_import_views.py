@@ -7,11 +7,11 @@ from core.models import Person, Role
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import permission_role
 from core.tests.factories import PersonFactory, RoleAssignmentFactory, volunteer_csv
-from core.tests.people_views_helpers import _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
 from core.tests.volunteer_import_helpers import post_confirm
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -31,9 +31,7 @@ def facet_the_import_never_creates_a_role_named_like_a_built_in(tournament, voca
     from core.importing import ParsedRow
     from core.people.csv_apply import PersonWriter
 
-    keeper = permission_role(tournament, "soccer.inspector")
-    keeper.name = "Score desk"
-    keeper.save(update_fields=["name"])
+    change(permission_role(tournament, "soccer.inspector"), name="Score desk")
     writer = PersonWriter(None, tournament)
     for league_pk in (None, vocabulary["soccer"].pk):
         spec = {"pk": None, "builtin": "", "league_pk": league_pk, "name": "score DESK"}
@@ -49,7 +47,7 @@ def facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(host_clie
     ):
         _upload(host_client, tournament, {"first_name": "Ada", "last_name": "Lovelace"})
         response = host_client.post(
-            _url("people_import", tournament), {"csv_file": volunteer_csv(*rows, header=header)}
+            url("people_import", tournament), {"csv_file": volunteer_csv(*rows, header=header)}
         )
         assert response.status_code == status, header
 
@@ -183,7 +181,7 @@ def facet_import_rolls_back_everything_when_a_row_dies(host_client, tournament, 
 
 
 def facet_the_csv_template_downloads_as_a_file(host_client, tour, vocabulary):
-    response = host_client.get(_url("people_import_template", tour))
+    response = host_client.get(url("people_import_template", tour))
     assert response.status_code == 200
     assert response["Content-Type"] == "text/csv"
     assert "volunteers-template.csv" in response["Content-Disposition"]
@@ -232,24 +230,13 @@ def facet_preview_confirm_names_the_volunteers_it_overwrites(host_client, tourna
 
 def _upload(host_client, tournament, *rows):
     """Preview a file; the response carries the preview's context."""
-    return host_client.post(_url("people_import", tournament), {"csv_file": volunteer_csv(*rows)})
+    return host_client.post(url("people_import", tournament), {"csv_file": volunteer_csv(*rows)})
 
 
 def _confirm(host_client, tournament):
     return post_confirm(host_client, tournament, {"confirm_staff": "on"}, follow=True)
 
 
-def test_the_people_import_previews_creates_updates_and_rolls_back(
-    host_client, tournament, vocabulary, monkeypatch, client, host, tour
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_the_import_never_creates_a_role_named_like_a_built_in,
-        facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one,
-        facet_import_creates_and_updates_in_one_pass,
-        facet_import_creates_the_roles_the_file_names_once,
-        facet_import_rolls_back_everything_when_a_row_dies,
-        facet_the_csv_template_downloads_as_a_file,
-        facet_preview_confirm_names_the_volunteers_it_overwrites,
-    )
+test_the_people_import_previews_creates_updates_and_rolls_back = scenario(
+    "host_client", "vocabulary"
+)

@@ -1,12 +1,11 @@
 import pytest
 from auditlog.models import LogEntry
 from django.test import override_settings
-from django.urls import reverse
 
 from core.models import NotificationSettings, NotifierStatus
 from core.tests.factories import TournamentFactory
 from core.tests.notification_settings_helpers import VALID
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -16,7 +15,7 @@ def host_client(client):
     tournament = TournamentFactory()
     client.force_login(make_caller("host", tournament))
     client.tournament = tournament
-    client.url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    client.url = url("notification_settings", tournament)
     return client
 
 

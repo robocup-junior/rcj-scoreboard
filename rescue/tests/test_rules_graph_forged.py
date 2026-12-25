@@ -12,6 +12,7 @@ from core.rule_graph.fields import current_values, read_settings
 from core.rule_graph.summary import summaries_json
 from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import build_editor, editor, post
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -91,8 +92,7 @@ def _sweep(graph: dict, one_per_type: bool = False, part: slice = slice(None)):
 
 
 def _stored(rule_set, graph) -> None:
-    rule_set.definition = graph
-    rule_set.save()
+    change(rule_set, definition=graph)
 
 
 def _forgeries(graph: dict):

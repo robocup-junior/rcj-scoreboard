@@ -2,13 +2,13 @@
 
 import json
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
 from rescue.rules.service import rule_set_for
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.views_helpers import _run_stage
+from tests.helpers import change, url
 
 
 def wide_rules() -> dict:
@@ -50,18 +50,8 @@ def open_editor(page, smoke):
     league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")
     stage = _run_stage(league=league)
     rule_set = rule_set_for(stage)
-    rule_set.definition = wide_rules()
-    rule_set.save()
-    url = reverse(
-        "rescue:rule_set_edit",
-        kwargs={
-            "slug": smoke.tournament.slug,
-            "abbrev": "RSC",
-            "pk": stage.pk,
-            "rule_set": rule_set.pk,
-        },
-    )
-    page.goto(url)
+    change(rule_set, definition=wide_rules())
+    page.goto(url("rescue:rule_set_edit", stage, abbrev="RSC", rule_set=rule_set.pk))
     page.wait_for_function("window.RuleGraph")
     page.evaluate(TRACK_CHECKS)
     return rule_set

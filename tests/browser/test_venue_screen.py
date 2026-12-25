@@ -2,17 +2,16 @@
 
 import datetime
 
-from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import TeamEvent, tournament_tz
+from core.models import TeamEvent
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.helpers import venue_screen_world
+from tests.helpers import at, url, venue_screen_world
 
 
 def _screen(t, query):
-    return reverse("tournament:venue_screen", args=[t.slug]) + query
+    return url("venue_screen", t) + query
 
 
 def _interview(t, league, name, room, start, **field):
@@ -35,7 +34,7 @@ def test_long_lines_slide_keep_every_row_and_the_qr_in_view_and_door_names_fit(
     """A real browser measures the lines of each shape at its own viewport, a phone, and the door
     slots after a rotation. One tournament serves the three screens."""
     t = public_tournament
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    start = at(t, 10)
 
     # A line too long for its place slides to its end before the page turns: nothing is cut off
     # with "…", a long name slides sideways by itself until its end shows.

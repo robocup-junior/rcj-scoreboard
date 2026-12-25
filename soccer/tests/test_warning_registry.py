@@ -4,7 +4,6 @@ import datetime
 import html
 
 import pytest
-from auditlog.models import LogEntry
 from django.template.loader import render_to_string
 
 from core.scopes import StaffSnapshot
@@ -12,9 +11,11 @@ from core.setup.todo import TodoContext, league_todo
 from soccer.schedule import problems
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 MIN = datetime.timedelta(minutes=1)
@@ -24,8 +25,8 @@ def _double_booking(stage):
     """A team's 09:00 match on one field, and a second match of the same team to place."""
     tournament = stage.league.tournament
     slot_25(tournament)
-    tournament.schedule_template.rest_threshold_minutes = 25  # one slot, as these tests count
-    tournament.schedule_template.save(update_fields=["rest_threshold_minutes"])
+    # one slot, as these tests count
+    change(tournament.schedule_template, rest_threshold_minutes=25)
     first_field = open_field(tournament)
     second_field = open_field(tournament)
     first = scheduled_match(stage, start=at(tournament, 9), field=first_field)
@@ -36,7 +37,7 @@ def _double_booking(stage):
 # --- The registry ----------------------------------------------------------------------
 
 
-def _every_kind_has_a_name_a_level_and_its_sentences():
+def facet_every_kind_has_a_name_a_level_and_its_sentences():
     for key, kind in registry.REGISTRY.items():
         assert kind.key == key and kind.name and kind.level in (registry.AMBER, registry.RED)
         assert kind.sentence
@@ -55,7 +56,7 @@ def _every_kind_has_a_name_a_level_and_its_sentences():
 # --- Red: a team in two places at once is confirmed, not refused -------------------------
 
 
-def _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
+def facet_a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
     tournament, field, _first, second = _double_booking(stage)
     change = ScheduleChange(second, second.version, at(tournament, 9, 10), field)
     with pytest.raises(ScheduleChangeError) as caught:
@@ -71,14 +72,14 @@ def _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
 
     second.refresh_from_db()
     assert second.scheduled_start == at(tournament, 9, 10)
-    entry = LogEntry.objects.filter(object_pk=str(second.pk)).latest("timestamp")
+    entry = log_entries(second).last()
     assert "confirmed_team_overlap" in entry.changes
 
 
 # --- The to-do item ------------------------------------------------------------------------
 
 
-def _a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
+def facet_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
     tournament, field, _first, second = _double_booking(stage)
     host = StaffSnapshot(everything=True)
 
@@ -107,7 +108,7 @@ def _a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
 # --- The include ---------------------------------------------------------------------------
 
 
-def _the_include_renders_amber_and_red_buttons_from_one_template():
+def facet_the_include_renders_amber_and_red_buttons_from_one_template():
     amber = render_to_string(
         "soccer/_warning_confirm.html",
         {"part": "buttons", "level": "amber", "kinds": ["team_rest"], "verb": "Schedule it"},
@@ -124,7 +125,7 @@ def _the_include_renders_amber_and_red_buttons_from_one_template():
     assert html.escape(registry.legend()) in legend
 
 
-def _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
+def facet_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
     for key in (
         registry.WRONG_LEAGUE_TABLE,
         registry.OUTSIDE_TOURNAMENT_DATES,
@@ -137,7 +138,7 @@ def _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
     assert registry.get(registry.FIELD_OVERLAP).refused  # two matches, one table: a swap
 
 
-def _the_red_button_names_its_own_reason():
+def facet_the_red_button_names_its_own_reason():
     assert "does not serve this league" in registry.button_suffix(
         registry.RED, [registry.WRONG_LEAGUE_TABLE]
     )
@@ -149,19 +150,4 @@ def _the_red_button_names_its_own_reason():
     )
 
 
-def test_warning_registry(stage, host_client, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _every_kind_has_a_name_a_level_and_its_sentences,
-            _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it,
-            _a_double_booked_team_is_a_to_do_until_it_is_resolved,
-            _the_include_renders_amber_and_red_buttons_from_one_template,
-            _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash,
-            _the_red_button_names_its_own_reason,
-        ],
-        stage=stage,
-        host_client=host_client,
-        host=host,
-    )
+test_warning_registry = scenario("stage")

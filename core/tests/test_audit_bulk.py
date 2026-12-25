@@ -12,7 +12,6 @@ from unittest.mock import patch
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, StageEntry
@@ -44,7 +43,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
 )
-from tests.helpers import entry_markers
+from tests.helpers import change, entry_markers, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -65,14 +64,10 @@ def new_entries(before, model, action=None):
 def test_reorder_leagues_logs_order_change(host_client, tournament, host):
     leagues = [LeagueFactory(tournament=tournament, order=order) for order in (1, 2, 3)]
     before = snapshot()
-    url = reverse("tournament:league_reorder", kwargs={"slug": tournament.slug})
+    page_url = url("league_reorder", tournament)
     ordered = [leagues[1], leagues[0], leagues[2]]
 
-    response = host_client.post(
-        url,
-        data=json.dumps({"ordered_ids": [league.pk for league in ordered]}),
-        content_type="application/json",
-    )
+    response = post_json(host_client, page_url, {"ordered_ids": [league.pk for league in ordered]})
 
     assert response.status_code == 204
     entries = new_entries(before, League, LogEntry.Action.UPDATE)
@@ -88,16 +83,9 @@ def test_reorder_leagues_logs_order_change(host_client, tournament, host):
 def test_bulk_copy_entries_logs_create_per_entry_and_a_racing_entry_once(host_client, stage, host):
     teams = [TeamFactory(league=stage.league) for _ in range(3)]
     before = snapshot()
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
+    page_url = url("entry_populate_from_source", stage)
 
-    host_client.post(url)
+    host_client.post(page_url)
 
     created = new_entries(before, StageEntry, LogEntry.Action.CREATE)
     assert {e.object_pk for e in created} == {str(e.pk) for e in stage.entries.all()}
@@ -106,7 +94,7 @@ def test_bulk_copy_entries_logs_create_per_entry_and_a_racing_entry_once(host_cl
     assert {e.additional_data["tournament_id"] for e in created} == {stage.league.tournament_id}
     assert {e.actor for e in created} == {host}
 
-    host_client.post(url)
+    host_client.post(page_url)
     assert new_entries(before, StageEntry, LogEntry.Action.CREATE).count() == 3
 
     # A concurrent manual add of a team the copy also reaches is not logged twice.
@@ -118,7 +106,7 @@ def test_bulk_copy_entries_logs_create_per_entry_and_a_racing_entry_once(host_cl
         return real_bulk_create(objs, *args, **kwargs)
 
     with patch.object(StageEntry.objects, "bulk_create", side_effect=racing_bulk_create):
-        host_client.post(url)
+        host_client.post(page_url)
 
     for team in (racer, other):
         entry = stage.entries.get(team=team)
@@ -130,11 +118,11 @@ def test_bulk_copy_entries_logs_create_per_entry_and_a_racing_entry_once(host_cl
 def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     teams = TeamFactory.create_batch(3, league=league)
     before = snapshot()
-    url = reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
+    page_url = url("stage_series", league.tournament)
     a = league.abbrev
 
     host_client.post(
-        url,
+        page_url,
         {
             "save_league": a,
             f"s.{a}.0.name": "Swiss",
@@ -222,12 +210,9 @@ def test_auto_seed_logs_entries(host_client, league, host):
     source, _teams = _ranked_source(league, 6)
     target = _target(league, source)
     before = snapshot()
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": target.pk},
-    )
+    page_url = url("entry_populate_from_source", league, target)
 
-    host_client.post(url)
+    host_client.post(page_url)
 
     created = new_entries(before, StageEntry, LogEntry.Action.CREATE)
     assert {e.object_pk for e in created} == {str(e.pk) for e in target.entries.all()}
@@ -289,20 +274,17 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     field = RescueFieldFactory(tournament=tournament, name="F1")
     map_ = RescueMapFactory(stage=stage, name="M1")
     before = snapshot()
-    url = reverse(
-        "rescue:stage_runs",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
+    page_url = url("rescue:stage_runs", tournament, stage)
     rows = "".join(
         f"{round_.name},{t.name},{map_.name},{field.name},{tournament.start_date}T09:0{i},1\n"
         for i, t in enumerate(teams)
     )
     upload = io.BytesIO(("Round,Team,Map,Field,StartTime,NormalizationGroupId\n" + rows).encode())
     upload.name = "schedule.csv"
-    preview = host_client.post(url, {"action": "import_csv", "file": upload})
+    preview = host_client.post(page_url, {"action": "import_csv", "file": upload})
 
     host_client.post(
-        url,
+        page_url,
         {
             "action": "save",
             "source": "csv",
@@ -326,9 +308,7 @@ def test_reopen_entry_is_scoped(stage):
     match.status = Match.Status.COMPLETED
     match.home_goals, match.away_goals = 3, 1
     match.home_points, match.away_points = Match.auto_points_for(3, 1, stage.league.scoring())
-    match.reported_by = UserFactory()
-    match.reported_at = timezone.now()
-    match.save()
+    change(match, reported_by=UserFactory(), reported_at=timezone.now())
     match.refresh_from_db()
     before = snapshot()
 
@@ -349,12 +329,9 @@ def test_manual_referee_assignment_logs_create(host_client, stage, tournament, h
     match = MatchFactory(stage=stage)
     referee = RefereeFactory(tournament=tournament)
     before = snapshot()
-    url = reverse(
-        "soccer:match_referee_assign",
-        kwargs={"slug": tournament.slug, "number": match.number},
-    )
+    page_url = url("soccer:match_referee_assign", tournament, match)
 
-    host_client.post(url, {"referee": referee.pk, "role": "main"})
+    host_client.post(page_url, {"referee": referee.pk, "role": "main"})
 
     mr = MatchReferee.objects.get(match=match, referee=referee)
     (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
@@ -393,7 +370,7 @@ def test_tournament_delete_logs_no_cleared_field_noise(host_client, tournament, 
     before = snapshot()
 
     response = host_client.post(
-        reverse("tournament:delete", kwargs={"slug": tournament.slug}),
+        url("delete", tournament),
         {"confirm_slug": tournament.slug},
     )
 

@@ -1,10 +1,8 @@
 """Stages, matches and URLs shared by the auto-place view tests."""
 
 import datetime
-import zoneinfo
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import FieldFactory, StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, SoccerStageConfig
@@ -16,6 +14,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
 )
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at, url
 
 
 def _frozen_at():
@@ -69,9 +68,7 @@ def ready_stage(frozen_stage, tournament, league):
     )
     ref = RefereeFactory(tournament=tournament)
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    day_start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(9, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+    day_start = at(tournament, 9)
     PersonAvailabilityFactory(
         referee=ref,
         starts_at=day_start - datetime.timedelta(hours=1),
@@ -80,9 +77,8 @@ def ready_stage(frozen_stage, tournament, league):
     return frozen_stage
 
 
-def _url(stage, name="tournament:stage_autoplace_confirm"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+def _url(stage, name="stage_autoplace_confirm"):
+    return url(name, stage)
 
 
 def _delete_matches(stage):
@@ -100,10 +96,6 @@ def _progress_url(stage):
 def _place_all(stage):
     """Give every match a time, as a finished auto-place run would."""
     field = stage.league.tournament.fields.get()
-    kickoff = datetime.datetime.combine(
-        stage.league.tournament.start_date,
-        datetime.time(9, 0),
-        tzinfo=zoneinfo.ZoneInfo(stage.league.tournament.timezone),
-    )
+    kickoff = at(stage.league.tournament, 9)
     with unlogged_writes("test data: every match already has a time"):
         Match.objects.filter(stage=stage).update(scheduled_start=kickoff, field=field)

@@ -5,12 +5,12 @@ import re
 
 import pytest
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory
 from core.views import screens as screens_view
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -30,9 +30,7 @@ def _at(monkeypatch, t, hour, minute, second):
 
 
 def _show(client, screen, **query):
-    return client.get(
-        reverse("tournament:saved_screen", args=[screen.tournament.slug, screen.code]), query
-    )
+    return client.get(url("saved_screen", screen, code=screen.code), query)
 
 
 def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
@@ -40,7 +38,6 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
 ):
     """The whole host flow through the forms, ~25 requests."""
     t = public_tournament
-    url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     config_data = {
         "name": "Soccer hall",
         "leagues": [league.pk],
@@ -52,7 +49,7 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
         "standings_top": "8",
         "now_mark": "on",
     }
-    response = host_client.post(url("screen_config_create"), config_data)
+    response = host_client.post(url("screen_config_create", t), config_data)
     assert response.status_code == 302
     config = ScreenConfig.objects.get(tournament=t)
     assert (config.mode, config.panels, config.seconds, config.qr) == (
@@ -63,11 +60,11 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     )
     # The public tick is a form field, on for a new display.
     assert config.public is False
-    new = host_client.get(url("screen_config_create")).context["form"]
+    new = host_client.get(url("screen_config_create", t)).context["form"]
     assert new["public"].value() is True
     assert list(config.leagues.all()) == [league]
 
-    edit = host_client.get(url("screen_config_edit", config.pk))
+    edit = host_client.get(url("screen_config_edit", config))
     assert edit.status_code == 200
     assert "preview=1" in edit.context["preview_src"]
     assert f"leagues={league.abbrev}" in edit.context["preview_src"]
@@ -75,27 +72,27 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     assert f'data-abbrev="{league.abbrev}"' in edit.content.decode()
     [token] = re.findall(r'name="token" value="([^"]+)"', edit.content.decode())
     host_client.post(
-        url("screen_config_edit", config.pk),
+        url("screen_config_edit", config),
         {**config_data, "name": "Hall A", "token": token, "csrfmiddlewaretoken": "page"},
     )
     config.refresh_from_db()
     assert config.name == "Hall A"
 
     # A name is unique within the tournament.
-    duplicate = host_client.post(url("screen_config_create"), {**config_data, "name": "hall a"})
+    duplicate = host_client.post(url("screen_config_create", t), {**config_data, "name": "hall a"})
     assert duplicate.status_code == 400
     # No league ticked is refused.
-    none = host_client.post(url("screen_config_create"), {**config_data, "leagues": []})
+    none = host_client.post(url("screen_config_create", t), {**config_data, "leagues": []})
     assert none.status_code == 400
 
-    host_client.post(url("screen_group_create"), {"name": "Entrance", "configs": [config.pk]})
+    host_client.post(url("screen_group_create", t), {"name": "Entrance", "configs": [config.pk]})
     group = ScreenGroup.objects.get(tournament=t)
     assert list(group.configs.all()) == [config]
-    form = host_client.get(url("screen_create")).content.decode()
+    form = host_client.get(url("screen_create", t)).content.decode()
     assert "Hall A" in form and "Entrance" in form
 
     host_client.post(
-        url("screen_create"),
+        url("screen_create", t),
         {
             "name": "Door TV",
             "size": "27",
@@ -109,23 +106,23 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     assert screen.shape().label == '27" portrait'
     assert list(screen.shown_configs()) == [config]
 
-    page = host_client.get(url("screens"))
+    page = host_client.get(url("screens", t))
     assert page.status_code == 200
-    assert reverse("tournament:saved_screen", args=[t.slug, screen.code]) in page.content.decode()
+    assert url("saved_screen", t, code=screen.code) in page.content.decode()
     # The screen shows up as a "Preview as" choice of its group's configuration.
-    preview = host_client.get(url("screen_config_edit", config.pk)).context
+    preview = host_client.get(url("screen_config_edit", config)).context
     assert preview["preview_picked"] == f"27:portrait:{screen.code}"
     assert (preview["preview_picked"], 'Door TV (27" portrait)') in preview["preview_shapes"]
 
-    host_client.post(url("screen_group_delete", group.pk))
+    host_client.post(url("screen_group_delete", group))
     screen.refresh_from_db()
     assert screen.group is None and not ScreenGroup.objects.exists()
-    host_client.post(url("screen_delete", screen.pk))
-    host_client.post(url("screen_config_delete", config.pk))
+    host_client.post(url("screen_delete", screen))
+    host_client.post(url("screen_config_delete", config))
     assert not Screen.objects.exists() and not ScreenConfig.objects.exists()
 
     # No display and no TV group yet: the one choice is hidden, the TV shows its own (none).
-    create = url("screen_create")
+    create = url("screen_create", t)
     assert host_client.get(create).context["form"]["shows"].is_hidden
     response = host_client.post(
         create, {"name": "Door", "size": "42", "orientation": "landscape", "shows": "own"}
@@ -148,7 +145,7 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     tv = Screen.objects.get()
     assert list(tv.shown_configs()) == [hall]
     # Following a group keeps the TV's own displays for later.
-    edit_tv = url("screen_edit", tv.pk)
+    edit_tv = url("screen_edit", tv)
     host_client.post(edit_tv, {**data, "shows": "group", "group": group.pk})
     tv.refresh_from_db()
     assert tv.group == group and list(tv.shown_configs()) == [wall]
@@ -163,7 +160,6 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
 ):
     """A committee and a judge against one world of configs, groups and TVs: many requests."""
     t = tournament
-    url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     rescue = LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
     soccer_hall = _config(t, "Soccer hall", league)
     rescue_hall = _config(t, "Rescue hall", rescue)
@@ -177,7 +173,7 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     committee = client_for("soccer.committee")
     # The gate (judge 403) and the other sport's rows (404) are pinned by the access matrix
     # (``SCREEN_ROWS``); here is what a committee is shown and may save.
-    page = committee.get(url("screens"))
+    page = committee.get(url("screens", t))
     assert page.status_code == 200
     shown = {row.name for key in ("screens", "groups", "configs") for row in page.context[key]}
     assert shown == {"Soccer hall", "Soccer TV"}
@@ -191,11 +187,13 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
         "results_per_location": "1",
         "standings_top": "8",
     }
-    form = committee.get(url("screen_config_create")).context["form"]
+    form = committee.get(url("screen_config_create", t)).context["form"]
     assert list(form.fields["leagues"].queryset) == [league]
-    refused = committee.post(url("screen_config_create"), {**config_data, "leagues": [rescue.pk]})
+    refused = committee.post(
+        url("screen_config_create", t), {**config_data, "leagues": [rescue.pk]}
+    )
     assert refused.status_code == 400 and "leagues" in refused.context["form"].errors
-    added = committee.post(url("screen_config_create"), {**config_data, "leagues": [league.pk]})
+    added = committee.post(url("screen_config_create", t), {**config_data, "leagues": [league.pk]})
     assert added.status_code == 302
     foyer = ScreenConfig.objects.get(name="Soccer foyer")
 
@@ -205,10 +203,10 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
         {"shows": "own", "configs": [rescue_hall.pk]},
         {"shows": "group", "group": rescue_wall.pk},
     ):
-        refused = committee.post(url("screen_edit", soccer_tv.pk), {**screen_data, **picked})
+        refused = committee.post(url("screen_edit", soccer_tv), {**screen_data, **picked})
         assert refused.status_code == 400, picked
     saved = committee.post(
-        url("screen_edit", soccer_tv.pk), {**screen_data, "shows": "own", "configs": [foyer.pk]}
+        url("screen_edit", soccer_tv), {**screen_data, "shows": "own", "configs": [foyer.pk]}
     )
     assert saved.status_code == 302
     assert list(soccer_tv.configs.all()) == [foyer]
@@ -231,11 +229,10 @@ def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_
     assert _show(host_client, screen).status_code == 404
     # A host previews it while the tournament is still private.
     assert _show(host_client, screen, preview="1").status_code == 200
-    t.is_public = True
-    t.save(update_fields=["is_public"])
+    change(t, is_public=True)
     assert _show(client, screen).status_code == 200
     assert _show(client, screen).context["page_bar"] is None  # one page: no page bar
-    missing = reverse("tournament:saved_screen", args=[t.slug, "zzzzzzzz"])
+    missing = url("saved_screen", t, code="zzzzzzzz")
     assert client.get(missing).status_code == 404
 
     # A screen with two configurations cycles through both: the cycle is 30 s from midnight,
@@ -271,7 +268,7 @@ def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_
     shown = [_show(client, s).context for s in (hall, door)]
     assert [(c["number"], c["total"], c["refresh_seconds"]) for c in shown] == [(2, 2, 15)] * 2
     assert {c["setting"].seconds for c in shown} == {20}
-    assert shown[0]["next_url"] == reverse("tournament:saved_screen", args=[t.slug, hall.code])
+    assert shown[0]["next_url"] == url("saved_screen", t, code=hall.code)
 
     # Grouped screens of different shapes change configuration together.
     big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
@@ -296,16 +293,13 @@ def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_
 
 
 def _post_ready(client, t, shown, public):
-    return client.post(
-        reverse("tournament:screen_ready_public", args=[t.slug]),
-        {"shown": shown, "public": public},
-    )
+    return client.post(url("screen_ready_public", t), {"shown": shown, "public": public})
 
 
 def _save_ready(client, t, unticked=()):
     """Press step 3's Save as a browser does: post the page's own ``shown`` inputs and its
     checked ``public`` boxes, minus the ``unticked`` keys."""
-    html = client.get(reverse("tournament:screens", args=[t.slug])).content.decode()
+    html = client.get(url("screens", t)).content.decode()
     shown = re.findall(r'name="shown" value="([^"]+)"', html)
     boxes = re.findall(r'<input type="checkbox"[^>]*name="public"[^>]*>', html)
     public = [re.search(r'value="([^"]+)"', box).group(1) for box in boxes if " checked" in box]
@@ -319,7 +313,7 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
     client = Client()  # a visitor
     room = FieldFactory(tournament=t, group="room", name="Room 1")
     keys = ["next", f"next-{league.pk}", f"room-{room.pk}"]
-    page = reverse("tournament:screens", args=[t.slug])
+    page = url("screens", t)
     assert {r.key: r.public for r in host_client.get(page).context["ready"]} == dict.fromkeys(
         keys, True
     )
@@ -335,9 +329,9 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
     # A Save from a page somebody saved over since is refused.
     token = host_client.get(page).context["ready_token"]
     _post_ready(host_client, t, ["next"], [])
-    url = reverse("tournament:screen_ready_public", args=[t.slug])
+    page_url = url("screen_ready_public", t)
     stale = {"token": token, "shown": keys, "public": keys}
-    assert host_client.post(url, stale).status_code == 409
+    assert host_client.post(page_url, stale).status_code == 409
     assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {"next"}
     _post_ready(host_client, t, keys, keys)
 
@@ -359,16 +353,13 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
     # A visitor shows a public display; a TV link ignores the tick.
     shown = _config(t, "Soccer hall", league)
     hidden = _config(t, "Staff only", league)
-    hidden.public = False
-    hidden.save()
+    change(hidden, public=False)
     tv = Screen.objects.create(tournament=t, name="Hall TV")
     tv.configs.set([hidden])
-    show = reverse("tournament:show_display", args=[t.slug])
+    show = url("show_display", t)
     response = client.get(show, {"display": f"display-{shown.pk}"})
-    assert response.url.startswith(reverse("tournament:venue_screen", args=[t.slug]) + "?")
+    assert response.url.startswith(url("venue_screen", t) + "?")
     assert f"leagues={league.abbrev}" in response.url
     # Not on the list, so no Show for it; the TV that shows it keeps working signed out.
-    assert client.get(show, {"display": f"display-{hidden.pk}"}).url == reverse(
-        "tournament:dashboard", args=[t.slug]
-    )
+    assert client.get(show, {"display": f"display-{hidden.pk}"}).url == url("dashboard", t)
     assert _show(client, tv).status_code == 200

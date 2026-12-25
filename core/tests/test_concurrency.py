@@ -4,12 +4,12 @@ import datetime
 
 import pytest
 from django import forms
-from django.urls import reverse
 from django.utils import timezone
 
 from core.concurrency import FORM_STALE, Stale, TokenFormMixin, check_token, token_for
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -31,8 +31,7 @@ def test_timestamp_token_and_missing_token(tournament):
     item = make_item(tournament)
     seen = token_for(item)
     check_token(item, seen)
-    item.name = "Other editor"
-    item.save()
+    change(item, name="Other editor")
     for token in (seen, None):
         with pytest.raises(Stale, match="Nothing was saved"):
             check_token(item, token)
@@ -59,8 +58,7 @@ def test_form_uses_fresh_database_row(tournament):
     seen = ItemForm(instance=item)["token"].value()
     form = ItemForm({"name": "My draft", "token": seen}, instance=item)
     other = TeamEvent.objects.get(pk=item.pk)
-    other.name = "Their edit"
-    other.save()
+    change(other, name="Their edit")
     assert not form.is_valid()
     assert FORM_STALE in str(form.non_field_errors())
     item.refresh_from_db()
@@ -69,20 +67,18 @@ def test_form_uses_fresh_database_row(tournament):
 
 @pytest.mark.sweep
 def test_a_stale_calendar_command_refuses_and_changes_nothing(host_client, tournament):
-    import json
 
     from tests.calendar_tokens import with_tokens
 
     # A stale event move returns the current state and preserves the database.
     item = make_item(tournament)
     seen = token_for(item)
-    item.name = "New name"
-    item.save()
+    change(item, name="New name")
     before = item.starts_at
-    response = host_client.post(
-        reverse("tournament:calendar_event_move", kwargs={"slug": tournament.slug}),
-        json.dumps({"event": item.pk, "token": seen, "start": "2027-04-09T10:00"}),
-        content_type="application/json",
+    response = post_json(
+        host_client,
+        url("calendar_event_move", tournament),
+        {"event": item.pk, "token": seen, "start": "2027-04-09T10:00"},
     )
     assert response.status_code == 409
     body = response.json()
@@ -92,16 +88,15 @@ def test_a_stale_calendar_command_refuses_and_changes_nothing(host_client, tourn
 
     # A list command names every stale item and writes nothing.
     one, two = make_item(tournament), make_item(tournament)
-    url = reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug})
+    page_url = url("calendar_publish", tournament)
     sent = with_tokens(
         {"verb": "publish", "items": [{"kind": "event", "id": e.pk} for e in (one, two)]},
         host_client,
-        url,
+        page_url,
     )
     for stale in (one, two):
-        stale.staff = "Elsewhere"
-        stale.save()
-    r = host_client.post(url, json.dumps(sent), content_type="application/json")
+        change(stale, staff="Elsewhere")
+    r = post_json(host_client, page_url, sent)
     assert r.status_code == 409
     message = r.json()["message"]
     assert message.count("Poster") == 2 and message.count("Nothing was saved.") == 1
@@ -112,10 +107,8 @@ def test_the_stale_sentence_says_just_now_and_one_minute_and_names_every_item(to
     from auditlog.models import LogEntry
 
     first, second = make_item(tournament), make_item(tournament)
-    first.name = "First"
-    first.save()
-    second.name = "Second"
-    second.save()
+    change(first, name="First")
+    change(second, name="Second")
     assert "changed by" in str(Stale(first)) and "just now" in str(Stale(first))
     assert "0 minutes" not in str(Stale(first))
     LogEntry.objects.filter(object_pk=str(first.pk)).update(
@@ -133,29 +126,14 @@ def test_the_stale_sentence_says_just_now_and_one_minute_and_names_every_item(to
 @pytest.mark.sweep
 @pytest.mark.parametrize("view", ["edit", "stage_edit"])
 def test_editors_refuse_a_draft_over_a_concurrent_update(host_client, stage, view):
-    from core.tests.factories import RoleFactory
-
-    league = stage.league
-    tournament = league.tournament
-    kwargs = {"slug": tournament.slug}
-    obj = tournament
-    if view == "role_edit":
-        obj = RoleFactory(tournament=tournament)
-        kwargs["pk"] = obj.pk
-    elif view != "edit":
-        obj = league
-        kwargs["abbrev"] = league.abbrev
-        if view == "stage_edit":
-            obj = stage
-            kwargs["pk"] = obj.pk
-    url = reverse(f"tournament:{view}", kwargs=kwargs)
-    page = host_client.get(url)
+    obj = stage if view == "stage_edit" else stage.league.tournament
+    page_url = url(view, obj)
+    page = host_client.get(page_url)
     token = page.context["form"]["token"].value()
     assert f'name="token" value="{token}"'.encode() in page.content
-    obj.name = "Already saved"
-    obj.save()
+    change(obj, name="Already saved")
 
-    response = host_client.post(url, {"name": "My draft", "token": token})
+    response = host_client.post(page_url, {"name": "My draft", "token": token})
 
     assert response.status_code == 409
     draft = response.context["form"]
@@ -207,10 +185,10 @@ def test_a_browser_tab_opened_before_the_guard_cannot_overwrite_a_role(host_clie
     from core.tests.factories import RoleFactory
 
     role = RoleFactory(tournament=tournament, name="Welcome")
-    url = reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": role.pk})
-    page = host_client.get(url)
+    page_url = url("role_edit", tournament, role)
+    page = host_client.get(page_url)
     response = host_client.post(
-        url,
+        page_url,
         {
             "name": "Older tab",
             "position": 3,

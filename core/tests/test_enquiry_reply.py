@@ -7,7 +7,6 @@ import pytest
 from django.core import mail
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
@@ -15,21 +14,11 @@ from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import UserFactory, make_applicant
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 Status = Enquiry.Status
-
-
-@pytest.fixture
-def enquiry(tournament):
-    return service.open_enquiry(
-        tournament,
-        source=Enquiry.Source.FORM,
-        from_email="ada@example.org",
-        subject="Parking",
-        body="Where do I park?",
-    )
 
 
 @pytest.mark.sweep
@@ -70,11 +59,8 @@ def test_previous_release_deletes_without_knowing_the_enquiry_tables(tournament,
 
 
 def _reply(client, enquiry, action="reply", body="Behind the hall."):
-    url = reverse(
-        "tournament:mail_enquiry_detail",
-        kwargs={"slug": enquiry.tournament.slug, "pk": enquiry.pk},
-    )
-    return client.post(url, {"action": action, "reply-body": body}, follow=True)
+    page_url = url("mail_enquiry_detail", enquiry)
+    return client.post(page_url, {"action": action, "reply-body": body}, follow=True)
 
 
 def _asking(tournament, subject="Parking"):
@@ -85,6 +71,11 @@ def _asking(tournament, subject="Parking"):
         subject=subject,
         body="Where do I park?",
     )
+
+
+@pytest.fixture
+def enquiry(tournament):
+    return _asking(tournament)
 
 
 @pytest.mark.sweep

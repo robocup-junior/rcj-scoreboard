@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from django.test import override_settings
-from django.urls import reverse
 
 from core.models import (
     NotificationOptIn,
@@ -16,7 +15,7 @@ from core.models import (
 from core.notifications.planner import plan_tournament
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -38,9 +37,9 @@ def test_enabling_previews_the_reminder_that_the_saved_settings_make_due(
     client.force_login(make_caller("host", tournament))
     # Keep the auth/session clock real; only this preview's clock is fixed.
     monkeypatch.setattr(previews, "timezone", SimpleNamespace(now=lambda: at(13, 50)))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     form = {"enabled": "on", "reminders_enabled": "on", "batch_minutes": "10"}
-    first = client.post(url, form)
+    first = client.post(page_url, form)
     assert first.status_code == 200
     assert first.context["counts"]["addresses"] == 1
     advertised = len(first.context["ahead"].due_now)
@@ -50,11 +49,11 @@ def test_enabling_previews_the_reminder_that_the_saved_settings_make_due(
     assert not NotificationSettings.objects.filter(tournament=tournament, enabled=True).exists()
 
     # A welcome-only confirmation must not authorize the newly due reminder.
-    second = client.post(url, {**form, "confirm_enable": "1"})
+    second = client.post(page_url, {**form, "confirm_enable": "1"})
     welcome_only_status = second.status_code
     if second.status_code == 200:
         assert len(second.context["ahead"].due_now) == 1
-        final = client.post(url, {**form, "confirm_enable": "1", "confirm_due": "1"})
+        final = client.post(page_url, {**form, "confirm_enable": "1", "confirm_due": "1"})
         assert final.status_code == 302
     else:
         assert second.status_code == 302
@@ -81,9 +80,7 @@ def test_enabling_follow_mail_previews_the_candidate_audience(
 
     tournament = schedule.tournament
     # This regression is about a retained public follow, with no contact reminder due.
-    contact = NotificationOptIn.objects.get(tournament=tournament)
-    contact.reminders = False
-    contact.save(update_fields=["reminders"])
+    change(NotificationOptIn.objects.get(tournament=tournament), reminders=False)
     NotificationSettings.objects.create(
         tournament=tournament,
         enabled=switch != "all_notifications",
@@ -98,7 +95,7 @@ def test_enabling_follow_mail_previews_the_candidate_audience(
     )
     client.force_login(make_caller("host", tournament))
     monkeypatch.setattr(previews, "timezone", SimpleNamespace(now=lambda: at(13, 48)))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     form = {
         "enabled": "on",
         "reminders_enabled": "on",
@@ -106,7 +103,7 @@ def test_enabling_follow_mail_previews_the_candidate_audience(
         "public_follow_enabled": "on",
         "batch_minutes": "10",
     }
-    first = client.post(url, form)
+    first = client.post(page_url, form)
     assert first.status_code in (200, 302)
     advertised = len(first.context["ahead"].due_now) if first.status_code == 200 else 0
     if switch == "all_notifications":
@@ -114,7 +111,7 @@ def test_enabling_follow_mail_previews_the_candidate_audience(
         assert first.context["counts"]["followers"] == 1
         assert first.context["counts"]["welcomes"] == 1
     if first.status_code == 200:
-        final = client.post(url, {**form, "confirm_due": "1", "confirm_enable": "2"})
+        final = client.post(page_url, {**form, "confirm_due": "1", "confirm_enable": "2"})
         assert final.status_code == 302
     conf = NotificationSettings.objects.get(tournament=tournament)
     assert conf.public_follow_enabled and conf.reminders_enabled

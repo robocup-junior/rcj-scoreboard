@@ -4,7 +4,6 @@ import datetime as dt
 from types import SimpleNamespace
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, NotifiedItemState, OutboundEmail
@@ -18,7 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -50,9 +49,7 @@ def world(client, settings):
     plan_tournament(tournament, now)
     assert NotifiedItemState.objects.filter(tournament=tournament).count() == 1
     client.force_login(make_caller("host", tournament))
-    response = client.post(
-        reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"}
-    )
+    response = client.post(url("archive", tournament), {"archive": "1"})
     assert response.status_code == 302
     tournament.refresh_from_db()
     conf.refresh_from_db()
@@ -95,16 +92,16 @@ def test_archive_blocks_forecasts_and_keeps_sent_history_on_every_surface(world)
         )
         assert plans == []
 
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug})
-    response = world.client.get(url, {"earlier": "1"})
+    page_url = url("mail_outgoing", world.tournament)
+    response = world.client.get(page_url, {"earlier": "1"})
     assert response.status_code == 200
     assert [row.pk for row in response.context["past"]] == [world.history.pk]
     assert world.history.subject.encode() in response.content
     assert response.context["future"] == []
     assert b"reminder 15 min before" not in response.content
 
-    url = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
-    response = world.client.get(url, {"email": "mentor@example.test"})
+    page_url = url("notification_lookup", world.tournament)
+    response = world.client.get(page_url, {"email": "mentor@example.test"})
     assert response.status_code == 200
     assert [message.pk for message in response.context["deliveries"]] == [world.history.pk]
     assert world.history.subject.encode() in response.content

@@ -4,7 +4,6 @@ import datetime as dt
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.audience import Audience, Directory
 from core.fields.locations import room
@@ -16,6 +15,7 @@ from core.team_events.notify import affected_recipients, team_event_items
 from core.team_events.writes import publish_events
 from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -68,8 +68,7 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
     if selected == ("member", "mentor"):
         # A queued selected contact must still hold the selected kind when drained.
         member = team.contacts.get(kind="member")
-        member.kind = "coach"
-        member.save(update_fields=["kind"])
+        change(member, kind="coach")
         settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
         settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
         settings.MAIL_TEST_MODE = True
@@ -105,7 +104,7 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(host_client, tourn
         for n, team in enumerate(teams)
     ]
     response = host_client.post(
-        reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
+        url("team_event_create", tournament),
         {
             "name": "Coaches only",
             "categories": ["interview"],

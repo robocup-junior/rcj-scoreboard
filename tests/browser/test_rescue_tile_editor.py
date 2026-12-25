@@ -8,18 +8,18 @@ server gives back is read.
 
 import json
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import UserFactory
 from rescue.models import RescueTileDesign
 from tests.browser.conftest import sign_in
+from tests.helpers import url
 
 
 def _editor(page, context, live_server):
     sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
     page.set_viewport_size({"width": 1280, "height": 1400})  # the whole tile in view: no scrolling
-    page.goto(reverse("rescue_tiles:library_new"))
+    page.goto(url("rescue_tiles:library_new"))
     canvas = page.locator("[data-canvas]")
 
     def at(x_mm, y_mm):

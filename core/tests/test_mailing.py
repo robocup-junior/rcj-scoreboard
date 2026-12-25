@@ -10,6 +10,7 @@ from django.utils import timezone
 from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -87,9 +88,7 @@ def test_expansion_is_audited(tourney):
 def test_an_archived_tournament_is_not_expanded(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)
-    tourney.is_archived = True
-    tourney.archived_at = now
-    tourney.save()
+    change(tourney, is_archived=True, archived_at=now)
     assert outbox.expand_due_mailings(now) == []
     assert not OutboundEmail.objects.exists()
 
@@ -98,15 +97,15 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     """P-N16: ``${portal_url}`` in a rule Mailing was left empty."""
     from urllib.parse import urlparse
 
-    from django.urls import reverse
-
     from documents.portal import portal_url
 
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
-    mailing.html_body = '<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>'
-    mailing.plain_body = "Hand in at ${portal_url}"
-    mailing.save()
+    change(
+        mailing,
+        html_body='<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>',
+        plain_body="Hand in at ${portal_url}",
+    )
     from core.models import TeamContact
 
     for recipient in mailing.fixed_recipients:
@@ -120,7 +119,7 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     assert 'href=""' not in row.html_body and "Hand in at \n" not in row.plain_body
     # A click-tracked redirect, which leads to the team's portal.
     path = urlparse(row.html_body.split('href="')[1].split('"')[0]).path
-    assert path.startswith(reverse("core:mail_click", args=[row.tracking_token, "x"])[:-2])
+    assert path.startswith(url("core:mail_click", token=row.tracking_token, link_key="x")[:-2])
     [target] = row.click_map.values()
     team = row.team
     assert target.endswith(portal_url(team))

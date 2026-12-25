@@ -16,6 +16,7 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import make_soccer_stage
 from tests.audit_guard import unlogged_writes
 
@@ -72,7 +73,7 @@ def test_generating_logs_the_actor_and_refuses_to_regenerate():
             result = generate_fixtures(stage, actor=user)
             created = [*result, *([result.round] if result.round else [])]
             for obj in created:
-                entry = LogEntry.objects.get_for_object(obj).get(action=LogEntry.Action.CREATE)
+                entry = log_entries(obj, LogEntry.Action.CREATE).get()
                 assert entry.actor_id == (user.pk if user else None), stage_type
 
         # Swiss generates round by round, so "already has matches" is not a refusal there.

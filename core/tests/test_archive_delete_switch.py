@@ -27,6 +27,7 @@ from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApplicationDraft
 from core.tests.factories import OutboundEmailFactory, PersonFactory, TeamFactory, UserFactory
 from core.tests.team_contact_messaging_helpers import _contact
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -77,14 +78,6 @@ def kept(tournament, league, host):
         ),
         queued=OutboundEmailFactory(tournament=tournament, team=team, status="queued"),
     )
-
-
-def _archive_url(tournament):
-    return reverse("tournament:archive", kwargs={"slug": tournament.slug})
-
-
-def _delete_kept_url(tournament):
-    return reverse("tournament:archive_delete_kept", kwargs={"slug": tournament.slug})
 
 
 def _text(response):
@@ -138,8 +131,8 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     host_client, tournament, kept
 ):
     """One archived tournament walks the switch: off keeps and refuses, on offers and deletes."""
-    url = _archive_url(tournament)
-    page = _text(host_client.get(url))
+    page_url = url("archive", tournament)
+    page = _text(host_client.get(page_url))
     assert "Deleting personal data is switched off on this server, so archiving deletes" in page
     assert "It keeps the Discord handles and phone numbers of 1 team contact," in page
     assert (
@@ -148,23 +141,23 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     )
     assert "Archiving deletes the Discord" not in page
 
-    response = host_client.post(url, {"archive": "1"}, follow=True)
+    response = host_client.post(page_url, {"archive": "1"}, follow=True)
 
     assert "Deleting personal data is switched off, so nothing was deleted." in _text(response)
     tournament.refresh_from_db()
     assert tournament.is_archived
     _assert_kept(kept)
     _assert_dropped(kept)
-    response = host_client.post(_delete_kept_url(tournament), follow=True)
+    response = host_client.post(url("archive_delete_kept", tournament), follow=True)
     assert "nothing was deleted" in _text(response), "delete kept data refuses while off"
     assert "Delete kept data" not in _text(response), "no button while off"
     _assert_kept(kept)
 
     SiteSettings(archive_deletes_data=True).save()
-    page = _text(host_client.get(url))
+    page = _text(host_client.get(page_url))
     assert "Delete kept data" in page
     assert "It still holds the Discord handles and phone numbers of 1 team contact," in page
-    response = host_client.post(_delete_kept_url(tournament), follow=True)
+    response = host_client.post(url("archive_delete_kept", tournament), follow=True)
     assert "Deleted 1 unsent application draft." in _text(response)
     _assert_deleted(kept)
     tournament.refresh_from_db()
@@ -177,10 +170,10 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     NotificationRecipientState.objects.create(
         tournament=tournament, email="one@example.test", baselined_at=timezone.now()
     )
-    page = _text(host_client.get(url))
+    page = _text(host_client.get(page_url))
     assert "Delete kept data" in page
     assert "It still holds the schedule-mail records of 2 e-mail addresses." in page
-    response = host_client.post(_delete_kept_url(tournament), follow=True)
+    response = host_client.post(url("archive_delete_kept", tournament), follow=True)
     assert "Deleted the schedule-mail records of 2 e-mail addresses." in _text(response)
     assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
     assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
@@ -212,7 +205,7 @@ def _admin_archive(admin_client, tournament):
 def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
     host_client, admin_user, tournament, kept
 ):
-    response = host_client.post(_delete_kept_url(tournament), follow=True)
+    response = host_client.post(url("archive_delete_kept", tournament), follow=True)
     assert "Only an archived tournament" in _text(response)
     tournament.refresh_from_db()
     assert not tournament.is_archived
@@ -220,7 +213,7 @@ def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
     assert kept.queued.status == "queued"
     _assert_kept(kept)
     assert "Archiving deletes the Discord handles" in _text(
-        host_client.get(_archive_url(tournament))
+        host_client.get(url("archive", tournament))
     )
 
     host_client.force_login(admin_user)

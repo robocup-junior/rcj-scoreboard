@@ -2,9 +2,7 @@ import datetime as dt
 import logging
 
 import pytest
-from auditlog.models import LogEntry
 from django.db.models import F
-from django.urls import reverse
 from django.utils import timezone
 from prometheus_client import REGISTRY
 
@@ -16,10 +14,11 @@ from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.services.match_writes import Propagation
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchFactory, ModuleFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from tests.audit_guard import unlogged_writes
-from tests.helpers import entry_markers
+from tests.helpers import change, entry_markers, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -136,7 +135,7 @@ def test_invalid_body_is_422_and_leaves_match_untouched(submit, match):
 
 def test_non_object_json_body_is_422(client, minted):
     resp = client.post(
-        reverse("soccer_api:match_result"),
+        url("soccer_api:match_result"),
         data="[1, 2]",
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
@@ -181,7 +180,7 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     assert match.device_submitted_at is None  # no device time sent, none stored
     token.refresh_from_db()
     assert token.consumed_at is not None
-    entry = LogEntry.objects.get_for_object(match).latest("id")
+    entry = log_entries(match).last()
     _assert_from_the_referee_app(entry, token, match, scorer)
     assert entry.additional_data["event"] == "result_entered"
 
@@ -211,7 +210,7 @@ def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
     assert submit().status_code == 200
     dependent.refresh_from_db()
     assert dependent.home_team_id == match.home_team_id
-    entry = LogEntry.objects.get_for_object(dependent).latest("id")
+    entry = log_entries(dependent).last()
     assert "home_team" in entry.changes_dict
     # The marker names the submitted match, not the dependent one.
     _assert_from_the_referee_app(entry, token, match, scorer)
@@ -225,7 +224,7 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     assert (resp.json()["home_confirmed"], resp.json()["away_confirmed"]) == (home, away)
     match.refresh_from_db()
     assert (match.home_confirmed, match.away_confirmed) == (home, away)
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
+    entry = log_entries(match).last()
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 
@@ -313,9 +312,7 @@ def test_new_key_on_a_consumed_token_is_409_consumed(submit, match, token, reope
 
 
 def _archive(match):
-    tournament = match.stage.league.tournament
-    tournament.is_archived = True
-    tournament.save()
+    change(match.stage.league.tournament, is_archived=True)
 
 
 def test_archived_tournament_refuses_new_results(submit, match, token):
@@ -511,7 +508,7 @@ class TestActualModules:
         self, submit, match, modules, token, scorer
     ):
         assert submit(actual_modules=_modules_report()).status_code == 200
-        entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
+        entry = log_entries(modules[0]).last()
         assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
         _assert_from_the_referee_app(entry, token, match, scorer)
 
@@ -759,7 +756,7 @@ def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, s
     match.refresh_from_db()
     assert match.device_submitted_at == stored
     assert match.reported_at is not None
-    entry = LogEntry.objects.filter(object_pk=str(match.pk), changes__has_key="status").first()
+    entry = log_entries(match, changes__has_key="status").last()
     assert (entry is not None) and (
         ("device_submitted_at" in entry.changes) == (stored is not None)
     )

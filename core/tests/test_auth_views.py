@@ -1,23 +1,19 @@
 import smtplib
-import time
-import types
 
-import django_ratelimit.core
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core import mail
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import Client, override_settings
-from django.urls import reverse
 
 from core.models import OutboundEmail
 from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_NEXT_KEY
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -25,22 +21,6 @@ User = get_user_model()
 
 SENT_URL = "/accounts/login/sent/"
 LOGOUT_URL = "/accounts/logout/"
-
-
-@pytest.fixture(autouse=True)
-def _clear_ratelimit_cache():
-    cache.clear()
-    yield
-    cache.clear()
-
-
-@pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """django-ratelimit keys counters by an epoch-aligned window, so a test that straddles
-    a window boundary splits its POSTs across two counters and never reaches the limit.
-    Freeze only the clock the library reads."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
 def _post(client, email):
@@ -185,8 +165,7 @@ def test_deactivated_user_gets_the_generic_reply_and_no_mail(client):
 
 def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
     user, challenge = requested
-    user.is_active = False
-    user.save(update_fields=["is_active"])
+    change(user, is_active=False)
     assert _verify(client, user, challenge).status_code == 400
     assert "_auth_user_id" not in client.session
 
@@ -314,7 +293,7 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
     _post(Client(), "b@example.test")  # spends the ceiling
     volunteer = PersonFactory(tournament=tournament, email="added@example.test")
     response = host_client.post(
-        reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug}),
+        url("people_inline_assign", tournament),
         {
             "row": [volunteer.pk],
             f"row_roles_{volunteer.pk}": ["rescue.judge"],

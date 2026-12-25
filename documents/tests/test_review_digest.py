@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.core import mail
 from django.test import override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
@@ -24,7 +23,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
-from tests.helpers import queue_due
+from tests.helpers import change, queue_due, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -122,9 +121,7 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     assert row.tournament == world.tournament
     assert row.dedupe_key == f"review-digest:{world.tournament.pk}:{busy.pk}:{DAY}"
     assert row.payload["lines"] == ["Bravo · Poster · 09:30 IST", "Alpha · TDP · 14:05 IST"]
-    assert row.payload["link_path"] == reverse(
-        "documents:my_reviews", kwargs={"slug": world.tournament.slug}
-    )
+    assert row.payload["link_path"] == url("documents:my_reviews", world.tournament)
     assert "Sat 14 Mar" in row.payload["heading"]
     assert row.subject
     assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00 IST"]
@@ -201,8 +198,7 @@ def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(
     assert row.payload["lines"] == ["Alpha · TDP · 14:05 IST"]  # 00:30 is after the 14th's 23:59
     assert row.dedupe_key == f"review-digest:{world.tournament.pk}:{user.pk}:{DAY}"
     # A failed send is retried later: the row's send_after moves, the window it covered does not.
-    row.send_after = at(DAY + timedelta(days=1), 6, 0)
-    row.save(update_fields=["send_after"])
+    change(row, send_after=at(DAY + timedelta(days=1), 6, 0))
     assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 1
     assert world.digests().order_by("-id").first().payload["lines"] == [
         "Bravo · Poster · 00:30 IST"
@@ -242,8 +238,7 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
 def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
     declared, revoked = world.reviewer(), world.reviewer()
     review = world.changed(declared, "Alpha", "TDP", at(DAY, 14, 5))
-    review.conflict_declared_at = at(DAY, 15, 0)
-    review.save()
+    change(review, conflict_declared_at=at(DAY, 15, 0))
     world.changed(revoked, "Bravo", "TDP", at(DAY, 14, 5))
     revoked.reviewer_grants.all().delete()
 
@@ -253,8 +248,7 @@ def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
 @pytest.mark.sweep
 def test_archived_tournament_skipped(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5))
-    world.tournament.is_archived = True
-    world.tournament.save(update_fields=["is_archived"])
+    change(world.tournament, is_archived=True)
 
     assert queue_due(NOW) == 0
     assert not world.digests().exists()
@@ -295,7 +289,7 @@ def test_digest_sent_by_run_pass(world, switch):
     assert "Alpha · TDP · 14:05 IST" in message.body
     row = world.digests().get()
     assert row.status == OutboundEmail.Status.SENT
-    path = reverse("documents:my_reviews", kwargs={"slug": world.tournament.slug})
+    path = url("documents:my_reviews", world.tournament)
     assert list(row.click_map.values()) == [f"{BASE}{path}"]
     assert f"/mail/click/{row.tracking_token}/" in message.body
     assert run_pass(NOW + timedelta(minutes=5)).drain.sent == 0  # one per reviewer and day
@@ -306,7 +300,6 @@ def test_digest_sent_by_run_pass(world, switch):
 def test_a_reviewer_without_an_address_is_skipped(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
-    user.email = ""
-    user.save(update_fields=["email"])
+    change(user, email="")
 
     assert queue_due(NOW) == 0

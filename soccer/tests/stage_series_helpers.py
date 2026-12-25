@@ -6,6 +6,7 @@ from django.utils import timezone
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.stages import series
+from tests.helpers import change
 
 
 def _teams(league, n):
@@ -25,6 +26,6 @@ def _play_groups(stage):
     for match in Match.objects.filter(stage=stage).select_related("home_team", "away_team"):
         home_wins = match.home_team.seed < match.away_team.seed
         match.home_goals, match.away_goals = (1, 0) if home_wins else (0, 1)
-        match.status = Match.Status.COMPLETED
-        match.reported_by, match.reported_at = reporter, timezone.now()
-        match.save()
+        change(
+            match, status=Match.Status.COMPLETED, reported_by=reporter, reported_at=timezone.now()
+        )

@@ -3,12 +3,11 @@ picker (the last swatch) and an uploaded icon, the live colour preview, the role
 placement turns off. What the form builds from a post is ``rescue/tests/test_element_library.py``'s
 and what the sanitiser keeps ``rescue/tests/test_icons_upload.py``'s."""
 
-from django.urls import reverse
-
 from core.tests.factories import UserFactory
 from rescue.models import RescueElementType
 from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
+from tests.helpers import url
 
 ICON = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" onload="x()">'
@@ -18,7 +17,7 @@ ICON = (
 
 def new_type_form(page, context, live_server, league="line"):
     sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
-    page.goto(reverse("rescue_elements:library_new", kwargs={"league": league}))
+    page.goto(url("rescue_elements:library_new", league=league))
 
 
 # What the preview tile draws: the shapes of the example tile that are shown, by their data-preview.
@@ -110,5 +109,5 @@ def test_a_maze_type_may_take_the_start_role_and_the_form_keeps_it(page, context
     page.wait_for_url("**/rescue-element-types/")
     row = RescueElementType.objects.get(league="maze", name="Home")
     assert row.document["role"] == "start"
-    page.goto(reverse("rescue_elements:library_edit", kwargs={"pk": row.pk}))
+    page.goto(url("rescue_elements:library_edit", pk=row.pk))
     assert page.get_by_label("Start", exact=True).is_checked()

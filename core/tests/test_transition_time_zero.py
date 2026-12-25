@@ -17,8 +17,8 @@ from core.tests.factories import TeamFactory
 from interviews import schedule as sch
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchFactory
+from tests.helpers import at, change
 
-UTC = datetime.UTC
 TRANSITIONS = [0, 5, 15, 30]
 
 
@@ -26,14 +26,8 @@ def minutes(n):
     return datetime.timedelta(minutes=n)
 
 
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=UTC)
-
-
 def _set_transition(tournament, value):
-    template = tournament.schedule_template
-    template.transition_minutes = value
-    template.save()
+    change(tournament.schedule_template, transition_minutes=value)
 
 
 # --- the fallback (pure) ---------------------------------------------------------------------

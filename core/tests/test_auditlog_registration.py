@@ -2,6 +2,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from core.tests import factories
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -50,8 +51,7 @@ def test_link_entries_list_only_the_members_a_write_really_changes():
         assert entry.additional_data["tournament_id"] == field.tournament_id
     # The field's own edit and its deletion are logged and stamped as well.
     old, pk = field.name, field.pk
-    field.name = "Field 77"
-    field.save()
+    change(field, name="Field 77")
     edited = LogEntry.objects.get_for_object(field).latest("pk")
     assert edited.changes_dict["name"] == [old, "Field 77"]
     field.delete()

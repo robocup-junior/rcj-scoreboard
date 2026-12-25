@@ -17,6 +17,7 @@ from inspection.tests.factories import (
     PhotoFactory,
     RobotFactory,
 )
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -39,8 +40,7 @@ def test_an_inspection_per_occasion_is_one_per_robot_and_occasion():
         InspectionFactory(robot=robot, occasion="match:1")
 
 
-def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):
-    settings.MEDIA_ROOT = tmp_path
+def test_a_photo_is_of_a_robot_or_of_a_team_not_both(media_root):
     robot = RobotFactory()
     assert PhotoFactory(robot=robot).robot == robot
     with pytest.raises(ValidationError):
@@ -50,8 +50,7 @@ def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):
 
 
 @pytest.mark.sweep
-def test_the_database_refuses_a_photo_of_nothing(tmp_path, settings):
-    settings.MEDIA_ROOT = tmp_path
+def test_the_database_refuses_a_photo_of_nothing(media_root):
     with pytest.raises(IntegrityError), transaction.atomic():
         Photo.objects.bulk_create([Photo(photo_date="2026-01-01", image="x.png")])
 
@@ -94,8 +93,7 @@ def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
     InspectionFactory(point=point, checklist_version=checklist.current_version())
     with pytest.raises(RestrictedError):
         point.delete()
-    point.checklist = ChecklistTemplateFactory(tournament=league.tournament)
-    point.save()
+    change(point, checklist=ChecklistTemplateFactory(tournament=league.tournament))
     with pytest.raises(RestrictedError):
         checklist.delete()  # the recorded version still holds it
 

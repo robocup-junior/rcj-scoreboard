@@ -4,7 +4,6 @@ whoever manages referees. A committee changes only the roles its Decide picker o
 person, and moves no account it could not give every role of."""
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from core.forms.volunteer import PersonForm
 from core.models import OutboundEmail
@@ -13,12 +12,10 @@ from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.facets import run_facets
-from tests.helpers import give_permission
+from tests.facets import scenario
+from tests.helpers import make_caller
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-User = get_user_model()
 
 
 @pytest.fixture
@@ -148,8 +145,7 @@ def facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_
     person = _volunteer(tour, "rescue", email="ref@example.org", user=account)
     RefereeFactory(tournament=tour, person=person)
     give_role(person, referee_role(tour))
-    chair = UserFactory()
-    give_permission(chair, tour, "rescue.committee")
+    chair = make_caller("rescue.committee", tour)
     data = {"first_name": person.first_name, "last_name": person.last_name}
 
     # The form itself (the view builds it for the committee): no account tick, no new e-mail.
@@ -244,19 +240,4 @@ def facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, 
     assert OutboundEmail.objects.get().to_email == "ada@example.org"
 
 
-def test_the_person_page_of_a_committee_and_a_referee_card(client_for, tour):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_committee_opens_the_people_of_its_own_sport_only,
-        facet_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_sport_is_not,
-        facet_the_soccer_committee_edits_the_referee_card_on_the_person_page,
-        facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field,
-        facet_a_committee_leaves_the_roles_it_could_not_offer_as_they_are,
-        facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee,
-        facet_the_soccer_committee_still_changes_a_referees_account_e_mail,
-        facet_a_committee_keeps_the_sports_a_person_already_helps_in,
-        facet_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box_as_shown,
-        facet_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer,
-        facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave,
-    )
+test_the_person_page_of_a_committee_and_a_referee_card = scenario("client_for", "tour")

@@ -1,13 +1,11 @@
 """Settings confirmations include queued mail newly released by the proposed settings."""
 
-import datetime as dt
 from types import SimpleNamespace
 
 import pytest
 from django.core import mail
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications import optin, outbox
@@ -19,14 +17,11 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
+from core.tests.notification_planner_helpers import at
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
-
-
-def at(hour, minute=0):
-    return dt.datetime(2030, 3, 14, hour, minute, tzinfo=dt.UTC)
 
 
 @pytest.mark.sweep
@@ -44,8 +39,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     home.contacts.create(email="mentor@example.test", kind="mentor")
     # No cancellation change notice should obscure this reminder-only confirmation.
     consent, _ = optin.record_optin(tournament, "mentor@example.test", source="host")
-    consent.changes = False
-    consent.save()
+    change(consent, changes=False)
     match = MatchFactory(
         stage=StageFactory(league=league, status="open"),
         home_team=home,
@@ -61,7 +55,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     client.force_login(make_caller("host", tournament))
     # Keep the auth/session clock real; only the settings preview is imminent.
     monkeypatch.setattr(previews, "timezone", SimpleNamespace(now=lambda: at(13, 46)))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     enabled_form = {
         "enabled": "on",
         "reminders_enabled": "on",
@@ -71,13 +65,12 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     disabled_form = {
         key: value for key, value in enabled_form.items() if key != "reminders_enabled"
     }
-    disabled = client.post(url, disabled_form)
+    disabled = client.post(page_url, disabled_form)
     assert disabled.status_code == 302
     conf.refresh_from_db()
     assert conf.enabled and not conf.reminders_enabled
     if case == "cancelled":
-        match.status = "cancelled"
-        match.save(update_fields=["status"])
+        change(match, status="cancelled")
     elif case == "opted_out":
         optin.opt_out(consent)
 
@@ -99,7 +92,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     conf.refresh_from_db()
     assert not conf.reminders_enabled
 
-    response = client.post(url, enabled_form)
+    response = client.post(page_url, enabled_form)
     initial_status = response.status_code
     assert initial_status in (200, 302)
     if initial_status == 200:
@@ -108,7 +101,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
         assert reminder.subject.encode() in response.content and b'id="due-now"' in response.content
         conf.refresh_from_db()
         assert not conf.reminders_enabled
-        confirmed = client.post(url, {**enabled_form, "confirm_due": "1"})
+        confirmed = client.post(page_url, {**enabled_form, "confirm_due": "1"})
         assert confirmed.status_code == 302
     result = outbox.drain(at(13, 46))
     reminder.refresh_from_db()
@@ -147,21 +140,14 @@ def test_settings_confirm_other_queued_notifications_released_by_the_switch(
         assert queued is not None
         conf.enabled = False
     else:
-        follow_url = reverse(
-            "tournament:team_follow",
-            kwargs={
-                "slug": tournament.slug,
-                "abbrev": league.abbrev,
-                "team_pk": team.pk,
-            },
-        )
+        follow_url = url("team_follow", team)
         assert client.post(follow_url, {"email": "visitor@example.test"}).status_code == 302
         queued = OutboundEmail.objects.get(tournament=tournament, kind=kind)
         conf.public_follow_enabled = False
     conf.save()
     client.force_login(make_caller("host", tournament))
     monkeypatch.setattr(previews, "timezone", SimpleNamespace(now=lambda: at(13, 46)))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     form = {
         "enabled": "on",
         "public_follow_enabled": "on",
@@ -171,11 +157,11 @@ def test_settings_confirm_other_queued_notifications_released_by_the_switch(
         "confirm_enable": "1",
     }
 
-    first = client.post(url, form)
+    first = client.post(page_url, form)
 
     assert first.status_code == 200
     assert [row.pk for row in first.context["ahead"].due_now] == [queued.pk]
-    assert client.post(url, {**form, "confirm_due": "1"}).status_code == 302
+    assert client.post(page_url, {**form, "confirm_due": "1"}).status_code == 302
     assert outbox.drain(at(13, 46)).sent == 1
     queued.refresh_from_db()
     assert queued.status == "sent"

@@ -4,14 +4,13 @@ A hand-in needs a version: build it with ``SubmissionFactory(submitted_at=...)``
 ``submitted_at`` the row is a draft that reviews, scores and Status do not read."""
 
 import io
-import json
-from urllib.parse import urlencode
 
 import factory
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
+
+from tests.helpers import change, post_json, url
 
 
 class CabinetFileFactory(factory.django.DjangoModelFactory):
@@ -387,11 +386,6 @@ def png_upload(name="image.png"):
     return SimpleUploadedFile(name, buf.read(), content_type="image/png")
 
 
-def item_kwargs(league, config):
-    """URL kwargs of one document's pages (settings, files, ...)."""
-    return {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": config.pk}
-
-
 def set_mentor(team, email):
     """Make ``email`` a mentor contact of the team (the "contacts" conflict rule reads it)."""
     from core.models import TeamContact
@@ -401,11 +395,7 @@ def set_mentor(team, email):
 
 def post_review_submit(client, url, submission):
     """Submit a review the way the page does: saying which version it shows (the newest)."""
-    return client.post(
-        url,
-        json.dumps({"version": submission.submitted_version().pk}),
-        content_type="application/json",
-    )
+    return post_json(client, url, {"version": submission.submitted_version().pk})
 
 
 def assign_reviewer(block, reviewer=None, team=None):
@@ -431,40 +421,23 @@ def unassign_reviewer(assignment):
     sync_coverage(document)
 
 
-def login_host(client, tournament, **user_fields):
-    """Sign ``client`` in as a new host of ``tournament``; returns the user."""
-    from core.models import TournamentMembership
-    from core.tests.factories import UserFactory
-
-    user = UserFactory(**user_fields)
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
 def hand_in(submission, at=None, late=False):
     """Hand a draft in as it is now (answers and files): stamp it and keep the version Submit
     keeps. For a draft made earlier whose files are stored afterwards; otherwise pass
     ``submitted_at`` to ``SubmissionFactory``."""
-    submission.submitted_at = at or timezone.now()
-    submission.late = late
-    submission.save()
+    change(submission, submitted_at=at or timezone.now(), late=late)
     submission.record_version(late=late, at=submission.submitted_at)
     return submission
 
 
 def portal_answer(client, url, question_id, value):
     """Save one answer on the portal's ``answer/`` endpoint ``url``."""
-    return client.post(
-        url,
-        json.dumps({"question_id": question_id, "value": value}),
-        content_type="application/json",
-    )
+    return post_json(client, url, {"question_id": question_id, "value": value})
 
 
 def portal_submit(client, url, payload=None):
     """Submit the hand-in on the portal's ``submit/`` endpoint ``url``."""
-    return client.post(url, json.dumps(payload or {}), content_type="application/json")
+    return post_json(client, url, payload or {})
 
 
 def team_contact(team, *, kind="mentor"):
@@ -476,23 +449,15 @@ def team_contact(team, *, kind="mentor"):
     return user
 
 
-def portal_home_url(tournament, team):
-    return reverse("portal:home", kwargs={"slug": tournament.slug, "team_pk": team.pk})
-
-
 def team_document_url(tournament, team, document=None, name="document"):
     """A portal page of the team's document (default: the first one of its league)."""
     document = document or first_document(team.league)
-    return reverse(
-        f"portal:{name}",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": document.pk},
-    )
+    return url(f"portal:{name}", tournament, team, document)
 
 
 def add_url(league, **query):
     """The Add document editor of ``league`` (``type=``, ``name=`` as the hub's add form)."""
-    url = reverse("documents:add", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
-    return f"{url}?{urlencode(query)}"
+    return url("documents:add", league, query=query)
 
 
 def editor_data(page) -> dict:
@@ -508,7 +473,7 @@ def editor_data(page) -> dict:
 
 def add_and_save(client, league, **query):
     """Open the Add document editor and Save it unchanged."""
-    url = add_url(league, **query)
-    page = client.get(url)
+    editor = add_url(league, **query)
+    page = client.get(editor)
     assert page.status_code == 200
-    return client.post(url, editor_data(page))
+    return client.post(editor, editor_data(page))

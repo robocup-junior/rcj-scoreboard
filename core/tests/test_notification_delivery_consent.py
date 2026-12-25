@@ -2,20 +2,19 @@
 
 import pytest
 from django.core import mail
-from django.core.cache import cache
 
 from core.models import NotificationOptIn, OutboundEmail
 from core.notifications import audience as audience_module
 from core.notifications import outbox
 from core.notifications.planner import plan_tournament
 from core.tests.notification_consent_helpers import _at, _world
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)
 def _mail_settings(settings):
-    cache.clear()
     settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
 
 
@@ -45,8 +44,7 @@ def test_queued_mail_requires_a_current_role(monkeypatch):
             if role == "contact":
                 world.member.delete()
             elif role == "referee":
-                world.member.active = False
-                world.member.save(update_fields=["active"])
+                change(world.member, active=False)
             else:
                 world.membership.clear()
         where = (role, remove)

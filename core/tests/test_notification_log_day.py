@@ -3,12 +3,11 @@
 import datetime as dt
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import OutboundEmail
 from core.tests.factories import TournamentFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -45,8 +44,7 @@ def test_explicit_log_day_finds_history_before_applying_the_row_limit(client, ne
             for index in range(newer_count)
         ]
     )
-    url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    response = client.get(url, {"day": old.date().isoformat()})
+    response = client.get(url("mail_outgoing", tournament), {"day": old.date().isoformat()})
     assert response.status_code == 200
     assert response.context["f"].days == {old.date()}
     rows = response.context["past"]

@@ -4,13 +4,12 @@ and the size go to the PDF) and the activity table beside long artwork file name
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client
-from django.urls import reverse
 from PIL import Image
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import open_picklist
+from tests.helpers import signed_in, url
 
 
 def _png(colour):
@@ -66,17 +65,12 @@ def test_the_roles_list_fits_and_badges_post(host_page, smoke, settings, tmp_pat
     # Activity names artwork files (#748); their long names must not push the record buttons away.
     settings.MEDIA_ROOT = tmp_path
     slug = smoke.tournament.slug
-    client = Client()
-    client.force_login(smoke.host)
+    client = signed_in(smoke.host)
     client.post(
-        reverse("tournament:badge_kind_create", kwargs={"slug": slug}),
-        {"name": "Press", "artwork_file": _png("red")},
+        url("badge_kind_create", smoke.tournament), {"name": "Press", "artwork_file": _png("red")}
     )
     kind = smoke.tournament.badge_kinds.get(name="Press")
-    client.post(
-        reverse("tournament:badge_kind_edit", kwargs={"slug": slug, "pk": kind.pk}),
-        {"name": "Press", "artwork_file": _png("blue")},
-    )
+    client.post(url("badge_kind_edit", kind), {"name": "Press", "artwork_file": _png("blue")})
     page.goto(f"/t/{slug}/activity/")
     row = page.locator("tbody tr", has_text="Badge kind Press").filter(has_text="updated")
     for side in ("Before", "After"):

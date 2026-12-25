@@ -11,7 +11,7 @@ from core.tests.factories import (
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
-from tests.facets import cases, facet
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -77,6 +77,7 @@ def facet_another_tournament_reuses_the_same_numbers_and_codes():
     assert first == second
 
 
+@pytest.mark.parametrize("field", ["number", "code"])
 def facet_the_database_refuses_a_duplicate_in_another_stage_of_the_tournament(field):
     league = LeagueFactory()
     taken = MatchFactory(stage=StageFactory(league=league))
@@ -89,13 +90,4 @@ def facet_the_database_refuses_a_duplicate_in_another_stage_of_the_tournament(fi
         Match.objects.bulk_create([row])
 
 
-@pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request):  # swiss_then_a_group_phase_then_a_second_round_robin_never_collide
-        facet_swiss_then_a_group_phase_then_a_second_round_robin_never_collide()
-    with facet(request):  # another_tournament_reuses_the_same_numbers_and_codes
-        facet_another_tournament_reuses_the_same_numbers_and_codes()
-    for p0 in cases("field", ["number", "code"]):
-        with facet(request):  # the_database_refuses_a_duplicate_in_another_stage_of_the_tournament
-            facet_the_database_refuses_a_duplicate_in_another_stage_of_the_tournament(**p0)
+test_scenarios = scenario()

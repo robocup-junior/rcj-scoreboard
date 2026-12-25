@@ -5,35 +5,20 @@ import datetime
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.publish.state import set_published
 from core.roles import Cap
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.run_page import team_day
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.factories import FieldAvailabilityFactory
-from soccer.tests.scheduling_helpers import at
-from tests.helpers import give_permission, make_caller, pick_rows
+from tests.helpers import at, change, make_caller, pick_rows, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-
-def page_url(run):
-    league = run.stage.league
-    return reverse(
-        "rescue:stage_run",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": run.stage_id,
-            "run_pk": run.pk,
-        },
-    )
 
 
 def save(client, run, field, hhmm, **extra):
@@ -47,7 +32,7 @@ def save(client, run, field, hhmm, **extra):
         "version": run.version,
         **extra,
     }
-    return client.post(page_url(run), data)
+    return client.post(url("rescue:stage_run", run), data)
 
 
 class World:
@@ -113,7 +98,7 @@ def test_the_page_lists_the_teams_day_in_time_order_and_its_field_and_map_lists_
     day = datetime.timedelta(days=1)
     _item(w, "Tomorrow", at(w.t, 9) + day, at(w.t, 10) + day, w.ann)
 
-    r = host_client.get(page_url(w.run))
+    r = host_client.get(url("rescue:stage_run", w.run))
 
     assert r.status_code == 200
     html = r.content.decode()
@@ -134,8 +119,7 @@ def test_the_page_lists_the_teams_day_in_time_order_and_its_field_and_map_lists_
     assert f'data-hide-item="run:{w.run.pk}"' in html
 
     # a schedule viewer sees published items only as published
-    talk.name = "Interview (moved room)"  # an edit not published yet
-    talk.save()
+    change(talk, name="Interview (moved room)")  # an edit not published yet
     viewer = [row["title"] for row in team_day(w.run, _Viewer())]
     assert "Interview" in viewer
     assert "Interview (moved room)" not in viewer and "Robot check" not in viewer
@@ -144,16 +128,15 @@ def test_the_page_lists_the_teams_day_in_time_order_and_its_field_and_map_lists_
     line10 = RescueFieldFactory(tournament=w.t, name="Line 10")
     for name in ("Map 10", "Map 2"):
         RescueMapFactory(stage=w.stage, name=name)
-    page = host_client.get(page_url(w.run)).content.decode()
+    page = host_client.get(url("rescue:stage_run", w.run)).content.decode()
     fields = [value for value, _, _ in pick_rows(page, "field") if value]
     assert fields == [str(f.pk) for f in (w.f1, w.f2, line10)]
     maps = [label for _, label, _ in pick_rows(page, "map") if label.startswith("Map ")]
     assert maps == ["Map 2", "Map 10"]
 
     # a run without a map starts the map list empty, and saving the time keeps it so
-    w.run.map = None
-    w.run.save()
-    page = host_client.get(page_url(w.run)).content.decode()
+    change(w.run, map=None)
+    page = host_client.get(url("rescue:stage_run", w.run)).content.decode()
     assert not [row for row in pick_rows(page, "map") if row[2]]  # it must not take the first map
     r = save(host_client, w.run, w.f2, "13:00", map="")
     assert r.status_code == 400 and "required" in r.content.decode().lower()
@@ -168,8 +151,7 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
         return re.findall(r'name="confirm_kinds" value="([^"]+)"', response.content.decode())
 
     # a new judge is checked and seated: Jo judges the other run at 11:00
-    judge = UserFactory(first_name="Jo", last_name="Judge")
-    give_permission(judge, w.t, "rescue.judge")
+    judge = make_caller("rescue.judge", w.t, first_name="Jo", last_name="Judge")
     RunPerson.objects.create(run=w.other, user=judge, role="rescue.judge")
     r = save(host_client, w.run, w.f1, "11:00", judge=f"user:{judge.pk}")
     assert r.status_code == 400
@@ -216,8 +198,7 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11, 5))
 
     # a played run needs the stronger confirmation; the amber button does not cover it
-    w.run.status = RescueRun.Status.SCORED
-    w.run.save()
+    change(w.run, status=RescueRun.Status.SCORED)
     w.run.refresh_from_db()
     r = save(host_client, w.run, w.f1, "13:00")
     assert r.status_code == 400
@@ -232,8 +213,7 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
 
     # a map change on a played run asks the stronger confirmation too
     other_map = RescueMapFactory(stage=w.stage)
-    w.run.status = RescueRun.Status.SIGNED
-    w.run.save()
+    change(w.run, status=RescueRun.Status.SIGNED)
     w.run.refresh_from_db()
     r = save(host_client, w.run, w.f1, "13:00", map=other_map.pk)
     assert r.status_code == 400
@@ -242,9 +222,7 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
     assert w.run.map_id != other_map.pk
 
     # seconds on the stored time are no move: nothing changed, no played question
-    w.run.start_time = at(w.t, 13).replace(second=30)
-    w.run.status = RescueRun.Status.SCORED
-    w.run.save()
+    change(w.run, start_time=at(w.t, 13).replace(second=30), status=RescueRun.Status.SCORED)
     w.run.refresh_from_db()
     assert save(host_client, w.run, w.f1, "13:00").status_code == 302
     w.run.refresh_from_db()
@@ -261,31 +239,26 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
     # outside them
     FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(13), ends_at=datetime.time(15))
     third = RescueRunFactory(stage=w.stage, team=w.bob, field=w.f1, start_time=at(w.t, 10))
-    jo2 = UserFactory(first_name="Jo", last_name="Second")
-    give_permission(jo2, w.t, "rescue.judge")
+    jo2 = make_caller("rescue.judge", w.t, first_name="Jo", last_name="Second")
     r = save(host_client, third, w.f1, "10:00", judge=f"user:{jo2.pk}")
     assert r.status_code == 302, r.content.decode()
     assert RunPerson.objects.filter(run=third, user=jo2).exists()
 
     # a new time and field move the run (the time is the tournament's, here Tokyo's)
-    w.t.timezone = "Asia/Tokyo"
-    w.t.save()
+    change(w.t, timezone="Asia/Tokyo")
     w.run.refresh_from_db()
-    w.run.status = RescueRun.Status.PENDING
-    w.run.save()
+    change(w.run, status=RescueRun.Status.PENDING)
     w.f2.leagues.clear()
     r = save(host_client, w.run, w.f2, "13:00")
     assert r.status_code == 302, r.content.decode()
-    assert r["Location"] == page_url(w.run)
+    assert r["Location"] == url("rescue:stage_run", w.run)
     w.run.refresh_from_db()
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 13))
-    page = host_client.get(page_url(w.run)).content.decode()
+    page = host_client.get(url("rescue:stage_run", w.run)).content.decode()
     assert f'value="{w.t.start_date.isoformat()}T13:00"' in page
 
     # an archived tournament refuses the save
-    w.t.is_archived = True
-    w.t.archived_at = w.run.start_time
-    w.t.save()
+    change(w.t, is_archived=True, archived_at=w.run.start_time)
     w.run.refresh_from_db()
     assert save(host_client, w.run, w.f1, "14:00").status_code == 423
     w.run.refresh_from_db()

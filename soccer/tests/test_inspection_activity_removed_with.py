@@ -7,12 +7,13 @@ import pytest
 from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from inspection.models import Inspection, InspectionCondition, InspectionResult
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.test_inspection_admin_delete import PARENTS, _admin_delete, _world
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 DELETE = LogEntry.Action.DELETE
@@ -23,12 +24,11 @@ REMOVED = {Inspection, InspectionResult, InspectionCondition}
 def superuser(client):
     from core.tests.factories import UserFactory
 
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    return client
+    return signed_in(UserFactory(is_superuser=True, is_staff=True), client)
 
 
 def activity(client, tournament, name="activity"):
-    return client.get(reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}))
+    return client.get(url(name, tournament))
 
 
 def removed_lines(page):
@@ -42,20 +42,14 @@ def removed_lines(page):
 def delete_parent(client, kind, world):
     if kind == "team":  # the organizers' own Delete team page
         team = world["team"]
-        url = reverse(
-            "tournament:team_delete",
-            kwargs={
-                "slug": team.league.tournament.slug,
-                "abbrev": team.league.abbrev,
-                "pk": team.pk,
-            },
-        )
-        return client.post(url)
+        address = url("team_delete", team)
+        return client.post(address)
     return _admin_delete(client, kind, world[kind], "page")
 
 
 # clause: IN-04.q48-1
 # clause: IN-04.q48-2
+@pytest.mark.parametrize("kind", ["robot", "team", "match"])
 def facet_a_removed_inspection_line_says_what_it_was_removed_with(superuser, league, stage, kind):
     world = _world(league, stage, with_match=kind == "match")
     assert delete_parent(superuser, kind, world).status_code == 302
@@ -116,29 +110,7 @@ def facet_the_words_cost_no_extra_query(superuser, league, stage):
 
 
 def deleted_entries(model, pk):
-    return LogEntry.objects.filter(
-        content_type__app_label=model._meta.app_label,
-        content_type__model=model._meta.model_name,
-        object_pk=str(pk),
-        action=DELETE,
-    )
+    return log_entries(model, DELETE, pk=pk)
 
 
-@pytest.mark.django_db
-def test_scenarios(request, league, stage, superuser):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    for p0 in cases("kind", ["robot", "team", "match"]):
-        with facet(
-            request, league, stage, superuser
-        ):  # a_removed_inspection_line_says_what_it_was_removed_with
-            facet_a_removed_inspection_line_says_what_it_was_removed_with(
-                superuser=superuser, league=league, stage=stage, **p0
-            )
-    with facet(
-        request, league, stage, superuser
-    ):  # entries_without_a_cause_look_as_before_and_the_csv_is_unchanged
-        facet_entries_without_a_cause_look_as_before_and_the_csv_is_unchanged(
-            superuser=superuser, league=league, stage=stage
-        )
-    with facet(request, league, stage, superuser):  # the_words_cost_no_extra_query
-        facet_the_words_cost_no_extra_query(superuser=superuser, league=league, stage=stage)
+test_scenarios = scenario("stage", "superuser")

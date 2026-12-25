@@ -2,7 +2,6 @@
 
 import pypdfium2 as pdfium
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueMap
@@ -11,20 +10,12 @@ from rescue.tests.factories import (
 )
 from rescue.tests.views_helpers import (
     _line_map_document,
-    _maps_url,
     _run_stage,
-    _staff,
 )
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-
-def _maps_pdf_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_maps_pdf",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
 
 
 def build_world():
@@ -51,14 +42,16 @@ def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when
     client, world
 ):
     tournament, stage, _ = world
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     RescueMapFactory(stage=stage, name="Draft", definition=_line_map_document(name="Draft"))
-    url = _maps_pdf_url(tournament, stage.league, stage)
+    page_url = url("rescue:stage_maps_pdf", stage)
 
-    assert _pdf_page_count(client.get(url).content) == 1
+    assert _pdf_page_count(client.get(page_url).content) == 1
     draft = RescueMap.objects.get(name="Draft")
-    assert _pdf_page_count(client.get(url, {"maps": [draft.pk]}).content) == 1  # ticked: printed
-    assert client.get(url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
+    assert (
+        _pdf_page_count(client.get(page_url, {"maps": [draft.pk]}).content) == 1
+    )  # ticked: printed
+    assert client.get(page_url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
 
     for finished, show_plain in (
         ([False], False),
@@ -72,8 +65,8 @@ def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when
                 definition=_line_map_document(name=f"Map {i}"),
                 is_finished=is_finished,
             )
-        pdf_url = _maps_pdf_url(tournament, own.league, own)
-        html = client.get(_maps_url(tournament, own.league, own)).content.decode()
+        pdf_url = url("rescue:stage_maps_pdf", own)
+        html = client.get(url("rescue:stage_maps", own)).content.decode()
         assert (f'href="{pdf_url}"' in html) is show_plain, finished
         assert ("Download PDF" in html) is show_plain
         assert "PDF with drafts" not in html  # ticking maps and "PDF of selected" replaced it

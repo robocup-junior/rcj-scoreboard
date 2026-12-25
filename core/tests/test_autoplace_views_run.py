@@ -3,14 +3,12 @@
 import datetime
 import threading
 import time
-import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection, transaction
-from django.urls import reverse
 
 from core.archive import lock_tournament
 from core.tests.autoplace_views_helpers import (
@@ -35,6 +33,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.autoplace import AutoplacePlan, build_plan
 from tests.audit_guard import unlogged_writes
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -66,11 +65,8 @@ class TestPost:
 
         tournament = ready_stage.league.tournament
         template = tournament.schedule_template
-        template.referees_per_match = 0
-        template.save(update_fields=["referees_per_match"])
-        start = datetime.datetime.combine(
-            tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-        )
+        change(template, referees_per_match=0)
+        start = at(tournament, 9)
         monkeypatch.setattr(
             slot_checks,
             "timezone",
@@ -81,8 +77,7 @@ class TestPost:
         for reset in (False, True):
             if reset:
                 match.refresh_from_db()
-                match.scheduled_start = start + datetime.timedelta(hours=2)
-                match.save()
+                change(match, scheduled_start=start + datetime.timedelta(hours=2))
                 MatchRefereeFactory(match=match, referee=Referee.objects.get())
             match.refresh_from_db()
             before = (match.scheduled_start, match.field_id, match.version)
@@ -165,15 +160,10 @@ class TestPost:
     ):
         # Two referees pass the check, but the second is only free after the fields close.
         template = tournament.schedule_template
-        template.referees_per_match = 2
-        template.save()
+        change(template, referees_per_match=2)
         late = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=late, league=league)
-        evening = datetime.datetime.combine(
-            tournament.start_date,
-            datetime.time(18, 0),
-            tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
-        )
+        evening = at(tournament, 18)
         PersonAvailabilityFactory(
             referee=late, starts_at=evening, ends_at=evening + datetime.timedelta(hours=2)
         )
@@ -187,9 +177,7 @@ class TestPost:
         assert "1 match scheduled" in body and "couldn't be scheduled" not in body
         assert "Understaffed · 1 match" in body
         assert "1 of 2 referees" in body
-        assign = reverse(
-            "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number}
-        )
+        assign = url("soccer:match_schedule", tournament, match)
         assert f'href="{assign}">Assign referees</a>' in body
 
 
@@ -438,7 +426,7 @@ class TestOldReportUrl:
     def test_redirects_to_progress_which_renders_a_stashed_report_once(
         self, host_client, frozen_stage
     ):
-        resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
+        resp = host_client.get(_url(frozen_stage, "stage_autoplace_report"))
         assert resp.status_code == 302
         assert resp.url == _progress_url(frozen_stage)
         session = host_client.session

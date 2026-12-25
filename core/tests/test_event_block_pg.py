@@ -8,14 +8,13 @@ after it, never against a half state. Synced on ``pg_locks``, not on sleeps.
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import make_event_block
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, with_referees
-from tests.helpers import as_add_events, race
+from soccer.tests.scheduling_helpers import open_field, pending_match, with_referees
+from tests.helpers import as_add_events, at, race, url
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -47,7 +46,7 @@ def test_auto_place_waits_for_a_block_being_saved_and_then_honours_it(tournament
 
 
 def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
+    page_url = url("team_event_create", tournament)
     payload = {
         "name": "Photo",
         "starts_at": f"{tournament.start_date.isoformat()}T11:00",
@@ -55,6 +54,6 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "kind": "blocked",
         "grid_after": "restart",
     }
-    response = race(tournament, lambda: host_client.post(url, as_add_events(payload)))
+    response = race(tournament, lambda: host_client.post(page_url, as_add_events(payload)))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()

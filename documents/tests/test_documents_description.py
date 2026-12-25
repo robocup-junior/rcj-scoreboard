@@ -4,18 +4,13 @@ import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory
 from documents.models import CabinetFile
-from documents.tests.factories import CabinetFileFactory, item_kwargs, seed_item
+from documents.tests.factories import CabinetFileFactory, seed_item
+from tests.helpers import url
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _media(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 def _save(client, league, config, description):
@@ -30,7 +25,7 @@ def _save(client, league, config, description):
         "scoring_max_points": "7",
         "scoring_bonus_points": "0",
     }
-    return client.post(reverse("documents:settings", kwargs=item_kwargs(league, config)), data)
+    return client.post(url("documents:settings", config), data)
 
 
 def test_saving_rebuilds_the_linked_files_from_the_description(client, tournament, league, host):
@@ -59,14 +54,14 @@ def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament
     CabinetFileFactory(tournament=tournament, league=league, original_name="mine.txt")
     CabinetFileFactory(tournament=tournament, original_name="all.txt")
     CabinetFileFactory(tournament=tournament, sport="rescue", original_name="rescue-only.txt")
-    url = reverse("documents:files", kwargs=item_kwargs(league, config))
-    folders = {f["key"]: f for f in client.get(url).json()["folders"]}
+    page_url = url("documents:files", config)
+    folders = {f["key"]: f for f in client.get(page_url).json()["folders"]}
     assert [f["name"] for f in folders["league"]["files"]] == ["mine.txt"]
     assert [f["name"] for f in folders["everyone"]["files"]] == ["all.txt"]
     assert folders["sport"]["files"] == [] and all(f["can_upload"] for f in folders.values())
     upload = SimpleUploadedFile("new.pdf", b"%PDF-1.4 x", content_type="application/pdf")
-    response = client.post(url, {"folder": "sport", "file": upload})
+    response = client.post(page_url, {"folder": "sport", "file": upload})
     assert response.status_code == 200
     row = CabinetFile.objects.get(pk=response.json()["id"])
     assert row.sport == "soccer" and row.league_id is None
-    assert client.post(url, {"folder": "nonsense"}).status_code == 400
+    assert client.post(page_url, {"folder": "nonsense"}).status_code == 400

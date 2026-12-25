@@ -8,7 +8,6 @@ from urllib.parse import quote, urlparse
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
@@ -16,8 +15,6 @@ from core.models import RoleAssignment
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    add_member,
-    add_staff,
     make_rescue_league,
 )
 from core.views.auth import SESSION_NEXT_KEY
@@ -31,10 +28,10 @@ from documents.tests.factories import (
     DocumentFactory,
     png_upload,
     portal_answer,
-    portal_home_url,
     team_contact,
     team_document_url,
 )
+from tests.helpers import change, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -63,44 +60,41 @@ def _pages(team):
     tournament = team.league.tournament
     document = Document.objects.get(league=team.league)
     file = CabinetFileFactory(tournament=tournament, team=team)
-    base = {"slug": tournament.slug, "team_pk": team.pk}
     return {
-        "home": portal_home_url(tournament, team),
-        "calendar": reverse("portal:calendar", kwargs=base),
+        "home": url("portal:home", team),
+        "calendar": url("portal:calendar", team),
         "document": team_document_url(tournament, team, document),
         "upload_image": team_document_url(tournament, team, document, "document_upload_image"),
         "answer": team_document_url(tournament, team, document, "answer"),
         "answer_file": team_document_url(tournament, team, document, "answer_file"),
         "answer_file_remove": team_document_url(tournament, team, document, "answer_file_remove"),
         "submit": team_document_url(tournament, team, document, "submit"),
-        "documents": reverse("portal:documents", kwargs=base),
-        "files": reverse("portal:files", kwargs=base),
-        "calendar_data": reverse("portal:calendar_data", kwargs=base),
-        "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
+        "documents": url("portal:documents", team),
+        "files": url("portal:files", team),
+        "calendar_data": url("portal:calendar_data", team),
+        "cabinet_file": url("portal:cabinet_file", team, file),
     }
 
 
 @pytest.mark.sweep
 def test_an_anonymous_visitor_is_sent_to_the_sign_in_and_cannot_tell_what_exists(client, team):
-
     existing = portal_url(team)
     missing = existing.replace(f"/team/{team.pk}/", "/team/999999999/")
     gone_tournament = existing.replace(team.league.tournament.slug, "no-such-tournament")
-    for url in (existing, missing, gone_tournament):
-        resp = client.get(url)
+    for page_url in (existing, missing, gone_tournament):
+        resp = client.get(page_url)
         assert resp.status_code == 302
-        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}"
+        assert resp["Location"] == f"{url('accounts:login')}?next={quote(page_url, safe='/')}"
 
-    client.post(reverse("accounts:login"), {"email": "x@example.org", "next": portal_url(team)})
+    client.post(url("accounts:login"), {"email": "x@example.org", "next": portal_url(team)})
     assert client.session.get(SESSION_NEXT_KEY) == portal_url(team)
 
 
 def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
-    client, team, tmp_path, settings
+    client, team, media_root
 ):
     """The contact's whole portal visit on one team: slow because each step is a request on the
     same team, and they share its document, images and files."""
-    settings.MEDIA_ROOT = tmp_path
     tournament = team.league.tournament
     contact = team_contact(team)
     client.force_login(contact)
@@ -109,7 +103,7 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     resp = client.get(portal_url(team))
     assert resp.status_code == 200 and b"Alpha" in resp.content
     assert b"Private team portal" not in resp.content, "it opens even on a private tournament"
-    for name, url in pages.items():
+    for name, page_url in pages.items():
         if name in (
             "calendar",
             "upload_image",
@@ -119,7 +113,7 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
             "submit",
         ):
             continue  # POST-only
-        response = client.get(url)
+        response = client.get(page_url)
         assert response.status_code == 200, name
         if response.streaming:
             b"".join(response.streaming_content)
@@ -135,21 +129,18 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     docs = client.get(pages["documents"]).content.decode()
     assert Document.objects.get(league=team.league).name in docs
     own = CabinetFileFactory(tournament=tournament, team=team, original_name="own.pdf")
-    tournament.timezone = "Asia/Tokyo"
-    tournament.save()
-    own.created_at = datetime.datetime(2026, 3, 1, 23, tzinfo=datetime.UTC)
-    own.save()
+    change(tournament, timezone="Asia/Tokyo")
+    change(own, created_at=datetime.datetime(2026, 3, 1, 23, tzinfo=datetime.UTC))
     other = CabinetFileFactory(
         tournament=tournament, team=TeamFactory(league=team.league), original_name="other.pdf"
     )
-    base = {"slug": tournament.slug, "team_pk": team.pk}
-    html = client.get(reverse("portal:files", kwargs=base)).content.decode()
+    html = client.get(url("portal:files", team)).content.decode()
     assert "own.pdf" in html and "other.pdf" not in html
     assert "2 Mar 2026" in html, "the day it was uploaded in the tournament's time zone"
-    ok = client.get(reverse("portal:cabinet_file", kwargs={**base, "file_pk": own.pk}))
+    ok = client.get(url("portal:cabinet_file", team, own))
     assert ok.status_code == 200
     b"".join(ok.streaming_content)
-    refused = client.get(reverse("portal:cabinet_file", kwargs={**base, "file_pk": other.pk}))
+    refused = client.get(url("portal:cabinet_file", team, other))
     assert refused.status_code == 404, "the cabinet lists only what the team can see"
 
     assert client.post(pages["calendar"], {"action": "create"}).status_code == 302
@@ -159,7 +150,7 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert link.token in html and "Open in calendar app" in html
     client.post(pages["calendar"], {"action": "revoke"})
     assert links.active_link(tournament, "team", team=team) is not None, "a contact cannot revoke"
-    client.force_login(add_member(tournament, "host"))
+    client.force_login(make_caller("host", tournament))
     html = client.get(portal_url(team)).content.decode()
     assert "Open in calendar app" in html and "Make a new link" in html
     assert "Email me reminders" not in html, "staff viewing as the team see no reminder switch"
@@ -178,15 +169,13 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert portal_answer(client, pages["answer"], "q_text", html).status_code == 200
     submission = Submission.objects.get(team=team)
     assert "<img" in submission.answers["q_text"]
-    check = client.post(
-        pages["submit"], json.dumps({"check": True}), content_type="application/json"
-    )
+    check = post_json(client, pages["submit"], {"check": True})
     assert check.json()["missing"] == [], "an image-only answer counts as answered"
 
     document = Document.objects.get(league=team.league)
-    document.default_deadline = timezone.now() - datetime.timedelta(days=1)
-    document.late_policy = "closed"
-    document.save()
+    change(
+        document, default_deadline=timezone.now() - datetime.timedelta(days=1), late_policy="closed"
+    )
     images = SubmissionImage.objects.count()
     resp = client.post(pages["upload_image"], {"question_id": "q_text", "file": png_upload()})
     assert resp.status_code == 409 and SubmissionImage.objects.count() == images
@@ -194,28 +183,28 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     resp = client.post(pages["answer"], body, content_type="application/json")
     assert resp.status_code == 409, "a contact has no deadline bypass"
     assert not RoleAssignment.objects.filter(person__user=contact).exists()
-    assert (
-        client.get(reverse("cabinet:browse", kwargs={"slug": tournament.slug})).status_code == 403
-    )
+    assert client.get(url("cabinet:browse", tournament)).status_code == 403
 
-    document.default_deadline = None
-    document.late_policy = "accept_late"
-    document.blocks = [
-        {
-            "block_id": "b1",
-            "title": "Robot",
-            "questions": [
-                {
-                    "question_id": "q_pdf",
-                    "type": "file",
-                    "formats": ["pdf"],
-                    "title": "PDF",
-                    "required": True,
-                }
-            ],
-        }
-    ]
-    document.save()
+    change(
+        document,
+        default_deadline=None,
+        late_policy="accept_late",
+        blocks=[
+            {
+                "block_id": "b1",
+                "title": "Robot",
+                "questions": [
+                    {
+                        "question_id": "q_pdf",
+                        "type": "file",
+                        "formats": ["pdf"],
+                        "title": "PDF",
+                        "required": True,
+                    }
+                ],
+            }
+        ],
+    )
     pdf = SimpleUploadedFile("t.pdf", b"%PDF-1.4 x", content_type="application/pdf")
     uploaded = client.post(pages["answer_file"], {"question_id": "q_pdf", "file": pdf})
     submitted = client.post(pages["submit"], "{}", content_type="application/json")
@@ -227,18 +216,17 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     )
 
     link = {"question_id": "q_link", "type": "url", "title": "Video"}
-    document.blocks = [{"block_id": "b1", "title": "Robot", "questions": [link]}]
-    document.save(update_fields=["blocks"])
+    change(document, blocks=[{"block_id": "b1", "title": "Robot", "questions": [link]}])
     raw = "https://example.org/<script>alert(1)</script>"
-    url = team_document_url(tournament, team, document, "answer")
-    assert portal_answer(client, url, "q_link", raw).status_code == 200
+    page_url = team_document_url(tournament, team, document, "answer")
+    assert portal_answer(client, page_url, "q_link", raw).status_code == 200
     # The organizer turns the question into rich text; the team then submits unchanged.
-    document.blocks = [
-        {"block_id": "b1", "title": "Robot", "questions": [{**link, "type": "input"}]}
-    ]
-    document.save(update_fields=["blocks"])
+    change(
+        document,
+        blocks=[{"block_id": "b1", "title": "Robot", "questions": [{**link, "type": "input"}]}],
+    )
     submit_url = team_document_url(tournament, team, document, "submit")
-    response = client.post(submit_url, json.dumps({}), content_type="application/json")
+    response = post_json(client, submit_url, {})
     assert response.status_code == 200
     submission = Submission.objects.get(team=team, document=document)
     version = submission.submitted_version()
@@ -258,8 +246,8 @@ def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, t
     pages = _pages(other)
     user = team_contact(team)
     client.force_login(user)
-    for name, url in pages.items():
-        assert client.get(url).status_code == 404, name
+    for name, page_url in pages.items():
+        assert client.get(page_url).status_code == 404, name
     assert client.post(pages["document"], {"q_text": "x"}).status_code == 404
     assert client.post(pages["upload_image"], {}).status_code == 404
     assert not Submission.objects.exists()
@@ -270,27 +258,25 @@ def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, t
     assert client.get(wrong_slug).status_code == 404
 
     def staff(role):
-        return add_staff(tournament, role)
+        return make_caller(role, tournament)
 
     assert not can_view_as_team(staff("soccer.committee"), team)
 
-    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    client.force_login(add_member(tournament, "host"))
-    host = client.get(url).content.decode()
+    page_url = url("team_list_all", tournament)
+    client.force_login(make_caller("host", tournament))
+    host = client.get(page_url).content.decode()
     assert "View as team" in host
     assert f"{portal_url(team)}?next=" in host
 
-    slug = tournament.slug
-    assert back_label(reverse("cabinet:everyone", kwargs={"slug": slug})) == "Cabinet"
+    assert back_label(url("cabinet:everyone", tournament)) == "Cabinet"
     assert back_label("/nowhere/at/all/") == "the team list"
 
     own_pages = _pages(team)
     client.force_login(user)
     assert client.get(own_pages["home"]).status_code == 200
     team.contacts.all().delete()
-    assert all(client.get(url).status_code == 404 for url in own_pages.values())
+    assert all(client.get(page_url).status_code == 404 for page_url in own_pages.values())
     team.contacts.create(email=user.email)
     assert client.get(own_pages["home"]).status_code == 200
-    user.is_active = False
-    user.save()
+    change(user, is_active=False)
     assert client.get(own_pages["home"]).status_code == 302  # signed out: sent to the sign-in

@@ -10,15 +10,14 @@ from core.models import Person
 from core.people.availability import day_picks
 from core.tests.factories import RoleFactory, UserFactory
 from tests.browser.conftest import sign_in
+from tests.helpers import change
 
 
 @pytest.fixture
 def applicant_page(page, context, live_server, smoke):
     """``page`` signed in as an applicant, on the open volunteer form of the smoke tournament."""
     tournament = smoke.tournament
-    tournament.is_public = True
-    tournament.accept_volunteer_requests = True
-    tournament.save()
+    change(tournament, is_public=True, accept_volunteer_requests=True)
     tournament.default_roles.clear()
     RoleFactory(tournament=tournament, league=None, name="Runner")
     user = UserFactory(first_name="Grace", last_name="Hopper")

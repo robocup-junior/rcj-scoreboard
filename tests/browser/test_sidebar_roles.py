@@ -1,13 +1,13 @@
 """W3-E1: staff navigation is absent for applicants and team contacts; below committee the
 sidebar keeps only the Dashboard (own entries)."""
 
-from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
 from core.models import UserPreference, tournament_tz
 from core.tests.factories import LeagueFactory, make_applicant
 from core.web.saved_filters import PINS
+from tests.helpers import url
 
 
 def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
@@ -25,8 +25,7 @@ def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
     make_applicant(tournament=tournament, leagues=[smoke.league])
 
     # Host: live setup only folds by choice and keeps messages accessible.
-    slug = {"slug": tournament.slug}
-    host_page.goto(reverse("tournament:dashboard", kwargs=slug))
+    host_page.goto(url("dashboard", tournament))
     toggle = host_page.locator('[aria-controls="nav-setup"]')
     setup = host_page.locator("#nav-setup")
     expect(setup).to_be_visible()
@@ -37,7 +36,7 @@ def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
 
     host_page.locator('[aria-controls="side-mail-group"]').click()
     host_page.locator('[aria-controls="nav-quick"]').click()
-    host_page.goto(reverse("tournament:mail_outgoing", kwargs=slug))
+    host_page.goto(url("mail_outgoing", tournament))
     expect(host_page.locator("#side-mail-group a.active")).to_be_visible()
     expect(setup).to_be_hidden()
 
@@ -47,7 +46,7 @@ def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
     UserPreference.objects.create(
         user=smoke.host, tournament=tournament, key=PINS, value=["stage-999999"]
     )
-    page.goto(reverse("tournament:dashboard", kwargs=slug))
+    page.goto(url("dashboard", tournament))
     pins = page.locator("#nav-pinned")
     page.locator(f'[aria-controls="nav-league-{smoke.league.pk}"]').click()
     label = f"{smoke.league.abbrev} · {smoke.stage.name}"

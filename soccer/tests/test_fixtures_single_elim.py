@@ -5,16 +5,17 @@ from collections import Counter
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
 
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.rounds import round_of
 from soccer.fixtures.single_elim import plan_knockout, plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchRefereeFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import at
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change
 
 
 def _labels(plan):
@@ -285,8 +286,7 @@ def test_generating_over_a_planned_bracket_fills_by_label_deletes_unneeded_rows_
     with unlogged_writes("test data: times and a referee on the planned rows"):
         for i, label in enumerate(("QF1", "QF2", "QF3", "QF4")):
             row = by_label[label]
-            row.scheduled_start = at(tournament, 9) + datetime.timedelta(minutes=30 * i)
-            row.save()
+            change(row, scheduled_start=at(tournament, 9) + datetime.timedelta(minutes=30 * i))
         MatchRefereeFactory(match=by_label["QF4"])
 
     generated = generate_fixtures(stage)
@@ -300,9 +300,7 @@ def test_generating_over_a_planned_bracket_fills_by_label_deletes_unneeded_rows_
     removed = set(pks) - labels
     assert removed == {"QF3", "QF4"}  # 6 teams in 8: the first round shrinks
     assert not Match.objects.filter(pk__in=[pks[label] for label in removed]).exists()
-    assert LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
-    ).count() == len(removed)
+    assert log_entries(Match, LogEntry.Action.DELETE).count() == len(removed)
     assert len(generated.deleted) == 2
     assert generated.deleted[0].startswith("QF3 (") and "10:00" in generated.deleted[0]
     assert generated.deleted[1].startswith("QF4 (") and "10:30" in generated.deleted[1]

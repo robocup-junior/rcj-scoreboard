@@ -24,6 +24,7 @@ from inspection.tests.factories import (
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -126,8 +127,7 @@ def _check_before_each(tournament, stage, first_played, names):
             stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=3)
         )
         if first_played:
-            a.status = Match.Status.CANCELLED
-            a.save()
+            change(a, status=Match.Status.CANCELLED)
         asked, other = (b, a) if first_played else (a, b)
         # "A" is always the asked occasion, "B" the other one
         matches = {"A": asked, "B": other}

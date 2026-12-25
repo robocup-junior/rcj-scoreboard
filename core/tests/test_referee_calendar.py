@@ -1,15 +1,12 @@
 """P-C9: the referee calendar: filters, count blocks, painting, the shift pop-up."""
 
-import datetime
 import datetime as dt
 import json
 import re
 import zoneinfo
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.archive import lock_tournament
 from core.models import PersonAvailability
@@ -24,31 +21,22 @@ from core.tests.factories import (
 from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.schedule import warnings
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller, race_writes
+from tests.helpers import at, change, make_caller, race_writes, url
 
 pytestmark = pytest.mark.django_db
-
-
-def local(tournament, hour, minute=0, day=0):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return datetime.datetime.combine(
-        tournament.start_date + datetime.timedelta(days=day), datetime.time(hour, minute), tzinfo=tz
-    )
 
 
 def window(tournament, referee, start, end, day=0):
     return PersonAvailability.objects.create(
         person=referee.person,
-        starts_at=local(tournament, *start, day=day),
-        ends_at=local(tournament, *end, day=day),
+        starts_at=at(tournament, *start, day=day),
+        ends_at=at(tournament, *end, day=day),
     )
 
 
 def page(tournament, **query):
     query = {"by": "people", **query}
-    return reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + (
-        "?" + "&".join(f"{k}={v}" for k, v in query.items())
-    )
+    return url("calendar", tournament) + ("?" + "&".join(f"{k}={v}" for k, v in query.items()))
 
 
 def data_of(response):
@@ -154,9 +142,7 @@ def paint(client, tournament, referees, **extra):
         **extra,
     }
     return client.post(
-        reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),
-        body,
-        HTTP_ACCEPT="application/json",
+        url("calendar_referees_paint", tournament), body, HTTP_ACCEPT="application/json"
     )
 
 
@@ -168,16 +154,16 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         (r.starts_at, r.ends_at)
         for r in PersonAvailability.objects.filter(person=referee.person).order_by("starts_at")
     ]
-    paint_url = reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug})
+    paint_url = url("calendar_referees_paint", tournament)
 
     paint(host_client, tournament, [jonas], mode="available", start="12:00", end="14:00")
-    assert spans(jonas) == [(local(tournament, 8), local(tournament, 14))], "painting extends"
+    assert spans(jonas) == [(at(tournament, 8), at(tournament, 14))], "painting extends"
 
     response = paint(host_client, tournament, [anna])
     assert response.status_code == 200 and response.json()["ok"]
     assert spans(anna) == [
-        (local(tournament, 8), local(tournament, 10)),
-        (local(tournament, 11), local(tournament, 13)),
+        (at(tournament, 8), at(tournament, 10)),
+        (at(tournament, 11), at(tournament, 13)),
     ]
     undo = response.json()["undo"]
     back = host_client.post(
@@ -192,21 +178,21 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         HTTP_ACCEPT="application/json",
     )
     assert back.status_code == 200
-    assert spans(anna) == [(local(tournament, 8), local(tournament, 13))], "undo puts it back"
+    assert spans(anna) == [(at(tournament, 8), at(tournament, 13))], "undo puts it back"
 
     if tournament.end_date != tournament.start_date:  # a window across midnight keeps its other day
         PersonAvailability.objects.filter(person=anna.person).delete()
         PersonAvailability.objects.create(
-            person=anna.person, starts_at=local(tournament, 22), ends_at=local(tournament, 2, day=1)
+            person=anna.person, starts_at=at(tournament, 22), ends_at=at(tournament, 2, day=1)
         )
         paint(host_client, tournament, [anna], start="23:00", end="23:30")
         painted = spans(anna)
-        assert painted[0] == (local(tournament, 22), local(tournament, 23))
-        assert painted[-1][1] == local(tournament, 2, day=1)
+        assert painted[0] == (at(tournament, 22), at(tournament, 23))
+        assert painted[-1][1] == at(tournament, 2, day=1)
         # Painting both days of such a window at once cuts it on each.
         PersonAvailability.objects.filter(person=anna.person).delete()
         PersonAvailability.objects.create(
-            person=anna.person, starts_at=local(tournament, 22), ends_at=local(tournament, 2, day=1)
+            person=anna.person, starts_at=at(tournament, 22), ends_at=at(tournament, 2, day=1)
         )
         days = [tournament.start_date + dt.timedelta(days=n) for n in range(2)]
         both = paint(
@@ -219,8 +205,8 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         )
         assert both.status_code == 200
         assert spans(anna) == [
-            (local(tournament, 23), local(tournament, 0, day=1)),
-            (local(tournament, 0, day=1), local(tournament, 1, day=1)),
+            (at(tournament, 23), at(tournament, 0, day=1)),
+            (at(tournament, 0, day=1), at(tournament, 1, day=1)),
         ]
         PersonAvailability.objects.filter(person=anna.person).delete()
         window(tournament, anna, (8, 0), (13, 0))
@@ -231,9 +217,7 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         home_team=TeamFactory(league=refs["league"]),
         away_team=TeamFactory(league=refs["league"]),
     )
-    match.scheduled_start = local(tournament, 10, 20)
-    match.field = FieldFactory(tournament=tournament)
-    match.save()
+    change(match, scheduled_start=at(tournament, 10, 20), field=FieldFactory(tournament=tournament))
     MatchReferee.objects.create(match=match, referee=anna)
     shift_problem = lambda: next(  # noqa: E731
         m["problem"]
@@ -252,7 +236,7 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
     assert "cannot take this match at this time" in problem
     # Back to available, then paint again and unassign.
     paint(host_client, tournament, [anna], mode="available", start="08:00", end="13:00")
-    second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
+    second = MatchFactory(stage=stage, scheduled_start=at(tournament, 10, 40))
     MatchReferee.objects.create(match=second, referee=anna)
     again = paint(host_client, tournament, [anna], unassign=asked.json()["assignment_token"])
     assert again.status_code == 409 and len(again.json()["assigned"]) == 2
@@ -292,14 +276,13 @@ def test_painting_races_wait_for_the_competing_write(host_client, tournament, re
     # And a paint that unassigns waits for a competing write that moves a match out of the
     # painted hours (Jonas: Anna's hours are painted by now); the shift stays.
     match = MatchFactory(
-        stage=StageFactory(league=refs["other"]), scheduled_start=local(tournament, 10, 20)
+        stage=StageFactory(league=refs["other"]), scheduled_start=at(tournament, 10, 20)
     )
     shift = MatchReferee.objects.create(match=match, referee=refs["jonas"])
 
     def move():
         lock_tournament(tournament.pk)
-        match.scheduled_start = local(tournament, 14)
-        match.save()
+        change(match, scheduled_start=at(tournament, 14))
 
     result = race_writes(
         move, lambda: paint(host_client, tournament, [refs["jonas"]], unassign="1")
@@ -309,11 +292,7 @@ def test_painting_races_wait_for_the_competing_write(host_client, tournament, re
 
 
 def local_on_day(world, day, hour, minute=0):
-    return dt.datetime.combine(
-        world.tournament.start_date + dt.timedelta(days=day),
-        dt.time(hour, minute),
-        tzinfo=ZoneInfo(world.tournament.timezone),
-    )
+    return at(world.tournament, hour, minute, day=day)
 
 
 @pytest.fixture
@@ -363,8 +342,7 @@ def shift(world, referee, *, day, hour, minute=0):
 
 def count_data(world):
     response = world.client.get(
-        reverse("tournament:calendar", kwargs={"slug": world.tournament.slug}),
-        {"by": "people", "mode": "count"},
+        url("calendar", world.tournament), {"by": "people", "mode": "count"}
     )
     assert response.status_code == 200
     embedded = re.search(

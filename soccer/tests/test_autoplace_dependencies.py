@@ -16,7 +16,6 @@ from soccer.schedule.report import UnplacedReason
 from soccer.tests.autoplace_helpers import field as field
 from soccer.tests.autoplace_helpers import no_rest as no_rest
 from soccer.tests.autoplace_helpers import ref as ref
-from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.scheduling_helpers import (
     MIN25,
     at,
@@ -28,8 +27,15 @@ from soccer.tests.scheduling_helpers import (
     with_referees,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet, scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def slots_of_25(tournament):
+    slot_25(tournament)
 
 
 def _rounds(stage, n):
@@ -46,7 +52,10 @@ def _waits(report):
     return {u.match.pk: u for u in report.unplaced if u.reason == UnplacedReason.WAITS_FOR_SCHEDULE}
 
 
-def _earlier_match_of_the_team(tournament, league, stage_type, expected):
+# Paired from the earlier round: after the team's earlier match ends (10:55), on the 25-minute
+# grid (#385). A round-robin has no dependency: the earliest free slot.
+@pytest.mark.parametrize("stage_type, expected", [("swiss", (11, 5)), ("round_robin", (9, 0))])
+def facet_earlier_match_of_the_team(tournament, league, stage_type, expected):
     stage = StageFactory(league=league, stage_type=stage_type)
     team, other = TeamFactory(league=league), TeamFactory(league=league)
     rounds = _rounds(stage, 2)
@@ -68,7 +77,7 @@ def _earlier_match_of_the_team(tournament, league, stage_type, expected):
     assert later.scheduled_start == at(tournament, *expected)
 
 
-def _floor_ignores_later_and_cancelled_matches(tournament, league):
+def facet_floor_ignores_later_and_cancelled_matches(tournament, league):
     stage = StageFactory(league=league, stage_type="swiss")
     team = TeamFactory(league=league)
     first, second, third = _rounds(stage, 3)
@@ -97,7 +106,7 @@ def _floor_ignores_later_and_cancelled_matches(tournament, league):
     assert match.scheduled_start == at(tournament, 9)
 
 
-def _swiss_round_after_the_whole_previous_round(tournament, league):
+def facet_swiss_round_after_the_whole_previous_round(tournament, league):
     stage = StageFactory(league=league, stage_type="swiss")
     a, b, c, d = (TeamFactory(league=league) for _ in range(4))
     first, second = _rounds(stage, 2)
@@ -127,7 +136,7 @@ def _swiss_round_after_the_whole_previous_round(tournament, league):
     assert match.scheduled_start == at(tournament, 11, 30)
 
 
-def _seeded_stages(tournament, league):
+def facet_seeded_stages(tournament, league):
     source = StageFactory(league=league, stage_type="round_robin", order=1)
     final = StageFactory(league=league, stage_type="single_elim", order=2)
     SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
@@ -139,7 +148,7 @@ def _seeded_stages(tournament, league):
     assert match.scheduled_start == at(tournament, 11, 30)
 
 
-def _round_robin_is_not_ordered_even_when_seeded(tournament, league):
+def facet_round_robin_is_not_ordered_even_when_seeded(tournament, league):
     source = StageFactory(league=league, stage_type="round_robin", order=1)
     robin = StageFactory(league=league, stage_type="round_robin", order=2)
     SoccerStageConfig.objects.create(stage=robin, rr_legs=1, seed_source_stage=source)
@@ -151,7 +160,7 @@ def _round_robin_is_not_ordered_even_when_seeded(tournament, league):
     assert match.scheduled_start == at(tournament, 9)
 
 
-def _played_source_match_without_a_time_does_not_block(tournament, league):
+def facet_played_source_match_without_a_time_does_not_block(tournament, league):
     source = StageFactory(league=league, stage_type="round_robin", order=1)
     final = StageFactory(league=league, stage_type="single_elim", order=2)
     SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
@@ -171,39 +180,7 @@ def _played_source_match_without_a_time_does_not_block(tournament, league):
     assert match.scheduled_start is not None
 
 
-@pytest.mark.sweep
-def test_a_match_starts_after_what_it_depends_on(tournament, league, field, ref):
-    """One world, each dependency rule as a variant rolled back afterwards: building the
-    tournament, field and referee per rule would cost most of the time."""
-    slot_25(tournament)
-    variants = [
-        # Paired from the earlier round: after the team's earlier match ends (10:55), on the
-        # 25-minute grid (#385). A round-robin has no dependency: the earliest free slot.
-        lambda: _earlier_match_of_the_team(tournament, league, "swiss", (11, 5)),
-        lambda: _earlier_match_of_the_team(tournament, league, "round_robin", (9, 0)),
-        lambda: _floor_ignores_later_and_cancelled_matches(tournament, league),
-        lambda: _swiss_round_after_the_whole_previous_round(tournament, league),
-        lambda: _seeded_stages(tournament, league),
-        lambda: _round_robin_is_not_ordered_even_when_seeded(tournament, league),
-        lambda: _played_source_match_without_a_time_does_not_block(tournament, league),
-    ]
-    for variant in variants:
-        with undone():
-            variant()
-
-
-def test_a_match_waits_while_what_it_depends_on_has_no_time(tournament, league, field, ref):
-    with undone():
-        _swiss_waits(league)
-    with undone():
-        _a_swiss_round_picked_before_the_earlier_one_waits_for_it(league)
-    with undone():
-        _knockout_waits(league)
-    with undone():
-        _seeded_waits(league)
-
-
-def _swiss_waits(league):
+def facet_swiss_waits(league):
     swiss = StageFactory(league=league, stage_type="swiss")
     first, second = _rounds(swiss, 2)
     # Round 1 has a match too long for any window, so it cannot get a time this run.
@@ -230,7 +207,7 @@ def _swiss_waits(league):
     assert later.scheduled_start is None
 
 
-def _a_swiss_round_picked_before_the_earlier_one_waits_for_it(league):
+def facet_a_swiss_round_picked_before_the_earlier_one_waits_for_it(league):
     """The host picks the round to place; the rounds are planned ahead, without teams yet."""
     swiss = StageFactory(league=league, stage_type="swiss")
     planned = dict(home_team=None, away_team=None)
@@ -247,7 +224,7 @@ def _a_swiss_round_picked_before_the_earlier_one_waits_for_it(league):
     assert first.scheduled_start < second.scheduled_start
 
 
-def _knockout_waits(league):
+def facet_knockout_waits(league):
     knockout = StageFactory(league=league, stage_type="single_elim")
     feeder = pending_match(
         knockout,
@@ -271,7 +248,7 @@ def _knockout_waits(league):
         assert _waits(report)[waiting.pk].detail["message"] == message
 
 
-def _seeded_waits(league):
+def facet_seeded_waits(league):
     source = StageFactory(league=league, stage_type="round_robin", order=1)
     final = StageFactory(league=league, stage_type="single_elim", order=2)
     SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
@@ -285,9 +262,7 @@ def _seeded_waits(league):
 
 
 def _eight_team_bracket_with_timed_final(tournament, league, start):
-    template = tournament.schedule_template
-    template.referees_per_match = 0
-    template.save()
+    change(tournament.schedule_template, referees_per_match=0)
     field = open_field(tournament)
     stage = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=8, third_place_match=False)
@@ -329,7 +304,7 @@ def test_quarterfinals_leave_time_for_untimed_semifinals_before_a_saved_final(to
         (50, True, 25, False),
         (50, False, 50, False),
     ]:
-        with undone():
+        with facet(f"final at 9:{final_minute}, {semifinal_minutes} min, {occupied=}"):
             with unlogged_writes("test data: moved matches"):
                 Match.objects.filter(pk=final.pk).update(
                     scheduled_start=at(tournament, 9, final_minute)
@@ -383,7 +358,7 @@ def test_knockout_feeders_are_placed_before_the_final(tournament, league, field,
     assert final.is_pairing_pending
 
     # A timed final: the automatic feeders must finish before it, the rest cannot fit.
-    with undone():
+    with facet("a timed final"):
         with unlogged_writes("test data: moved matches"):
             Match.objects.filter(stage=stage).update(scheduled_start=None, field=None)
         stage2 = StageFactory(league=league, stage_type="single_elim")
@@ -406,7 +381,10 @@ def test_knockout_feeders_are_placed_before_the_final(tournament, league, field,
         assert second.scheduled_start is None and second.field_id is None
 
 
-def _saved_dependents_bound_only_result_ordered_relationships(tournament, league, field, relation):
+@pytest.mark.parametrize("relation", ["swiss", "source", "round_robin"])
+def facet_saved_dependents_bound_only_result_ordered_relationships(
+    tournament, league, field, relation
+):
     if relation == "swiss":
         stage = StageFactory(league=league, stage_type="swiss")
         first, second = _rounds(stage, 2)
@@ -461,7 +439,8 @@ def _saved_dependents_bound_only_result_ordered_relationships(tournament, league
     assert (dependent.scheduled_start, dependent.field_id, dependent.version) == saved
 
 
-def _inactive_saved_dependent_does_not_bound_its_feeder(tournament, league, field, status):
+@pytest.mark.parametrize("status", [Match.Status.WITHDRAWN_FORFEIT, Match.Status.CANCELLED])
+def facet_inactive_saved_dependent_does_not_bound_its_feeder(tournament, league, field, status):
     stage = StageFactory(league=league, stage_type="single_elim")
     match = pending_match(stage, sequence=1)
     result = (
@@ -490,7 +469,7 @@ def _inactive_saved_dependent_does_not_bound_its_feeder(tournament, league, fiel
     assert placement.match == match and placement.start == at(tournament, 9)
 
 
-def _referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, field):
+def facet_referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, field):
     stage = StageFactory(league=league, stage_type="single_elim")
     feeder = pending_match(stage, sequence=1, home_team=None, away_team=None)
     scheduled_match(
@@ -508,24 +487,29 @@ def _referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, f
     assert placement.understaffed and placement.assignments == []
 
 
-@pytest.mark.sweep
-def test_saved_dependents_bound_their_feeders_only_when_result_ordered(tournament, league):
-    slot_25(tournament)
-    field = open_field(tournament)
-    variants = [
-        lambda relation=relation: _saved_dependents_bound_only_result_ordered_relationships(
-            tournament, league, field, relation
-        )
-        for relation in ("swiss", "source", "round_robin")
-    ] + [
-        lambda: _inactive_saved_dependent_does_not_bound_its_feeder(
-            tournament, league, field, Match.Status.WITHDRAWN_FORFEIT
-        ),
-        lambda: _inactive_saved_dependent_does_not_bound_its_feeder(
-            tournament, league, field, Match.Status.CANCELLED
-        ),
-        lambda: _referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, field),
-    ]
-    for variant in variants:
-        with undone():
-            variant()
+test_a_match_starts_after_what_it_depends_on = pytest.mark.sweep(
+    scenario("league", "slots_of_25", "field", "ref")
+)
+test_a_match_waits_while_what_it_depends_on_has_no_time = scenario(
+    "league",
+    "field",
+    "ref",
+    facets=[
+        facet_swiss_waits,
+        facet_a_swiss_round_picked_before_the_earlier_one_waits_for_it,
+        facet_knockout_waits,
+        facet_seeded_waits,
+    ],
+)
+test_saved_dependents_bound_their_feeders_only_when_result_ordered = pytest.mark.sweep(
+    scenario(
+        "league",
+        "slots_of_25",
+        "field",
+        facets=[
+            facet_saved_dependents_bound_only_result_ordered_relationships,
+            facet_inactive_saved_dependent_does_not_bound_its_feeder,
+            facet_referee_retry_keeps_the_feeder_before_its_saved_final,
+        ],
+    )
+)

@@ -4,22 +4,17 @@ start has passed is not upcoming, even while nobody has reported it yet."""
 import datetime
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory
 from soccer.tests.factories import MatchFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
 
 def _league_page(client, league):
-    return client.get(
-        reverse(
-            "tournament:league_detail",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-        )
-    )
+    return client.get(url("league_detail", league))
 
 
 @pytest.fixture

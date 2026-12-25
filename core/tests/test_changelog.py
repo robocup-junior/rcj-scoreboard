@@ -1,11 +1,11 @@
 """The changelog parser and the What's new page."""
 
 import pytest
-from django.urls import reverse
 
 from core.changelog import loader
 from core.changelog.loader import get_releases, parse_changelog
 from core.tests.factories import UserFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -53,10 +53,10 @@ def test_unavailable_changelog_hides_notes_without_error(client, tmp_path, monke
     monkeypatch.setattr(loader, "CHANGELOG_PATH", path)
     client.force_login(UserFactory())
 
-    home = client.get(reverse("core:home"))
+    home = client.get(url("core:home"))
     assert home.status_code == 200
     assert "changelog-card" not in home.content.decode()
 
-    whats_new = client.get(reverse("core:whats_new"))
+    whats_new = client.get(url("core:whats_new"))
     assert whats_new.status_code == 200
     assert "changelog-release" not in whats_new.content.decode()

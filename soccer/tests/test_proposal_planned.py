@@ -9,7 +9,6 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.models import StageRound, Team
 from soccer.fixtures.common import FixtureGenerationError
@@ -20,11 +19,13 @@ from soccer.fixtures.swiss import previous_round_status
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
-from soccer.tests.calendar_moves_helpers import undone
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -65,7 +66,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
     referees = {m.code: MatchReferee.objects.filter(match=m).count() for m in before.values()}
     fingerprint = review_fixtures(stage).proposal.fingerprint()
 
-    with undone():
+    with facet("commit"):
         proposal = review_fixtures(stage).proposal
 
         filled = {m.code for m in proposal.matches if m.fills is not None}
@@ -102,22 +103,19 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
             assert not row.is_pairing_pending
         assert matches.deleted and not matches.needs_slot
 
-    with undone():
+    with facet("the confirm page"):
         # The confirm page names the planned slots; posting fills them.
-        kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-        url = reverse(
-            "tournament:stage_generate_fixtures_confirm", kwargs={**kwargs, "pk": stage.pk}
-        )
-        body = host_client.get(url).content.decode()
+        address = url("stage_generate_fixtures_confirm", stage)
+        body = host_client.get(address).content.decode()
         assert "Planned slot" in body and "Planned rows not needed" in body
         assert fingerprint in body
-        response = host_client.post(url, {"fingerprint": fingerprint})
+        response = host_client.post(address, {"fingerprint": fingerprint})
         assert response.status_code == 302
         survivors = Match.objects.filter(stage=stage, pk__in=[m.pk for m in before.values()])
         assert survivors.exists() and survivors.count() < len(before)
         assert not Match.objects.filter(stage=stage, home_placeholder__startswith="Seed ").exists()
 
-    with undone():
+    with facet("a vanished row"):
         # A planned row that vanished since the preview makes it stale.
         with unlogged_writes("test data: a planned row is deleted after the preview"):
             before[next(iter(before))].delete()
@@ -129,7 +127,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
         assert Match.objects.filter(stage=stage).count() == count
         assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
-    with undone():
+    with facet("a moved row"):
         # Changing a planned row's time after the preview is not stale.
         row = next(m for m in before.values() if m.code.endswith(":F"))
         row.scheduled_start = row.scheduled_start.replace(minute=45)
@@ -147,7 +145,7 @@ def test_page_playoff_and_final_third_fill_their_planned_rows():
         ("page_playoff", 3, 3, ["PO", "F"]),
         ("final_third", 4, 4, ["F", "3RD"]),
     ]:
-        with undone():
+        with facet(knockout_format):
             stage = make_soccer_stage(
                 STAGE_TYPE_SINGLE_ELIM,
                 entries=teams,
@@ -168,7 +166,7 @@ def test_page_playoff_and_final_third_fill_their_planned_rows():
             }
             assert any(m.home_team_id for m in after.values())
 
-    with undone():
+    with facet("three teams"):
         # Three teams do not make a final and third-place pair: the planned rows stay.
         stage = make_soccer_stage(
             STAGE_TYPE_SINGLE_ELIM,
@@ -205,7 +203,7 @@ def _paired_round_one(n=4, rounds=3):
 def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
     """Six teams, round one played; each case below is rolled back afterwards."""
     stage = _paired_round_one(n=6)
-    with undone():
+    with facet("the proposal"):
         # Round 1 through the proposal planned rounds 2 and 3 ahead.
         for index in (2, 3):
             rows = _rows(stage, index)
@@ -251,7 +249,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         # Round 3 is still waiting to be paired.
         assert all(m.is_pairing_pending for m in _rows(stage, 3))
 
-    with undone():
+    with facet("without a proposal"):
         # Without a proposal the direct path pairs the same.
         proposal = review_fixtures(stage).proposal
         generate_fixtures(stage)
@@ -260,28 +258,25 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
             for m in proposal.matches
         }
 
-    with undone():
+    with facet("a dropout"):
         # A dropout shows the surplus row in the preview and deletes it on commit.
         surplus = _rows(stage, 2)[-1]
         entry = stage.entries.order_by("-id").first()
         with unlogged_writes("test data: a team drops out"):
-            entry.status = "withdrawn"
-            entry.save()
+            change(entry, status="withdrawn")
 
         proposal = review_fixtures(stage).proposal
 
         assert [row.pk for row in proposal.dropped] == [surplus.pk]
         assert any(m.is_bye for m in proposal.matches)
-        deletes = LogEntry.objects.filter(
-            content_type__model="match", action=LogEntry.Action.DELETE
-        )
+        deletes = log_entries(Match, LogEntry.Action.DELETE)
         before = deletes.count()
         written = generate_fixtures(stage, fingerprint=proposal.fingerprint())
         assert len(written.deleted) == 1 and deletes.count() == before + 1
         assert not Match.objects.filter(pk=surplus.pk).exists()
         assert [m.is_bye for m in _rows(stage, 2)] == [False, False, True]  # the bye is last
 
-    with undone():
+    with facet("the automatic round"):
         # The automatic round keeps surplus rows and referees (v1.5).
         rows = _rows(stage, 2)
         surplus = rows[-1]
@@ -293,8 +288,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
             assign_referee(match, referee)
         entry = stage.entries.order_by("-id").first()
         with unlogged_writes("test data: a team drops out"):
-            entry.status = "withdrawn"
-            entry.save()
+            change(entry, status="withdrawn")
 
         written = generate_fixtures(stage, keep_planned=True)
 

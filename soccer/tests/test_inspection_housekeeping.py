@@ -5,7 +5,6 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core import archive
 from core.tests.factories import TeamFactory
@@ -19,7 +18,9 @@ from inspection.tests.factories import (
     league_url,
     robot_url,
 )
-from tests.facets import facet
+from soccer.tests.audit_helpers import log_entries
+from tests.facets import Scenario
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -38,26 +39,24 @@ def team(league, profile):
 def event_days(tournament):
     """The event spans yesterday..tomorrow, so yesterday is a past event day."""
     today = tournament_today(tournament)
-    tournament.start_date = today - dt.timedelta(days=2)
-    tournament.end_date = today + dt.timedelta(days=1)
-    tournament.save()
+    change(
+        tournament, start_date=today - dt.timedelta(days=2), end_date=today + dt.timedelta(days=1)
+    )
     return today
 
 
 def rename_url(team):
-    return reverse(
-        "inspection:robot_rename",
-        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
-    )
+    return url("inspection:robot_rename", team)
 
 
-class TestRename:
+@pytest.mark.sweep
+class TestRename(Scenario, shared=("team",)):
     def facet_inspector_renames_and_it_is_logged(self, inspector_client, team):
         resp = inspector_client.post(rename_url(team), {"robot": 1, "name": "  Striker  "})
         assert resp.status_code == 302
         robot = Robot.objects.get(team=team, number=1)
         assert robot.name == "Striker"
-        assert LogEntry.objects.filter(object_pk=str(robot.pk), changes__has_key="name").exists()
+        assert log_entries(robot, changes__has_key="name").exists()
         page_html = inspector_client.get(robot_url(team)).content.decode()
         assert "Robot 1 · Striker" in page_html or 'value="Striker"' in page_html
 
@@ -79,19 +78,6 @@ class TestRename:
         robot.refresh_from_db()
         assert robot.name == "A"
 
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, team) as get:  # inspector_renames_and_it_is_logged
-            self.facet_inspector_renames_and_it_is_logged(
-                inspector_client=get("inspector_client"), team=team
-            )
-        with facet(request, team) as get:  # blank_removes_the_name_and_too_long_is_refused
-            self.facet_blank_removes_the_name_and_too_long_is_refused(
-                inspector_client=get("inspector_client"), team=team
-            )
-
 
 def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, team):
     with mock.patch("core.archive.lock_tournament", wraps=archive.lock_tournament) as lock:
@@ -100,7 +86,7 @@ def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, tea
     assert lock.call_count == 2
 
 
-class TestSurplusRobots:
+class TestSurplusRobots(Scenario, shared=("team",)):
     def surplus_url(self, league):
         return league_url("soccer:inspection_surplus_robots", league)
 
@@ -118,9 +104,7 @@ class TestSurplusRobots:
         assert not Robot.objects.filter(pk=extra.pk).exists()
         assert Robot.objects.filter(pk=keep.pk).exists()  # within the profile: untouched
         assert not Inspection.objects.filter(pk=inspection.pk).exists()
-        assert LogEntry.objects.filter(
-            object_pk=str(inspection.pk), action=LogEntry.Action.DELETE
-        ).exists()
+        assert log_entries(inspection, LogEntry.Action.DELETE).exists()
 
     def facet_needs_league_configure(self, inspector_client, team):
         assert inspector_client.get(self.surplus_url(team.league)).status_code == 403
@@ -132,41 +116,17 @@ class TestSurplusRobots:
     def facet_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
         RobotFactory(team=team, number=2)
         resp = host_client.post(
-            reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
+            url("inspection:setup", team),
             {"action": "save_robots", f"robots__{team.league.abbrev}": 1},
         )
         assert resp.status_code == 302 and resp["Location"] == self.surplus_url(team.league)
 
     def facet_no_surplus_goes_back_to_the_league(self, host_client, profile, team):
         resp = host_client.post(
-            reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
+            url("inspection:setup", team),
             {"action": "save_robots", f"robots__{team.league.abbrev}": 3},
         )
         assert resp["Location"] != self.surplus_url(team.league)
-
-    @pytest.mark.django_db
-    def test_scenarios(self, request, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(
-            request, team
-        ) as get:  # lists_only_numbers_above_the_profile_and_deletes_with_cascade
-            self.facet_lists_only_numbers_above_the_profile_and_deletes_with_cascade(
-                host_client=get("host_client"), team=team
-            )
-        with facet(request, team) as get:  # needs_league_configure
-            self.facet_needs_league_configure(inspector_client=get("inspector_client"), team=team)
-        with facet(request, team) as get:  # a_non_ascii_digit_is_ignored_not_a_500
-            self.facet_a_non_ascii_digit_is_ignored_not_a_500(
-                host_client=get("host_client"), profile=get("profile"), team=team
-            )
-        with facet(request, team) as get:  # lowering_the_profile_redirects_to_the_surplus_page
-            self.facet_lowering_the_profile_redirects_to_the_surplus_page(
-                host_client=get("host_client"), profile=get("profile"), team=team
-            )
-        with facet(request, team) as get:  # no_surplus_goes_back_to_the_league
-            self.facet_no_surplus_goes_back_to_the_league(
-                host_client=get("host_client"), profile=get("profile"), team=team
-            )
 
 
 class TestPastDays:

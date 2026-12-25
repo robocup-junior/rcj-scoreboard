@@ -31,9 +31,11 @@ from soccer.services.auto_seed import (
     auto_seed_from_source,
     qualification,
 )
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.auto_seed_helpers import _link, _source, _target
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change
 
 
 def _rows(*specs):
@@ -119,7 +121,7 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     target.soccer_config.refresh_from_db()
     assert target.soccer_config.auto_seeded_at is not None
     # bulk_create audits each entry and logs a summary.
-    (created,) = LogEntry.objects.get_for_object(target.entries.first())
+    (created,) = log_entries(target.entries.first())
     assert (created.action, created.actor) == (LogEntry.Action.CREATE, user)
     expected = [
         f"target={target.pk}",
@@ -141,9 +143,7 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     auto_seed_from_source(target)
     assert "Extra" not in set(target.entries.values_list("team__name", flat=True))
     flipped = Match.objects.get(stage=source, home_team=teams[0], away_team=teams[1])
-    flipped.home_goals, flipped.away_goals = 0, 1
-    flipped.home_points = flipped.away_points = None
-    flipped.save()
+    change(flipped, home_goals=0, away_goals=1, home_points=None, away_points=None)
     result = auto_seed_from_source(target)
     assert _seeded(result)[0] == ("T2", 1)
     assert target.entries.count() == 4
@@ -262,9 +262,7 @@ def test_any_target_type_takes_the_ranked_source_teams():
     assert qualification(single_round, source).capacity == 4
     assert [name for name, _ in names(single_round)] == ["T1", "T2", "T3", "T4"]
 
-    entry = source.entries.get(team=teams[0])
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save()
+    change(source.entries.get(team=teams[0]), status=StageEntry.Status.WITHDRAWN)
     withdrawn = _typed_target(source, STAGE_TYPE_SWISS, 7, swiss_rounds=1)
     assert [name for name, _ in names(withdrawn)] == [f"T{i}" for i in range(2, 7)], "withdrawn"
 

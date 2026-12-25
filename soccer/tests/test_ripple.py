@@ -11,7 +11,8 @@ from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.problems import FIELD_OVERLAP, detect
-from soccer.tests.calendar_moves_helpers import api, post, run_variants, shift_body
+from soccer.tests.audit_helpers import log_entries
+from soccer.tests.calendar_moves_helpers import shift_body
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.ripple_helpers import chain as make_chain
 from soccer.tests.ripple_helpers import versions
@@ -23,13 +24,20 @@ from soccer.tests.scheduling_helpers import (
     slot_25,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import scenario
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture
+def chain(tournament, stage):
+    return make_chain(tournament, stage)
+
+
 def _shift(client, stage, matches, minutes, **extra):
-    url = api("calendar_shift", stage.league.tournament)
-    return post(client, url, shift_body(None, matches, minutes, **extra))
+    address = url("calendar_shift", stage.league.tournament)
+    return post_json(client, address, shift_body(None, matches, minutes, **extra), tokens=True)
 
 
 def _confirmed(asked):
@@ -49,7 +57,7 @@ def _apply_anyway(client, stage, matches, minutes):
     assert done.status_code == 200, done.content
 
 
-def _apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
+def facet_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
     selection, result = ripple.expand(stage, versions(chain[:1]), 25)
     # "Shift these too" keeps adding until nothing new is pulled in.
     assert set(selection) == {m.pk for m in chain}
@@ -63,15 +71,13 @@ def _apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stag
             minutes=25 * (index + 1)
         )
         entries = [
-            e
-            for e in LogEntry.objects.filter(object_pk=str(match.pk), action=LogEntry.Action.UPDATE)
-            if "scheduled_start" in e.changes
+            e for e in log_entries(match, LogEntry.Action.UPDATE) if "scheduled_start" in e.changes
         ]
         assert len(entries) == 1  # one audit entry per moved match
     assert detect(stage.league.tournament) == []
 
 
-def _leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
+def facet_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
     tournament = stage.league.tournament
     # Leaving a problem flagged needs the confirmation; a forged token moves nothing either.
     asked = _shift(host_client, stage, chain[:1], 25)
@@ -85,23 +91,17 @@ def _leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, ch
     assert _starts(chain[0]) == [at(tournament, 9, 25)]
     kinds = {(p.kind, p.match.pk) for p in detect(tournament)}
     assert (FIELD_OVERLAP, chain[0].pk) in kinds or (FIELD_OVERLAP, chain[1].pk) in kinds
-    assert [
-        e
-        for e in LogEntry.objects.filter(object_pk=str(chain[0].pk))
-        if "accepted_problems" in e.changes
-    ]
+    assert [e for e in log_entries(chain[0]) if "accepted_problems" in e.changes]
 
 
-def _an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
+def facet_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
     preview = _shift(host_client, stage, chain[:1], 5, preview=True).json()
     assert registry.OFF_GRID in {row["kind"] for row in preview["collisions"]}
 
     _apply_anyway(host_client, stage, chain[:1], 5)
 
     assert _starts(chain[0]) == [at(stage.league.tournament, 9, 5)]
-    entry = LogEntry.objects.filter(
-        object_pk=str(chain[0].pk), action=LogEntry.Action.UPDATE
-    ).latest("pk")
+    entry = log_entries(chain[0], LogEntry.Action.UPDATE).last()
     assert "confirmed_off_grid" in entry.changes
 
 
@@ -119,7 +119,7 @@ def _event_rows(result):
     return [c for c in result.collisions if c.kind == "team_event_overlap"]
 
 
-def _a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
+def facet_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
     tournament = stage.league.tournament
     _event(
         tournament,
@@ -139,7 +139,7 @@ def _a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stag
     assert _starts(chain[0]) == [at(tournament, 9, 25)]
 
 
-def _an_info_only_event_gives_no_warning(stage, chain):
+def facet_an_info_only_event_gives_no_warning(stage, chain):
     tournament = stage.league.tournament
     event = _event(
         tournament,
@@ -148,12 +148,11 @@ def _an_info_only_event_gives_no_warning(stage, chain):
         starts_at=datetime.time(9, 25),
         ends_at=datetime.time(9, 50),
     )
-    event.scheduling = "info"
-    event.save()
+    change(event, scheduling="info")
     assert _event_rows(ripple.preview(stage, versions(chain[:1]), 25)) == []
 
 
-def _a_team_event_only_warns_for_that_team(stage, chain):
+def facet_a_team_event_only_warns_for_that_team(stage, chain):
     from core.models import TeamEvent
 
     tournament = stage.league.tournament
@@ -170,15 +169,12 @@ def _a_team_event_only_warns_for_that_team(stage, chain):
     assert _event_rows(ripple.preview(stage, versions(chain[:1]), 25)) == []
 
 
-def _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied(
+def facet_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied(
     host_client, host, tournament, stage, monkeypatch
 ):
     """Short notice is a collision in the preview, so the token accepts it."""
     slot_25(tournament)
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = 30
-    template.grid_anchor = datetime.time(9)
-    template.save(update_fields=["rest_threshold_minutes", "grid_anchor"])
+    change(tournament.schedule_template, rest_threshold_minutes=30, grid_anchor=datetime.time(9))
     field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
     match = scheduled_match(stage, sequence=1, start=at(tournament, 9, 50), field=field)
     monkeypatch.setattr(timezone, "now", lambda: at(tournament, 8, 45))
@@ -203,7 +199,7 @@ def _play(match):
         )
 
 
-def _applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage, chain):
+def facet_applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage, chain):
     _play(chain[1])
     # A shift never moves a played match by itself.
     assert chain[1] not in ripple.preview(stage, versions(chain[:1]), 25).pullable
@@ -224,6 +220,7 @@ def _applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage,
     assert chain[2].status == Match.Status.COMPLETED
 
 
+@pytest.fixture
 def crowd(tournament, stage, chain):
     """chain[0] shifted to 09:25 meets chain[1] on its table, ``clash`` (same team) on another
     table and ``refd`` (same referee) on a third."""
@@ -240,7 +237,7 @@ def crowd(tournament, stage, chain):
     return type("Crowd", (), {"clash": clash, "refd": refd})
 
 
-def _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
+def facet_the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
     host_client, stage, chain, crowd
 ):
     tournament = stage.league.tournament
@@ -280,15 +277,12 @@ def _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
         before[1],
         before[3],
     ]
-    entry = [
-        e
-        for e in LogEntry.objects.filter(object_pk=str(chain[0].pk))
-        if "accepted_problems" in e.changes
-    ]
+    entry = [e for e in log_entries(chain[0]) if "accepted_problems" in e.changes]
     assert entry  # the flagged clashes are logged on the moved match
 
 
-def _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
+@pytest.mark.parametrize("age_minutes, applies", [(11, False)])
+def facet_apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
     host_client, stage, chain, monkeypatch, age_minutes, applies
 ):
     from django.core import signing
@@ -318,7 +312,7 @@ def _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
     assert _starts(chain[0]) == [at(tournament, 9, 25)]
 
 
-def _a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
+def facet_a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
     tournament = stage.league.tournament
     asked = _shift(host_client, stage, [chain[0]], 25)
 
@@ -335,46 +329,15 @@ def _a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
     assert _starts(*chain) == [at(tournament, 9) + step * (i + 1) for i in range(3)]
 
 
-def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 1 of 2.)"""
-    run_variants(
-        [
-            _apply_moves_everything_and_logs_one_entry_per_moved_match,
-            _a_team_event_only_warns_for_that_team,
-            _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
-            _applying_a_shift_of_a_played_match_needs_the_red_button,
-            _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
-        ],
-        stage=stage,
-        host_client=host_client,
-        host=host,
-        tournament=tournament,
-        monkeypatch=monkeypatch,
-        lazy={"crowd": crowd, "chain": make_chain},
-    )
-
-
-@pytest.mark.sweep
-def test_ripple_part_2(stage, host_client, tournament, monkeypatch, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 2 of 2.)"""
-    run_variants(
-        [
-            _leave_flagged_applies_and_shows_in_the_schedule_scan,
-            _an_off_grid_shift_is_previewed_and_confirmed_when_applied,
-            _a_ripple_into_lunch_warns_amber_and_confirming_applies_it,
-            _an_info_only_event_gives_no_warning,
-            (
-                _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old,
-                {"age_minutes": 11, "applies": False},
-            ),
-            _a_changed_shift_asks_again_with_the_new_plan,
-        ],
-        stage=stage,
-        host_client=host_client,
-        host=host,
-        tournament=tournament,
-        monkeypatch=monkeypatch,
-        lazy={"crowd": crowd, "chain": make_chain},
-    )
+test_ripple_part_1 = scenario(
+    "stage",
+    "host_client",
+    facets=[
+        facet_apply_moves_everything_and_logs_one_entry_per_moved_match,
+        facet_a_team_event_only_warns_for_that_team,
+        facet_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
+        facet_applying_a_shift_of_a_played_match_needs_the_red_button,
+        facet_the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
+    ],
+)
+test_ripple_part_2 = pytest.mark.sweep(scenario("stage", "host_client"))

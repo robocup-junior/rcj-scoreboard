@@ -3,7 +3,6 @@ matches and nothing else. Results for every match and the teams' contact details
 are the Soccer committee's (Ruling AZ)."""
 
 import pytest
-from django.urls import reverse
 from django.utils.timezone import now
 
 from core.models import TeamContact
@@ -15,8 +14,8 @@ from soccer.models import Match
 from soccer.permissions import can_edit_match
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
-from tests.facets import facet
-from tests.helpers import decide_data, make_caller
+from tests.facets import scenario
+from tests.helpers import decide_data, make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -48,10 +47,7 @@ def referee_user(tournament, own):
 
 
 def _edit(match):
-    return reverse(
-        "soccer:match_edit",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
+    return url("soccer:match_edit", match)
 
 
 def _post(client, match, home_goals):
@@ -91,7 +87,7 @@ def facet_a_referee_cannot_edit_another_match(client, referee_user, other):
 
 def facet_a_referee_has_no_results_desk(client, tournament, referee_user):
     client.force_login(referee_user)
-    desk = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    desk = url("soccer:results_entry", tournament)
     assert client.get(desk).status_code == 403
 
 
@@ -116,7 +112,7 @@ def facet_the_soccer_committee_enters_any_result_and_sees_team_contacts(client, 
 def facet_approving_a_referee_wish_gives_no_results_for_all(host_client, tournament, other):
     person = make_applicant(tournament=tournament, referee=True)
     response = host_client.post(
-        reverse("tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}),
+        url("application_decide", person),
         decide_data(person, "approve", roles=[referee_role(tournament).pk], roles_shown="1"),
     )
     assert response.status_code == 302
@@ -134,38 +130,4 @@ def facet_the_referee_role_needs_no_email_address(tournament):
     assert person.referee.active and person.user_id is None
 
 
-@pytest.mark.django_db
-def test_scenarios(request, tournament):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, tournament) as get:  # a_referee_holds_no_capability_through_the_role
-        facet_a_referee_holds_no_capability_through_the_role(
-            tournament=tournament, referee_user=get("referee_user")
-        )
-    with facet(request, tournament) as get:  # a_referee_edits_the_result_of_their_own_match
-        facet_a_referee_edits_the_result_of_their_own_match(
-            client=get("client"), referee_user=get("referee_user"), own=get("own")
-        )
-    with facet(request, tournament) as get:  # a_referee_cannot_edit_another_match
-        facet_a_referee_cannot_edit_another_match(
-            client=get("client"), referee_user=get("referee_user"), other=get("other")
-        )
-    with facet(request, tournament) as get:  # a_referee_has_no_results_desk
-        facet_a_referee_has_no_results_desk(
-            client=get("client"), tournament=tournament, referee_user=get("referee_user")
-        )
-    with facet(request, tournament) as get:  # a_referee_does_not_see_how_to_reach_a_team
-        facet_a_referee_does_not_see_how_to_reach_a_team(
-            client=get("client"), referee_user=get("referee_user"), own=get("own")
-        )
-    with facet(
-        request, tournament
-    ) as get:  # the_soccer_committee_enters_any_result_and_sees_team_contacts
-        facet_the_soccer_committee_enters_any_result_and_sees_team_contacts(
-            client=get("client"), tournament=tournament, other=get("other")
-        )
-    with facet(request, tournament) as get:  # approving_a_referee_wish_gives_no_results_for_all
-        facet_approving_a_referee_wish_gives_no_results_for_all(
-            host_client=get("host_client"), tournament=tournament, other=get("other")
-        )
-    with facet(request, tournament) as get:  # the_referee_role_needs_no_email_address
-        facet_the_referee_role_needs_no_email_address(tournament=tournament)
+test_scenarios = scenario("tournament")

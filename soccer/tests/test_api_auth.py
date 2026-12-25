@@ -10,6 +10,7 @@ from soccer.api.auth import authenticate_capability_token
 from soccer.models import ResultSubmission
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -88,6 +89,5 @@ def test_minter_losing_scoring_rights_fails(minted):
 
 def test_deactivated_minter_fails(minted):
     _token, raw, scorer = minted
-    scorer.is_active = False
-    scorer.save(update_fields=["is_active"])
+    change(scorer, is_active=False)
     assert _auth(f"Bearer {raw}") is None

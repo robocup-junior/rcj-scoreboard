@@ -1,7 +1,6 @@
 """The reviewer-facing "My reviews" page (MyReviewsView)."""
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
@@ -20,12 +19,9 @@ from documents.tests.factories import (
     SubmissionFactory,
     assign_reviewer,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
-
-
-def _my_reviews_url(tournament):
-    return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
 
 
 def _team_with_document(league, name):
@@ -89,7 +85,7 @@ def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
     SubmissionFactory(team=TeamFactory(league=line, name="Drafty"), document=poster)
     client.force_login(user)
 
-    response = client.get(_my_reviews_url(tournament))
+    response = client.get(url("documents:my_reviews", tournament))
 
     assert response.status_code == 200
     assert _cards(response) == [
@@ -111,9 +107,9 @@ def test_nothing_to_review_says_so_and_a_grant_in_another_tournament_does_not_le
     _team_with_document(other_league, "Elsewhere")
 
     client.force_login(_reviewer(league))
-    response = client.get(_my_reviews_url(tournament))
+    response = client.get(url("documents:my_reviews", tournament))
 
     assert _cards(response) == []
     assert b"Nothing to review yet" in response.content
     client.force_login(_reviewer(other_league))
-    assert client.get(_my_reviews_url(tournament)).status_code == 404
+    assert client.get(url("documents:my_reviews", tournament)).status_code == 404

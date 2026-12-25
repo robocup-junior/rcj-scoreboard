@@ -12,7 +12,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from tests.helpers import give_permission
+from tests.helpers import give_permission, make_caller
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -35,8 +35,7 @@ def test_caps_come_from_approved_holders_of_a_role_with_a_permission():
     user = _holder(tournament)
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")
     # Giving a permission gives its caps.
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
+    user = make_caller("soccer.committee", tournament)
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")
     # A role without a permission gives none.
     snapshot = staff_snapshot(_holder(tournament, permission=""), tournament)

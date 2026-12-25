@@ -11,7 +11,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
@@ -38,8 +37,8 @@ from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from soccer.tests.factories import RefereeFactory
-from tests.facets import run_facets
-from tests.helpers import decide_data, make_caller
+from tests.facets import scenario
+from tests.helpers import change, decide_data, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -61,17 +60,12 @@ def _volunteer_items(tournament, user):
     }
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _decide(client, tournament, person, decision):
-    url = _url("application_decide", tournament, pk=person.pk)
-    return client.post(url, decide_data(person, decision))
+    return client.post(url("application_decide", person), decide_data(person, decision))
 
 
 def _dismiss(client, tournament, key):
-    assert client.post(_url("todo_dismiss", tournament), {"key": key}).status_code == 302
+    assert client.post(url("todo_dismiss", tournament), {"key": key}).status_code == 302
 
 
 def _question(tournament, **fields):
@@ -84,12 +78,12 @@ def _question(tournament, **fields):
 
 def _row(name, tournament, person):
     """The to-do link to ``person``'s row on the Applications tab ``name``."""
-    return _url(name, tournament) + f"?q=&once=1#person-{person.pk}"
+    return url(name, tournament) + f"?q=&once=1#person-{person.pk}"
 
 
 def _dashboard_keys(client, tournament, **query):
     """The keys of the open to-dos the dashboard shows, in their order."""
-    response = client.get(_url("dashboard", tournament), query)
+    response = client.get(url("dashboard", tournament), query)
     panel = response.context["todo_panel"]
     return [row.item.key for _, _, rows in panel.groups for row in rows] if panel else []
 
@@ -119,10 +113,12 @@ def facet_a_changed_application_counts_for_its_decided_and_its_new_leagues(tour,
     line = LeagueFactory(tournament=tour, abbrev="RL", name="Line", league_type="rescue", order=1)
     maze = LeagueFactory(tournament=tour, abbrev="RM", name="Maze", league_type="rescue", order=2)
     decided = {"role_name": "Judge", "league": "Line", "rank": 1}
-    volunteer.application_decided = {**volunteer.application_decided, "wishes": [decided]}
-    volunteer.preferred_roles = [{"role_name": "Judge", "league": "Maze", "rank": 1}]
-    volunteer.wishes_changed_at = timezone.now()
-    volunteer.save()
+    change(
+        volunteer,
+        application_decided={**volunteer.application_decided, "wishes": [decided]},
+        preferred_roles=[{"role_name": "Judge", "league": "Maze", "rank": 1}],
+        wishes_changed_at=timezone.now(),
+    )
 
     item = _volunteer_items(tour, host)[_key("changes", volunteer)]
 
@@ -134,10 +130,12 @@ def facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change(tour
     first = LeagueFactory(tournament=tour, league_type="soccer", name="First", order=1)
     second = LeagueFactory(tournament=tour, league_type="soccer", name="Second", order=2)
     any_league = {"role_name": "Referee", "league": None, "rank": 1}
-    volunteer.application_decided = {**volunteer.application_decided, "wishes": [any_league]}
-    volunteer.preferred_roles = [{**any_league, "league": first.name}]
-    volunteer.wishes_changed_at = timezone.now()
-    volunteer.save()
+    change(
+        volunteer,
+        application_decided={**volunteer.application_decided, "wishes": [any_league]},
+        preferred_roles=[{**any_league, "league": first.name}],
+        wishes_changed_at=timezone.now(),
+    )
 
     item = _volunteer_items(tour, host)[_key("changes", volunteer)]
     assert {first.pk, second.pk} <= item.league_ids
@@ -174,8 +172,7 @@ def facet_each_application_is_an_item_for_those_who_decide_it(tournament, host):
 def facet_a_held_application_waits_only_for_the_side_that_confirms_it(
     tournament, host, host_client
 ):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    change(tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     committee = make_caller("soccer.committee", tournament)
     held, waiting = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
 
@@ -193,33 +190,30 @@ def facet_a_held_application_waits_only_for_the_side_that_confirms_it(
 
 def facet_an_application_link_shows_the_row_through_the_saved_filter(tournament, host, host_client):
     person = make_applicant(tournament=tournament, last_name="Byron")
-    applications = _url("applications", tournament)
+    applications = url("applications", tournament)
     host_client.get(applications, {"q": "Nobody"})  # the host's saved filter hides the row
     assert person not in host_client.get(applications).context["people"]
 
-    url = _volunteer_items(tournament, host)[_key("applications", person)].url
+    page_url = _volunteer_items(tournament, host)[_key("applications", person)].url
 
-    assert person in host_client.get(url).context["people"]
+    assert person in host_client.get(page_url).context["people"]
     assert person not in host_client.get(applications).context["people"]  # still saved
 
 
 def facet_volunteer_items_sort_by_due_time_inside_their_urgency_group(
     tournament, host, host_client
 ):
-    tournament.todo_notices_days, tournament.todo_applications_days = 1, 7
-    tournament.save(update_fields=["todo_notices_days", "todo_applications_days"])
+    change(tournament, todo_notices_days=1, todo_applications_days=7)
     now = timezone.now()
     vetoed = make_applicant(tournament=tournament, applied_at=now - timedelta(days=20))
     _decide(host_client, tournament, vetoed, "decline")
     notice = vetoed.application_decisions.get(notice_state="pending")
-    notice.created_at = now - timedelta(days=3)  # due two days ago
-    notice.save(update_fields=["created_at"])
+    change(notice, created_at=now - timedelta(days=3))  # due two days ago
     older = make_applicant(tournament=tournament, applied_at=now - timedelta(days=8))  # due -1 day
     later = make_applicant(tournament=tournament, applied_at=now - timedelta(days=2))  # due +5
     question = _question(tournament)
     message = question.messages.get()
-    message.created_at = now - timedelta(days=1)  # due in a day
-    message.save(update_fields=["created_at"])
+    change(message, created_at=now - timedelta(days=1))  # due in a day
 
     # Oldest first would put the application before the notice and ``later`` before the
     # question: inside Overdue and Before the event, the sooner due time comes first.
@@ -290,9 +284,7 @@ def facet_enquiries_are_items_for_those_who_answer_them_while_they_wait(tourname
     assert mine[_key("enquiries", general)].title == (
         "Question from Ada Lovelace waits for a reply: Parking"
     )
-    assert mine[_key("enquiries", general)].url == _url(
-        "mail_enquiry_detail", tournament, pk=general.pk
-    )
+    assert mine[_key("enquiries", general)].url == url("mail_enquiry_detail", general)
     assert set(_volunteer_items(tournament, soccer)) == {
         _key("enquiries", q) for q in (league_soccer, general)
     }
@@ -319,11 +311,11 @@ def facet_a_rejection_notice_is_a_to_do_until_it_is_sent(tournament, host, host_
 
     item = _volunteer_items(tournament, host)[_key("notices", notice)]
     assert item.title == "Rejection notice to Bob Smith not sent"
-    assert item.url == _url("application_rejection", tournament, pk=vetoed.pk)
+    assert item.url == url("application_rejection", vetoed)
     assert not _volunteer_items(tournament, rescue)  # not an approver of a soccer referee
 
     host_client.post(
-        _url("application_rejection", tournament, pk=vetoed.pk),
+        url("application_rejection", vetoed),
         {"action": "send", "subject": "Sorry", "body": "<p>No</p>", "notice": notice.pk},
     )
 
@@ -392,7 +384,7 @@ def facet_an_application_sent_on_a_tournament_day_is_overdue_at_once(tournament,
 def facet_the_organizers_set_the_response_times_on_the_settings_tab(tournament, host_client):
     blank = {name: "" for kind in response_times.KINDS for name in (kind.days_field, kind.by_field)}
     host_client.post(
-        _url("applications_response_times", tournament),
+        url("applications_response_times", tournament),
         blank | {"todo_applications_days": "5", "todo_applications_by": "2026-12-01"},
     )
 
@@ -402,7 +394,7 @@ def facet_the_organizers_set_the_response_times_on_the_settings_tab(tournament, 
         date(2026, 12, 1),
     )
     assert (tournament.todo_notices_days, tournament.todo_notices_by) == (None, None)
-    page = host_client.get(_url("applications_settings", tournament)).content.decode()
+    page = host_client.get(url("applications_settings", tournament)).content.decode()
     assert all(f'data-response-time="{kind.key}"' in page for kind in response_times.KINDS)
 
 
@@ -412,10 +404,9 @@ def facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, h
     vetoed = make_applicant(tournament=tournament)
     _decide(host_client, tournament, vetoed, "decline")
     notice = vetoed.application_decisions.get(notice_state="pending")
-    notice.created_at = timezone.now() - timedelta(days=3)
-    notice.save(update_fields=["created_at"])
+    change(notice, created_at=timezone.now() - timedelta(days=3))
     due = _volunteer_items(tournament, host)[_key("notices", notice)].due
-    editor = _url("application_rejection", tournament, pk=vetoed.pk)
+    editor = url("application_rejection", vetoed)
 
     # The Rescue committee handles no notice to a Soccer referee: it can't be asked.
     host_client.post(editor, {"action": "skip", "skip_note": "Wait", "skip_asked": rescue.pk})
@@ -452,13 +443,11 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
 ):
     soccer = make_caller("soccer.committee", tournament)
     now = timezone.now()
-    tournament.timezone = "Asia/Tokyo"
-    tournament.save(update_fields=["timezone"])
+    change(tournament, timezone="Asia/Tokyo")
     overdue, kept = _question(tournament, subject="Parking"), _question(tournament, subject="Lunch")
     for enquiry in (overdue, kept):
         message = enquiry.messages.get()
-        message.created_at = now - timedelta(days=3)  # the reply was due a day ago
-        message.save(update_fields=["created_at"])
+        change(message, created_at=now - timedelta(days=3))  # the reply was due a day ago
     overdue.assignee, overdue.assigned_at = soccer, now - timedelta(days=3)
     overdue.save(update_fields=["assignee", "assigned_at"])
     kept.assignee, kept.assigned_at = soccer, now  # taken on when it was overdue already
@@ -487,7 +476,7 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
         item = _volunteer_items(tournament, viewer)[_key("enquiries", overdue)]
         assert item.hint.endswith(released)
     # The note has no author: the enquiry's page shows it from "Staff".
-    detail = _url("mail_enquiry_detail", tournament, pk=overdue.pk)
+    detail = url("mail_enquiry_detail", overdue)
     assert note.body in host_client.get(detail).content.decode()
 
     host_client.post(
@@ -507,8 +496,7 @@ def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_th
         _question(tournament, subject="Lunch"),
     )
     message = overdue.messages.get()
-    message.created_at = now - timedelta(days=3)  # the reply was due a day ago
-    message.save(update_fields=["created_at"])
+    change(message, created_at=now - timedelta(days=3))  # the reply was due a day ago
     for enquiry in (overdue, waiting):  # assigned before the migration: no assignment time
         enquiry.assignee = soccer
         enquiry.save(update_fields=["assignee"])
@@ -534,8 +522,7 @@ def facet_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(
     now = timezone.now()
     enquiry = _question(tournament)
     message = enquiry.messages.get()
-    message.created_at = now - timedelta(days=3)  # the reply was due a day ago
-    message.save(update_fields=["created_at"])
+    change(message, created_at=now - timedelta(days=3))  # the reply was due a day ago
     enquiry.assignee, enquiry.assigned_at = soccer, now - timedelta(days=3)
     enquiry.save(update_fields=["assignee", "assigned_at"])
     due = response_times.due
@@ -543,9 +530,7 @@ def facet_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(
     def answered_meanwhile(*args, **kwargs):
         # deliver_reply, which takes only the enquiry's row lock, ends the wait after the timed
         # job read the list.
-        answered = Enquiry.objects.get(pk=enquiry.pk)
-        answered.awaits_staff = False
-        answered.save(update_fields=["awaits_staff"])
+        change(Enquiry.objects.get(pk=enquiry.pk), awaits_staff=False)
         return due(*args, **kwargs)
 
     with monkeypatch.context() as patch:
@@ -562,13 +547,12 @@ def facet_a_request_to_retract_is_an_item_for_those_who_may_delete_the_applicati
 ):
     soccer = make_caller("soccer.committee", tournament)
     person = make_applicant(tournament=tournament, status=Person.Status.APPROVED, last_name="Byron")
-    person.retraction_requested_at = timezone.now() - timedelta(days=1)
-    person.save(update_fields=["retraction_requested_at"])
+    change(person, retraction_requested_at=timezone.now() - timedelta(days=1))
 
     item = _volunteer_items(tournament, host)[_key("retractions", person)]
 
     assert item.title == "Ada Byron asks to retract their application"
-    assert item.url == _url("application_delete", tournament, pk=person.pk)
+    assert item.url == url("application_delete", person)
     assert item.due == person.retraction_requested_at + timedelta(days=7)
     assert _key("retractions", person) not in _volunteer_items(tournament, soccer)
 
@@ -620,9 +604,12 @@ def facet_changed_referee_answers_stay_an_item_after_another_committee_saves_the
     assert item.due == person.referee_answers_changed_at + timedelta(days=7)
     # Answers changed before their change time was kept still have their item, due from the
     # decision, also when a later note waits too.
-    person.referee_answers_changed_at = None
-    person.application_note, person.note_changed_at = "Later note", timezone.now()
-    person.save(update_fields=["referee_answers_changed_at", "application_note", "note_changed_at"])
+    change(
+        person,
+        referee_answers_changed_at=None,
+        application_note="Later note",
+        note_changed_at=timezone.now(),
+    )
     item = _volunteer_items(tour, host)[_key("changes", person)]
     assert item.hint.startswith("Changed their referee answers and note on ")
     assert item.due == person.decided_at + timedelta(days=7)
@@ -632,10 +619,10 @@ def facet_the_applications_page_links_to_the_viewers_volunteer_items(tournament,
     make_applicant(tournament=tournament)
     _question(tournament)
 
-    page = host_client.get(_url("applications", tournament))
+    page = host_client.get(url("applications", tournament))
 
     assert page.context["todo_count"] == 2
-    link = f'href="{_url("dashboard", tournament)}?todo=volunteers&amp;once=1#todo-dashboard"'
+    link = f'href="{url("dashboard", tournament)}?todo=volunteers&amp;once=1#todo-dashboard"'
     assert link in page.content.decode()
 
 
@@ -647,9 +634,7 @@ def facet_a_follow_up_on_a_tournament_day_keeps_the_assignee(tournament):
     tournament.save(update_fields=["start_date", "end_date"])
     soccer = make_caller("soccer.committee", tournament)
     enquiry = _question(tournament)
-    message = enquiry.messages.get()
-    message.created_at = now - timedelta(minutes=30)
-    message.save(update_fields=["created_at"])
+    change(enquiry.messages.get(), created_at=now - timedelta(minutes=30))
     enquiry.assignee, enquiry.assigned_at = soccer, now - timedelta(minutes=20)
     enquiry.save(update_fields=["assignee", "assigned_at"])
     EnquiryMessage.objects.create(
@@ -661,16 +646,18 @@ def facet_a_follow_up_on_a_tournament_day_keeps_the_assignee(tournament):
     assert enquiry.assignee == soccer
 
 
-@pytest.mark.sweep
-def test_changed_applications_are_items_for_those_who_decide_them(tour, host, volunteer):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_changed_application_counts_for_its_decided_and_its_new_leagues,
-        facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change,
-        facet_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers,
-        facet_changed_referee_answers_stay_an_item_after_another_committee_saves_the_page,
+test_changed_applications_are_items_for_those_who_decide_them = pytest.mark.sweep(
+    scenario(
+        "host",
+        "volunteer",
+        facets=[
+            facet_a_changed_application_counts_for_its_decided_and_its_new_leagues,
+            facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change,
+            facet_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers,
+            facet_changed_referee_answers_stay_an_item_after_another_committee_saves_the_page,
+        ],
     )
+)
 
 
 def _role_asking_age(tournament, name, minimum, **fields):
@@ -691,15 +678,14 @@ def facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them
 
     [item] = _volunteer_items(tournament, host).values()
     assert item.key == _key("requirements", person)
-    assert item.url == _url("person_edit", tournament, pk=person.pk)
+    assert item.url == url("person_edit", person)
     assert "IR Judge" in item.title and "Driver" in item.title
     # A committee: only the roles of its sport.
     [item] = _volunteer_items(tournament, make_caller("soccer.committee", tournament)).values()
     assert "IR Judge" in item.title and "Driver" not in item.title + item.hint
     assert not _volunteer_items(tournament, make_caller("rescue.committee", tournament))
 
-    person.age = 18
-    person.save(update_fields=["age"])
+    change(person, age=18)
     assert not _volunteer_items(tournament, host)
 
 
@@ -720,13 +706,10 @@ def facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short(
     assert _volunteer_items(tournament, host)[key].dismissed
 
     requirement = judge.requirements.get()
-    requirement.minimum = "17"
-    requirement.save()
+    change(requirement, minimum="17")
     assert not _volunteer_items(tournament, host)[key].dismissed
-    requirement.minimum = "16"
-    requirement.save()
-    person.age = 13
-    person.save(update_fields=["age"])
+    change(requirement, minimum="16")
+    change(person, age=13)
     assert not _volunteer_items(tournament, host)[key].dismissed
 
 
@@ -737,12 +720,11 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
     judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
     give_role(person, judge, by=host)
     applicant = make_applicant(tournament=tournament)  # Referee: the soccer committee decides
-    committee = make_caller("soccer.committee", tournament)
-    client.force_login(committee)
+    client.force_login(make_caller("soccer.committee", tournament))
     key = _key("requirements", person)
 
     def rows():
-        panel = client.get(_url("dashboard", tournament)).context["todo_panel"]
+        panel = client.get(url("dashboard", tournament)).context["todo_panel"]
         return {row.item.key: row for _, _, group in panel.groups for row in group}
 
     assert rows()[key].can_dismiss
@@ -750,44 +732,15 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
     assert key not in rows()
     assert not _volunteer_items(tournament, host)[key].dismissed
 
-    assert client.post(_url("todo_restore", tournament), {"key": key}).status_code == 302
+    assert client.post(url("todo_restore", tournament), {"key": key}).status_code == 302
     assert key in rows()
 
     # Another committee does not see it, and other volunteer items stay the organizers' to dismiss.
     other = _key("applications", applicant)
     assert not rows()[other].can_dismiss
-    assert client.post(_url("todo_dismiss", tournament), {"key": other}).status_code == 403
+    assert client.post(url("todo_dismiss", tournament), {"key": other}).status_code == 403
     client.force_login(make_caller("rescue.committee", tournament))
-    assert client.post(_url("todo_dismiss", tournament), {"key": key}).status_code == 400
+    assert client.post(url("todo_dismiss", tournament), {"key": key}).status_code == 400
 
 
-def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
-    tournament, host, host_client, monkeypatch, client
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_volunteer_item_is_tagged_with_the_leagues_it_counts_for,
-        facet_each_application_is_an_item_for_those_who_decide_it,
-        facet_a_held_application_waits_only_for_the_side_that_confirms_it,
-        facet_an_application_link_shows_the_row_through_the_saved_filter,
-        facet_volunteer_items_sort_by_due_time_inside_their_urgency_group,
-        facet_setup_items_keep_their_order_between_the_volunteer_items,
-        facet_a_dismissal_hides_only_that_item_and_only_from_the_viewer,
-        facet_enquiries_are_items_for_those_who_answer_them_while_they_wait,
-        facet_a_dismissed_enquiry_comes_back_when_the_asker_writes_again,
-        facet_a_rejection_notice_is_a_to_do_until_it_is_sent,
-        facet_the_category_filter_keeps_only_that_category,
-        facet_the_due_time_is_the_sooner_of_the_days_and_the_date,
-        facet_an_application_sent_on_a_tournament_day_is_overdue_at_once,
-        facet_the_organizers_set_the_response_times_on_the_settings_tab,
-        facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks,
-        facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue,
-        facet_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile,
-        facet_a_request_to_retract_is_an_item_for_those_who_may_delete_the_application,
-        facet_the_applications_page_links_to_the_viewers_volunteer_items,
-        facet_a_follow_up_on_a_tournament_day_keeps_the_assignee,
-        facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them,
-        facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short,
-        facet_a_committee_member_dismisses_and_restores_their_own_requirements_item,
-    )
+test_the_volunteer_to_dos_of_applications_enquiries_and_notices = scenario("host_client")

@@ -15,66 +15,33 @@ client at the configured position.
 """
 
 import pytest
-from django.test import RequestFactory, override_settings
+from django.test import override_settings
 
 from core.ratelimit import client_ip
 
 
-@pytest.fixture
-def rf():
-    return RequestFactory()
-
-
 @pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_untrusted_by_default_ignores_forwarded_for(rf):
-    """With no trusted proxies configured, X-Forwarded-For is attacker
-    input and must not influence the bucket."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="1.2.3.4",
-    )
-    assert client_ip("", request) == "10.0.0.9"
-
-
-@pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=2)
-def test_two_trusted_hops_walks_back_two_entries(rf):
-    """CDN -> nginx -> app: the CDN records the client, nginx appends
-    the CDN. The client is then the second entry from the right."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="203.0.113.7, 198.51.100.2",
-    )
-    assert client_ip("", request) == "203.0.113.7"
-
-
-@pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=2)
-def test_forwarded_for_shorter_than_hop_count_fails_closed(rf):
-    """Fewer entries than configured hops means the header did not come
-    through the expected chain. Taking the left-most entry anyway would
-    hand the bucket key straight to the caller, so fall back instead."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="1.2.3.4",
-    )
-    assert client_ip("", request) == "10.0.0.9"
-
-
-@pytest.mark.sweep
-@override_settings(TRUSTED_PROXY_HOPS=1)
-def test_forwarded_for_entries_are_stripped(rf):
-    """Only the right-most hop is written by the proxy; a client forges what is left of it."""
-    request = rf.post(
-        "/accounts/login/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_X_FORWARDED_FOR="1.1.1.1,  2.2.2.2,   203.0.113.7   ",
-    )
-    assert client_ip("", request) == "203.0.113.7"
+@pytest.mark.parametrize(
+    "hops, forwarded, ip",
+    [
+        # With no trusted proxies configured, X-Forwarded-For is attacker input and must not
+        # influence the bucket.
+        pytest.param(0, "1.2.3.4", "10.0.0.9", id="untrusted by default"),
+        # CDN -> nginx -> app: the CDN records the client, nginx appends the CDN. The client is
+        # then the second entry from the right.
+        pytest.param(2, "203.0.113.7, 198.51.100.2", "203.0.113.7", id="two trusted hops"),
+        # Fewer entries than configured hops means the header did not come through the expected
+        # chain. Taking the left-most entry anyway would hand the bucket key straight to the
+        # caller, so fall back instead.
+        pytest.param(2, "1.2.3.4", "10.0.0.9", id="shorter than the hop count"),
+        # Only the right-most hop is written by the proxy; a client forges what is left of it.
+        pytest.param(1, "1.1.1.1,  2.2.2.2,   203.0.113.7   ", "203.0.113.7", id="stripped"),
+    ],
+)
+def test_the_client_is_the_entry_the_trusted_hops_vouch_for(rf, hops, forwarded, ip):
+    request = rf.post("/accounts/login/", REMOTE_ADDR="10.0.0.9", HTTP_X_FORWARDED_FOR=forwarded)
+    with override_settings(TRUSTED_PROXY_HOPS=hops):
+        assert client_ip("", request) == ip
 
 
 @override_settings(TRUSTED_PROXY_HOPS=1)

@@ -8,7 +8,6 @@ from auditlog.models import LogEntry
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail, TeamFollow
@@ -28,15 +27,13 @@ from core.tests.notification_follow_helpers import world as world
 from core.tests.notification_planner_helpers import set_rule
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 def set_follow(on):
-    conf = NotificationSettings.objects.get()
-    conf.public_follow_enabled = on
-    conf.save()
+    change(NotificationSettings.objects.get(), public_follow_enabled=on)
 
 
 def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_unsubscribes(
@@ -44,7 +41,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
 ):
     for name in ("core:notify_confirm", "core:notify_follow"):
         for method in (client.get, client.post):
-            r = method(reverse(name, args=["nope"]))
+            r = method(url(name, token="nope"))
             assert r.status_code == 200 and b"not valid any more" in r.content, "neutral page"
 
     response = follow(client, world, follow=True)
@@ -66,21 +63,21 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
     body = mail.outbox[0].body
     assert "Confirm following" in body and "this address was entered" in body
 
-    url = reverse("core:notify_confirm", args=[f.token])
-    assert client.get(url).status_code == 200
+    page_url = url("core:notify_confirm", token=f.token)
+    assert client.get(page_url).status_code == 200
     f.refresh_from_db()
     assert f.confirmed_at is None, "a GET (a prefetching scanner) cannot confirm"
-    assert client.post(url).status_code == 200
+    assert client.post(page_url).status_code == 200
     f.refresh_from_db()
     assert f.active and [e["event"] for e in f.events] == ["requested", "confirmed"]
     second = follow(client, world, follow=True).content
     assert b"If this address can receive e-mail" in second, "the same answer for a follower"
     assert OutboundEmail.objects.count() == 1  # nothing more sent
 
-    client.post(reverse("core:notify_follow", args=[f.token]))
+    client.post(url("core:notify_follow", token=f.token))
     f.refresh_from_db()
     assert f.confirmed_at and f.unsubscribed_at and not f.active
-    client.post(url)
+    client.post(page_url)
     f.refresh_from_db()
     assert f.unsubscribed_at is not None and not f.active, "V2-12: an old link does not resubscribe"
     cache.clear()
@@ -115,13 +112,12 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
         email="oc@example.test",
         confirmed_at=dt.datetime.now(dt.UTC),
     )
-    world.tournament.is_archived = True
-    world.tournament.save()
+    change(world.tournament, is_archived=True)
     assert follow(client, world, "arch@example.test").status_code == 423
     assert not TeamFollow.objects.filter(email="arch@example.test").exists()
     strict = Client(enforce_csrf_checks=True)
     r = strict.post(
-        reverse("core:notify_follow", args=[oneclick.token]), {"List-Unsubscribe": "One-Click"}
+        url("core:notify_follow", token=oneclick.token), {"List-Unsubscribe": "One-Click"}
     )
     assert r.status_code == 200, "one click needs no CSRF and works on an archived tournament"
     oneclick.refresh_from_db()
@@ -134,8 +130,7 @@ def test_followers_reach_the_audience_and_the_planner(world):
         tournament=world.tournament, team=world.team, email="v@example.test"
     )
     assert audience(world.tournament) == {}, "an unconfirmed follower is not in the audience"
-    f.confirmed_at = dt.datetime.now(dt.UTC)
-    f.save()
+    change(f, confirmed_at=dt.datetime.now(dt.UTC))
     assert set(audience(world.tournament)) == {"v@example.test"}
     set_follow(False)
     assert audience(world.tournament) == {}, "and not while the feature is off"
@@ -160,16 +155,8 @@ def test_followers_reach_the_audience_and_the_planner(world):
 def test_a_signed_in_person_follows_and_stops_with_one_click(
     client, world, django_user_model, monkeypatch
 ):
-    world.tournament.is_public = True
-    world.tournament.save()
-    page = reverse(
-        "tournament:team_schedule",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.team.pk,
-        },
-    )
+    change(world.tournament, is_public=True)
+    page = url("team_schedule", world.team)
     assert b"Follow this team" in client.get(page).content
     set_follow(False)
     assert b"Follow this team" not in client.get(page).content, "the form shows only when enabled"
@@ -219,24 +206,14 @@ def _request_real_follow(client, world, email, *, confirm=False):
     assert any(subscription.token in target for target in delivery.click_map.values())
     assert delivery.tracking_token in delivery.plain_body
     if confirm:
-        assert (
-            client.post(reverse("core:notify_confirm", args=[subscription.token])).status_code
-            == 200
-        )
+        assert client.post(url("core:notify_confirm", token=subscription.token)).status_code == 200
     return subscription, delivery
 
 
 def _mail_surface(client, world, delivery, surface):
     if surface == "detail":
-        return client.get(
-            reverse(
-                "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": delivery.pk}
-            )
-        )
-    return client.get(
-        reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
-        {"type": delivery.kind},
-    )
+        return client.get(url("mail_detail", delivery))
+    return client.get(url("mail_outgoing", world.tournament), {"type": delivery.kind})
 
 
 def _public_follow_match(world):
@@ -311,10 +288,7 @@ def test_real_follower_mail_is_private_without_hiding_contact_mail(client, world
     # The future rows hide a private follower and keep a contact at the same address.
     for role in ("soccer.committee", "host"):
         client.force_login(make_caller(role, world.tournament))
-        response = client.get(
-            reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
-            {"type": "reminder"},
-        )
+        response = client.get(url("mail_outgoing", world.tournament), {"type": "reminder"})
         assert response.status_code == 200, role
         [reminder] = [r for r in response.context["future"] if r.key.startswith("reminder-")]
         assert reminder.pk is None and not reminder.can_open  # dry run, no invented detail route

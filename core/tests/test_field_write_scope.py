@@ -13,15 +13,13 @@ rescue committee's own rule for rescue fields is in ``test_locations_page``.)
 import dataclasses
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from core.models import Field
 from core.roles import ROLES, Cap
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -49,13 +47,7 @@ def rescue_league(tournament):
 
 @pytest.fixture
 def soccer_client(tournament):
-    client = Client()
-    client.force_login(make_caller("soccer.committee", tournament))
-    return client
-
-
-def _page(tournament):
-    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
+    return signed_in(make_caller("soccer.committee", tournament))
 
 
 def _field(tournament, *leagues, name="Table 1", group="soccer"):
@@ -67,7 +59,7 @@ def _field(tournament, *leagues, name="Table 1", group="soccer"):
 def _save(client, field, *leagues, **extra):
     data = {"action": "save", "pk": field.pk, "name": field.name, "table_type": "1v1"}
     return client.post(
-        _page(field.tournament), {**data, "leagues": [lg.pk for lg in leagues], **extra}
+        url("locations", field.tournament), {**data, "leagues": [lg.pk for lg in leagues], **extra}
     )
 
 
@@ -81,14 +73,14 @@ def test_the_committee_writes_the_fields_of_its_own_sport_and_only_reads_the_oth
         other = _field(tournament, *serves, name=f"Line {len(serves)}", group="rescue")
         window = FieldAvailabilityFactory(field=other)
         _save(soccer_client, other, name="Line B")
-        soccer_client.post(_page(tournament), {"action": "delete", "pk": other.pk})
+        soccer_client.post(url("locations", tournament), {"action": "delete", "pk": other.pk})
         other.refresh_from_db()
         assert other.name == f"Line {len(serves)}"
         assert FieldAvailability.objects.filter(pk=window.pk).exists()
     # It does not see the other sport's fields at all, and writes its own; the panel offers only
     # the leagues it controls.
     field = _field(tournament, soccer_league)
-    page = soccer_client.get(_page(tournament))
+    page = soccer_client.get(url("locations", tournament))
     assert {loc["name"]: loc["writable"] for loc in page.context["panel_data"]["locations"]} == {
         "Table 1": True
     }
@@ -110,17 +102,21 @@ def test_the_committee_writes_the_fields_of_its_own_sport_and_only_reads_the_oth
     assert not field.leagues.exists()
     assert set(Field.usable_by(soccer_league)) == {field}
     assert field not in Field.usable_by(rescue_league)
-    response = soccer_client.post(_page(tournament), {"action": "delete", "pk": field.pk})
+    response = soccer_client.post(
+        url("locations", tournament), {"action": "delete", "pk": field.pk}
+    )
     assert response.status_code == 302
     assert not Field.objects.filter(pk=field.pk).exists()
     # Add cannot take a foreign league but can take its own.
     add = {"group": "soccer", "table_type": "1v1", "prefix": "Added", "count": "1"}
-    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
-    response = soccer_client.post(url, {**add, "leagues": [soccer_league.pk, rescue_league.pk]})
+    page_url = url("locations_add", tournament)
+    response = soccer_client.post(
+        page_url, {**add, "leagues": [soccer_league.pk, rescue_league.pk]}
+    )
     assert response.status_code == 400
     assert response.context["error"] == "Pick only leagues you manage."
     assert not Field.objects.filter(name="Added 1").exists()
-    response = soccer_client.post(url, {**add, "leagues": [soccer_league.pk]})
+    response = soccer_client.post(page_url, {**add, "leagues": [soccer_league.pk]})
     assert response.status_code == 302
     assert list(Field.objects.get(name="Added 1").leagues.all()) == [soccer_league]
     # The host saves a rescue field without a number.

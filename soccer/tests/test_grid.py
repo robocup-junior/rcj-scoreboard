@@ -1,10 +1,8 @@
 """The slot grid, manual times and per-match slot lengths (#388 B2)."""
 
 import datetime
-import zoneinfo
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
@@ -12,6 +10,7 @@ from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule.grid import Grid, resolve_anchor
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import (
     at,
@@ -20,7 +19,8 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     with_referees,
 )
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -70,9 +70,7 @@ def facet_auto_placed_starts_are_on_the_grid_from_the_first_opening(tournament, 
 
 
 def facet_tournament_default_anchor_applies_to_leagues_without_their_own(tournament, league, stage):
-    template = tournament.schedule_template
-    template.grid_anchor = datetime.time(9, 30)
-    template.save()
+    change(tournament.schedule_template, grid_anchor=datetime.time(9, 30))
     open_field(tournament)
     match = pending_match(stage, duration=None)
     autoplace_stage(with_referees(stage, 0))
@@ -170,8 +168,7 @@ def facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_ope
     tournament, league, stage
 ):
     template = tournament.schedule_template
-    template.grid_anchor = datetime.time(9)
-    template.save()
+    change(template, grid_anchor=datetime.time(9))
     # The host empties Grid start and saves; later someone changes only the half-time.
     for payload in (
         _template_payload(template, grid_anchor=""),
@@ -191,10 +188,7 @@ def facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_ope
     )
     matches = [pending_match(stage, duration=None) for _ in range(2)]
     autoplace_stage(with_referees(stage, 0))
-    second_day = datetime.datetime.combine(
-        day2, datetime.time(8, 30), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    assert _starts(*matches) == [at(tournament, 10), second_day]
+    assert _starts(*matches) == [at(tournament, 10), at(tournament, 8, 30, day=1)]
 
 
 def facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar(league):
@@ -219,7 +213,7 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     )
     match.refresh_from_db()
     assert match.duration == 50 * MIN
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    entry = log_entries(match).last()
     assert "duration" in entry.changes_dict
     # No slot clears it and KEEP_SLOT, the default, keeps it.
     change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None)])
@@ -234,8 +228,7 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
         StageFactory(league=stage.league), field=field, start=at(tournament, 9, 40), duration=None
     )
     for legacy in (match, other):  # new matches get a duration; legacy rows may be null
-        legacy.duration = None
-        legacy.save()
+        change(legacy, duration=None)
     match.refresh_from_db()
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule(
@@ -246,20 +239,4 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     assert match.duration is None
 
 
-@pytest.mark.sweep
-def test_the_slot_grid(tournament, league, stage, host):
-    """The slot grid: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_points_inside_a_window,
-        facet_anchor_resolution_order,
-        facet_auto_placed_starts_are_on_the_grid_from_the_first_opening,
-        facet_tournament_default_anchor_applies_to_leagues_without_their_own,
-        facet_each_league_keeps_its_own_grid_on_a_shared_field,
-        facet_a_longer_per_match_slot_pushes_the_next_match_to_the_next_grid_point,
-        facet_half_hour_zone_grid,
-        facet_the_default_start_alone_leaves_league_starts_alone_and_for_all_leagues_clears_them,
-        facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening,
-        facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar,
-        facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_no_slot,
-    )
+test_the_slot_grid = pytest.mark.sweep(scenario("stage", "host"))

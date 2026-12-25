@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures.common import freeze_active_entries
+from soccer.tests.audit_helpers import log_entries
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -21,7 +22,5 @@ def test_a_clock_that_stepped_back_still_freezes_the_entries(monkeypatch):
     freeze_active_entries(stage)
     entry = StageEntry.objects.get(stage=stage)
     assert entry.frozen_at >= entry.entered_at
-    log = LogEntry.objects.filter(object_pk=str(entry.pk), action=LogEntry.Action.UPDATE).latest(
-        "id"
-    )
+    log = log_entries(entry, LogEntry.Action.UPDATE).last()
     assert log.changes_dict["frozen_at"][1].startswith(str(entry.frozen_at)[:26])

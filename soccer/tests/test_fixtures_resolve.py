@@ -17,6 +17,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
 from soccer.referees.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import propagate_result
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     RefereeFactory,
@@ -25,8 +26,8 @@ from soccer.tests.factories import (
     report_match,
 )
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, run_facets
-from tests.helpers import make_caller
+from tests.facets import scenario
+from tests.helpers import change, make_caller
 
 S = Match.Status
 _CLEARED = {
@@ -149,6 +150,7 @@ def facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_
     assert resolve_downstream_placeholders(*_fresh(match)) == 0
 
 
+# reopening needs the outermost transaction
 def facet_a_corrected_semi_final_reaches_the_final_after_the_third_place_match_is_played():
     m = _bracket()
     actor = UserFactory()
@@ -227,8 +229,7 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     """A slot that fills with a team one of the match's referees conflicts with (#382)."""
     m = _bracket()
     final = m["F"]
-    final.scheduled_start = timezone.now()
-    final.save()
+    change(final, scheduled_start=timezone.now())
     tournament = final.stage.league.tournament
 
     def referee(name):
@@ -245,7 +246,7 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     final.refresh_from_db()
     assert final.home_team_id == sf1.home_team_id
     assert not final.match_referees.exists()
-    [entry] = LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+    [entry] = log_entries(MatchReferee, LogEntry.Action.DELETE)
     assert entry.actor == actor
     assert entry.additional_data["event"] == CONFLICT_UNASSIGN_EVENT
     assert entry.additional_data["conflict"] == (
@@ -262,12 +263,9 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     shared = {"organization": referee("SharedOrg"), "region": referee("SharedRegion")}
     team = m["SF2"].home_team
     with unlogged_writes("test data"):
-        team.organizations, team.regions = ["Alpha"], ["germany"]
-        team.save()
-        shared["organization"].organizations = ["ALPHA"]
-        shared["organization"].save()
-        shared["region"].regions = ["germany"]
-        shared["region"].save()
+        change(team, organizations=["Alpha"], regions=["germany"])
+        change(shared["organization"], organizations=["ALPHA"])
+        change(shared["region"], regions=["germany"])
     for who in shared.values():
         assign_referee(final, who, MatchReferee.Role.ASSISTANT)
 
@@ -277,7 +275,7 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
     assert set(final.match_referees.values_list("referee_id", flat=True)) == {confirmed.pk, free.pk}
     notes = [
         e.additional_data["conflict"]
-        for e in LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+        for e in log_entries(MatchReferee, LogEntry.Action.DELETE)
         if e.pk != entry.pk
     ]
     assert any("same organization" in n for n in notes) and any("same region" in n for n in notes)
@@ -311,17 +309,4 @@ def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_p
     assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_resolving_feeders(client):
-    """Feeder results into dependent slots: one bracket per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_winner_loser,
-        facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot,
-        facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments,
-        facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee,
-        facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place,
-    )
-    with facet("corrected semi-final"):  # reopening needs the outermost transaction
-        facet_a_corrected_semi_final_reaches_the_final_after_the_third_place_match_is_played()
+test_resolving_feeders = pytest.mark.sweep(pytest.mark.django_db(scenario("client")))

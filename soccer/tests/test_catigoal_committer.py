@@ -43,6 +43,7 @@ from soccer.tests.catigoal_committer_helpers import _import as _import
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import change
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -125,8 +126,7 @@ def test_imported_stages_are_first_class_soccer_stages(rcji25):
 
     # The format is the host's: a refresh of the feed's 7 rounds and plain finals keeps it.
     finals = _match("rcji25", 94).stage.soccer_config
-    finals.knockout_format, finals.se_bracket_size = KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
-    finals.save()
+    change(finals, knockout_format=KNOCKOUT_FINAL_THIRD, se_bracket_size=FINAL_THIRD_SIZE)
     _import(rcji25, "RCJI25", feed("RCJI25"))
     swiss.soccer_config.refresh_from_db()
     finals.refresh_from_db()
@@ -217,10 +217,14 @@ def test_reimport_syncs_republished_fixtures(rcje26):
 def test_played_here_rows_keep_their_version_and_scores_fill_the_rest(rcje26):
     actor = rcje26
     played_here = _match("rcje26", 1)
-    played_here.status = Match.Status.COMPLETED
-    played_here.home_goals, played_here.away_goals = 7, 1
-    played_here.reported_by, played_here.reported_at = actor, timezone.now()
-    played_here.save()
+    change(
+        played_here,
+        status=Match.Status.COMPLETED,
+        home_goals=7,
+        away_goals=1,
+        reported_by=actor,
+        reported_at=timezone.now(),
+    )
     version = played_here.version
 
     result = _reimport(actor, edit_matches=_republish(1, start="2099-01-01T09:00:00"))
@@ -276,8 +280,8 @@ def test_officials_are_bound_matched_and_never_duplicated(rcji25):
     assert _versions("rcji25") == before, "a referee-only republish does not bump the version"
 
     referee = Referee.objects.get(person__first_name="Referee", person__last_name="057")
-    referee.person.first_name = "Referee "  # stored untrimmed
-    referee.person.save(update_fields=["first_name"])
+    # stored untrimmed
+    change(referee.person, first_name="Referee ")
     officials = [
         {"first_name": " referee ", "last_name": "057"},
         {"first_name": "Nora", "last_name": "Newby"},
@@ -340,9 +344,14 @@ def test_a_refresh_changes_only_the_officials_the_feed_changed(rcje26):
 
     # Once the match is played here, its officials are of record.
     match.refresh_from_db()
-    match.status, match.home_goals, match.away_goals = Match.Status.COMPLETED, 7, 1
-    match.reported_by, match.reported_at = rcje26, timezone.now()
-    match.save()
+    change(
+        match,
+        status=Match.Status.COMPLETED,
+        home_goals=7,
+        away_goals=1,
+        reported_by=rcje26,
+        reported_at=timezone.now(),
+    )
     before = set(match.match_referees.values_list("referee", flat=True))
     assert refresh(5, ("Nora", "Newby")).keys() == before
 
@@ -448,8 +457,7 @@ class TestTournamentIdentity:
         assert list(seats.values_list("user", "role")) == [
             (rcje26.pk, TournamentMembership.Role.HOST)
         ], "a non-superuser importer gets a host seat"
-        t.is_archived = True
-        t.save()
+        change(t, is_archived=True)
         before = Match.objects.filter(stage__league__tournament=t).count()
         with pytest.raises(ImportConflict, match="archived"):
             _reimport(rcje26, import_scores=True)
@@ -462,8 +470,7 @@ class TestTournamentIdentity:
     def test_reimport_follows_catigoal_identity_and_timezone(self, rcje26):
         t = Tournament.objects.get(slug="rcje26")
         assert t.timezone == "Etc/GMT-1"
-        t.slug = "vienna-2026"
-        t.save()
+        change(t, slug="vienna-2026")
         result = _reimport(rcje26, timezone="Europe/Rome")
         assert result.tournament_slug == "vienna-2026"
         assert Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").count() == 1

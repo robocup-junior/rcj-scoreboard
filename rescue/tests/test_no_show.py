@@ -8,7 +8,6 @@ from decimal import Decimal
 import pytest
 from django.contrib.messages import get_messages
 
-from core.models import TournamentMembership
 from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from inspection.tests.factories import LeagueInspectionFactory
@@ -23,14 +22,10 @@ from rescue.tests.views_helpers import (
     JUDGE_URLS,
     _edit_version,
     _judge_url,
-    _member,
     _run_edit_data,
-    _run_edit_url,
     _run_stage,
-    _runs_url,
-    _staff,
 )
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -54,8 +49,8 @@ def build_world():
     return (
         tournament,
         stages,
-        _member(tournament, TournamentMembership.Role.HOST),
-        _staff(tournament, "rescue.committee"),
+        make_caller("host", tournament),
+        make_caller("rescue.committee", tournament),
     )
 
 
@@ -91,8 +86,7 @@ def test_the_judges_no_show_scores_zero_locks_the_run_and_never_wipes_a_result(c
         # The staff paths refuse a wipe; so does the judge's button (a stale screen, a re-opened run).
         for status in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED):
             played = _run(stage, status=status, score=40, raw_score=40, time_seconds=90)
-            played.judge_log = {"tiles": {"1": ["checkpoint"]}}
-            played.save()
+            change(played, judge_log={"tiles": {"1": ["checkpoint"]}})
             url = _judge_url(stage, played)
             assert 'name="no_show"' not in client.get(url).content.decode()
             resp = client.post(url, {"no_show": "1"})
@@ -183,8 +177,8 @@ def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_ent
 
     def edit(**changes):
         version = _edit_version(client, tournament, stage, run)
-        url = _run_edit_url(tournament, stage.league, stage, run)
-        resp = client.post(url, _run_edit_data(run, version, **changes))
+        page_url = url("rescue:stage_run_edit", run)
+        resp = client.post(page_url, _run_edit_data(run, version, **changes))
         run.refresh_from_db()
         return resp
 
@@ -197,15 +191,14 @@ def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_ent
 
     # the Runs list filters no-shows
     gone = RescueRunFactory(stage=stage, status=NO_SHOW)
-    url = _runs_url(tournament, stage.league, stage)
-    assert [r.pk for r in client.get(url, {"status": "no_show"}).context["runs"]] == [gone.pk]
-    assert "no_show" in [v for v, _ in client.get(url).context["status_choices"]]
+    page_url = url("rescue:stage_runs", stage)
+    assert [r.pk for r in client.get(page_url, {"status": "no_show"}).context["runs"]] == [gone.pk]
+    assert "no_show" in [v for v, _ in client.get(page_url).context["status_choices"]]
 
     # a judge without the right to enter results is not offered the manual edit; staff are
     pending = _run(stage, status=RescueRun.Status.PENDING, score=0)
     judge_url = _judge_url(stage, pending)
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
+    judge = make_caller("rescue.judge", tournament)
     RunPerson.objects.create(run=pending, user=judge, role="rescue.judge")
     client.force_login(judge)
     page = client.get(judge_url)
@@ -218,9 +211,9 @@ def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_ent
     monkeypatch.setitem(
         ROLES, "rescue.committee", replace(base, caps=base.caps - {Cap.RESULTS_ENTER})
     )
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
     body = {"action": "set_status", "status": "no_show", "run_id": [pending.pk]}
-    assert client.post(url, body).status_code == 403
+    assert client.post(page_url, body).status_code == 403
     pending.refresh_from_db()
     assert pending.status == RescueRun.Status.PENDING
 
@@ -232,8 +225,7 @@ def test_the_judges_no_show_follows_the_inspection_gate(client, world):
     LeagueInspectionFactory(
         league=stage.league, mode="every_game", robots_per_team=1, on_missing="block"
     )
-    run.team = TeamFactory(league=stage.league)
-    run.save()
+    change(run, team=TeamFactory(league=stage.league))
     client.force_login(host)
     url = _judge_url(stage, run)
 

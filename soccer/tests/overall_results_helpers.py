@@ -1,11 +1,11 @@
 """Helpers shared between tests, moved out of ``test_overall_results``."""
 
-from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import url
 
 
 def _finished_stage(public_tournament, league):
@@ -27,10 +27,9 @@ def _finished_stage(public_tournament, league):
 
 
 def _urls(stage):
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
     return (
-        reverse("soccer:stage_standings", kwargs={**kw, "pk": stage.pk}),
-        reverse("soccer:final_ranking_publish", kwargs=kw),
+        url("soccer:stage_standings", stage),
+        url("soccer:final_ranking_publish", stage),
     )
 
 

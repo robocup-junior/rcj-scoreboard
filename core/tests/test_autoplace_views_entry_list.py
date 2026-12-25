@@ -25,7 +25,7 @@ class TestFromTheFixturesPage:
     """The fixtures page's Auto-place button sends the host through this page and back (``next``)."""
 
     def _page(self, stage):
-        return _url(stage, "tournament:entry_list")
+        return _url(stage, "entry_list")
 
     def test_the_button_and_confirm_and_post_go_back_to_the_page_with_a_message(
         self, host_client, ready_stage

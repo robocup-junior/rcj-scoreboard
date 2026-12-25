@@ -8,17 +8,16 @@ from datetime import UTC, datetime, timedelta
 import django_ratelimit.core
 import pytest
 from auditlog.models import LogEntry
-from django.core.cache import cache
-from django.urls import reverse
 from django.utils import timezone
 
 from core.backups import views
 from core.backups.health import Health, backup_health
 from core.backups.models import BackupRun
 from core.backups.views import close_stuck_runs, start_manual_backup
+from tests.helpers import url
 
 NOW = datetime(2027, 3, 5, 10, 40, tzinfo=UTC)
-START = reverse("core:backup_start")
+START = url("core:backup_start")
 
 
 def ago(**kwargs):
@@ -75,11 +74,8 @@ def test_back_up_now_starts_one_manual_run_at_a_time(admin_client, admin_user):
 
 @pytest.fixture
 def _one_ratelimit_window(monkeypatch):
-    cache.clear()
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
-    yield
-    cache.clear()
 
 
 @pytest.mark.usefixtures("_one_ratelimit_window")

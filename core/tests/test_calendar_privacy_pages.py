@@ -2,12 +2,9 @@
 team's portal, the public schedule or a team's feed, while the seated referee's own feed
 carries the item. Read through the real pages, as a team contact and as the public see them."""
 
-import datetime
-
 import pytest
 from django.core.cache import cache
 from django.test import Client
-from django.urls import reverse
 
 from core.ical import links
 from core.models import Stage, TeamEvent
@@ -18,23 +15,18 @@ from core.tests.item_people_helpers import _add, _volunteer
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
 STAFF = ("Ida", "Asker", "Rita", "Refson", "Jude", "Judgeson")
 
 
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
-
-
 @pytest.fixture
 def seated(host_client, tournament):
     """A published interview for everyone with an interviewer and a referee seated, and a
     rescue team's run with a judge."""
-    tournament.is_public = True
-    tournament.save()
+    change(tournament, is_public=True)
     league = LeagueFactory(tournament=tournament, abbrev="SOC")
     team = TeamFactory(league=league, name="Wolves")
     ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
@@ -57,9 +49,7 @@ def seated(host_client, tournament):
     run = RescueRunFactory(
         stage=stage,
         team=rescuers,
-        start_time=datetime.datetime.combine(
-            tournament.start_date, datetime.time(11), tzinfo=datetime.UTC
-        ),
+        start_time=at(tournament, 11),
     )
     jude = UserFactory(first_name="Jude", last_name="Judgeson")
     RunPerson.objects.create(run=run, user=jude)
@@ -78,21 +68,20 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
     for which in ("team", "rescuers"):
         team = getattr(seated, which)
         client, _user = contact_client(team, email=f"{which}@example.test")
-        base = {"slug": seated.t.slug, "team_pk": team.pk}
-        calendar = client.get(reverse("portal:calendar_data", kwargs=base))
+        calendar = client.get(url("portal:calendar_data", team))
         assert calendar.status_code == 200
         data = calendar.json()
         assert [e["name"] for e in data["events"]] == ["Talk"], which
         runs = [m["home"] for m in data["matches"] if m["kind"] == "run"]
         assert runs == (["Rescuers"] if which == "rescuers" else []), which
         _clean(calendar.content.decode())
-        home = client.get(reverse("portal:home", kwargs=base))
+        home = client.get(url("portal:home", team))
         assert home.status_code == 200
         _clean(home.content.decode())
 
     # The public calendar shows the item and run, and a run only once its stage is published.
-    url = reverse("tournament:public_calendar", kwargs={"slug": seated.t.slug})
-    response = Client().get(url)
+    page_url = url("public_calendar", seated.t)
+    response = Client().get(page_url)
     assert response.status_code == 200
     data = response.json()
     assert [e["name"] for e in data["events"]] == ["Talk"]
@@ -100,9 +89,8 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
     assert all(e["people"] == [] for e in data["events"] + data["matches"])
     _clean(response.content.decode())
     stage = seated.run.stage
-    stage.status = Stage.Status.DRAFT
-    stage.save()
-    assert Client().get(url).json()["matches"] == []
+    change(stage, status=Stage.Status.DRAFT)
+    assert Client().get(page_url).json()["matches"] == []
     # A judge's feed carries the run only once its stage is published.
     jude = RunPerson.objects.get(run=seated.run).user
     referee = RefereeFactory(tournament=seated.t, person__user=jude)
@@ -110,18 +98,14 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
     response, events = feed(link)
     assert response.status_code == 200
     assert [str(e["SUMMARY"]) for e in events] == []
-    stage.status = Stage.Status.OPEN
-    stage.save()
+    change(stage, status=Stage.Status.OPEN)
     cache.clear()
     _response, events = feed(link)
     assert [str(e["SUMMARY"]) for e in events] == [f"Judge #{seated.run.reference}: Rescuers (RL)"]
 
     # The public team schedule shows the item but no staff name.
     for which, abbrev, shown in (("team", "SOC", "Talk"), ("rescuers", "RL", "Rescue run")):
-        schedule = reverse(
-            "tournament:team_schedule",
-            kwargs={"slug": seated.t.slug, "abbrev": abbrev, "team_pk": getattr(seated, which).pk},
-        )
+        schedule = url("team_schedule", seated.t, getattr(seated, which), abbrev=abbrev)
         page = Client().get(schedule)
         assert page.status_code == 200
         assert shown in page.content.decode()

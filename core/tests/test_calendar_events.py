@@ -1,11 +1,9 @@
 """One calendar event model: scope, venue kinds, who may edit what, the old blocks page (#388, #435)."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
@@ -16,28 +14,19 @@ from core.team_events.service import (
     scope_league_ids,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_add_events, as_edit_event, legacy_audience
+from tests.helpers import as_add_events, as_edit_event, at, legacy_audience, url
 
 pytestmark = pytest.mark.django_db
 
 T = datetime.time
 
 
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def stamp(tournament, hour, minute=0):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
-
-
 def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
     defaults = {
         "name": "Briefing",
         "kind": "briefing",
-        "starts_at": stamp(tournament, 10),
-        "ends_at": stamp(tournament, 10, 15),
+        "starts_at": at(tournament, 10),
+        "ends_at": at(tournament, 10, 15),
         "published_at": timezone.now(),
     }
     event = TeamEvent.objects.create(
@@ -98,7 +87,7 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
         ("avoid", "restart", None, ("avoid", "restart", None)),
         # A restart time only goes with a custom restart: with "keep" it is dropped.
         ("avoid", "keep", "10:45", ("avoid", "keep", None)),
-        ("avoid", "custom", "10:30", ("avoid", "custom", stamp(tournament, 10, 30))),
+        ("avoid", "custom", "10:30", ("avoid", "custom", at(tournament, 10, 30))),
         # Only an Avoid has a grid restart: any other label clears it.
         ("try", "keep", None, ("try", "", None)),
         ("avoid", "", None, "Choose where the grid continues after this block."),
@@ -110,7 +99,7 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
             tournament, name="Photo", kind="blocked", grid_after="restart", published_at=None
         )
         response = host_client.post(
-            url("team_event_edit", tournament, pk=event.pk),
+            url("team_event_edit", tournament, event),
             as_edit_event(
                 {
                     "name": "Photo",
@@ -311,7 +300,7 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
         "league",
         "team",
     }
-    window = calendar_events(tournament, start=stamp(tournament, 11), end=stamp(tournament, 12))
+    window = calendar_events(tournament, start=at(tournament, 11), end=at(tournament, 12))
     assert not window.exists()
     _reset()
 

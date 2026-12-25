@@ -4,8 +4,6 @@ acceptance sends, and the mail record."""
 import datetime
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
@@ -32,7 +30,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_form_helpers import TICK
 from tests.audit_guard import unlogged_writes
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, signed_in, url
 
 VOLUNTEER_PURPOSES = {
     Purpose.APPLICATION_RECEIVED,
@@ -50,10 +48,9 @@ VOLUNTEER_PURPOSES = {
 
 
 def _set_text(tournament, purpose, subject, html):
-    text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[purpose]
-    text.subject, text.html_body = subject, html
-    text.save()
-    return text
+    return change(
+        ensure_texts(tournament, VOLUNTEER_DEFAULTS)[purpose], subject=subject, html_body=html
+    )
 
 
 @pytest.mark.django_db
@@ -92,17 +89,15 @@ class TestSavedTexts:
         monkeypatch.setitem(ROLES, mailer_role.key, mailer_role)
         mailer = UserFactory()
         give_permission(mailer, tournament, mailer_role.key)
-        client = Client()
-        client.force_login(mailer)
+        client = signed_in(mailer)
         text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ACCEPTED]
         own = MailTemplateFactory(tournament=tournament, name="Own", subject="Before")
 
         def edit(who, template):
-            url = reverse(
-                "tournament:mail_template_edit",
-                kwargs={"slug": tournament.slug, "pk": template.pk},
+            page_url = url("mail_template_edit", template)
+            who.post(
+                page_url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"}
             )
-            who.post(url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"})
             template.refresh_from_db()
             return template.subject
 
@@ -166,11 +161,11 @@ class TestAcceptanceMail:
         person = make_applicant(tournament=tournament)
 
         (accepted,) = acceptance_mails(person, [])
-        form = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+        form = url("volunteer_form", tournament)
         assert f"{site}{form}" in accepted.html_body
 
         (given,) = acceptance_mails(person, [helper, runner])
-        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        dashboard = url("dashboard", tournament)
         assert "Helper and Runner" in given.html_body
         assert f"{site}{dashboard}" in given.html_body
 
@@ -222,9 +217,7 @@ class TestMailRecord:
         code = JoinLink.create_for(tournament, label="Helpers Saturday").code
         joiner = UserFactory()
         client.force_login(joiner)
-        client.post(
-            reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H", **TICK}
-        )
+        client.post(url("core:join_code", code=code), {"first_name": "G", "last_name": "H", **TICK})
         # The same text as an application from the volunteer form, sent at once.
         [received] = OutboundEmail.objects.filter(tournament=tournament)
         assert Purpose.APPLICATION_RECEIVED in received.types

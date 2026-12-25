@@ -21,13 +21,7 @@ from inspection.photos import (
 from inspection.tests.factories import PhotoFactory, gps_jpeg, pixels_equal, png
 from inspection.tests.factories import upload as make_upload
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def media_root(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 class TestOriginalAndThumbnail:

@@ -12,7 +12,8 @@ from inspection.tests.factories import InspectionFactory, LeagueInspectionFactor
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from tests.facets import facet
+from tests.facets import Scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -37,10 +38,12 @@ def setup_profile(stage, mode, robots=2):
 
 def make_match(stage, day, hour=10, tz="Europe/Bratislava", minute=0):
     match = MatchFactory(stage=stage)
-    match.scheduled_start = dt.datetime.combine(
-        day, dt.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tz)
+    change(
+        match,
+        scheduled_start=dt.datetime.combine(
+            day, dt.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tz)
+        ),
     )
-    match.save(update_fields=["scheduled_start"])
     for team in (match.home_team, match.away_team):
         for number in (1, 2):
             RobotFactory(team=team, number=number)
@@ -59,7 +62,7 @@ def needs(match, number=1):
     return home(match).robots[number - 1].needs
 
 
-class TestOnce:
+class TestOnce(Scenario, shared=("stage",)):
     def facet_nothing_recorded_needs_an_inspection(self, stage):
         setup_profile(stage, "once")
         assert needs(make_match(stage, DAY1)) == (Need.INSPECTION,)
@@ -78,18 +81,8 @@ class TestOnce:
         InspectionFactory(robot=robot(match), inspection_date=DAY2)
         assert needs(match) == ()
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage):  # nothing_recorded_needs_an_inspection
-            self.facet_nothing_recorded_needs_an_inspection(stage=stage)
-        with facet(request, stage):  # day_one_pass_covers_day_two
-            self.facet_day_one_pass_covers_day_two(stage=stage)
-        with facet(request, stage):  # fail_then_a_later_pass
-            self.facet_fail_then_a_later_pass(stage=stage)
 
-
-class TestDaily:
+class TestDaily(Scenario, shared=("stage",)):
     def facet_day_one_pass_does_not_cover_day_two(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY2)
@@ -107,22 +100,13 @@ class TestDaily:
         InspectionFactory(robot=robot(match), inspection_date=DAY2)  # a day 2 pass replaces it
         assert needs(match) == ()
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage):  # day_one_pass_does_not_cover_day_two
-            self.facet_day_one_pass_does_not_cover_day_two(stage=stage)
-        with facet(request, stage):  # day_one_conditional_still_blocks_day_two
-            self.facet_day_one_conditional_still_blocks_day_two(stage=stage)
 
-
-class TestEveryGame:
+class TestEveryGame(Scenario, shared=("stage",)):
     def facet_a_full_inspection_for_match_a_covers_a_only(self, stage):
         setup_profile(stage, "every_game")
         a = make_match(stage, DAY1, hour=9)
         b = make_match(stage, DAY1, hour=11)
-        b.home_team = a.home_team
-        b.save()
+        change(b, home_team=a.home_team)
         InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
         assert needs(a) == () and home(a).robots[0].pregame_inspected is True
         assert needs(b) == (Need.PREGAME_INSPECTION,)
@@ -133,8 +117,7 @@ class TestEveryGame:
         setup_profile(stage, "every_game")
         a = make_match(stage, DAY1, hour=9)
         b = make_match(stage, DAY1, hour=11)
-        b.home_team = a.home_team
-        b.save()
+        change(b, home_team=a.home_team)
         InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
         InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(b), result=COND)
         assert needs(a) == ()
@@ -144,8 +127,7 @@ class TestEveryGame:
         setup_profile(stage, "every_game")
         a = make_match(stage, DAY1, hour=9)
         b = make_match(stage, DAY1, hour=11)
-        b.home_team = a.home_team
-        b.save()
+        change(b, home_team=a.home_team)
         for match in (a, b):
             InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(match))
         type(stage).objects.filter(
@@ -176,26 +158,6 @@ class TestEveryGame:
         clearance = day_clearances([match.home_team], profile, DAY1)[match.home_team.pk]
         assert clearance.status == "pregame"
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage):  # a_full_inspection_for_match_a_covers_a_only
-            self.facet_a_full_inspection_for_match_a_covers_a_only(stage=stage)
-        with facet(
-            request, stage
-        ):  # a_conditional_registered_ahead_for_a_later_game_does_not_block_an_earlier_one
-            self.facet_a_conditional_registered_ahead_for_a_later_game_does_not_block_an_earlier_one(
-                stage=stage
-            )
-        with facet(request, stage):  # deleting_matches_takes_their_pregame_inspections_with_them
-            self.facet_deleting_matches_takes_their_pregame_inspections_with_them(stage=stage)
-        with facet(request, stage):  # a_plain_daily_inspection_never_counts
-            self.facet_a_plain_daily_inspection_never_counts(stage=stage)
-        with facet(request, stage):  # a_fail_for_the_match
-            self.facet_a_fail_for_the_match(stage=stage)
-        with facet(request, stage):  # day_view_has_no_match
-            self.facet_day_view_has_no_match(stage=stage)
-
 
 class TestCarryOver:
     def test_cleared_conditional_stops_blocking(self, stage):
@@ -203,13 +165,15 @@ class TestCarryOver:
         match = make_match(stage, DAY2)
         inspection = InspectionFactory(robot=robot(match), inspection_date=DAY1, result=COND)
         assert Need.CONDITIONS in needs(match)
-        inspection.cleared_at = dt.datetime(2026, 6, 10, 12, tzinfo=dt.UTC)
-        inspection.cleared_how = "committee"
-        inspection.save()
+        change(
+            inspection,
+            cleared_at=dt.datetime(2026, 6, 10, 12, tzinfo=dt.UTC),
+            cleared_how="committee",
+        )
         assert Need.CONDITIONS not in needs(match)
 
 
-class TestRobotsAndTeams:
+class TestRobotsAndTeams(Scenario, shared=("stage",)):
     def facet_one_blocked_robot_leaves_the_team_able_to_play(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
@@ -235,18 +199,8 @@ class TestRobotsAndTeams:
         assert clearance.robots[0].robot_id is None
         assert clearance.robots[0].needs == (Need.INSPECTION_TODAY,)
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage):  # one_blocked_robot_leaves_the_team_able_to_play
-            self.facet_one_blocked_robot_leaves_the_team_able_to_play(stage=stage)
-        with facet(
-            request, stage
-        ):  # robots_above_the_profile_are_ignored_and_unminted_count_as_never
-            self.facet_robots_above_the_profile_are_ignored_and_unminted_count_as_never(stage=stage)
 
-
-class TestEdges:
+class TestEdges(Scenario):
     def facet_no_profile_can_play_without_needs(self, stage):
         match = make_match(stage, DAY1)
         clearance = home(match)
@@ -255,8 +209,7 @@ class TestEdges:
     def facet_pairing_pending_side_and_byes_are_skipped(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
-        match.home_team = None
-        match.save()
+        change(match, home_team=None)
         keys = KIND.clearances([match])
         assert set(keys) == {(match.pk, "away")}
         bye = MatchFactory(stage=stage, is_bye=True, away_team=None)
@@ -269,8 +222,7 @@ class TestEdges:
 
     def facet_a_match_just_after_local_midnight_uses_that_local_day(self, tournament):
         tz = "Asia/Kolkata"
-        tournament.timezone = tz
-        tournament.save()
+        change(tournament, timezone=tz)
         stage = StageFactory(league=LeagueFactory(tournament=tournament))
         setup_profile(stage, "daily")
         match = make_match(stage, DAY2, hour=0, minute=30, tz=tz)
@@ -283,19 +235,3 @@ class TestEdges:
         match = make_match(stage, DAY1)
         match.status = Match.Status.FORFEITED
         assert KIND.block(match) == []
-
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request) as get:  # no_profile_can_play_without_needs
-            self.facet_no_profile_can_play_without_needs(stage=get("stage"))
-        with facet(request) as get:  # pairing_pending_side_and_byes_are_skipped
-            self.facet_pairing_pending_side_and_byes_are_skipped(stage=get("stage"))
-        with facet(request) as get:  # unscheduled_match_uses_today
-            self.facet_unscheduled_match_uses_today(stage=get("stage"))
-        with facet(request) as get:  # a_match_just_after_local_midnight_uses_that_local_day
-            self.facet_a_match_just_after_local_midnight_uses_that_local_day(
-                tournament=get("tournament")
-            )
-        with facet(request) as get:  # only_scheduled_matches_are_gated
-            self.facet_only_scheduled_matches_are_gated(stage=get("stage"))

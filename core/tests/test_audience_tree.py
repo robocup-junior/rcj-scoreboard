@@ -1,11 +1,9 @@
 """The audience tree: the value encoding, the rules of the tree, the form field and the live
 list, and the readers of an event's audience."""
 
-import datetime
 import json
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.audience import Audience, Directory, effective
@@ -23,7 +21,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import scope_audience
+from tests.helpers import at, change, scope_audience, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -34,11 +32,6 @@ world = module_world(build_world)  # a tournament with leagues, teams, people
 @pytest.fixture
 def tournament(world):
     return world["tournament"]
-
-
-def at(tournament, hour, minute=0):
-    tz = datetime.UTC
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
 
 
 def event_data(tournament, **extra):
@@ -174,16 +167,16 @@ def test_volunteers_are_roles_plus_grants(tournament, world):
 
 
 def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tournament, world):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+    page_url = url("audience_preview", tournament)
     values = [f"l:teams:{world['se'].pk}", "s:referees:soccer", f"u:{world['grant'].user_id}"]
-    got = host_client.get(url, {"audience": values}).json()
+    got = host_client.get(page_url, {"audience": values}).json()
     assert got["lines"][0].startswith("2 teams") and "2 referees" in got["lines"][1]
     assert got["lines"][-1] == (
         world["grant"].user.get_full_name().strip() or world["grant"].user.email
     )
     # A person a ticked group already reaches is "already included".
     again = host_client.get(
-        url, {"audience": ["d:soccer", f"u:{world['grant'].user_id}", f"r:{world['anna'].pk}"]}
+        page_url, {"audience": ["d:soccer", f"u:{world['grant'].user_id}", f"r:{world['anna'].pk}"]}
     ).json()
     assert f"u:{world['grant'].user_id}" in again["included"]
     assert f"r:{world['anna'].pk}" in again["included"]
@@ -193,13 +186,13 @@ def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tou
 def test_the_preview_query_count_is_flat(
     host_client, tournament, world, django_assert_max_num_queries
 ):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+    page_url = url("audience_preview", tournament)
     for _ in range(25):
         ref = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=ref, league=world["se"])
         TeamFactory(league=world["se"])
     with django_assert_max_num_queries(30):
-        host_client.get(url, {"audience": ["everyone"]})
+        host_client.get(page_url, {"audience": ["everyone"]})
 
 
 # --- the form field ----------------------------------------------------------------------
@@ -304,8 +297,7 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
     audience = Audience.from_values([f"l:referees:{world['se'].pk}"], Directory(tournament))
     saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
-    saved.published_at = timezone.now()
-    saved.save(update_fields=["published_at"])
+    change(saved, published_at=timezone.now())
     late = RefereeFactory(tournament=tournament, person__email="late@a.test")
     optins.record_optin(tournament, "late@a.test", source="host")
     assert (
@@ -335,8 +327,7 @@ def test_only_the_ticked_contact_kinds_are_told(tournament, world):
     saved = save_team_event(
         tournament, event_data(tournament, kind="interview", audience=audience), confirm=True
     )
-    saved.published_at = timezone.now()
-    saved.save(update_fields=["published_at"])
+    change(saved, published_at=timezone.now())
     scopes = {i.scope for i in team_event_items(tournament)}
     team = world["teams"]["se"][0]
     assert ("team_member", team.pk) in scopes and ("team", team.pk) not in scopes

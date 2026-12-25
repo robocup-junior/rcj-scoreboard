@@ -4,18 +4,14 @@ slot manager, and ignored (never lost) otherwise."""
 import re
 
 import pytest
-from django.urls import reverse
 
 from core.models import Tournament
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 SLOT = Tournament.PeopleSource.SLOT_MANAGER
 HERE = Tournament.PeopleSource.STANDALONE
-
-
-def _url(tournament):
-    return reverse("tournament:edit", kwargs={"slug": tournament.slug})
 
 
 def _post(client, tournament, **overrides):
@@ -27,7 +23,7 @@ def _post(client, tournament, **overrides):
         "end_date": tournament.end_date.isoformat(),
         **overrides,
     }
-    return client.post(_url(tournament), data)
+    return client.post(url("edit", tournament), data)
 
 
 def _season_box(html):
@@ -36,13 +32,12 @@ def _season_box(html):
 
 
 def _set(tournament, source, season=None):
-    tournament.people_source, tournament.slot_manager_season = source, season
-    tournament.save(update_fields=["people_source", "slot_manager_season"])
+    change(tournament, people_source=source, slot_manager_season=season)
 
 
 def test_the_slot_manager_season_is_shown_saved_validated_and_never_lost(host_client, tournament):
     # Entered here: the field starts hidden (present, so the script only reveals it).
-    html = host_client.get(_url(tournament)).content.decode()
+    html = host_client.get(url("edit", tournament)).content.decode()
     assert " hidden" in _season_box(html)
     assert 'name="slot_manager_season"' in html
     assert "<noscript>" in html  # without the script it is shown anyway
@@ -52,7 +47,7 @@ def test_the_slot_manager_season_is_shown_saved_validated_and_never_lost(host_cl
     assert response.status_code == 302
     tournament.refresh_from_db()
     assert (tournament.people_source, tournament.slot_manager_season) == (SLOT, 2027)
-    html = host_client.get(_url(tournament)).content.decode()
+    html = host_client.get(url("edit", tournament)).content.decode()
     assert " hidden" not in _season_box(html)
     assert 'value="2027"' in html
 

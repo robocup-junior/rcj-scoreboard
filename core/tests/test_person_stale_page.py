@@ -17,7 +17,8 @@ from core.tests.person_page_helpers import (
     shown_inputs,
 )
 from soccer.models import Referee
-from tests.facets import facet, run_facets
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -86,8 +87,7 @@ def facet_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
     page = opened_page(host_client, tour, volunteer)
     row = volunteer.availability.get()
     end = row.ends_at
-    row.ends_at = end - datetime.timedelta(hours=1)
-    row.save()
+    change(row, ends_at=end - datetime.timedelta(hours=1))
     PersonAvailability.objects.create(
         person=volunteer, starts_at=end - datetime.timedelta(minutes=30), ends_at=end
     )
@@ -111,76 +111,56 @@ def facet_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhi
     assert volunteer.assignments.filter(role=referee_role(tour)).exists()
 
 
+@pytest.mark.parametrize("card", [False, True])
 def facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
-    host_client, tour, volunteer
+    host_client, tour, volunteer, card
 ):
-    for card in [False, True]:
-        with facet((card,)):
-            give_role(volunteer, referee_role(tour))
-            volunteer.refresh_from_db()
-            page = opened_page(host_client, tour, volunteer, first_name="My draft")
-            if card:
-                referee = Referee.objects.get(person=volunteer)
-                referee.active = not referee.active
-                referee.save()
-            else:
-                volunteer.notes = "New notes"
-                volunteer.save()
+    give_role(volunteer, referee_role(tour))
+    volunteer.refresh_from_db()
+    page = opened_page(host_client, tour, volunteer, first_name="My draft")
+    if card:
+        referee = Referee.objects.get(person=volunteer)
+        change(referee, active=not referee.active)
+    else:
+        change(volunteer, notes="New notes")
 
-            refused = host_client.post(person_url(tour, volunteer), page)
+    refused = host_client.post(person_url(tour, volunteer), page)
 
-            assert refused.status_code == 409
-            assert refused.context["form"]["first_name"].value() == "My draft"
-            assert refused.context["referee_form" if card else "form"].stale
-            volunteer.refresh_from_db()
-            assert volunteer.first_name != "My draft"
-            if card:
-                old = referee.active
-                referee.refresh_from_db()
-                assert referee.active == old
-            else:
-                assert volunteer.notes == "New notes"
+    assert refused.status_code == 409
+    assert refused.context["form"]["first_name"].value() == "My draft"
+    assert refused.context["referee_form" if card else "form"].stale
+    volunteer.refresh_from_db()
+    assert volunteer.first_name != "My draft"
+    if card:
+        old = referee.active
+        referee.refresh_from_db()
+        assert referee.active == old
+    else:
+        assert volunteer.notes == "New notes"
 
 
-def facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(host_client, tour, volunteer):
+@pytest.mark.parametrize("switched_on_meanwhile, after_an_error", [(True, False), (False, True)])
+def facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(
+    host_client, tour, volunteer, switched_on_meanwhile, after_an_error
+):
     """The page shows no size while the tournament gives no T-shirt; saving it keeps the stored
     size, also when T-shirts were switched on before the save (the field is back then, and the
     post has no value for it) and when the page came back with an error first (which also
     covers saving a page that came back with an error once corrected)."""
-    for switched_on_meanwhile, after_an_error in [(True, False), (False, True)]:
-        with facet(
-            (
-                switched_on_meanwhile,
-                after_an_error,
-            )
-        ):
-            volunteer.tshirt_size = "xl"
-            volunteer.save(update_fields=["tshirt_size"])
-            tour.tshirts_enabled = False
-            tour.save(update_fields=["tshirts_enabled"])
-            page = opened_page(host_client, tour, volunteer, tshirt_size=None)
-            if switched_on_meanwhile:
-                tour.tshirts_enabled = True
-                tour.save(update_fields=["tshirts_enabled"])
-            if after_an_error:
-                again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-                page = {**page, **_shown_again(again), **_size_shown(again)}
+    change(volunteer, tshirt_size="xl")
+    change(tour, tshirts_enabled=False)
+    page = opened_page(host_client, tour, volunteer, tshirt_size=None)
+    if switched_on_meanwhile:
+        change(tour, tshirts_enabled=True)
+    if after_an_error:
+        again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+        page = {**page, **_shown_again(again), **_size_shown(again)}
 
-            assert host_client.post(person_url(tour, volunteer), page).status_code == 302
-            volunteer.refresh_from_db()
-            assert volunteer.tshirt_size == "xl"
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == "xl"
 
 
-def test_a_person_page_shown_again_or_stale_keeps_its_tokens(
-    host_client, tour, volunteer, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works,
-        facet_a_person_edit_does_not_remove_a_new_custom_role,
-        facet_a_break_inside_a_day_counts_as_a_change,
-        facet_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile,
-        facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page,
-        facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size,
-    )
+test_a_person_page_shown_again_or_stale_keeps_its_tokens = scenario(
+    "host_client", "tour", "volunteer"
+)

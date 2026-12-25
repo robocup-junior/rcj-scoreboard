@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 from core.models import TeamContact
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.browser.conftest import assert_no_console_errors
+from tests.helpers import change
 
 
 @pytest.mark.console_errors_ok("The server refuses the stale team edit with HTTP 409.")
@@ -82,8 +83,7 @@ def test_changing_the_person_asks_in_red_a_stale_save_stays_in_view_and_the_new_
     page.goto(edit)
     page.locator('input[name="name"]').fill("My draft")
     team.refresh_from_db()
-    team.name = "Their edit"
-    team.save()
+    change(team, name="Their edit")
     page.locator('input[name="name"]').blur()
     page.keyboard.press("Control+End")
     page.wait_for_function("window.scrollY > 300")

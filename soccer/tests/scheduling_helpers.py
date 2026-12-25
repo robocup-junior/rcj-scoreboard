@@ -1,7 +1,6 @@
 """Builders shared by the scheduling / referee test modules."""
 
 import datetime
-import zoneinfo
 
 from core.tests.factories import FieldFactory
 from soccer.tests.factories import (
@@ -11,21 +10,14 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
+from tests.helpers import at, change
 
 MIN25 = datetime.timedelta(minutes=25)
 
 
 def slot_25(tournament):
     """A 25-minute slot grid, so the tests below can count in 25 minutes."""
-    template = tournament.schedule_template
-    template.default_match_duration = MIN25
-    template.save()
-
-
-def at(tournament, hour, minute=0):
-    """Aware datetime on the tournament's first day, in its timezone."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
+    change(tournament.schedule_template, default_match_duration=MIN25)
 
 
 def open_field(tournament, *, start=datetime.time(9), end=datetime.time(12), **kwargs):
@@ -63,7 +55,5 @@ def scheduled_match(stage, *, start=None, **kwargs):
 
 def with_referees(stage, count):
     """``stage``, with ``count`` referees asked for on each match (the tournament's setting)."""
-    template = stage.league.tournament.schedule_template
-    template.referees_per_match = count
-    template.save(update_fields=["referees_per_match"])
+    change(stage.league.tournament.schedule_template, referees_per_match=count)
     return stage

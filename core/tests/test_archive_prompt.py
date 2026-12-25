@@ -3,11 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from django.urls import reverse
 
 from core.models import OutboundEmail
 from core.notifications.passes import plan_due, run_pass
 from core.tests.factories import TournamentMembershipFactory
+from tests.helpers import change, url
 
 
 @pytest.fixture
@@ -15,8 +15,7 @@ def due(tournament, settings):
     settings.PUBLIC_BASE_URL = "https://event.example.test"
     settings.MAIL_TEST_MODE = False
     settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
-    tournament.timezone = "Asia/Tokyo"
-    tournament.save()
+    change(tournament, timezone="Asia/Tokyo")
     return datetime.combine(
         tournament.end_date + timedelta(days=30), datetime.min.time(), UTC
     ) - timedelta(hours=9)
@@ -31,7 +30,7 @@ def test_one_prompt_per_active_host_on_local_day_30(due, tournament, host, mailo
     assert run_pass(due).drain.sent == 2
     assert run_pass(due + timedelta(minutes=1)).drain.sent == 0
     assert sorted(m.to[0] for m in mailoutbox) == sorted([host.email, other.user.email])
-    archive = reverse("tournament:archive", args=[tournament.slug])
+    archive = url("archive", tournament)
     assert (
         "https://event.example.test" + archive in OutboundEmail.objects.first().click_map.values()
     )

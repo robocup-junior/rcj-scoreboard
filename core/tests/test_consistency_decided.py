@@ -5,12 +5,11 @@ import datetime
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.writes import save_team_event
-from tests.helpers import as_edit_event
+from tests.helpers import as_edit_event, at, url
 
 pytestmark = pytest.mark.django_db
 
@@ -20,8 +19,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
 
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     TeamFactory(league=league)
-    tz = datetime.UTC
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 0), tzinfo=tz)
+    start = at(tournament, 8)
     event = save_team_event(
         tournament,
         {
@@ -35,8 +33,8 @@ def test_an_event_keeps_several_categories(host_client, tournament):
         },
         confirm=True,
     )
-    url = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    page = host_client.get(url)
+    page_url = url("team_event_edit", tournament, event)
+    page = host_client.get(page_url)
     items = json.loads(page.context["form"]["items_json"].value())
     data = {
         "name": "Opening",
@@ -47,7 +45,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
         "starts_at": items[0]["start"],
         "ends_at": items[0]["end"],
     }
-    response = host_client.post(url, as_edit_event(data))
+    response = host_client.post(page_url, as_edit_event(data))
     assert response.status_code == 302, response.context["form"].errors
     event.refresh_from_db()
     if response.status_code == 302:

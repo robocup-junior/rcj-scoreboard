@@ -4,29 +4,26 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
-from core.models import PlaceOverride, QualifyOverride, TournamentMembership
-from core.tests.factories import StageFactory, TeamFactory, UserFactory
+from core.models import PlaceOverride, QualifyOverride
+from core.tests.factories import StageFactory, TeamFactory
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import FinalRanking, PlaceRow
 from soccer.results.standings import Row
-from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
+from tests.facets import scenario
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def host(public_tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=public_tournament, role="host")
-    return user
+    return make_caller("host", public_tournament)
 
 
 def _override_url(stage):
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse("soccer:place_override", kwargs=kw)
+    return url("soccer:place_override", stage)
 
 
 def _team(stage, name):
@@ -50,20 +47,22 @@ def _public(client, league):
     return response.content.decode()
 
 
-def _a_reason_is_required_and_nothing_changes_without_one(client, public_tournament, league, host):
+def facet_a_reason_is_required_and_nothing_changes_without_one(
+    host_client, public_tournament, league
+):
     stage = _finished_stage(public_tournament, league)
-    client.force_login(host)
-    response = _set(client, stage, "Bravo", 1, reason="  ")
+    response = _set(host_client, stage, "Bravo", 1, reason="  ")
     assert "Say why" in response.content.decode()
     assert not PlaceOverride.objects.exists()
-    assert "1 up" in _set(client, stage, "Bravo", 0).content.decode()
+    assert "1 up" in _set(host_client, stage, "Bravo", 0).content.decode()
     assert not PlaceOverride.objects.exists()
 
 
-def _set_shows_the_mark_the_computed_place_and_reorders(client, public_tournament, league, host):
+def facet_set_shows_the_mark_the_computed_place_and_reorders(
+    host_client, public_tournament, league
+):
     stage = _finished_stage(public_tournament, league)
-    client.force_login(host)
-    html = _set(client, stage, "Bravo", 1).content.decode()
+    html = _set(host_client, stage, "Bravo", 1).content.decode()
     assert "overridden" in html and "computed 2" in html and "Referee error" in html
     assert html.index("Bravo") < html.index("Alpha")
     assert "Reset to computed" in html
@@ -73,20 +72,19 @@ def _set_shows_the_mark_the_computed_place_and_reorders(client, public_tournamen
     assert [r.team.name for r in standings.compute(stage)] == ["Alpha", "Bravo"]
     # An earlier (non-final) table is live standings: the public sees the mark at once, not the reason.
     StageFactory(league=league, order=stage.order + 1)
-    client.logout()
-    public = _public(client, league)
+    host_client.logout()
+    public = _public(host_client, league)
     assert "data-overridden" in public and "Referee error" not in public
 
 
-def _set_and_reset_are_audit_logged_with_the_reason(client, public_tournament, league, host):
+def facet_set_and_reset_are_audit_logged_with_the_reason(host_client, public_tournament, league):
     stage = _finished_stage(public_tournament, league)
-    client.force_login(host)
-    _set(client, stage, "Bravo", 1, reason="Jury decision")
+    _set(host_client, stage, "Bravo", 1, reason="Jury decision")
     entries = [
         e.additional_data.get("override", "") for e in LogEntry.objects.all() if e.additional_data
     ]
     assert any("Bravo" in e and "Jury decision" in e for e in entries)
-    html = client.post(
+    html = host_client.post(
         _override_url(stage), {"team": _team(stage, "Bravo").pk, "action": "reset"}, follow=True
     ).content.decode()
     assert not PlaceOverride.objects.exists()
@@ -97,7 +95,7 @@ def _set_and_reset_are_audit_logged_with_the_reason(client, public_tournament, l
     assert any("reset Bravo to computed" in e for e in entries)
 
 
-def _the_final_ranking_override_reaches_the_public_only_when_published(
+def facet_the_final_ranking_override_reaches_the_public_only_when_published(
     client, public_tournament, league, host
 ):
     stage = _finished_stage(public_tournament, league)
@@ -137,22 +135,21 @@ def _the_final_ranking_override_reaches_the_public_only_when_published(
     assert _items(league)["publish_final_ranking"].done is True
 
 
-def _resetting_after_publishing_is_an_unpublished_change_too(
-    client, public_tournament, league, host
+def facet_resetting_after_publishing_is_an_unpublished_change_too(
+    host_client, public_tournament, league
 ):
     stage = _finished_stage(public_tournament, league)
     page, publish = _urls(stage)
-    client.force_login(host)
-    _set(client, stage, "Bravo", 1)
-    client.post(publish, {"action": "publish", "next": page})
-    client.post(_override_url(stage), {"team": _team(stage, "Bravo").pk, "action": "reset"})
-    assert "Places changed since publishing" in client.get(page).content.decode()
-    client.post(publish, {"action": "publish", "next": page})
+    _set(host_client, stage, "Bravo", 1)
+    host_client.post(publish, {"action": "publish", "next": page})
+    host_client.post(_override_url(stage), {"team": _team(stage, "Bravo").pk, "action": "reset"})
+    assert "Places changed since publishing" in host_client.get(page).content.decode()
+    host_client.post(publish, {"action": "publish", "next": page})
     league.refresh_from_db()
     assert league.final_ranking_published_places["places"] == {}
 
 
-def _a_knockout_ranking_applies_the_override_in_display_order():
+def facet_a_knockout_ranking_applies_the_override_in_display_order():
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory()
@@ -192,6 +189,7 @@ def test_a_place_stays_shared_only_while_another_team_stands_on_it(
 # --- Qualification marks ---------------------------------------------------------------------
 
 
+@pytest.fixture
 def cut_stage(public_tournament, league, stage):
     from core.tests.factories import StageFactory
     from soccer.tests.factories import SoccerStageConfigFactory
@@ -199,8 +197,7 @@ def cut_stage(public_tournament, league, stage):
 
     target = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfigFactory(stage=target, se_bracket_size=2)
-    target.soccer_config.seed_source_stage = stage
-    target.soccer_config.save(update_fields=["seed_source_stage"])
+    change(target.soccer_config, seed_source_stage=stage)
     teams = entered_teams(stage, "Alpha", "Bravo", "Charlie", "Delta")
     for i, home in enumerate(teams):
         for away in teams[i + 1 :]:
@@ -209,9 +206,8 @@ def cut_stage(public_tournament, league, stage):
 
 
 def _qualify(client, stage, name, choice, reason="Played an ineligible player"):
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
     return client.post(
-        reverse("soccer:qualify_override", kwargs=kw),
+        url("soccer:qualify_override", stage),
         {
             "team": stage.league.teams.get(name=name).pk,
             "qualifies": choice,
@@ -222,7 +218,7 @@ def _qualify(client, stage, name, choice, reason="Played an ineligible player"):
     )
 
 
-def _qualification_override_set_show_audit_reset(client, cut_stage, host):
+def facet_qualification_override_set_show_audit_reset(client, cut_stage, host):
     stage, _target = cut_stage
     client.force_login(host)
     assert "Say why" in _qualify(client, stage, "Alpha", "no", reason="").content.decode()
@@ -242,9 +238,8 @@ def _qualification_override_set_show_audit_reset(client, cut_stage, host):
     public = _public(client, stage.league)
     assert "data-qualify-overridden" in public and "ineligible player" not in public
     client.force_login(host)
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
     html = client.post(
-        reverse("soccer:qualify_override", kwargs=kw),
+        url("soccer:qualify_override", stage),
         {"team": stage.league.teams.get(name="Alpha").pk, "action": "reset"},
         follow=True,
     ).content.decode()
@@ -252,74 +247,72 @@ def _qualification_override_set_show_audit_reset(client, cut_stage, host):
     assert html.count('data-qualifies="true"') == 2 and "data-qualify-overridden" not in html
 
 
-def _advance_pre_ticks_follow_the_qualification_override(client, cut_stage, host):
+def facet_advance_pre_ticks_follow_the_qualification_override(host_client, cut_stage):
     from soccer.services.auto_seed import selection_plan
 
     stage, target = cut_stage
     assert [r.team.name for r in selection_plan(target).suggested] == ["Alpha", "Bravo"]
-    client.force_login(host)
-    _qualify(client, stage, "Alpha", "no")
-    _qualify(client, stage, "Charlie", "yes", reason="Won the playoff")
+    _qualify(host_client, stage, "Alpha", "no")
+    _qualify(host_client, stage, "Charlie", "yes", reason="Won the playoff")
     plan = selection_plan(target)
     assert [r.team.name for r in plan.suggested] == ["Bravo", "Charlie"]
     assert {c.team.name for c in plan.choices if c.ticked} == {"Bravo", "Charlie"}
 
 
-def _a_form_opened_before_another_hosts_override_is_refused(client, cut_stage, host):
+def facet_a_form_opened_before_another_hosts_override_is_refused(host_client, cut_stage):
     stage, _target = cut_stage
-    client.force_login(host)
     alpha = _team(stage, "Alpha")
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    page = client.get(reverse("soccer:stage_standings", kwargs=kw))
+    page = host_client.get(url("soccer:stage_standings", stage))
     card, html = page.context["card"], page.content.decode()
     for tokens in (card["place_tokens"], card["qualify_tokens"]):
         assert f'name="token" value="{tokens[alpha.pk]}"' in html
-    _set(client, stage, "Alpha", 2, reason="First host")
-    _qualify(client, stage, "Alpha", "no", reason="First host")
+    _set(host_client, stage, "Alpha", 2, reason="First host")
+    _qualify(host_client, stage, "Alpha", "no", reason="First host")
     for route, key, value, tokens in (
         ("soccer:place_override", "place", "3", card["place_tokens"]),
         ("soccer:qualify_override", "qualifies", "yes", card["qualify_tokens"]),
     ):
         posted = {"team": alpha.pk, key: value, "reason": "Second host", "token": tokens[alpha.pk]}
         for action in ("set", "reset"):
-            stale = client.post(reverse(route, kwargs=kw), {**posted, "action": action})
+            stale = host_client.post(url(route, stage), {**posted, "action": action})
             assert stale.status_code == 409, (route, action)
             assert stale.context["settings"]["Reason"] == "Second host"
     assert PlaceOverride.objects.get().reason == QualifyOverride.objects.get().reason
     assert PlaceOverride.objects.get().reason == "First host"
     # The page opened after that save has the current tokens.
-    card = client.get(reverse("soccer:stage_standings", kwargs=kw)).context["card"]
+    card = host_client.get(url("soccer:stage_standings", stage)).context["card"]
     for route, tokens in (
         ("soccer:place_override", card["place_tokens"]),
         ("soccer:qualify_override", card["qualify_tokens"]),
     ):
         reset = {"team": alpha.pk, "action": "reset", "token": tokens[alpha.pk]}
-        assert client.post(reverse(route, kwargs=kw), reset).status_code == 302
+        assert host_client.post(url(route, stage), reset).status_code == 302
     assert not PlaceOverride.objects.exists() and not QualifyOverride.objects.exists()
 
 
 # --- Award gameplay points -------------------------------------------------------------------
 
 
-def _award_gameplay_override_set_show_audit_reset_and_total(
-    client, public_tournament, league, host
+def facet_award_gameplay_override_set_show_audit_reset_and_total(
+    host_client, public_tournament, league
 ):
     from soccer.results import award_ranking as ar
 
     stage = _finished_stage(public_tournament, league)
-    client.force_login(host)
     kw = {"slug": public_tournament.slug, "abbrev": league.abbrev}
-    url = reverse("soccer:award_ranking_gameplay_override", kwargs=kw)
+    address = url("soccer:award_ranking_gameplay_override", league)
     alpha = _team(stage, "Alpha")
     computed = next(r for r in ar.award_ranking(league).rows if r.team == alpha).gameplay
-    client.post(url, {"team": alpha.pk, "points": "3", "reason": "", "action": "set"})
+    host_client.post(address, {"team": alpha.pk, "points": "3", "reason": "", "action": "set"})
     public_tournament.refresh_from_db()
     assert "gameplay_overrides" not in (public_tournament.award_scoring or {})
-    client.post(url, {"team": alpha.pk, "points": "3", "reason": "Penalty", "action": "set"})
+    host_client.post(
+        address, {"team": alpha.pk, "points": "3", "reason": "Penalty", "action": "set"}
+    )
     league.refresh_from_db()
     row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)
     assert row.gameplay == 3 and row.computed_gameplay == computed and row.total == 3
-    page = client.get(reverse("soccer:ranking_matches", kwargs={"slug": kw["slug"]}))
+    page = host_client.get(url("soccer:ranking_matches", slug=kw["slug"]))
     page = page.content.decode()
     assert "data-gameplay-overridden" in page and "Penalty" in page
     assert any(
@@ -327,56 +320,39 @@ def _award_gameplay_override_set_show_audit_reset_and_total(
         and "Penalty" in (e.additional_data or {}).get("override", "")
         for e in LogEntry.objects.all()
     )
-    client.post(url, {"team": alpha.pk, "action": "reset"})
+    host_client.post(address, {"team": alpha.pk, "action": "reset"})
     league.refresh_from_db()
     row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)
     assert row.computed_gameplay is None and row.gameplay != 3
 
 
-def _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(client, cut_stage, host):
+def facet_the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(
+    host_client, cut_stage
+):
     from tests.helpers import pick_rows
 
     stage, _target = cut_stage
-    client.force_login(host)
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    page = client.get(reverse("soccer:stage_standings", kwargs=kw)).content.decode()
+    page = host_client.get(url("soccer:stage_standings", stage)).content.decode()
     alpha = stage.league.teams.get(name="Alpha").pk
     rows = pick_rows(page, "qualifies")
     assert rows and not any(checked for *_, checked in rows)  # it must not open on "Qualified"
-    html = client.post(
-        reverse("soccer:qualify_override", kwargs=kw),
+    html = host_client.post(
+        url("soccer:qualify_override", stage),
         {"team": alpha, "reason": "Played an ineligible player", "action": "set"},
         follow=True,
     ).content.decode()
     assert "Choose qualified or not qualified" in html and not QualifyOverride.objects.exists()
 
 
-def test_place_overrides(client, public_tournament, league, host, stage):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            _a_reason_is_required_and_nothing_changes_without_one,
-            _set_shows_the_mark_the_computed_place_and_reorders,
-            _set_and_reset_are_audit_logged_with_the_reason,
-            _the_final_ranking_override_reaches_the_public_only_when_published,
-            _resetting_after_publishing_is_an_unpublished_change_too,
-            _a_knockout_ranking_applies_the_override_in_display_order,
-            _award_gameplay_override_set_show_audit_reset_and_total,
-            Group(
-                "cut_stage",
-                [
-                    _qualification_override_set_show_audit_reset,
-                    _advance_pre_ticks_follow_the_qualification_override,
-                    _a_form_opened_before_another_hosts_override_is_refused,
-                    _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
-                ],
-            ),
-        ],
-        client=client,
-        public_tournament=public_tournament,
-        league=league,
-        host=host,
-        stage=stage,
-        lazy={"cut_stage": cut_stage},
-    )
+test_place_overrides = scenario("client", "host")
+test_place_overrides_cut_stage = scenario(
+    "client",
+    "host",
+    "cut_stage",
+    facets=[
+        facet_qualification_override_set_show_audit_reset,
+        facet_advance_pre_ticks_follow_the_qualification_override,
+        facet_a_form_opened_before_another_hosts_override_is_refused,
+        facet_the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
+    ],
+)

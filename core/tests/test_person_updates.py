@@ -10,7 +10,6 @@ import datetime
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.calendar.hours import tournament_days
@@ -41,8 +40,8 @@ from soccer.models import Referee
 from soccer.tests.factories import (
     RefereeFactory,
 )
-from tests.facets import run_facets
-from tests.helpers import decide_data, make_caller
+from tests.facets import scenario
+from tests.helpers import change, decide_data, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -87,9 +86,11 @@ def facet_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list(
 ):
     person = _apply(volunteer, wishes=[])
     assert person.wishes_changed_at is None  # nothing new
-    volunteer.preferred_roles = [RESCUE_JUDGE, {"role_name": "Referee", "league": None, "rank": 2}]
-    volunteer.wishes_changed_at = timezone.now()
-    volunteer.save()
+    change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE, {"role_name": "Referee", "league": None, "rank": 2}],
+        wishes_changed_at=timezone.now(),
+    )
 
     [row] = application_rows(volunteer)
     assert row.key == "wishes" and row.buttons == []
@@ -143,12 +144,14 @@ def facet_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     data = opened_page(host_client, tour, volunteer)  # what the decider's page showed
     _apply(volunteer, details={"application_note": "Second note"})  # then a re-send arrives
     volunteer.refresh_from_db()
-    volunteer.preferred_roles = [
-        RESCUE_JUDGE,
-        REFEREE,
-        {**REFEREE, "role_name": "Runner", "rank": 3},
-    ]
-    volunteer.save()
+    change(
+        volunteer,
+        preferred_roles=[
+            RESCUE_JUDGE,
+            REFEREE,
+            {**REFEREE, "role_name": "Runner", "rank": 3},
+        ],
+    )
 
     response = host_client.post(person_url(tour, volunteer), data)
 
@@ -272,10 +275,8 @@ def facet_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
 def facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
     person = referee.person
     keep_application(person)
-    referee.active = False
-    referee.save()
-    person.preferred_roles = [{**REFEREE, "rank": 1}]
-    person.save()
+    change(referee, active=False)
+    change(person, preferred_roles=[{**REFEREE, "rank": 1}])
     keep_application(person)
 
     _apply(person, wishes=[], referee=True)
@@ -286,8 +287,7 @@ def facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, v
 
 def facet_an_approved_persons_join_link_stays_when_they_send_the_form_again(tour, volunteer):
     link = JoinLink.objects.create(tournament=tour, label="Link")
-    volunteer.join_link = link
-    volunteer.save()
+    change(volunteer, join_link=link)
 
     person = _apply(volunteer)
 
@@ -368,8 +368,7 @@ def facet_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
 @pytest.fixture
 def referee(tour):
     referee = RefereeFactory(tournament=tour, person__user=UserFactory())
-    referee.person.email = referee.person.user.email
-    referee.person.save(update_fields=["email"])
+    change(referee.person, email=referee.person.user.email)
     give_role(referee.person, referee_role(tour), by=make_caller("host", tour))
     return referee
 
@@ -412,7 +411,7 @@ def facet_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, refere
     }
 
     response = host_client.post(
-        reverse("tournament:people_inline_assign", kwargs={"slug": tour.slug}),
+        url("people_inline_assign", tour),
         data,
         headers={"X-Requested-With": "fetch", "Accept": "application/json"},
     )
@@ -444,7 +443,7 @@ def facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_reco
     assert Referee.objects.filter(pk=referee.pk).exists()
 
     grid = host_client.post(
-        reverse("tournament:people_inline_assign", kwargs={"slug": tour.slug}),
+        url("people_inline_assign", tour),
         row,
         headers={"X-Requested-With": "fetch", "Accept": "application/json"},
     )
@@ -493,8 +492,7 @@ def facet_deciding_an_approved_person_changes_nothing(client_for, tour, voluntee
     before = Person.objects.values().get(pk=volunteer.pk)
 
     response = client_for("host").post(
-        reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": volunteer.pk}),
-        decide_data(volunteer, "approve"),
+        url("application_decide", volunteer), decide_data(volunteer, "approve")
     )
 
     assert response.status_code == 302
@@ -506,8 +504,7 @@ def facet_everyone_marks_an_updated_person_inside_the_name_link(client_for, tour
         tournament=tour, status="approved", league_type="rescue", last_name="Quiet"
     )
     _apply(volunteer, details={"application_note": "Second note"})
-    url = reverse("tournament:people", kwargs={"slug": tour.slug})
-    html = client_for("host").get(url).content.decode()
+    html = client_for("host").get(url("people", tour)).content.decode()
     pattern = rf'<a href="[^"]*/people/{volunteer.pk}/edit/[^"]*#updates">(.*?)</a>'
     link = re.search(pattern, html, re.S)
     assert link and 'class="pill warn" aria-hidden="true">Updated' in link.group(1)
@@ -527,8 +524,8 @@ def facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_
         person__referee_answers={"can": [league.pk], "want": [], "organizations": ["Robo Club"]},
         person__referee_answers_decided={"can": [league.pk]},
     )
-    url = reverse("tournament:people", kwargs={"slug": tour.slug})
-    assert "Updated</span>" in client_for("soccer.committee").get(url).content.decode()
+    page_url = url("people", tour)
+    assert "Updated</span>" in client_for("soccer.committee").get(page_url).content.decode()
 
 
 def facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save(
@@ -544,8 +541,9 @@ def facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_sa
     person = referee.person
     keep_application(person)
     data = opened_page(host_client, tour, person)  # the page as the decider's GET showed it
-    person.referee_answers = {"organizations": ["Robo Club", "Other Club"]}
-    person.save()  # the referee sends the form again before the decider saves
+    change(
+        person, referee_answers={"organizations": ["Robo Club", "Other Club"]}
+    )  # the referee sends the form again before the decider saves
 
     assert host_client.post(person_url(tour, person), data).status_code == 302
 
@@ -594,9 +592,7 @@ def facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them
         applied_at=timezone.now() - datetime.timedelta(days=3),
     )
     _apply(volunteer, details={"application_note": "Second note"})
-    page = client_for("host").get(
-        reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    )
+    page = client_for("host").get(url("applications_approved", tour))
     html = page.content.decode()
 
     assert page.context["people"][0].pk == volunteer.pk
@@ -606,7 +602,7 @@ def facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them
     assert "applications-update-card" not in html and "Updated in their application" not in html
     assert f'id="person-{volunteer.pk}"' in html
     # The other tabs say it too.
-    waiting = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
+    waiting = client_for("host").get(url("applications", tour))
     assert "Accepted (2, 1 updated)" in waiting.content.decode()
 
 
@@ -629,86 +625,65 @@ def facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_r
         person__referee_answers=answers,
         person__referee_answers_decided=answers,
     )
-    approved = client_for("host").get(
-        reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    )
+    approved = client_for("host").get(url("applications_approved", tour))
     [row] = [p for p in approved.context["people"] if p.pk == referee.person_id]
     assert row.referee_card == []
-    pending = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
+    pending = client_for("host").get(url("applications", tour))
     [row] = [p for p in pending.context["people"] if p.pk == waiting.pk]
     assert dict(row.referee_card)["Organizations"] == "Robo Club"
 
 
-def test_what_an_application_updates_and_what_a_save_settles(
-    tour, volunteer, client_for, host_client, client, host
-):
-    """One volunteer, many facets (each rolled back): the 20 tests it replaces each paid for the same volunteer and sign-ins."""
-    run_facets(
-        locals(),
-        facet_personal_details_days_and_review_numbers_are_saved_with_no_marker,
-        facet_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list,
-        facet_saving_the_page_clears_the_wishes_part_and_takes_the_copy,
-        facet_a_person_without_a_copy_gets_one_on_their_first_change_and_on_save,
-        facet_a_resend_while_the_page_was_open_stays_pending_after_the_save,
-        facet_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing,
-        facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee,
-        facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record,
-        facet_renaming_a_role_marks_nobody_as_updated,
-        facet_saving_the_page_of_an_added_person_does_not_make_them_an_application,
-        facet_an_unchanged_resend_marks_nobody_and_adds_nothing,
-        facet_an_approved_persons_join_link_stays_when_they_send_the_form_again,
-        facet_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that,
-        facet_saving_the_page_does_not_mark_the_note_as_read,
-        facet_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else,
-        facet_a_reader_in_scope_sees_the_note_and_marks_it_read,
-        facet_nobody_out_of_scope_marks_a_note_read,
+test_what_an_application_updates_and_what_a_save_settles = scenario(
+    "volunteer", "client_for", "host_client"
+)
+
+
+test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer = pytest.mark.sweep(
+    scenario(
+        "host_client",
+        "volunteer",
+        facets=[
+            facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record,
+            facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken,
+            facet_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked,
+            facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save,
+            facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles,
+        ],
     )
+)
 
 
-@pytest.mark.sweep
-def test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer(
-    host_client, tour, volunteer, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record,
-        facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken,
-        facet_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked,
-        facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save,
-        facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles,
+test_the_application_tabs_and_the_everyone_list_mark_updates = pytest.mark.sweep(
+    scenario(
+        "client_for",
+        "volunteer",
+        facets=[
+            facet_deciding_an_approved_person_changes_nothing,
+            facet_everyone_marks_an_updated_person_inside_the_name_link,
+            facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them,
+            facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them,
+            facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record,
+        ],
     )
+)
 
 
-@pytest.mark.sweep
-def test_the_application_tabs_and_the_everyone_list_mark_updates(client_for, tour, volunteer):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_deciding_an_approved_person_changes_nothing,
-        facet_everyone_marks_an_updated_person_inside_the_name_link,
-        facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them,
-        facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them,
-        facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record,
+test_the_referee_record_follows_the_role = pytest.mark.sweep(
+    scenario(
+        "referee",
+        "volunteer",
+        facets=[facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new],
     )
+)
 
 
-@pytest.mark.sweep
-def test_the_referee_record_follows_the_role(host_client, tour, referee, volunteer, client, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new,
+test_the_referee_role_stays_while_a_calendar_item_needs_the_referee = pytest.mark.sweep(
+    scenario(
+        "host_client",
+        "seated",
+        facets=[
+            facet_the_role_stays_while_the_referee_runs_a_calendar_item,
+            facet_the_grid_refuses_the_same_and_keeps_the_seat,
+        ],
     )
-
-
-@pytest.mark.sweep
-def test_the_referee_role_stays_while_a_calendar_item_needs_the_referee(
-    host_client, tour, referee, seated, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_the_role_stays_while_the_referee_runs_a_calendar_item,
-        facet_the_grid_refuses_the_same_and_keeps_the_seat,
-    )
+)

@@ -7,7 +7,6 @@ import json
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.tests.factories import UserFactory
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
@@ -25,7 +24,7 @@ from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import _run_stage
-from tests.helpers import emptied_filter_bar
+from tests.helpers import change, emptied_filter_bar, url
 
 pytestmark = pytest.mark.django_db
 
@@ -395,34 +394,24 @@ def test_an_uploaded_icon_travels_in_the_map_file_and_is_checked_again_on_readin
 
 
 def test_the_site_page_loads_the_bundled_types_makes_a_new_one_copies_and_deletes_it(admin_client):
-    page = reverse("rescue_elements:library")
+    page = url("rescue_elements:library")
     assert admin_client.post(page, {"action": "load"}).status_code == 302
     assert library.LIBRARY.rows().filter(league="maze").filter(name="Black tile").exists()
-    new = reverse("rescue_elements:library_new", kwargs={"league": "line"})
+    new = url("rescue_elements:library_new", league="line")
     data = {"name": "Cone", "group": "Mine", "placement": "icon", "colour": "#2563eb"}
     assert admin_client.post(new, data).status_code == 302
     row = library.LIBRARY.rows().filter(league="line").get(name="Cone")
     assert not LogEntry.objects.filter(content_type__model="rescueelementtype").exists()
     entries = admin_client.get(page, {"group": "Mine"}).context["entries"]
     assert [e["row"] for e in entries] == [row]
-    assert (
-        admin_client.post(
-            reverse("rescue_elements:library_copy", kwargs={"pk": row.pk})
-        ).status_code
-        == 302
-    )
-    edit = reverse("rescue_elements:library_edit", kwargs={"pk": row.pk})
+    assert admin_client.post(url("rescue_elements:library_copy", pk=row.pk)).status_code == 302
+    edit = url("rescue_elements:library_edit", pk=row.pk)
     assert admin_client.get(edit).status_code == 200
     assert admin_client.get(new).status_code == 200
     assert admin_client.post(edit, {**data, "name": "Cone", "group": ""}).status_code == 302
     assert admin_client.post(edit, {"action": "delete"}).status_code == 302
     assert not library.LIBRARY.rows().filter(league="line").filter(pk=row.pk).exists()
-    assert (
-        admin_client.get(
-            reverse("rescue_elements:library_new", kwargs={"league": "tennis"})
-        ).status_code
-        == 404
-    )
+    assert admin_client.get(url("rescue_elements:library_new", league="tennis")).status_code == 404
 
 
 def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages_keep_theirs(
@@ -534,8 +523,7 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     # only a copy changed here differs: nothing to do, and the page does not say it matches
     ramp = mine(stage).get(name="Ramp")
     changed(ramp, colour="#333333")
-    ramp.edited = True
-    ramp.save()
+    change(ramp, edited=True)
     assert library.LIBRARY.changed(ramp) and not library.LIBRARY.newer(ramp)
     changed(ramp.source, colour="#444444")
     text = client.get(page, {"group": "Line common"}).context["plan_text"]
@@ -569,8 +557,7 @@ def _locked_map_with_a_gate_that_does_not_end_a_stretch(stage):
     run.judge_log = log
     for name, value in compute_from_inputs(run, log).items():
         setattr(run, name, value)
-    run.status = RescueRun.Status.SCORED
-    run.save()
+    change(run, status=RescueRun.Status.SCORED)
     return gate, map_, run
 
 
@@ -646,7 +633,7 @@ def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_
 
 
 def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(admin_client):
-    page = reverse("rescue_elements:library")
+    page = url("rescue_elements:library")
     admin_client.post(page, {"action": "load"})
     for query in ({"league": "maze"}, {}):  # the plain second visit restores the saved filter
         response = admin_client.get(page, query)
@@ -660,7 +647,7 @@ def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(
     assert {e["row"].league for e in response.context["entries"]} == {"line", "maze"}
     assert {e["row"].league for e in admin_client.get(page).context["entries"]} == {"line", "maze"}
     # A ticked group rides beside those empty inputs; a type with no group stays out of it.
-    new = reverse("rescue_elements:library_new", kwargs={"league": "maze"})
+    new = url("rescue_elements:library_new", league="maze")
     data = {"name": "Loose", "group": "", "placement": "icon", "colour": "#2563eb"}
     assert admin_client.post(new, data).status_code == 302
     ticked = admin_client.get(page, {**emptied, "group": ["", "Maze common"]})

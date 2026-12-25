@@ -1,12 +1,12 @@
 """Helpers shared between tests, moved out of ``test_activity_tags``."""
 
 import datetime
-import zoneinfo
 
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 
 from soccer.tests import factories as soccer_factories
+from tests.helpers import at
 
 
 def _latest(obj, action=None, *, pk=None):
@@ -22,10 +22,7 @@ def _latest(obj, action=None, *, pk=None):
 
 def _scheduled_match(stage, **kwargs):
     """A match a referee can be assigned to: it starts on the tournament's first day."""
-    tournament = stage.league.tournament
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+    start = at(stage.league.tournament, 9)
     return soccer_factories.MatchFactory(
         stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25), **kwargs
     )

@@ -24,7 +24,7 @@ from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications import outbox, sending_views
 from core.tests.factories import OutboundEmailFactory, TournamentFactory
 from core.tests.test_mailing import scheduled
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sending_switch]
 
@@ -101,7 +101,7 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     scheduler_ran = timezone.now() - timedelta(hours=2)
     NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
     assert "for 3 minutes" in notice  # NOTIFIER_STALE_SECONDS, as on the host's page
@@ -109,21 +109,19 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
     assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
 
-    page = admin_client.get(reverse("core:mail_sending")).content.decode()
+    page = admin_client.get(url("core:mail_sending")).content.decode()
     assert 'id="scheduler-late"' not in page
 
     tournament = TournamentFactory()
     client.force_login(make_caller("host", tournament))
-    settings_page = client.get(
-        reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    ).content.decode()
+    settings_page = client.get(url("notification_settings", tournament)).content.decode()
     assert "The last pass was a manual Run now" in settings_page
 
     # with sending on, Run now sends what is due and records the run
     client.force_login(admin_user)  # (``client`` is ``admin_client``: the host login replaced it)
     SiteSettings(mail_sending_enabled=True).save()
     queued = OutboundEmailFactory(send_after=timezone.now())
-    admin_client.post(reverse("core:mail_sending"))
+    admin_client.post(url("core:mail_sending"))
     queued.refresh_from_db()
     assert queued.status == "sent"
     assert NotifierStatus.get().last_pass_at > scheduler_ran
@@ -189,7 +187,7 @@ def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
 
     monkeypatch.setattr(sending_views, "call_command", fake_call_command)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     assert response.status_code == 302
     assert ran == ["generate_regular_notifications", "send_due_notifications"]
@@ -208,7 +206,7 @@ def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_c
 
     monkeypatch.setattr(sending_views, "call_command", fake_call_command)
 
-    response = admin_client.post(reverse("core:mail_sending"))
+    response = admin_client.post(url("core:mail_sending"))
 
     shown = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
     assert shown[:2] == [
@@ -297,7 +295,7 @@ def test_the_page_warns_when_the_scheduler_last_ran_longer_ago_than_the_stale_li
     if age is not None:
         NotifierStatus.objects.create(pk=1, last_pass_at=timezone.now() - age)
 
-    response = admin_client.get(reverse("core:mail_sending"))
+    response = admin_client.get(url("core:mail_sending"))
 
     assert response.status_code == 200
     assert (b'id="scheduler-late"' in response.content) is warned

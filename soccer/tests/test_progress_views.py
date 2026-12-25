@@ -2,7 +2,6 @@ import datetime as dt
 import re
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage
@@ -26,23 +25,16 @@ from soccer.tests.factories import (
 )
 from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
-from tests.facets import cases, facet
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 COLUMNS = ["Match", "Teams", "Status / result", "Time", "Field", "Referees", "Action"]
 
 
-def progress_url(stage):
-    league = stage.league
-    return reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
 def get_html(client, stage):
-    response = client.get(progress_url(stage))
+    response = client.get(url("soccer:stage_progress", stage))
     assert response.status_code == 200
     return response.content.decode()
 
@@ -73,11 +65,8 @@ def cell(html, label):
 
 def facet_stage_under_another_league_404s(scorer_client, tournament, stage):
     other = LeagueFactory(tournament=tournament)
-    url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
-    )
-    assert scorer_client.get(url).status_code == 404
+    address = url("soccer:stage_progress", other, pk=stage.pk)
+    assert scorer_client.get(address).status_code == 404
 
 
 def facet_header_counts_skip_byes_and_treat_cancelled_as_reported(scorer_client, stage):
@@ -154,6 +143,18 @@ def facet_single_elim_sections_follow_bracket_order(scorer_client, league):
     assert positions == sorted(positions)
 
 
+@pytest.mark.parametrize(
+    ("code", "label"),
+    [
+        ("SOC#2:F", "Final"),
+        ("SOC#2:SF2", "Semi-finals"),
+        ("SOC#2:QF4", "Quarter-finals"),
+        ("L#1:PO", "Play-off"),
+        ("L#1:3RD", "Third place"),
+        ("SOC#2:145", None),
+        ("NOCOLON", None),
+    ],
+)
 def facet_se_round_label(code, label):
     assert _knockout_round(Match(code=code)) == label
 
@@ -200,12 +201,10 @@ def facet_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Time") == "Fri 1 May 10:30 BST"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
-    edit_url = reverse(
-        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
-    )
+    edit_url = url("soccer:match_edit", match)
     assert f'href="{edit_url}"' in html
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
-    assert f'href="{progress_url(stage)}"' in html
+    assert f'href="{url("soccer:stage_progress", stage)}"' in html
     assert "Refresh" in html
 
 
@@ -226,6 +225,7 @@ def facet_unplaced_row_shows_explicit_missing_copy(scorer_client, stage):
     assert cell(html, "Referees") == "No refs"
 
 
+@pytest.mark.parametrize("status", [Match.Status.CANCELLED, Match.Status.COMPLETED])
 def facet_finished_match_without_a_time_shows_a_dash_not_not_scheduled(
     scorer_client, stage, status
 ):
@@ -239,10 +239,7 @@ def facet_finished_match_without_a_time_shows_a_dash_not_not_scheduled(
 def facet_not_scheduled_badge_links_to_the_schedule_route(host_client, stage):
     match = MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(host_client, stage)
-    schedule_url = reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
+    schedule_url = url("soccer:match_schedule", match)
     time_cell = re.search(r'<td\b[^>]*data-label="Time"[^>]*>([\s\S]*?)</td>', html).group(1)
     link = rf'<a class="progress-missing" href="{re.escape(schedule_url)}"[^>]*>Not scheduled</a>'
     assert re.search(link, time_cell)
@@ -262,75 +259,4 @@ def facet_unresolved_teams_show_placeholders(scorer_client, league):
     assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios(request, stage):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, stage) as get:  # stage_under_another_league_404s
-        facet_stage_under_another_league_404s(
-            scorer_client=get("scorer_client"), tournament=get("tournament"), stage=stage
-        )
-    with facet(request, stage) as get:  # header_counts_skip_byes_and_treat_cancelled_as_reported
-        facet_header_counts_skip_byes_and_treat_cancelled_as_reported(
-            scorer_client=get("scorer_client"), stage=stage
-        )
-    with facet(request, stage) as get:  # header_counts_leave_out_swiss_rounds_planned_ahead
-        facet_header_counts_leave_out_swiss_rounds_planned_ahead(
-            host_client=get("host_client"), league=get("league")
-        )
-    with facet(request, stage) as get:  # round_robin_sections_by_group_then_sequence
-        facet_round_robin_sections_by_group_then_sequence(
-            scorer_client=get("scorer_client"), stage=stage
-        )
-    with facet(request, stage) as get:  # swiss_sections_by_round
-        facet_swiss_sections_by_round(scorer_client=get("scorer_client"), league=get("league"))
-    with facet(request, stage) as get:  # swiss_match_without_round_renders_in_fallback_section
-        facet_swiss_match_without_round_renders_in_fallback_section(
-            scorer_client=get("scorer_client"), stage=stage
-        )
-    with facet(request, stage) as get:  # single_elim_sections_follow_bracket_order
-        facet_single_elim_sections_follow_bracket_order(
-            scorer_client=get("scorer_client"), league=get("league")
-        )
-    for p0 in cases(
-        ("code", "label"),
-        [
-            ("SOC#2:F", "Final"),
-            ("SOC#2:SF2", "Semi-finals"),
-            ("SOC#2:QF4", "Quarter-finals"),
-            ("L#1:PO", "Play-off"),
-            ("L#1:3RD", "Third place"),
-            ("SOC#2:145", None),
-            ("NOCOLON", None),
-        ],
-    ):
-        with facet(request, stage) as get:  # se_round_label
-            facet_se_round_label(**p0)
-    with facet(request, stage) as get:  # row_renders_every_column
-        facet_row_renders_every_column(
-            scorer_client=get("scorer_client"),
-            tournament=get("tournament"),
-            league=get("league"),
-            stage=stage,
-        )
-    with facet(request, stage) as get:  # completed_row_shows_score
-        facet_completed_row_shows_score(scorer_client=get("scorer_client"), stage=stage)
-    with facet(request, stage) as get:  # unplaced_row_shows_explicit_missing_copy
-        facet_unplaced_row_shows_explicit_missing_copy(
-            scorer_client=get("scorer_client"), stage=stage
-        )
-    for p0 in cases("status", [Match.Status.CANCELLED, Match.Status.COMPLETED]):
-        with facet(
-            request, stage
-        ) as get:  # finished_match_without_a_time_shows_a_dash_not_not_scheduled
-            facet_finished_match_without_a_time_shows_a_dash_not_not_scheduled(
-                scorer_client=get("scorer_client"), stage=stage, **p0
-            )
-    with facet(request, stage) as get:  # not_scheduled_badge_links_to_the_schedule_route
-        facet_not_scheduled_badge_links_to_the_schedule_route(
-            host_client=get("host_client"), stage=stage
-        )
-    with facet(request, stage) as get:  # unresolved_teams_show_placeholders
-        facet_unresolved_teams_show_placeholders(
-            scorer_client=get("scorer_client"), league=get("league")
-        )
+test_scenarios = scenario("stage")

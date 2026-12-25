@@ -13,6 +13,7 @@ from core.teams import contact_retention
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.team_contact_messaging_helpers import _contact, _edit_url, _post
 from core.tests.team_contact_messaging_helpers import team as team
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -273,20 +274,20 @@ def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_loc
 @pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_the_archive_page_purges_and_unarchive_restores_nothing(host_client, tournament, team):
-    url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
+    page_url = url("archive", tournament)
     _contact(team)
     _contact(team, "p@example.test", discord_handle="plainname")
     _contact(team, "k@example.test", phone="+436601111111", keep_after_archive=True)
-    body = " ".join(host_client.get(url).content.decode().split())
+    body = " ".join(host_client.get(page_url).content.decode().split())
     assert "Archiving deletes the Discord handles and phone numbers of" in body
     assert "of 1 contact who" in body
-    response = host_client.post(url, {"archive": "1"}, follow=True)
+    response = host_client.post(page_url, {"archive": "1"}, follow=True)
     assert "of 1 contact." in response.content.decode()
     tournament.refresh_from_db()
     assert tournament.is_archived
     assert team.contacts.get(email="p@example.test").discord_handle == ""
     assert team.contacts.get(email="k@example.test").phone == "+436601111111"
-    host_client.post(url, {"archive": "0"})
+    host_client.post(page_url, {"archive": "0"})
     assert team.contacts.get(email="p@example.test").discord_handle == ""
 
 
@@ -379,8 +380,7 @@ def test_admin_on_an_archived_tournament_refuses_messaging_and_person_changes(
     admin_client, tournament, team
 ):
     old = _contact(team, "old@example.test", name="Old")
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     url = reverse("admin:core_team_change", args=[team.pk])
     response = admin_client.post(
         url,

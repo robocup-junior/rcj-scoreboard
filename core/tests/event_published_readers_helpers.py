@@ -4,7 +4,7 @@ from core.audience import effective
 from core.team_events.writes import save_team_event
 
 
-def change(event, **values):
+def replan(event, **values):
     data = {
         "name": event.name,
         "kind": event.kind,

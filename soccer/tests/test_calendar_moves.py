@@ -4,7 +4,6 @@ and the writes (move, swap, event move), all through the schedule-change path.""
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 from django.utils import timezone
 
 from core.models import TeamEvent
@@ -17,19 +16,14 @@ from soccer.schedule.changes import (
     change_schedule,
     swap_changes,
 )
-from soccer.tests.calendar_moves_helpers import (
-    MIN25,
-    api,
-    marks,
-    minutes,
-    move_payload,
-    post,
-    run_variants,
-    swap_payload,
-)
+from soccer.tests.audit_helpers import log_entries
+from soccer.tests.calendar_moves_helpers import MIN25, marks, minutes, move_payload, swap_payload
+from soccer.tests.calendar_moves_helpers import interview as interview
 from soccer.tests.calendar_moves_helpers import w as w
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field
+from tests.facets import scenario
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +31,7 @@ pytestmark = pytest.mark.django_db
 # --- the marks ---------------------------------------------------------------------------------
 
 
-def _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red(host_client, w):
+def facet_marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red(host_client, w):
     data, found = marks(host_client, w, w.m)
     assert data["step"] == 25 and data["duration"] == 25
     # Another match's slot is a swap (09:00 on Table 1), naming that match.
@@ -50,7 +44,7 @@ def _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red(host_client,
     assert (w.f2.pk, minutes(9, 30)) not in found
 
 
-def _dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tournament):
+def facet_dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tournament):
     TeamEvent.objects.create(
         tournament=tournament,
         name="Lunch",
@@ -67,7 +61,7 @@ def _dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tourn
 # --- moving a match ----------------------------------------------------------------------------
 
 
-def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tournament):
+def facet_an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tournament):
     event = TeamEvent.objects.create(
         tournament=tournament,
         name="Interview",
@@ -80,9 +74,9 @@ def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tou
     amber = found[(w.f2.pk, minutes(10, 15))]
     assert amber["level"] == "amber" and "Interview" in " ".join(amber["reasons"])
     assert (w.f2.pk, minutes(11, 5)) not in found  # a clear slot has no mark
-    url = api("calendar_move", tournament)
+    address = url("calendar_move", tournament)
     payload = move_payload(w, w.m, "10:15", w.f2)
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 409
     asked = r.json()
     assert asked["needs_confirm"] and not asked["strong"] and "team_event_overlap" in asked["kinds"]
@@ -90,70 +84,68 @@ def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tou
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(tournament, 9)  # nothing written yet
     payload["confirm"] = {"kinds": asked["kinds"]}
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(tournament, 10, 15)
-    assert LogEntry.objects.filter(
-        object_pk=str(w.m.pk), changes__has_key="confirmed_team_event"
-    ).exists()
+    assert log_entries(w.m, changes__has_key="confirmed_team_event").exists()
 
 
-def _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
-    url = api("calendar_move", w.t)
+def facet_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
+    address = url("calendar_move", w.t)
     f3 = open_field(w.t, name="Table 3")
     # 09:55 is off the league's grid (amber) and the team already plays then (red).
     payload = move_payload(w, w.m, "09:55", f3)
-    first = post(host_client, url, payload).json()
+    first = post_json(host_client, address, payload, tokens=True).json()
     assert first["strong"] and first["kinds"]
     assert registry.TEAM_OVERLAP in {key.split(":", 1)[1] for key in first["accepted"]}
     # A bare "strong" flag no longer passes.
     payload["confirm"] = {"kinds": first["kinds"], "strong": True}
-    assert post(host_client, url, payload).status_code == 409
+    assert post_json(host_client, address, payload, tokens=True).status_code == 409
     # Another red clash appears after the question: table 3 stops serving the league.
     f3.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
     payload = move_payload(w, w.m, "09:55", f3)
     payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
-    again = post(host_client, url, payload)
+    again = post_json(host_client, address, payload, tokens=True)
     assert again.status_code == 409 and again.json()["strong"]
     assert set(again.json()["accepted"]) > set(first["accepted"])  # the new clash is named
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
     payload["confirm"] = {"kinds": again.json()["kinds"], "accepted": again.json()["accepted"]}
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9, 55)
-    log = LogEntry.objects.filter(object_pk=str(w.m.pk), changes__has_key="accepted_problems")
+    log = log_entries(w.m, changes__has_key="accepted_problems")
     assert log.exists()  # the accepted clash is on the audit trail
 
 
-def _a_faded_match_needs_its_own_confirmation(host_client, w):
-    url = api("calendar_move", w.t)
+def facet_a_faded_match_needs_its_own_confirmation(host_client, w):
+    address = url("calendar_move", w.t)
     payload = move_payload(w, w.m, "11:05", w.f2, faded=True)
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 409 and r.json()["faded"] and not r.json()["strong"]
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
     payload["confirm"] = {"faded": True}
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
     # A stage hint that is not the match's stage means the same (an embedded calendar).
     other_stage = StageFactory(league=w.league, name="Round 2", stage_type="round_robin")
     payload = move_payload(w, w.m, "11:30", w.f2, stage=other_stage.pk)
-    assert post(host_client, url, payload).status_code == 409
+    assert post_json(host_client, address, payload, tokens=True).status_code == 409
     # The match's own stage never asks.
     payload = move_payload(w, w.m, "11:30", w.f2, stage=w.stage.pk)
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
 
 
-def _q3_a_table_that_does_not_take_the_league_is_a_red_confirmation(host_client, w):
+def facet_q3_a_table_that_does_not_take_the_league_is_a_red_confirmation(host_client, w):
     other = LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")
     only_other = open_field(w.t, name="Table 9")
     only_other.leagues.set([other])
     _data, found = marks(host_client, w, w.m)
     red_mark = found[(only_other.pk, minutes(11, 5))]
     assert red_mark["level"] == "red" and "not set up for" in " ".join(red_mark["reasons"])
-    url = api("calendar_move", w.t)
+    address = url("calendar_move", w.t)
     payload = move_payload(w, w.m, "11:05", only_other)
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     body = r.json()
     assert r.status_code == 409 and body["needs_confirm"] and body["strong"]
     assert any("Table 9 is not set up for" in line and "OTH" in line for line in body["warnings"])
@@ -162,51 +154,51 @@ def _q3_a_table_that_does_not_take_the_league_is_a_red_confirmation(host_client,
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
     # An amber-only answer is not enough; the red one writes it and the audit names it.
     payload["confirm"] = {"kinds": body["kinds"]}
-    assert post(host_client, url, payload).status_code == 409
+    assert post_json(host_client, address, payload, tokens=True).status_code == 409
     payload["confirm"] = {"kinds": body["kinds"], "accepted": body["accepted"]}
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
     w.m.refresh_from_db()
     assert w.m.field_id == only_other.pk
-    assert LogEntry.objects.filter(
-        object_pk=str(w.m.pk), changes__has_key="accepted_problems"
-    ).exists()
+    assert log_entries(w.m, changes__has_key="accepted_problems").exists()
 
 
-def _q3_a_time_outside_the_tournament_dates_is_a_red_confirmation(host_client, w):
-    url = api("calendar_move", w.t)
+def facet_q3_a_time_outside_the_tournament_dates_is_a_red_confirmation(host_client, w):
+    address = url("calendar_move", w.t)
     late = (w.t.end_date + datetime.timedelta(days=3)).isoformat()
     payload = move_payload(w, w.m, "11:05", w.f2)
     payload["start"] = f"{late}T11:05"
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 409 and r.json()["strong"]
     assert any("tournament dates" in line for line in r.json()["warnings"])
     payload["confirm"] = {"kinds": r.json()["kinds"], "accepted": r.json()["accepted"]}
     # (The table has no playing time that day either: both red clashes are accepted together.)
-    assert post(host_client, url, payload).status_code == 200
+    assert post_json(host_client, address, payload, tokens=True).status_code == 200
 
 
-def _q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap(host_client, w):
+def facet_q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap(host_client, w):
     # x sits on Table 1 at 09:50; dropping m there on Table 1 overlaps it: a swap, never red.
-    url = api("calendar_move", w.t)
-    r = post(host_client, url, move_payload(w, w.m, "09:50", w.f1))
+    address = url("calendar_move", w.t)
+    r = post_json(host_client, address, move_payload(w, w.m, "09:50", w.f1), tokens=True)
     assert r.status_code == 400
     assert "swap" in r.json()["error"]
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
 
-def _a_stale_version_is_a_conflict_and_a_bad_body_a_400(host_client, w):
+def facet_a_stale_version_is_a_conflict_and_a_bad_body_a_400(host_client, w):
     payload = move_payload(w, w.m, "11:05", w.f2)
     payload["version"] = payload["version"] - 1 if payload["version"] else 7
-    r = post(host_client, api("calendar_move", w.t), payload)
+    r = post_json(host_client, url("calendar_move", w.t), payload, tokens=True)
     assert r.status_code == 409 and r.json()["stale"]
-    r = host_client.post(api("calendar_move", w.t), "not json", content_type="application/json")
+    r = host_client.post(url("calendar_move", w.t), "not json", content_type="application/json")
     assert r.status_code == 400
 
 
-def _an_unplaced_match_can_be_dropped_on_the_grid(host_client, w):
+def facet_an_unplaced_match_can_be_dropped_on_the_grid(host_client, w):
     m = MatchFactory(stage=w.stage, scheduled_start=None, field=None, duration=MIN25)
-    r = post(host_client, api("calendar_move", w.t), move_payload(w, m, "11:05", w.f1))
+    r = post_json(
+        host_client, url("calendar_move", w.t), move_payload(w, m, "11:05", w.f1), tokens=True
+    )
     assert r.status_code == 200
     m.refresh_from_db()
     assert m.scheduled_start == at(w.t, 11, 5) and m.field_id == w.f1.pk
@@ -215,12 +207,12 @@ def _an_unplaced_match_can_be_dropped_on_the_grid(host_client, w):
 # --- swapping ----------------------------------------------------------------------------------
 
 
-def _a_swap_always_asks_and_is_one_audited_operation(host_client, w):
-    url = api("calendar_swap", w.t)
+def facet_a_swap_always_asks_and_is_one_audited_operation(host_client, w):
+    address = url("calendar_swap", w.t)
     first = (w.m.scheduled_start, w.m.field_id)
     second = (w.o.scheduled_start, w.o.field_id)
     payload = swap_payload(w.m, w.o)
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 409 and r.json()["swap"] and "swap slots" in r.json()["warnings"][0]
     w.m.refresh_from_db()
     assert (w.m.scheduled_start, w.m.field_id) == first  # nothing written without the answer
@@ -229,7 +221,7 @@ def _a_swap_always_asks_and_is_one_audited_operation(host_client, w):
         "kinds": r.json()["kinds"],
         "accepted": r.json()["accepted"],
     }
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 200, r.content
     w.m.refresh_from_db()
     w.o.refresh_from_db()
@@ -237,41 +229,39 @@ def _a_swap_always_asks_and_is_one_audited_operation(host_client, w):
     assert (w.o.scheduled_start, w.o.field_id) == first
     assert w.m.version == 1 and w.o.version == 1
     for match in (w.m, w.o):
-        assert LogEntry.objects.filter(
-            object_pk=str(match.pk), changes__has_key="scheduled_start"
-        ).exists()
+        assert log_entries(match, changes__has_key="scheduled_start").exists()
 
 
-def _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why(host_client, w):
-    url = api("calendar_swap", w.t)
+def facet_a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why(host_client, w):
+    address = url("calendar_swap", w.t)
     # Without both versions it is a 400.
     full = swap_payload(w.m, w.o, confirm={"swap": True})
     for versions in (None, {}, {"a": w.m.version}, {"a": "1", "b": 0}, [1, 2]):
         payload = {k: v for k, v in full.items() if k != "versions"}
         if versions is not None:
             payload["versions"] = versions
-        r = post(host_client, url, payload)
+        r = post_json(host_client, address, payload, tokens=True)
         assert r.status_code == 400, (versions, r.content)
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
     # A faded match explains why it asks.
-    r = post(host_client, url, swap_payload(w.m, w.o, faded=True))
+    r = post_json(host_client, address, swap_payload(w.m, w.o, faded=True), tokens=True)
     body = r.json()
     assert r.status_code == 409 and body["swap"] and body["faded"]
     assert len(body["warnings"]) == 2 and "faded" in body["warnings"][1]
-    plain = post(host_client, url, swap_payload(w.m, w.o)).json()
+    plain = post_json(host_client, address, swap_payload(w.m, w.o), tokens=True).json()
     assert len(plain["warnings"]) == 1 and not plain["faded"]
     # A stale version changes nothing.
     payload = swap_payload(w.m, w.o)
     Match.objects.filter(pk=w.o.pk).update(version=5)
     payload["confirm"] = {"swap": True}
-    r = post(host_client, url, payload)
+    r = post_json(host_client, address, payload, tokens=True)
     assert r.status_code == 409 and r.json()["stale"]
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
 
-def _swap_changes_swap_the_slots_and_refuse_an_unplaced_match(w):
+def facet_swap_changes_swap_the_slots_and_refuse_an_unplaced_match(w):
     change_schedule(swap_changes(w.m, w.o), confirmed_kinds={"off_grid", "team_rest"})
     w.m.refresh_from_db()
     assert w.m.field_id == w.f1.pk
@@ -282,7 +272,9 @@ def _swap_changes_swap_the_slots_and_refuse_an_unplaced_match(w):
         swap_changes(w.m, w.m)
 
 
-def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(w, tournament):
+def facet_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(
+    w, tournament
+):
     TeamEvent.objects.create(
         tournament=tournament,
         name="Interview",
@@ -321,37 +313,47 @@ def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_agai
 # --- events ------------------------------------------------------------------------------------
 
 
-def _moving_an_event_keeps_its_length_and_asks_about_overlaps(host_client, w, interview):
+def facet_moving_an_event_keeps_its_length_and_asks_about_overlaps(host_client, w, interview):
     day = w.t.start_date.isoformat()
     r = host_client.get(
-        api("calendar_marks", w.t),
+        url("calendar_marks", w.t),
         {"kind": "event", "id": interview.pk, "days": day, "from": 480, "to": 1080},
     )
     assert r.status_code == 200
     starts = {m["start"] for m in r.json()["marks"]}
     assert minutes(9) in starts and minutes(9, 10) in starts  # team D plays 09:00-09:25
     assert minutes(10) not in starts
-    url = api("calendar_event_move", w.t)
+    address = url("calendar_event_move", w.t)
     for bad in ("yes", 3, [1]):  # a confirm that is not an object is a 400
-        r = post(host_client, url, {"event": interview.pk, "start": f"{day}T11:00", "confirm": bad})
+        r = post_json(
+            host_client,
+            address,
+            {"event": interview.pk, "start": f"{day}T11:00", "confirm": bad},
+            tokens=True,
+        )
         assert r.status_code == 400, (bad, r.status_code)
-    r = post(host_client, url, {"event": interview.pk, "start": f"{day}T09:10"})
+    r = post_json(
+        host_client, address, {"event": interview.pk, "start": f"{day}T09:10"}, tokens=True
+    )
     assert r.status_code == 409 and r.json()["overlaps"]
     interview.refresh_from_db()
     assert interview.starts_at == at(w.t, 14)
-    r = post(
+    r = post_json(
         host_client,
-        url,
+        address,
         {"event": interview.pk, "start": f"{day}T09:10", "confirm": {"overlaps": True}},
+        tokens=True,
     )
     assert r.status_code == 200
     interview.refresh_from_db()
     assert interview.starts_at == at(w.t, 9, 10) and interview.ends_at == at(w.t, 9, 40)
-    r = post(host_client, url, {"event": interview.pk, "start": f"{day}T11:00"})
+    r = post_json(
+        host_client, address, {"event": interview.pk, "start": f"{day}T11:00"}, tokens=True
+    )
     assert r.status_code == 200
 
 
-def _event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tournament):
+def facet_event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tournament):
     everyone = TeamEvent.objects.create(
         tournament=tournament,
         name="Lunch",
@@ -362,69 +364,44 @@ def _event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tourn
     day = tournament.start_date.isoformat()
     body = {"event": everyone.pk, "start": f"{day}T12:30"}
     assert (
-        post(client_for("soccer.committee"), api("calendar_event_move", w.t), body).status_code
+        post_json(
+            client_for("soccer.committee"), url("calendar_event_move", w.t), body, tokens=True
+        ).status_code
         == 403
     )
-    assert post(host_client, api("calendar_event_move", w.t), body).status_code == 200
-    tournament.is_archived = True
-    tournament.save()
-    assert post(host_client, api("calendar_event_move", w.t), body).status_code == 423
-
-
-def test_calendar_moves_part_1(host_client, w, tournament, client_for, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 1 of 3.)"""
-    run_variants(
-        [
-            _q3_a_table_that_does_not_take_the_league_is_a_red_confirmation,
-            _q3_a_time_outside_the_tournament_dates_is_a_red_confirmation,
-            _q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap,
-            _an_unplaced_match_can_be_dropped_on_the_grid,
-            _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why,
-            _swap_changes_swap_the_slots_and_refuse_an_unplaced_match,
-        ],
-        host_client=host_client,
-        host=host,
-        w=w,
-        tournament=tournament,
-        client_for=client_for,
+    assert (
+        post_json(host_client, url("calendar_event_move", w.t), body, tokens=True).status_code
+        == 200
+    )
+    change(tournament, is_archived=True)
+    assert (
+        post_json(host_client, url("calendar_event_move", w.t), body, tokens=True).status_code
+        == 423
     )
 
 
-def test_calendar_moves_part_2(host_client, w, tournament, client_for, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 2 of 3.)"""
-    run_variants(
-        [
-            _a_faded_match_needs_its_own_confirmation,
-            _a_stale_version_is_a_conflict_and_a_bad_body_a_400,
-            _a_swap_always_asks_and_is_one_audited_operation,
-            _moving_an_event_keeps_its_length_and_asks_about_overlaps,
-            _event_moves_follow_who_may_edit_the_event,
+test_calendar_moves_part_1 = scenario("host_client", "w")
+test_calendar_moves_part_2 = scenario(
+    "host_client",
+    "w",
+    facets=[
+        facet_a_faded_match_needs_its_own_confirmation,
+        facet_a_stale_version_is_a_conflict_and_a_bad_body_a_400,
+        facet_a_swap_always_asks_and_is_one_audited_operation,
+        facet_moving_an_event_keeps_its_length_and_asks_about_overlaps,
+        facet_event_moves_follow_who_may_edit_the_event,
+    ],
+)
+test_calendar_moves_part_3 = pytest.mark.sweep(
+    scenario(
+        "host_client",
+        "w",
+        facets=[
+            facet_marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red,
+            facet_dropping_on_a_lunch_band_warns_amber_and_never_blocks,
+            facet_an_amber_slot_asks_then_saves_and_logs_the_confirmation,
+            facet_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown,
+            facet_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again,
         ],
-        host_client=host_client,
-        host=host,
-        w=w,
-        tournament=tournament,
-        client_for=client_for,
     )
-
-
-@pytest.mark.sweep
-def test_calendar_moves_part_3(host_client, w, tournament, client_for, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 3 of 3.)"""
-    run_variants(
-        [
-            _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red,
-            _dropping_on_a_lunch_band_warns_amber_and_never_blocks,
-            _an_amber_slot_asks_then_saves_and_logs_the_confirmation,
-            _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown,
-            _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again,
-        ],
-        host_client=host_client,
-        host=host,
-        w=w,
-        tournament=tournament,
-        client_for=client_for,
-    )
+)

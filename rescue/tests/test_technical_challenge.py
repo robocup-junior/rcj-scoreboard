@@ -4,27 +4,20 @@ from decimal import Decimal
 
 import pytest
 from django.db import IntegrityError
-from django.urls import reverse
 
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.models import RescueTechnicalChallengeScore
-from rescue.tests.views_helpers import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _tc_stage(tournament=None, **overrides):
     return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, **overrides)
-
-
-def _stage_technical_challenge_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_technical_challenge",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
 
 
 @pytest.mark.sweep
@@ -45,27 +38,27 @@ def test_the_score_view_lists_the_teams_and_saves_all_scores_in_one_post(client)
     tournament = TournamentFactory(is_public=True)
     stage = _tc_stage(tournament)
     league = stage.league
-    url = _stage_technical_challenge_url(tournament, league, stage)
+    page_url = url("rescue:stage_technical_challenge", stage)
     team_a, team_b, team_c = (
         TeamFactory(league=league, name=n) for n in ("Alpha", "Beta", "Gamma")
     )
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(make_caller("rescue.committee", tournament))
 
-    resp = client.get(url)
+    resp = client.get(page_url)
     assert resp.status_code == 200
     assert b"Alpha" in resp.content
 
-    resp = client.post(url, data={f"score_{team_a.id}": "30", f"score_{team_b.id}": "45.5"})
+    resp = client.post(page_url, data={f"score_{team_a.id}": "30", f"score_{team_b.id}": "45.5"})
     assert resp.status_code == 302
     score = RescueTechnicalChallengeScore.objects
     assert score.get(stage=stage, team=team_a).score == Decimal("30")
     assert score.get(stage=stage, team=team_b).score == Decimal("45.5")
     # a team left blank has no score (not a 0), and its field stays blank
     assert not score.filter(stage=stage, team=team_c).exists()
-    form = client.get(url).context["form"]
+    form = client.get(page_url).context["form"]
     assert form[f"score_{team_c.id}"].value() is None
     # a new post overwrites the old score, 0 is a score, blank takes one away
-    client.post(url, data={f"score_{team_a.id}": "99", f"score_{team_c.id}": "0"})
+    client.post(page_url, data={f"score_{team_a.id}": "99", f"score_{team_c.id}": "0"})
     assert dict(score.filter(stage=stage).values_list("team__name", "score")) == {
         "Alpha": 99,
         "Gamma": 0,
@@ -73,5 +66,5 @@ def test_the_score_view_lists_the_teams_and_saves_all_scores_in_one_post(client)
 
     # another stage type has no such page
     line = _run_stage(tournament, league=league)
-    resp = client.get(_stage_technical_challenge_url(tournament, league, line))
+    resp = client.get(url("rescue:stage_technical_challenge", line))
     assert resp.status_code == 404

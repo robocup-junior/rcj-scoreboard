@@ -4,13 +4,13 @@ from io import BytesIO
 
 import pytest
 from django.core.files.base import ContentFile
-from django.urls import reverse
 from playwright.sync_api import expect
 from reportlab.pdfgen.canvas import Canvas
 
 from core.models import StandingsTemplate
 from core.standings_pdf.render import template_png
 from tests.browser.picklist import pick
+from tests.helpers import change, url
 
 
 def _sheet():
@@ -30,16 +30,7 @@ def _upload_sheet(page):
 def test_drag_from_bottom_right_sets_relative_coordinates(host_page, smoke):
     """The preview is much smaller than the original page. Test the reverse drag, too."""
     page = host_page
-    page.goto(
-        reverse(
-            "tournament:stage_standings_pdf",
-            kwargs={
-                "slug": smoke.tournament.slug,
-                "abbrev": smoke.league.abbrev,
-                "pk": smoke.stage.pk,
-            },
-        )
-    )
+    page.goto(url("stage_standings_pdf", smoke.stage))
     _upload_sheet(page)
     sheet = page.locator("[data-pdf-sheet] img")
     expect(sheet).to_be_visible()
@@ -62,7 +53,7 @@ def test_drag_from_bottom_right_sets_relative_coordinates(host_page, smoke):
 @pytest.mark.console_errors_ok("The server rejects the unreadable replacement with HTTP 400.")
 def test_sign_download_keeps_the_upload_and_an_invalid_replacement_disables_it(host_page, smoke):
     page = host_page
-    page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
+    page.goto(url("locations", smoke.tournament))
     page.get_by_role("link", name="Print signs").click()
     # The sign form previews the chosen font and colour live, on the hint and on the artwork.
     pick(page.locator("#sign-font"), "Times")
@@ -100,16 +91,10 @@ def test_a_stale_template_save_keeps_the_placement_on_screen_and_locks_it(host_p
         box=[8, 18, 84, 74],
     )
     page = host_page
-    page.goto(
-        reverse(
-            "tournament:league_standings_pdf",
-            kwargs={"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev},
-        )
-    )
+    page.goto(url("league_standings_pdf", smoke.league))
     left = page.locator('input[name="left"]')
     left.fill("20")
-    saved.box = [10, 10, 80, 80]
-    saved.save()
+    change(saved, box=[10, 10, 80, 80])
     page.get_by_role("button", name="Save", exact=True).click()
     dialog = page.locator(".rcj-dialog")
     expect(dialog.get_by_role("link", name="Open latest version in a new tab")).to_be_visible()

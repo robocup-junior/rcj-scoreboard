@@ -6,7 +6,6 @@ from django.contrib.messages import get_messages
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from core.models import TournamentMembership
 from core.rule_graph import model
 from core.rule_graph.model import content_hash
 from core.tests.factories import TournamentFactory
@@ -26,7 +25,8 @@ from rescue.tests.rules_helpers import (
     stage_url,
     templates_url,
 )
-from rescue.tests.views_helpers import _member, _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
+from tests.helpers import change, make_caller
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -38,7 +38,7 @@ def build_world():
     """A Line stage and a host on it, with the bundled rule sets loaded into the library."""
     library.LIBRARY.load_bundled()
     stage = _run_stage()
-    return stage, _member(stage.league.tournament, TournamentMembership.Role.HOST)
+    return stage, make_caller("host", stage.league.tournament)
 
 
 world = module_world(build_world)
@@ -185,8 +185,7 @@ def _moved_off(client):
     old = rule_set_for(stage)
     other = library.LIBRARY.copy(library.LIBRARY.rows().get(name=LINE), tournament)
     link = RescueStageRules.objects.get(stage=stage)
-    link.rule_set = other
-    link.save()
+    change(link, rule_set=other)
     host_client(client, tournament)
     return old, other, templates_url(stage)
 

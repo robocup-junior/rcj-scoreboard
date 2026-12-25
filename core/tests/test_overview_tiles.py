@@ -6,12 +6,11 @@ import re
 
 import pytest
 from django.test import Client
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.tests.factories import DocumentFactory
 from inspection.tests.factories import LeagueInspectionFactory
-from tests.helpers import make_caller, pick_rows
+from tests.helpers import make_caller, pick_rows, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -52,16 +51,6 @@ def _build_soccer():
 soccer = module_world(_build_soccer)
 
 
-def _detail(league):
-    return reverse(
-        "tournament:league_detail", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-
-
-def _sport(tournament):
-    return reverse("soccer:landing", kwargs={"slug": tournament.slug})
-
-
 LEAGUE_SQUARES = {
     "Teams",
     "Schedule",
@@ -95,7 +84,7 @@ def test_squares_by_caller(soccer):
     rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RRQ")
     TeamFactory(league=a, name="Soccer Squad")
     TeamFactory(league=rescue, name="Rescue Squad")
-    delete = reverse("tournament:league_delete", kwargs={"slug": tournament.slug, "abbrev": "AAQ"})
+    delete = url("league_delete", tournament, abbrev="AAQ")
     for kind, league_squares, sport_squares, sees_delete in [
         ("host", LEAGUE_SQUARES, SPORT_SQUARES, True),
         ("soccer.committee", LEAGUE_SQUARES, SPORT_SQUARES, False),
@@ -103,18 +92,18 @@ def test_squares_by_caller(soccer):
         ("anon", set(), {"Schedule"}, False),
     ]:
         client = _client(kind, tournament)
-        sport_page = client.get(_sport(tournament))
+        sport_page = client.get(url("soccer:landing", tournament))
         assert set(_squares(sport_page)) == sport_squares, kind
         if kind == "host":
             sport_squares_of_host = _squares(sport_page)
-        league_page = client.get(_detail(a))
+        league_page = client.get(url("league_detail", a))
         assert set(_squares(league_page)) == league_squares, kind
         # Delete sits on the sport overview for league managers, never on the league page.
         assert (delete in sport_page.content.decode()) is sees_delete, kind
         assert delete not in league_page.content.decode(), kind
 
     client = _client("soccer.inspector", tournament)
-    squares = _squares(client.get(_detail(a)))
+    squares = _squares(client.get(url("league_detail", a)))
     assert set(squares) == {"Inspection"}
     assert client.get(squares["Inspection"]).status_code == 200
 
@@ -124,18 +113,18 @@ def test_squares_by_caller(soccer):
     assert "Soccer Squad" in body
     assert "Rescue Squad" not in body
     # Inspection and Documents squares wait for their setup (and an active inspection point).
-    assert {"Inspection", "Documents"}.isdisjoint(_squares(client.get(_detail(b))))
+    assert {"Inspection", "Documents"}.isdisjoint(_squares(client.get(url("league_detail", b))))
     LeagueInspectionFactory(league=b)
     DocumentFactory(league=b)
-    assert {"Inspection", "Documents"} <= set(_squares(client.get(_detail(b))))
+    assert {"Inspection", "Documents"} <= set(_squares(client.get(url("league_detail", b))))
     league = LeagueFactory(tournament=tournament, abbrev="CCQ")
     LeagueInspectionFactory(league=league, mode=None)  # set up, but the hub offers no point
-    assert "Inspection" not in _squares(client.get(_detail(league)))
+    assert "Inspection" not in _squares(client.get(url("league_detail", league)))
 
 
-def _delete_link(page, url_name, **kwargs) -> str:
-    path = re.escape(reverse(f"tournament:{url_name}", kwargs=kwargs))
-    return html.unescape(re.search(rf'href="({path}[^"]*)">Delete<', page).group(1))
+def _delete_link(response, path) -> str:
+    page = response.content.decode()
+    return html.unescape(re.search(rf'href="({re.escape(path)}[^"]*)">Delete<', page).group(1))
 
 
 @pytest.mark.sweep
@@ -146,39 +135,27 @@ def test_edit_and_delete_from_an_overview_return_to_it(soccer):
 
     # Delete sits at the end of the team editor and returns to the Teams page.
     team = TeamFactory(league=a)
-    teams = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    team_edit = reverse(
-        "tournament:team_edit", kwargs={"slug": tournament.slug, "abbrev": "AAQ", "pk": team.pk}
-    )
-    delete = _delete_link(
-        client.get(team_edit).content.decode(),
-        "team_delete",
-        slug=tournament.slug,
-        abbrev="AAQ",
-        pk=team.pk,
-    )
+    teams = url("team_list_all", tournament)
+    team_edit = url("team_edit", team, abbrev="AAQ")
+    delete = _delete_link(client.get(team_edit), url("team_delete", team, abbrev="AAQ"))
     assert client.post(delete).url == teams
     assert not a.teams.exists()
 
-    overview = _sport(tournament)
-    delete = _delete_link(
-        client.get(overview).content.decode(), "league_delete", slug=tournament.slug, abbrev="BBQ"
-    )
+    overview = url("soccer:landing", tournament)
+    delete = _delete_link(client.get(overview), url("league_delete", tournament, abbrev="BBQ"))
     cancel = re.search(r'href="([^"]+)">Cancel<', client.get(delete).content.decode()).group(1)
     assert html.unescape(cancel) == overview
     assert client.post(delete, {"confirm": "1"}).url == overview
     assert not tournament.leagues.filter(abbrev="BBQ").exists()
 
     # Save returns to ?next= unless the league's code changed, then to the new league page.
-    league_edit = reverse(
-        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": "AAQ"}
-    )
+    league_edit = url("league_edit", tournament, abbrev="AAQ")
     scoring = {"points_win": 3, "points_draw": 1, "points_loss": 0, "bye_home_goals": 10}
     for abbrev in ("AAQ", "AZQ"):
         data = {"name": "Alpha", "abbrev": abbrev, "league_type": "soccer", **scoring}
         response = client.post(f"{league_edit}?next={overview}", data)
         a.refresh_from_db()
-        assert response.url == (overview if abbrev == "AAQ" else _detail(a)), abbrev
+        assert response.url == (overview if abbrev == "AAQ" else url("league_detail", a)), abbrev
 
 
 def _rescue_tournament():
@@ -200,7 +177,7 @@ def _league_types(form_html) -> list[str]:
 
 def _stage_pick(client, league) -> tuple[str, dict]:
     """The action and fields of the league page's one-click add-stage pick."""
-    page = client.get(_detail(league)).content.decode()
+    page = client.get(url("league_detail", league)).content.decode()
     menu = re.search(
         r'<details class="row-disclosure" id="rescue-stage-add">.*?</details>', page, re.S
     )
@@ -215,10 +192,8 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
     tournament, league = _rescue_tournament()
     client = _client("host", tournament)
     # A sport overview offers only that sport's league type; a sport without leagues has no Teams square.
-    assert "Teams" not in _squares(
-        client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
-    )
-    overview = client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
+    assert "Teams" not in _squares(client.get(url("soccer:landing", tournament)))
+    overview = client.get(url("rescue:landing", tournament))
     create = html.unescape(
         re.search(r'href="([^"]*/leagues/new/[^"]*)">Add league<', overview.content.decode()).group(
             1
@@ -234,7 +209,7 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
     assert maze.league_type == "rescue"
     assert list(maze.stages.values_list("name", flat=True)) == ["Main competition"]
     # Without a sport every choice stays.
-    form = client.get(reverse("tournament:league_create", kwargs={"slug": tournament.slug}))
+    form = client.get(url("league_create", tournament))
     assert set(_league_types(form.content.decode())) == {"soccer", "rescue", "onstage"}
 
     # Picking Technical Challenge creates the stage and opens it.
@@ -248,9 +223,7 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
         "rescue",
         1,
     )
-    assert response.url == reverse(
-        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": "RLQ", "pk": stage.pk}
-    )
+    assert response.url == url("rescue:stage", stage, abbrev="RLQ")
     # A renamed one frees its name: the pick goes by stage type, the name only has to be free.
     StageFactory(
         league=league, name="TC Day 1", league_app="rescue", stage_type="technical_challenge"

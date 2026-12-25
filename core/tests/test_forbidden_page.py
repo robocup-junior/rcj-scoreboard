@@ -3,13 +3,12 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import MailTemplate
 from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -25,21 +24,21 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     scorer = make_caller("scorer", tournament)
     client.force_login(scorer)
-    url = reverse("tournament:field_types", kwargs={"slug": tournament.slug})
-    response = client.get(url)
+    page_url = url("field_types", tournament)
+    response = client.get(page_url)
     assert response.status_code == 403
     body = response.content.decode()
     assert f"This page is only for organizers of {tournament.name}{SCOPE}" in body
     assert f"signed in as <strong>{scorer.email}</strong>" in body
-    assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
+    assert url("dashboard", tournament) in body
     assert TOURNAMENT_ADVICE in body
     # Non-admins asking to create a tournament go to the organizer request.
     response = client.get("/tournaments/new/")
     assert response.status_code == 302
-    assert response["Location"] == reverse("core:organizer_request_create")
+    assert response["Location"] == url("core:organizer_request_create")
     # A site admin page points to a site admin.
     client.force_login(UserFactory())
-    response = client.get(reverse("core:shortlink_list"))
+    response = client.get(url("core:shortlink_list"))
     assert response.status_code == 403
     body = response.content.decode()
     assert "Only site admins can open this page." in body
@@ -49,10 +48,8 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     # A read-only system template skips the role advice.
     client.force_login(make_caller("host", tournament))
     template = MailTemplate.objects.filter(is_system=True).first()
-    url = reverse(
-        "tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": template.pk}
-    )
-    response = client.get(url)
+    page_url = url("mail_template_edit", tournament, template)
+    response = client.get(page_url)
     assert response.status_code == 403
     body = response.content.decode()
     assert "System templates are read-only." in body
@@ -64,10 +61,7 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     referee = RefereeFactory(tournament=stage.league.tournament, person__user=user)
     MatchRefereeFactory(match=match, referee=referee)
     client.force_login(user)
-    url = reverse(
-        "soccer:match_referee_assign",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
-    response = client.post(url, {})
+    page_url = url("soccer:match_referee_assign", stage.league.tournament, match)
+    response = client.post(page_url, {})
     assert response.status_code == 403
     assert "Back to the tournament" in response.content.decode()

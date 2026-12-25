@@ -5,17 +5,16 @@ from urllib.parse import quote
 import pytest
 from auditlog.models import LogEntry
 from django.test import Client
-from django.urls import reverse
 
 from core.tests.autoplace_views_helpers import _delete_matches, _drop_fields, _url
 from core.tests.autoplace_views_helpers import draft_stage as draft_stage
 from core.tests.autoplace_views_helpers import frozen_stage as frozen_stage
 from core.tests.autoplace_views_helpers import ready_stage as ready_stage
-from core.tests.factories import StageFactory, UserFactory
+from core.tests.factories import StageFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.views.autoplace import build_plan
 from tests.audit_guard import unlogged_writes
-from tests.helpers import give_permission
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -25,18 +24,16 @@ class TestConfirmPage:
         self, client, host_client, frozen_stage
     ):
         body = host_client.get(_url(frozen_stage)).content.decode()
-        slug = frozen_stage.league.tournament.slug
-        assert reverse("tournament:referee_list", kwargs={"slug": slug}) in body
+        assert url("referee_list", frozen_stage) in body
         assert "Add referees" in body
         assert "Add field hours" in body
         assert "disabled" in body
 
         _disable_autoplace(frozen_stage)
         tournament = frozen_stage.league.tournament
-        committee = UserFactory()
-        give_permission(committee, tournament, "soccer.committee")
-        settings_url = reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})
-        fields_url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+        committee = make_caller("soccer.committee", tournament)
+        settings_url = url("schedule_settings", tournament)
+        fields_url = url("locations", tournament)
         fields_url += "?sport=soccer"
 
         host_body = host_client.get(_url(frozen_stage)).content.decode()
@@ -61,15 +58,14 @@ def _unfreeze(stage):
 
 def _disable_autoplace(stage):
     template = stage.league.tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
+    change(template, autoplace_enabled=False)
 
 
 def _drop_referees(stage):
     Referee.objects.all().delete()
 
 
-_GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "pk"))
+_GENERATE = "stage_generate_fixtures_confirm"
 
 
 @pytest.mark.sweep
@@ -83,13 +79,13 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
         (
             "Automatic scheduling enabled",
             _disable_autoplace,
-            ("tournament:schedule_settings", ("slug",)),
+            "schedule_settings",
             True,
         ),
         (
             "Field hours present",
             _drop_fields,
-            ("tournament:locations", ("slug",)),
+            "locations",
             False,
         ),
     ],
@@ -103,13 +99,7 @@ def test_failing_precondition_blocks_run_and_skips_preview(
     assert failing.label == label
     assert not plan.can_run
     assert plan.proposed_placed == plan.proposed_unplaced == []
-    url_name, keys = fix
-    scope = {
-        "slug": ready_stage.league.tournament.slug,
-        "abbrev": ready_stage.league.abbrev,
-        "pk": ready_stage.pk,
-    }
-    assert failing.fix_url.startswith(reverse(url_name, kwargs={k: scope[k] for k in keys}))
+    assert failing.fix_url.startswith(url(fix, ready_stage))
     assert failing.fix_label
     # Only destinations that honour ``next`` get a round-trip back to this page.
     assert (f"next={quote(_url(ready_stage), safe='')}" in failing.fix_url) is loops_back
@@ -121,9 +111,7 @@ class TestRefereeRule:
     ):
         host_client, client = client_for("host"), Client()
         body = host_client.get(_url(ready_stage)).content.decode()
-        settings = reverse(
-            "tournament:schedule_settings", kwargs={"slug": ready_stage.league.tournament.slug}
-        )
+        settings = url("schedule_settings", ready_stage.league.tournament)
         assert "Referees per match: <strong>1</strong>" in body
         assert "the tournament default" in body
         assert (
@@ -151,8 +139,7 @@ class TestRefereeRule:
         assert "Schedule this stage without referees" in body
 
         # Without settings rights the change link is a hint, and the posts are refused.
-        committee = UserFactory()
-        give_permission(committee, ready_stage.league.tournament, "soccer.committee")
+        committee = make_caller("soccer.committee", ready_stage.league.tournament)
         client.force_login(committee)
         body = client.get(_url(ready_stage)).content.decode()
         assert "Ask an organizer to change it" in body

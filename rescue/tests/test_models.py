@@ -16,6 +16,7 @@ from rescue.tests.factories import (
     RescueRunFactory,
 )
 from soccer.tests.factories import MatchFactory
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -58,8 +59,7 @@ class TestRescueRun:
     def test_matches_and_runs_share_the_counter(self, tournament, stage):
         first = MatchFactory(stage=stage)
         run = RescueRunFactory(stage=_run_stage(tournament))
-        run.score = 10
-        run.save()
+        change(run, score=10)
         run.refresh_from_db()
         assert (first.number, run.number) == (1, 2)
         run.delete()
@@ -129,8 +129,7 @@ class TestRescueRun:
             stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
         )
         # The admin renames the Rescue league; its run keeps the code it was printed with.
-        rescue.abbrev = "RX"
-        rescue.save()
+        change(rescue, abbrev="RX")
         soccer = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="RL"), order=1)
         with pytest.raises(ValidationError) as caught:
             MatchFactory(stage=soccer, sequence=1)

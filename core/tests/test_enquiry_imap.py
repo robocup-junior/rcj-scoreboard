@@ -13,8 +13,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.core import mail, serializers
 from django.core.management import call_command
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import imap, inbound, service
@@ -24,7 +22,7 @@ from core.mail.models import OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import TournamentFactory, make_applicant
 from tests.audit_guard import unlogged_writes
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -229,15 +227,11 @@ def test_an_email_becomes_an_enquiry_of_its_text_and_is_stored_once(
     message = Enquiry.objects.get(subject="Html").messages.get()
     assert (message.body, message.attachments_dropped) == ("Hello there", 2)
     detail = "tournament:mail_enquiry_detail"
-    page = host_client.get(
-        reverse(detail, kwargs={"slug": tournament.slug, "pk": message.enquiry_id})
-    ).content.decode()
+    page = host_client.get(url(detail, tournament, pk=message.enquiry_id)).content.decode()
     assert "2 attachments not kept" in page
     both = Enquiry.objects.get(subject="Both")
     assert both.messages.get().body == "The <i>text</i> part"
-    page = host_client.get(
-        reverse(detail, kwargs={"slug": tournament.slug, "pk": both.pk})
-    ).content.decode()
+    page = host_client.get(url(detail, tournament, both)).content.decode()
     assert "The &lt;i&gt;text&lt;/i&gt; part" in page
     long = Enquiry.objects.get(subject="Long").messages.get().body
     assert len(long) < service.MAX_BODY + 100
@@ -344,8 +338,8 @@ def test_an_answer_lands_on_its_enquiry_by_our_signed_message_id_only_and_replie
             send_after=timezone.now() + datetime.timedelta(hours=1),
         )
     sent = len(mail.outbox)
-    url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
-    host_client.post(url, {"row": f"mail-{row.pk}", "do": "send_now"})
+    page_url = url("mail_outgoing_action", tournament)
+    host_client.post(page_url, {"row": f"mail-{row.pk}", "do": "send_now"})
     outbox.drain()
     assert len(mail.outbox) == sent + 1
     again = mail.outbox[-1].extra_headers
@@ -469,8 +463,8 @@ def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside
     assert (box.unread(), box.flagged) == (["1"], {"1"})  # still in the mailbox, unread
     assert f"{ADDRESS}: 1 stored; 1 set aside\n" in first
     assert f"{ADDRESS}: 0 stored; 1 set aside\n" in second
-    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
-    page = host_client.get(url).content.decode()
+    page_url = url("mail_enquiry_mailbox", tournament)
+    page = host_client.get(page_url).content.decode()
     assert "1 e-mail could not be processed." in page
     assert "The e-mail could not be stored (ValueError)." in page
     assert SECRET not in page + first + second
@@ -480,7 +474,7 @@ def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside
     for _, address, _ in broken:
         server.boxes[address].error = None
     assert f"{ADDRESS}: 1 stored\n" in _fetch()
-    assert "could not be processed" not in host_client.get(url).content.decode()
+    assert "could not be processed" not in host_client.get(page_url).content.decode()
     for row, address, _ in broken:
         row.refresh_from_db()
         assert (row.last_error, row.last_fetched) == ("", 1), address  # the next run tried again
@@ -497,9 +491,8 @@ def _with_allowlist(server, settings, address, ids):
         del config["tournament_ids"]
     else:
         config["tournament_ids"] = ids
-    client = Client()
-    client.force_login(make_caller("host", reader))
-    return box, client.get(reverse("tournament:mail_enquiry_mailbox", args=[reader.slug]))
+    client = signed_in(make_caller("host", reader))
+    return box, client.get(url("mail_enquiry_mailbox", reader))
 
 
 def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
@@ -519,7 +512,7 @@ def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
     _reads(TournamentFactory(), "")
     boxes["empty"] = server.box("", _mail())
 
-    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
+    page_url = url("mail_enquiry_mailbox", tournament)
     revoked_pages = []
     for number, ids in enumerate([None, ["*"], [], "1", [True], ["1"]]):
         address = f"list{number}@example.org"
@@ -529,17 +522,17 @@ def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
 
     # This tournament cannot choose, test or use another tournament's address.
     boxes["foreign"] = server.box(ADDRESS, _mail(), readers=[TournamentFactory()])
-    assert ADDRESS not in host_client.get(url).content.decode()
-    host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"})
-    host_client.post(url, {"address": "someone@else.example", "takes_unknown_senders": "on"})
+    assert ADDRESS not in host_client.get(page_url).content.decode()
+    host_client.post(page_url, {"address": ADDRESS, "takes_unknown_senders": "on"})
+    host_client.post(page_url, {"address": "someone@else.example", "takes_unknown_senders": "on"})
     assert not EnquiryMailbox.objects.filter(tournament=tournament).exists()
     # Revocation also applies to a selection made before the deployment changed.
     row = _reads(tournament, takes_unknown_senders=False)
-    assert ADDRESS not in host_client.get(url).content.decode()
-    host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"})
+    assert ADDRESS not in host_client.get(page_url).content.decode()
+    host_client.post(page_url, {"address": ADDRESS, "takes_unknown_senders": "on"})
     row.refresh_from_db()
     assert not row.takes_unknown_senders
-    host_client.post(url, {"action": "test"})
+    host_client.post(page_url, {"action": "test"})
 
     out = _fetch()
 
@@ -563,7 +556,7 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
     """Not in the database, the activity log, the settings page and its form, the command's
     output or a log line: also when the mail server quotes it back in an error."""
     caplog.set_level(logging.DEBUG)
-    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
+    page_url = url("mail_enquiry_mailbox", tournament)
     server.box(ADDRESS, _mail())
     for address, error in (
         ("second@example.org", imaplib.IMAP4.error),
@@ -573,15 +566,17 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
         _reads(other, address)
         server.box(address, readers=[other]).error = error(f"LOGIN {SECRET} failed")
 
-    seen = [host_client.get(url).content.decode()]
-    saved = host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"}, follow=True)
+    seen = [host_client.get(page_url).content.decode()]
+    saved = host_client.post(
+        page_url, {"address": ADDRESS, "takes_unknown_senders": "on"}, follow=True
+    )
     seen.append(saved.content.decode())
-    seen.append(host_client.post(url, {"action": "test"}, follow=True).content.decode())
+    seen.append(host_client.post(page_url, {"action": "test"}, follow=True).content.decode())
     seen.append(_fetch())
     server.boxes[ADDRESS].error = imaplib.IMAP4.error(f"LOGIN {SECRET} failed")
-    seen.append(host_client.post(url, {"action": "test"}, follow=True).content.decode())
+    seen.append(host_client.post(page_url, {"action": "test"}, follow=True).content.decode())
     seen.append(_fetch())
-    seen.append(host_client.get(url).content.decode())
+    seen.append(host_client.get(page_url).content.decode())
 
     assert EnquiryMailbox.objects.get(tournament=tournament).address == ADDRESS
     assert "It holds 1 unread" in seen[2]

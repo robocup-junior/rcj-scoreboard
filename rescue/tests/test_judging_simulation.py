@@ -5,18 +5,14 @@
 import pytest
 from django.contrib.messages import get_messages
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.rules.service import rule_set_for
-from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.views_helpers import (
-    _member,
     _simulation_run,
     _simulation_stage,
-    _staff,
 )
-from tests.helpers import run_node
+from tests.helpers import change, make_caller, run_node, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -42,9 +38,9 @@ def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, w
         if node.get("binds") == "sim.time":
             node["settings"]["limit"] = 333
     rules.save()
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
 
-    ctx = client.get(_judge_url(tournament, stage.league, stage, run)).context
+    ctx = client.get(url("rescue:stage_run_judge_simulation", run)).context
     assert (ctx["min_score"], ctx["max_score"], ctx["max_time_seconds"]) == (-7, 111, 333)
 
 
@@ -60,12 +56,9 @@ def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, w
 def test_judge_simulation_post_clamps_score_and_time(client, world, data, field, stored):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
 
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        data,
-    )
+    resp = client.post(url("rescue:stage_run_judge_simulation", run), data)
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert getattr(run, field) == stored
@@ -77,16 +70,14 @@ def test_judge_simulation_post_refused_when_run_was_locked_after_page_load(
 ):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.committee"))
-    url = _judge_url(tournament, stage.league, stage, run)
-    assert client.get(url).context["locked"] is False
+    client.force_login(make_caller("rescue.committee", tournament))
+    page_url = url("rescue:stage_run_judge_simulation", run)
+    assert client.get(page_url).context["locked"] is False
 
     signed = RescueRun.objects.get(pk=run.pk)
-    signed.status = locked_status
-    signed.score = signed.raw_score = 42
-    signed.save()
+    change(signed, status=locked_status, score=42, raw_score=42)
 
-    resp = client.post(url, {"score": 999, "minutes": 1, "seconds": 0})
+    resp = client.post(page_url, {"score": 999, "minutes": 1, "seconds": 0})
 
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
@@ -98,11 +89,11 @@ def test_judge_simulation_post_refused_when_run_was_locked_after_page_load(
 def test_stale_judge_retains_the_draft_after_another_judge_scores(client, world):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    url = _judge_url(tournament, stage.league, stage, run)
+    client.force_login(make_caller("host", tournament))
+    page_url = url("rescue:stage_run_judge_simulation", run)
     data = {"score": 340, "minutes": 7, "seconds": 23, "version": run.version}
-    assert client.post(url, data).status_code == 302
-    response = client.post(url, data | {"score": 300})
+    assert client.post(page_url, data).status_code == 302
+    response = client.post(page_url, data | {"score": 300})
     assert response.status_code == 409
     assert response.context["draft"]["Score"] == "300"
     run.refresh_from_db()

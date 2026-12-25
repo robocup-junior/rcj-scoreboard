@@ -1,11 +1,8 @@
 """Inspection pages: profile, module search, per-robot recording, modules, nav."""
 
 import datetime
-from urllib.parse import urlencode
 
 import pytest
-from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -26,12 +23,13 @@ from inspection.tests.factories import (
     RobotFactory,
     html,
     robot_url,
-    staff_client,
 )
 from soccer.models import Module
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import ModuleFactory
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet
+from tests.facets import facet, scenario
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -39,40 +37,30 @@ MAC = "A1:B2:C3:D4:E5:F6"
 PASS, FAIL, CONDITIONAL = "pass", "fail", "conditional"
 
 
-def module_url(team, name, number=1, league=None, **extra):
+def module_url(team, name, number=1, **extra):
     """A soccer module route of robot ``number`` (``soccer:robot_module_*``)."""
-    league = league or team.league
-    kwargs = {
-        "slug": league.tournament.slug,
-        "abbrev": league.abbrev,
-        "team_pk": team.pk,
-        "number": number,
-    }
-    return reverse(name, kwargs={**kwargs, **extra})
+    return url(name, team, number=number, **extra)
 
 
 def modules_url(tournament, name="soccer:modules", **extra):
-    return reverse(name, kwargs={"slug": tournament.slug, **extra})
+    return url(name, tournament, **extra)
 
 
 def hub_url(tournament, **query):
-    url = reverse("inspection:hub", kwargs={"slug": tournament.slug})
-    return f"{url}?{urlencode({'sport': 'soccer', **query})}"
+    return url("inspection:hub", tournament, query={"sport": "soccer", **query})
 
 
 def facet_archived_tournament_mints_no_placeholder_robots(
     inspector_client, tournament, profile, team
 ):
     """Facets share one world: building it per test dominated the cost."""
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     assert inspector_client.get(robot_url(team)).status_code == 404
     assert not team.robots.exists()
     RobotFactory(team=team, number=1)
     assert inspector_client.get(robot_url(team)).status_code == 200
     # The profile grew after robot 1's row was made; robot 2 has no row and would 404.
-    profile.robots_per_team = 2
-    profile.save()
+    change(profile, robots_per_team=2)
     assert robot_url(team, 2) not in inspector_client.get(robot_url(team)).content.decode()
 
 
@@ -198,10 +186,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         page = html(inspector_client.get(robot_url(team, inspection=past.pk)))
         assert "Save checklist" not in page and 'name="crit_weight_g"' not in page
         assert "1400" in page and "looked good" in page
-        photo_url = reverse(
-            "inspection:photo_image",
-            kwargs={"slug": tournament.slug, "team_pk": team.pk, "photo_pk": photo.pk},
-        )
+        photo_url = url("inspection:photo_image", photo, team)
         assert photo_url in page
 
     with facet(inspector_client):  # a save adopts today's untagged photos, with an audit entry
@@ -212,7 +197,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
             type(stale).objects.filter(pk=stale.pk).update(
                 created_at=stale.created_at - datetime.timedelta(days=3)
             )
-        entries = LogEntry.objects.get_for_object(photo)
+        entries = log_entries(photo)
         logged = entries.count()
         post(robot_url(team), {**FULL_PASS, "crit_weight_g": "1400"})
         photo.refresh_from_db()
@@ -223,8 +208,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
 
     # clause: IN-064
     with facet(inspector_client, profile):  # a save lands on the saved record, read-only
-        profile.robots_per_team = 2
-        profile.save()
+        change(profile, robots_per_team=2)
         resp = post(robot_url(team), FULL_PASS, follow=True)
         inspection = Inspection.objects.get(robot__team=team)
         assert resp.redirect_chain == [(robot_url(team, inspection=inspection.pk), 302)]
@@ -240,9 +224,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         assert inspection.checklist_version == checklist.current_version()
         assert inspection.checklist_version.number == 1
         assert inspection.point == InspectionPoint.objects.get(league=profile.league)
-        item = checklist.items.get(key="weight_g")
-        item.label = "Robot mass"
-        item.save()
+        change(checklist.items.get(key="weight_g"), label="Robot mass")
         page = html(inspector_client.get(robot_url(team, inspection=inspection.pk)))
         assert "Weight" in page
         assert 'id="insp-form"' not in page and 'name="result"' not in page
@@ -281,9 +263,7 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
         page = html(inspector_client.get(robot_url(team), follow=True))
         assert "Checklist saved for the robot (Conditional, 2 conditions open)." in page
         assert "Tape the handle" in html(inspector_client.get(robot_url(team)))
-        tape = inspection.conditions.get(text="Tape the handle")
-        tape.met_at = timezone.now()
-        tape.save()
+        change(inspection.conditions.get(text="Tape the handle"), met_at=timezone.now())
         conditional(conditions="tape the handle\nNew one")
         assert [(c.text, c.is_met) for c in inspection.current_conditions()] == [
             ("tape the handle", False),
@@ -339,8 +319,7 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
 def facet_module_registry(client, host, tournament, profile, team):
     """Register, attach, detach, edit, delete and search modules; inspectors only read."""
     league = profile.league
-    committee = lambda: staff_client(client, tournament, "soccer.committee")  # noqa: E731
-    committee()
+    client.force_login(make_caller("soccer.committee", tournament))
 
     with facet(client):  # an unassigned module; a duplicate MAC is refused
         resp = client.post(
@@ -406,7 +385,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         register = module_url(rteam, "soccer:robot_module_register")
         detach = module_url(rteam, "soccer:robot_module_detach", module_pk=spare.pk)
         # The rescue inspector passes the gate of attach/detach; registering takes the host.
-        staff_client(client, tournament, "rescue.inspector")
+        client.force_login(make_caller("rescue.inspector", tournament))
         assert client.post(attach, {"module_pk": spare.pk}).status_code == 404
         assert client.post(detach).status_code == 404
         client.force_login(host)
@@ -460,7 +439,7 @@ def facet_module_registry(client, host, tournament, profile, team):
     with facet(client):  # inspectors read the registry but do not register or edit
         RobotFactory(team=team, number=1)
         ModuleFactory(tournament=tournament, mac_address=MAC)
-        staff_client(client, tournament, "soccer.inspector")
+        client.force_login(make_caller("soccer.inspector", tournament))
         registry = html(client.get(modules_url(tournament)))
         assert MAC in registry and "data-mac-scan" not in registry, "a list, no register form"
         assert "/edit/" not in registry
@@ -469,36 +448,4 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert module_url(team, "soccer:robot_module_register") not in desk
 
 
-@pytest.mark.django_db
-def test_scenarios(request, profile, team):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, profile, team) as get:  # archived_tournament_mints_no_placeholder_robots
-        facet_archived_tournament_mints_no_placeholder_robots(
-            inspector_client=get("inspector_client"),
-            tournament=get("tournament"),
-            profile=profile,
-            team=team,
-        )
-    with facet(request, profile, team) as get:  # module_qr_filter_gives_one_team_or_the_reason
-        facet_module_qr_filter_gives_one_team_or_the_reason(
-            inspector_client=get("inspector_client"), profile=profile, team=team
-        )
-    with facet(request, profile, team) as get:  # recording_a_checklist
-        facet_recording_a_checklist(
-            inspector_client=get("inspector_client"),
-            profile=profile,
-            team=team,
-            media_root=get("media_root"),
-        )
-    with facet(request, profile, team) as get:  # conditions_and_kicker
-        facet_conditions_and_kicker(
-            inspector_client=get("inspector_client"), profile=profile, team=team
-        )
-    with facet(request, profile, team) as get:  # module_registry
-        facet_module_registry(
-            client=get("client"),
-            host=get("host"),
-            tournament=get("tournament"),
-            profile=profile,
-            team=team,
-        )
+test_scenarios = scenario("profile", "team")

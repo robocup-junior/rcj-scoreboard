@@ -9,6 +9,7 @@ from core.scopes import StaffSnapshot
 from core.views.league import format_suggestion_inputs
 from soccer.tests.scheduling_helpers import open_field
 from soccer.views.autoplace import _field_window_summary
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -16,12 +17,9 @@ pytestmark = pytest.mark.django_db
 def test_test_tables_stay_visible_but_do_not_supply_automatic_grid_or_capacity(
     tournament, league, stage
 ):
-    tournament.end_date = tournament.start_date
-    tournament.save()
+    change(tournament, end_date=tournament.start_date)
     template = tournament.schedule_template
-    template.grid_anchor = None
-    template.default_match_duration = dt.timedelta(minutes=40)
-    template.save()
+    change(template, grid_anchor=None, default_match_duration=dt.timedelta(minutes=40))
     real = open_field(tournament, start=dt.time(9), end=dt.time(12))
     test = open_field(tournament, start=dt.time(8, 10), end=dt.time(18), is_test=True)
     data = build_calendar_data(tournament, StaffSnapshot(everything=True))

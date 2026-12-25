@@ -55,6 +55,11 @@ def advanceable(tournament, league):
 
 
 @pytest.fixture
+def match(stage):
+    return MatchFactory(stage=stage)
+
+
+@pytest.fixture
 def places(monkeypatch):
     """Set the gameplay places the scoring graph reads: ``places({team.pk: place})``."""
     from soccer.results import stage_ranking

@@ -7,7 +7,7 @@ such write to an auditlog-registered model is recorded with the rows it touched 
 audited fields it changed. When the test body returns, each row must have a newer entry:
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
 ones. Writes rolled back with their transaction or savepoint are forgotten, so a helper that
-rolls back on purpose (``facet``, ``undone``) calls ``check_before_rollback()`` first.
+rolls back on purpose (``facet``) calls ``check_before_rollback()`` first.
 
 Token bump (FRONTEND-ARCHITECTURE section 5, the known gap): the conflict token of a model is its
 ``version`` if it has one, else ``updated_at``, and ``auto_now`` is not applied by
@@ -394,8 +394,15 @@ def check_before_rollback():
         ],
         unbumped=guard.unbumped,
     )
+    guard.unbumped = []  # reported once
     if message := _failure(scope):
         raise AssertionError(message)  # not pytest.fail: a facet puts its name on it
+
+
+def forget_unbumped():
+    """Drop the unbumped writes of a facet that failed before its check."""
+    if (guard := _GUARD.get()) is not None:
+        guard.unbumped = []
 
 
 def pytest_configure(config):

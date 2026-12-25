@@ -4,7 +4,6 @@ and the nights picker saying the ticked nights as stays."""
 import datetime
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.people.accommodation_models import AccommodationBlock
@@ -12,6 +11,7 @@ from core.people.models import Person
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.test_accommodation import _bed
 from tests.browser.test_people import _sign_in
+from tests.helpers import change, url
 
 THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
@@ -19,26 +19,13 @@ THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 @pytest.fixture
 def tour(smoke):
     """Beds offered from Thu 8 to Sat 10 Apr 2027: three nights, the last until Sun 11."""
-    tournament = smoke.tournament
-    tournament.start_date, tournament.end_date = (
-        datetime.date(2027, 4, 8),
-        datetime.date(2027, 4, 10),
+    return change(
+        smoke.tournament,
+        start_date=datetime.date(2027, 4, 8),
+        end_date=datetime.date(2027, 4, 10),
+        accommodation_enabled=True,
+        accommodation_total_beds=4,
     )
-    tournament.accommodation_enabled = True
-    tournament.accommodation_total_beds = 4
-    tournament.save(
-        update_fields=[
-            "start_date",
-            "end_date",
-            "accommodation_enabled",
-            "accommodation_total_beds",
-        ]
-    )
-    return tournament
-
-
-def _url(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
 
 
 def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_picker_says_stays(
@@ -52,7 +39,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
     AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
     person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, user=UserFactory())
     _bed(person, nights=[THU])
-    page.goto(_url("accommodation_blocks", tour))
+    page.goto(url("accommodation_blocks", tour))
     said = page.locator("#accommodation-unblocked")
 
     expect(said).to_have_text(
@@ -78,7 +65,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
 
     # Stage 2 (a volunteer): the nights picker says the ticked nights as stays.
     _sign_in(context, live_server, person.user)
-    page.goto(_url("volunteer_accommodation", tour))
+    page.goto(url("volunteer_accommodation", tour))
     picker = page.locator("[data-nights-picker]")
 
     def bar(night):

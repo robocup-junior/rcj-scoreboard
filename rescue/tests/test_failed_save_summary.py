@@ -3,9 +3,7 @@
 import json
 
 import pytest
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -20,33 +18,22 @@ from rescue.tests.factories import (
     RescueMazeMapFactory,
     RescueRunFactory,
 )
-from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.maze_map_editor_helpers import _document_post_data, maze_document
 from rescue.tests.views_helpers import (
     _edit_version,
     _line_map_document,
-    _map_editor_url,
-    _maps_url,
-    _member,
     _rescue_league,
     _run_edit_data,
-    _run_edit_url,
     _run_stage,
     _simulation_run,
-    _staff,
-    _stage_create_url,
 )
-from tests.helpers import assert_not_saved
+from tests.helpers import assert_not_saved, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
 
 def _login(client, tournament, role=None):
-    user = (
-        _member(tournament, TournamentMembership.Role.HOST)
-        if role is None
-        else _staff(tournament, role)
-    )
+    user = make_caller("host", tournament) if role is None else make_caller(role, tournament)
     client.force_login(user)
 
 
@@ -68,7 +55,7 @@ def test_every_rescue_form_shows_the_not_saved_summary_and_returns_400_on_a_fail
     _login(client, tournament)  # the host: the map editors and the stage form
     line_map = RescueMapFactory(stage=line, width=4, length=4)
     response = client.post(
-        _map_editor_url(tournament, league, line, line_map),
+        url("rescue:stage_map_editor", line_map),
         {
             "action": "save",
             "name": "",
@@ -81,36 +68,35 @@ def test_every_rescue_form_shows_the_not_saved_summary_and_returns_400_on_a_fail
     assert_not_saved(response, "id_name")
     maze_map = RescueMazeMapFactory(stage=maze, width=2, length=2)
     response = client.post(
-        _map_editor_url(tournament, league, maze, maze_map),
+        url("rescue:stage_map_editor", maze_map),
         _document_post_data(maze_document(), name=""),
     )
     assert_not_saved(response, "id_name")
     response = client.post(
-        _stage_create_url(tournament, league), {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE}
+        url("rescue:stage_create", league),
+        {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE},
     )
     assert_not_saved(response, "id_name")
 
     _login(client, tournament, "rescue.committee")
     run = _simulation_run(simulation, status=RescueRun.Status.PENDING)
     response = client.post(
-        _judge_url(tournament, league, simulation, run),
+        url("rescue:stage_run_judge_simulation", run),
         {"score": "", "minutes": 1, "seconds": 0},
     )
     assert_not_saved(response, "id_score")
-    response = client.post(_maps_url(tournament, league, line), {"name": ""})
+    response = client.post(url("rescue:stage_maps", line), {"name": ""})
     assert_not_saved(response, "id_name")
     assert "This field is required." in response.content.decode()
     run = RescueRunFactory(stage=line)
     version = _edit_version(client, tournament, line, run)
     response = client.post(
-        _run_edit_url(tournament, league, line, run), _run_edit_data(run, version, status="bogus")
+        url("rescue:stage_run_edit", run),
+        _run_edit_data(run, version, status="bogus"),
     )
     assert_not_saved(response, "id_status")
     response = client.post(
-        reverse(
-            "rescue:stage_technical_challenge",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": challenge.pk},
-        ),
+        url("rescue:stage_technical_challenge", challenge),
         {f"score_{team.id}": "-1"},
     )
     assert_not_saved(response, f"id_score_{team.id}")

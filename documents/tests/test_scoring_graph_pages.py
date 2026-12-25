@@ -4,7 +4,6 @@ import copy
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
@@ -17,9 +16,9 @@ from documents.tests.factories import (
     ReviewBlockFactory,
     ReviewQuestionFactory,
     add_document,
-    login_host,
 )
 from interviews.tests.factories import InterviewFactory
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -59,10 +58,8 @@ def row(ir_league):
 def tab_url(tournament, league=None, sport="soccer"):
     """The Scoring graph list, or ``league``'s editor."""
     if league is None:
-        return reverse(f"{sport}:ranking_graph", kwargs={"slug": tournament.slug})
-    return reverse(
-        f"{sport}:ranking_graph_edit", kwargs={"slug": tournament.slug, "league": league.pk}
-    )
+        return url(f"{sport}:ranking_graph", tournament)
+    return url(f"{sport}:ranking_graph_edit", league)
 
 
 def own_graph(league):
@@ -80,13 +77,13 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
 ):
     """One site admin session over the library; slow because it builds a league and loads the
     bundled library, and the facets share that."""
-    url = reverse("documents:scoring_library_edit", kwargs={"pk": row.pk})
-    page = admin_client.get(url).content.decode()
+    page_url = url("documents:scoring_library_edit", row)
+    page = admin_client.get(page_url).content.decode()
     assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
 
     broken = copy.deepcopy(row.definition)
     broken["links"] = [k for k in broken["links"] if k["to"]["node"] != "result"]
-    refused = save(admin_client, url, broken, row.definition)
+    refused = save(admin_client, page_url, broken, row.definition)
 
     assert refused.status_code == 400
     html = refused.content.decode()
@@ -98,23 +95,20 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
     assert any(k["to"]["node"] == "result" for k in row.definition["links"])
 
     admin_client.post(
-        reverse("documents:scoring_library"),
+        url("documents:scoring_library"),
         {"action": "create", "name": "My graph", "catalog": KIND},
     )
     made = ScoringGraph.objects.get(name="My graph")
     assert (made.tournament, made.league_kind) == (None, KIND), "a new graph starts from its kind"
 
-    admin_client.post(reverse("documents:scoring_library_copy", kwargs={"pk": row.pk}))
+    admin_client.post(url("documents:scoring_library_copy", row))
     copied = ScoringGraph.objects.get(name=f"Copy of {row.name}")
-    admin_client.post(
-        reverse("documents:scoring_library"), {"action": "delete", "graph": copied.pk}
-    )
+    admin_client.post(url("documents:scoring_library"), {"action": "delete", "graph": copied.pk})
     assert not ScoringGraph.objects.filter(pk=copied.pk).exists(), "a copy can be deleted"
 
     other = library.LIBRARY.rows().exclude(pk=row.pk).first()
     stamp, pk = other.updated_at, row.pk
-    row.definition = {**row.definition, "name": "Edited by a site admin"}
-    row.save()
+    change(row, definition={**row.definition, "name": "Edited by a site admin"})
     assert library.LIBRARY.load_bundled() >= 1
     row.refresh_from_db()
     assert row.pk == pk
@@ -125,17 +119,17 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
 
     mine = own_graph(ir_league)
     assert mine.source == row
-    admin_client.post(reverse("documents:scoring_library"), {"action": "delete", "graph": row.pk})
+    admin_client.post(url("documents:scoring_library"), {"action": "delete", "graph": row.pk})
     assert not ScoringGraph.objects.filter(pk=row.pk).exists()
     kept = own_graph(ir_league)
     assert (kept.pk, kept.source, kept.definition) == (mine.pk, None, mine.definition)
 
     ScoringGraph.objects.filter(tournament__isnull=True).delete()
-    admin_client.post(reverse("documents:scoring_library"), {"action": "load"})
+    admin_client.post(url("documents:scoring_library"), {"action": "load"})
     assert library.LIBRARY.rows().count() == len(bundled.LIBRARY)
 
     # A tournament's editor keeps the problems card.
-    login_host(admin_client, tournament)
+    admin_client.force_login(make_caller("host", tournament))
     assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 

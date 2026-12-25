@@ -29,6 +29,7 @@ from inspection.tests.factories import (
     RobotFactory,
     criteria_for,
 )
+from tests.helpers import change
 
 DAY = datetime.date(2026, 6, 10)
 
@@ -66,14 +67,12 @@ class TestRobotsAndStatus:
             InspectionFactory(robot=robot, inspection_date=DAY)
         assert team_inspection_status(team, DAY) == "ok"
         # Raising the profile flags the not-yet-minted robot 3 as uninspected ...
-        profile.robots_per_team = 3
-        profile.save()
+        change(profile, robots_per_team=3)
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "missing"
         # ... and lowering it again stops the minted, uninspected surplus robot counting.
         mint_robots([team], profile)
-        profile.robots_per_team = 2
-        profile.save()
+        change(profile, robots_per_team=2)
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "ok"
         assert team.robots.count() == 3
@@ -199,9 +198,11 @@ class TestConditionalStatus:
         InspectionFactory(robot=two, inspection_date=DAY)
         inspection = InspectionFactory(robot=one, inspection_date=DAY, result="conditional")
         assert team_inspection_status(team, DAY) == "conditional"
-        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
-        inspection.cleared_how = "committee"
-        inspection.save()
+        change(
+            inspection,
+            cleared_at=datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC),
+            cleared_how="committee",
+        )
         assert team_inspection_status(team, DAY) == "ok"
 
     @pytest.mark.sweep

@@ -3,11 +3,9 @@
 import datetime
 import json
 import re
-import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
 from core.audience import Audience, Directory, effective
@@ -16,13 +14,18 @@ from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event, picked, publish_items, publish_keys
+from tests.helpers import (
+    as_edit_event,
+    at,
+    change,
+    picked,
+    post_json,
+    publish_items,
+    publish_keys,
+    url,
+)
 
 pytestmark = pytest.mark.django_db
-
-
-def url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def local(tournament, hour, minute=0):
@@ -33,8 +36,7 @@ def local(tournament, hour, minute=0):
 def briefing(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     TeamFactory(league=league)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 15), tzinfo=tz)
+    start = at(tournament, 8, 15)
     audience = Audience.from_values(
         [f"l:teams:{league.pk}", "s:referees:soccer"], Directory(tournament)
     )
@@ -66,7 +68,7 @@ def post(client, tournament, event, **extra):
     }
     # The edit screen takes the locations from its picker, not from the placed item.
     form = {**as_edit_event(data), "tables": extra.get("tables", [])}
-    return client.post(url("team_event_edit", tournament, pk=event.pk), form)
+    return client.post(url("team_event_edit", tournament, event), form)
 
 
 def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
@@ -76,7 +78,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     popup, a published event with a change, the discard, then the custom grid restart, the
     prefill of Add events and an event nobody may edit. (It is one scenario because each step
     builds on the event the one before left: a briefing costs a league, a team and a save.)"""
-    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    edit = url("team_event_edit", tournament, briefing)
     page = host_client.get(edit)
     assert page.status_code == 200
     assert "team_events/add_events.html" in [t.name for t in page.templates]
@@ -115,23 +117,21 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert post(host_client, tournament, briefing, name="New name", tables=hall).status_code == 302
     saved = TeamEvent.objects.get(pk=briefing.pk)
     assert saved.name == "New name" and saved.audience == briefing.audience
-    probe = host_client.post(
+    probe = post_json(
+        host_client,
         url("event_probe", tournament),
-        json.dumps(
-            {
-                "audience": Audience.from_json(briefing.audience).to_values(),
-                "kind": "briefing",
-                "exclude_event": briefing.pk,
-                "items": [
-                    {
-                        "start": local(tournament, 8, 15),
-                        "end": local(tournament, 8, 45),
-                        "tables": [],
-                    }
-                ],
-            }
-        ),
-        content_type="application/json",
+        {
+            "audience": Audience.from_json(briefing.audience).to_values(),
+            "kind": "briefing",
+            "exclude_event": briefing.pk,
+            "items": [
+                {
+                    "start": local(tournament, 8, 15),
+                    "end": local(tournament, 8, 45),
+                    "tables": [],
+                }
+            ],
+        },
     ).json()
     assert probe["items"][0]["level"] == "ok"
 
@@ -147,7 +147,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         },
         confirm=True,
     )
-    response = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
+    response = host_client.get(url("team_event_publish", tournament, query={"event": briefing.pk}))
     assert publish_keys(response) == [f"event:{briefing.pk}"]
     assert response["Location"].endswith(f"?publish=event:{briefing.pk}")
     assert publish_items(host_client, tournament, [("event", briefing.pk)]).status_code == 200
@@ -187,9 +187,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         ).count()
 
     before = log_count()
-    assert (
-        host_client.post(url("team_event_discard", tournament, pk=briefing.pk)).status_code == 302
-    )
+    assert host_client.post(url("team_event_discard", tournament, briefing)).status_code == 302
     back = TeamEvent.objects.get(pk=briefing.pk)
     assert back.name == "New name" and back.place_label == "Hall"
     assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
@@ -197,7 +195,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     assert back.audience == briefing.audience
     assert log_count() > before
     count = log_count()
-    host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
+    host_client.post(url("team_event_discard", tournament, briefing))
     assert log_count() == count
 
     # Add events takes prefill parameters.
@@ -218,7 +216,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         tournament=tournament, name="All", starts_at=now, ends_at=now + datetime.timedelta(hours=1)
     )
     committee = client_for("soccer.committee")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.get(url("team_event_edit", tournament, everyone)).status_code == 403
 
 
 # --- the reminders on the screen -----------------------------------------------------------
@@ -227,7 +225,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
 def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     reminders.seed(tournament)
-    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    edit = url("team_event_edit", tournament, briefing)
     html = host_client.get(edit).content.decode()
     assert "Now in effect:" in html and "from" in html
     assert (
@@ -278,8 +276,7 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     )
     assert bad.status_code == 400
     # A calendar reminder change refuses an older event edit.
-    rule.reminders = reminders.as_entries([23])
-    rule.save()
+    change(rule, reminders=reminders.as_entries([23]))
     response = post(
         host_client,
         tournament,

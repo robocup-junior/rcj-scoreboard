@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageRound
 from core.tests.factories import (
@@ -20,6 +19,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
 )
 from tests.audit_guard import unlogged_writes
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -38,10 +38,6 @@ def assign(referee, scheduled_start, **fields):
     return MatchRefereeFactory(referee=referee, match=match)
 
 
-def my_matches_url(tournament):
-    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-
-
 @pytest.mark.sweep
 def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, public_tournament):
     user = UserFactory()
@@ -56,7 +52,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     with unlogged_writes("test data: a completed match"):
         Match.objects.filter(pk=done.pk).update(status=Match.Status.COMPLETED)
     client.force_login(user)
-    response = client.get(my_matches_url(public_tournament))
+    response = client.get(url("my_matches", public_tournament))
     assert response.status_code == 200 and b"My schedule" in response.content
     assert ref.person.last_name.encode() in response.content
     page = response.content.decode()
@@ -75,7 +71,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     with unlogged_writes("test data: a completed match"):
         Match.objects.filter(pk=finished.match_id).update(status=Match.Status.COMPLETED)
     client.force_login(played)
-    page = client.get(my_matches_url(public_tournament)).content.decode()
+    page = client.get(url("my_matches", public_tournament)).content.decode()
     assert "all 1 match assigned to you is played" in page
 
     # D-W-20: besides the referee's own matches, each round's time span of the league.
@@ -97,7 +93,7 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     )
     MatchRefereeFactory(referee=mine_ref, match=mine)
     client.force_login(viewer)
-    page = client.get(my_matches_url(public_tournament)).content.decode()
+    page = client.get(url("my_matches", public_tournament)).content.decode()
     assert "Round schedule" in page
     assert "Mon 1 Mar 09:00 &ndash; 11:10 GMT" in page
     # Round 2 has only an unscheduled published match; the internal one stays hidden.
@@ -111,8 +107,7 @@ def test_the_referee_pages_are_for_linked_people_only(client, public_tournament)
     client.force_login(RefereeFactory(tournament=public, person__user=UserFactory()).person.user)
     private_ref = RefereeFactory(tournament=TournamentFactory(is_public=False))
     for slug, pk in ((private_ref.tournament.slug, private_ref.pk), (public.slug, private_ref.pk)):
-        url = reverse("tournament:referee_matches", kwargs={"slug": slug, "pk": pk})
-        assert client.get(url).status_code == 404
+        assert client.get(url("referee_matches", slug=slug, pk=pk)).status_code == 404
 
     # The old url forwards, and the sidebar link is only for referees.
     user = UserFactory()
@@ -120,9 +115,9 @@ def test_the_referee_pages_are_for_linked_people_only(client, public_tournament)
     client.force_login(user)
     response = client.get(f"/t/{public_tournament.slug}/my-matches/")
     assert response.status_code == 301
-    assert response["Location"] == my_matches_url(public_tournament)
-    assert my_matches_url(public_tournament).endswith("/my-schedule/")
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    assert response["Location"] == url("my_matches", public_tournament)
+    assert url("my_matches", public_tournament).endswith("/my-schedule/")
+    dashboard = url("dashboard", public_tournament)
     assert b"My schedule" in client.get(dashboard).content
     client.force_login(UserFactory())
     assert b"My schedule" not in client.get(dashboard).content

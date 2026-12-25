@@ -10,6 +10,7 @@ from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests import audit_guard
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -86,8 +87,7 @@ def test_the_guard_flags_exactly_the_unlogged_updates(flagged, monkeypatch):
     from core.tests.factories import FieldFactory
 
     monkeypatch.setitem(audit._SET_NULL, Field, [])  # without core.activity.audit's own logging
-    match.field = FieldFactory(tournament=match.stage.league.tournament)
-    match.save()
+    change(match, field=FieldFactory(tournament=match.stage.league.tournament))
     match.field.delete()
     (problem,) = flagged()
     assert problem.startswith("update of Match") and f"pk {match.pk}" in problem

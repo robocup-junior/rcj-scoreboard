@@ -7,20 +7,15 @@ from core.artwork_files import owned, read
 from core.models import BadgeKind, StandingsTemplate
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
+from tests.helpers import change
 
-pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def media(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("media_root")]
 
 
 def _save_with_artwork(kind, png, pdf):
     kind.artwork.save("artwork.png", ContentFile(png), save=False)
     kind.artwork_original.save("original.pdf", ContentFile(pdf), save=False)
-    kind.artwork_name = "art.pdf"
-    kind.save()
+    change(kind, artwork_name="art.pdf")
 
 
 def test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own():
@@ -67,12 +62,9 @@ def test_missing_artwork_is_reported_and_swapped_built_in_names_copy_with_their_
     kinds = {kind.key: kind for kind in source.badge_kinds.all()}
     mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
     # Built-in kinds whose names were swapped park under a name no custom kind holds.
-    kinds["mentor"].name = "Swap"
-    kinds["mentor"].save()
-    kinds["volunteer"].name = mentor
-    kinds["volunteer"].save()
-    kinds["mentor"].name = volunteer
-    kinds["mentor"].save()
+    change(kinds["mentor"], name="Swap")
+    change(kinds["volunteer"], name=mentor)
+    change(kinds["mentor"], name=volunteer)
     for key in ("mentor", "volunteer"):
         BadgeKind.objects.create(tournament=source, key=f"custom-{key}", name=f"~{key}")
     BadgeKind.objects.filter(pk=kinds["mentor"].pk).update(

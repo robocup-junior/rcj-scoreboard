@@ -9,6 +9,7 @@ from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig
 from soccer.models import LeagueScheduleOverrides
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -63,12 +64,12 @@ def test_non_soccer_league_clears_soccer_points(league_type, points):
 
 @pytest.fixture
 def hours_tournament(tournament):
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
-    template = tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=40)
-    template.grid_anchor = datetime.time(9)
-    template.save()
+    change(tournament, day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
+    change(
+        tournament.schedule_template,
+        default_match_duration=datetime.timedelta(minutes=40),
+        grid_anchor=datetime.time(9),
+    )
     return tournament
 
 
@@ -77,9 +78,7 @@ def test_an_older_page_cannot_turn_a_changed_default_into_an_override(hours_tour
     tournament = hours_tournament
     league = LeagueFactory(tournament=tournament)
     token = LeagueForm(instance=league, tournament=tournament)["token"].value()
-    template = tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=45)
-    template.save()
+    change(tournament.schedule_template, default_match_duration=datetime.timedelta(minutes=45))
     form = LeagueForm(
         instance=league, tournament=tournament, data=_soccer(token=token, match_duration_minutes=40)
     )
@@ -152,8 +151,7 @@ def test_one_grid_start_for_every_soccer_league_from_the_league_settings(hours_t
 
 @pytest.mark.sweep
 def test_saving_untouched_suggested_hours_applies_them(tournament):
-    tournament.day_starts_at = tournament.day_ends_at = None
-    tournament.save()
+    change(tournament, day_starts_at=None, day_ends_at=None)
     shown = LeagueForm(tournament=tournament)
     form = LeagueForm(
         tournament=tournament,
@@ -186,8 +184,7 @@ def test_saving_explicit_hours_equal_to_tournament_keeps_them(hours_tournament, 
     form.save()
     league.refresh_from_db()
     assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(18))
     league.refresh_from_db()
     assert league.time_window().starts_at == datetime.time(9)
     assert league.time_window().ends_at == datetime.time(17)
@@ -215,8 +212,7 @@ def test_league_hours_can_keep_or_restore_inheritance(hours_tournament, explicit
     form.save()
     league.refresh_from_db()
     assert (league.day_starts_at, league.day_ends_at) == (None, None)
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
-    tournament.save()
+    change(tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(18))
     league.refresh_from_db()
     assert league.time_window().starts_at == datetime.time(8)
     assert league.time_window().ends_at == datetime.time(18)

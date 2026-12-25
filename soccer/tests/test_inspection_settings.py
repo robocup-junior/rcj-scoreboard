@@ -4,9 +4,8 @@ exist. The Rescue and OnStage leagues have the same page (TP-03: inspection stay
 
 import pytest
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.checklists import seed_checklist
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.tests.factories import (
@@ -19,18 +18,14 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
-from tests.facets import cases, facet
-from tests.helpers import give_permission
+from tests.facets import Scenario
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
 
-def settings_url(tournament):
-    return reverse("inspection:setup", kwargs={"slug": tournament.slug})
-
-
 def command(client, tournament, **data):
-    return client.post(settings_url(tournament), data)
+    return client.post(url("inspection:setup", tournament), data)
 
 
 def texts(response):
@@ -59,52 +54,29 @@ def add(client, league, checklist, name="Check-in", moment="once"):
     )
 
 
-class TestPage:
+class TestPage(Scenario, shared=("league",)):
     def facet_a_checklist_used_by_two_leagues_says_so(self, host_client, tournament, league, entry):
         other = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry")
         add(host_client, league, entry)
         add(host_client, other, entry)
-        page = host_client.get(settings_url(tournament)).content.decode()
+        page = host_client.get(url("inspection:setup", tournament)).content.decode()
         assert page.count("used by IR, SE") == 2
 
     def facet_only_the_leagues_the_caller_configures(self, client, tournament, league):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        user = UserFactory()
-        give_permission(user, tournament, "soccer.committee")
-        client.force_login(user)
-        response = client.get(settings_url(tournament))
+        signed_in(make_caller("soccer.committee", tournament), client)
+        response = client.get(url("inspection:setup", tournament))
         assert [b["league"] for b in response.context["blocks"]] == [league]
         assert rescue not in [b["league"] for b in response.context["blocks"]]
 
     def facet_inspectors_may_not_change_the_settings(self, client, tournament, league, entry):
-        user = UserFactory()
-        give_permission(user, tournament, "soccer.inspector")
-        client.force_login(user)
-        assert client.get(settings_url(tournament)).status_code == 403
+        signed_in(make_caller("soccer.inspector", tournament), client)
+        assert client.get(url("inspection:setup", tournament)).status_code == 403
         assert add(client, league, entry).status_code == 403
         assert not InspectionPoint.objects.exists()
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, league, tournament):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, league, tournament) as get:  # a_checklist_used_by_two_leagues_says_so
-            self.facet_a_checklist_used_by_two_leagues_says_so(
-                host_client=get("host_client"),
-                tournament=tournament,
-                league=league,
-                entry=get("entry"),
-            )
-        with facet(request, league, tournament) as get:  # only_the_leagues_the_caller_configures
-            self.facet_only_the_leagues_the_caller_configures(
-                client=get("client"), tournament=tournament, league=league
-            )
-        with facet(request, league, tournament) as get:  # inspectors_may_not_change_the_settings
-            self.facet_inspectors_may_not_change_the_settings(
-                client=get("client"), tournament=tournament, league=league, entry=get("entry")
-            )
 
-
-class TestAddingAPoint:
+class TestAddingAPoint(Scenario, shared=("league",)):
     def facet_the_first_point_makes_the_profile_and_is_the_last_row(
         self, host_client, league, entry
     ):
@@ -156,9 +128,7 @@ class TestAddingAPoint:
             "rescue_line",
         )
         team = TeamFactory(league=rescue)
-        hub = host_client.get(
-            reverse("inspection:hub", kwargs={"slug": tournament.slug}) + "?sport=rescue"
-        )
+        hub = host_client.get(url("inspection:hub", tournament, query={"sport": "rescue"}))
         assert hub.status_code == 200 and team.name in hub.content.decode()
         assert host_client.get(robot_url(team)).status_code == 200
         body = {**passing_answers("rescue_line"), "result": "pass"}
@@ -167,41 +137,8 @@ class TestAddingAPoint:
         assert inspection.point == InspectionPoint.objects.get(league=rescue)
         assert inspection.checklist_version.checklist == checklist
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, league):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, league) as get:  # the_first_point_makes_the_profile_and_is_the_last_row
-            self.facet_the_first_point_makes_the_profile_and_is_the_last_row(
-                host_client=get("host_client"), league=league, entry=get("entry")
-            )
-        with facet(request, league) as get:  # the_name_is_required_and_the_row_stays_open
-            self.facet_the_name_is_required_and_the_row_stays_open(
-                host_client=get("host_client"), league=league, entry=get("entry")
-            )
-        with facet(request, league) as get:  # names_are_unique_per_league
-            self.facet_names_are_unique_per_league(
-                host_client=get("host_client"),
-                tournament=get("tournament"),
-                league=league,
-                entry=get("entry"),
-            )
-        with facet(request, league) as get:  # a_checklist_of_another_tournament_is_refused
-            self.facet_a_checklist_of_another_tournament_is_refused(
-                host_client=get("host_client"), league=league, entry=get("entry")
-            )
-        with facet(request, league) as get:  # only_the_three_moments
-            self.facet_only_the_three_moments(
-                host_client=get("host_client"), league=league, entry=get("entry")
-            )
-        with facet(
-            request, league
-        ) as get:  # a_rescue_league_gets_the_same_row_and_can_be_inspected_end_to_end
-            self.facet_a_rescue_league_gets_the_same_row_and_can_be_inspected_end_to_end(
-                host_client=get("host_client"), tournament=get("tournament")
-            )
 
-
-class TestChangingAChecklist:
+class TestChangingAChecklist(Scenario, shared=("point",)):
     @pytest.fixture
     def point(self, league, entry, host_client):
         add(host_client, league, entry, name="Before each match", moment="before_each")
@@ -256,12 +193,13 @@ class TestChangingAChecklist:
         self.record(point)
         assert self.change(host_client, point, entry).status_code == 302
 
+    @pytest.mark.parametrize("assign", [False, True])
     def facet_a_change_over_a_newer_one_is_refused(
         self, host_client, tournament, point, infrared, assign
     ):
         """The point's own menu and the "Assign this checklist" pop-over."""
         newer = plain_checklist(tournament, "vision", "Newer checklist")
-        page = host_client.get(settings_url(tournament), {"assign": infrared.pk})
+        page = host_client.get(url("inspection:setup", tournament), {"assign": infrared.pk})
 
         def row(response):
             return next(p for b in response.context["blocks"] for p in b["points"])
@@ -297,43 +235,8 @@ class TestChangingAChecklist:
             assert (draft["selected"], draft["token"]) == (str(infrared.pk), token)
         assert "Before each match was changed by" in refused.content.decode()
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, point):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, point) as get:  # with_records_the_red_box_asks_first
-            self.facet_with_records_the_red_box_asks_first(
-                host_client=get("host_client"),
-                point=point,
-                infrared=get("infrared"),
-                entry=get("entry"),
-            )
-        with facet(request, point) as get:  # confirming_changes_it_and_the_records_stay
-            self.facet_confirming_changes_it_and_the_records_stay(
-                host_client=get("host_client"), point=point, infrared=get("infrared")
-            )
-        with facet(request, point) as get:  # a_point_whose_league_has_no_records_at_it_is_not_asked
-            self.facet_a_point_whose_league_has_no_records_at_it_is_not_asked(
-                host_client=get("host_client"),
-                point=point,
-                infrared=get("infrared"),
-                league=get("league"),
-            )
-        with facet(request, point) as get:  # the_same_checklist_changes_nothing
-            self.facet_the_same_checklist_changes_nothing(
-                host_client=get("host_client"), point=point, entry=get("entry")
-            )
-        for p0 in cases("assign", [False, True]):
-            with facet(request, point) as get:  # a_change_over_a_newer_one_is_refused
-                self.facet_a_change_over_a_newer_one_is_refused(
-                    host_client=get("host_client"),
-                    tournament=get("tournament"),
-                    point=point,
-                    infrared=get("infrared"),
-                    **p0,
-                )
 
-
-class TestRemovingAPoint:
+class TestRemovingAPoint(Scenario, shared=("league", "point")):
     @pytest.fixture
     def point(self, league, entry, host_client):
         add(host_client, league, entry)
@@ -386,31 +289,8 @@ class TestRemovingAPoint:
         assert InspectionPoint.objects.filter(league=league, active=True).count() == 1
         assert InspectionPoint.objects.filter(league=league).count() == 2
 
-    @pytest.mark.django_db
-    def test_scenarios(self, request, league, point):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(
-            request, league, point
-        ) as get:  # without_records_it_disappears_at_once_and_so_does_the_profile
-            self.facet_without_records_it_disappears_at_once_and_so_does_the_profile(
-                host_client=get("host_client"), point=point, league=league
-            )
-        with facet(
-            request, league, point
-        ) as get:  # with_records_the_red_box_asks_and_removing_keeps_them
-            self.facet_with_records_the_red_box_asks_and_removing_keeps_them(
-                host_client=get("host_client"), point=point, league=league
-            )
-        with facet(request, league, point) as get:  # a_switched_off_name_can_be_used_again
-            self.facet_a_switched_off_name_can_be_used_again(
-                host_client=get("host_client"),
-                point=point,
-                league=league,
-                entry=get("entry"),
-            )
 
-
-class TestRobotsPerTeam:
+class TestRobotsPerTeam(Scenario, shared=("league",)):
     def save(self, client, tournament, **numbers):
         return command(
             client,
@@ -419,6 +299,7 @@ class TestRobotsPerTeam:
             **{f"robots__{abbrev}": value for abbrev, value in numbers.items()},
         )
 
+    @pytest.mark.parametrize("bad", ["0", "11", "x"])
     def facet_one_to_ten(self, host_client, league, bad):
         LeagueInspectionFactory(league=league, robots_per_team=2)
         response = command(
@@ -460,7 +341,7 @@ class TestRobotsPerTeam:
         LeagueInspectionFactory(league=league, robots_per_team=2)
 
         def shown():
-            blocks = host_client.get(settings_url(league.tournament)).context["blocks"]
+            blocks = host_client.get(url("inspection:setup", league.tournament)).context["blocks"]
             return next(b["settings"] for b in blocks if b["league"] == league)
 
         def save(token, robots, on_missing):
@@ -484,33 +365,6 @@ class TestRobotsPerTeam:
         LeagueInspectionFactory(league=rescue, robots_per_team=1, category="rescue_line")
         self.save(host_client, tournament, RL=5)
         assert LeagueInspection.objects.get(league=rescue).robots_per_team == 1
-
-    @pytest.mark.django_db
-    def test_scenarios(self, request, league):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        for p0 in cases("bad", ["0", "11", "x"]):
-            with facet(request, league) as get:  # one_to_ten
-                self.facet_one_to_ten(host_client=get("host_client"), league=league, **p0)
-        with facet(request, league) as get:  # a_valid_number_is_saved_with_the_summary
-            self.facet_a_valid_number_is_saved_with_the_summary(
-                host_client=get("host_client"), league=league
-            )
-        with facet(request, league) as get:  # on_missing_is_saved_next_to_robots
-            self.facet_on_missing_is_saved_next_to_robots(
-                host_client=get("host_client"), league=league
-            )
-        with facet(request, league) as get:  # one_bad_number_saves_nothing
-            self.facet_one_bad_number_saves_nothing(
-                host_client=get("host_client"), tournament=get("tournament"), league=league
-            )
-        with facet(request, league) as get:  # a_save_over_a_newer_one_is_refused
-            self.facet_a_save_over_a_newer_one_is_refused(
-                host_client=get("host_client"), league=league
-            )
-        with facet(request, league) as get:  # rescue_keeps_its_one_robot
-            self.facet_rescue_keeps_its_one_robot(
-                host_client=get("host_client"), tournament=get("tournament")
-            )
 
 
 class TestRecordingUsesThePoints:

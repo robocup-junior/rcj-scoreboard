@@ -1,7 +1,6 @@
 from urllib.parse import quote
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageEntry, StageRound
 from core.tests.factories import StageEntryFactory, StageFactory
@@ -15,6 +14,7 @@ from soccer.models import (
 from soccer.stages.summary import fixture_summaries
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.fixtures import build_plan
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -32,9 +32,8 @@ def make_stage(league):
     return make
 
 
-def _url(stage, name="tournament:stage_generate_fixtures_confirm"):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+def _url(stage, name="stage_generate_fixtures_confirm"):
+    return url(name, stage)
 
 
 def _fp(stage):
@@ -46,8 +45,8 @@ def _statuses(plan):
     return {p.label: p.status for p in plan.preconditions}
 
 
-_EDIT = "tournament:stage_edit"
-_ENTRIES = "tournament:entry_list"
+_EDIT = "stage_edit"
+_ENTRIES = "entry_list"
 
 
 def _failing(stage, label, url_name, loops_back):
@@ -107,7 +106,7 @@ class TestPlans:
         assert not plan.can_run
         stage = make_stage(n=2, rr_legs=1)
         MatchFactory(stage=stage)
-        _failing(stage, "No existing matches", "tournament:stage_unfreeze", False)
+        _failing(stage, "No existing matches", "stage_unfreeze", False)
 
     def test_single_elim_page_playoff_and_final_third(self, make_stage):
         # The third-place match shares the final's round, as on the league page.
@@ -215,7 +214,7 @@ class TestPost:
             assert "Winner SF1" in body and "Loser SF1" in body
             assert "Winner of " not in body
         resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
-        fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
+        fixtures_url = _url(stage, "entry_list") + "#fixtures"
         assert resp.redirect_chain[-1][0] == fixtures_url
         # A Swiss stage also gets its later rounds as pairing-pending rows (2 per round).
         planned_ahead = 4 if stage_type == STAGE_TYPE_SWISS else 0
@@ -232,7 +231,7 @@ class TestPost:
             assert match.home_label in body
         [message] = [str(m) for m in resp.context["messages"]]
         assert f"Generated {expected} matches." in message
-        assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in message
+        assert f'<a href="{_url(stage, "stage_autoplace_confirm")}">' in message
         assert "Schedule these matches." in message
         assert f'<a href="{fixtures_url}">View fixtures</a>' in message
         if stage_type == STAGE_TYPE_SWISS:
@@ -255,8 +254,7 @@ class TestPost:
         assert outdated in resp.context["error_message"]
         fingerprint = resp.context["plan"].fingerprint
         entry = stage.entries.first()
-        entry.seed = 7
-        entry.save(update_fields=["seed"])
+        change(entry, seed=7)
         resp = host_client.post(_url(stage), {"fingerprint": fingerprint})
         assert resp.status_code == 200
         assert "changed since this preview" in resp.context["error_message"]
@@ -264,7 +262,7 @@ class TestPost:
         assert not Match.objects.filter(stage=stage).exists()
         assert not stage.entries.filter(frozen_at__isnull=False).exists()
         resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
-        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
+        assert resp.redirect_chain[-1][0] == _url(stage, "entry_list") + "#fixtures"
         assert Match.objects.filter(stage=stage).count() == 1, "two entries are enough"
         solo = make_stage(n=1, rr_legs=1)
         resp = host_client.post(_url(solo), {"fingerprint": "x"})

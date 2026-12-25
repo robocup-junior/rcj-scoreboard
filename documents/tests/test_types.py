@@ -3,16 +3,15 @@
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.models import League
-from core.tests.factories import LeagueFactory, UserFactory
+from core.tests.factories import LeagueFactory
 from documents.library import LIBRARY
 from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
-from documents.tests.factories import add_document, ensure_site_library, login_host
+from documents.tests.factories import add_document, ensure_site_library
 from documents.types import blank_type_fields, update_from_template
-from tests.helpers import give_permission
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -25,14 +24,7 @@ def _site(name):
 
 
 def _json(value):
-
     return json.dumps(value)
-
-
-def _edit_url(tournament, copy):
-    return reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
 
 
 def _edit_data(copy, **extra):
@@ -96,9 +88,9 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     """The host's whole template life on one tournament: slow because each step is a request on
     the same copies, documents and site library."""
     poster, video = _site(POSTER), _site("Short-form video")
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
     client.post(
-        reverse("tournament:league_create", kwargs={"slug": tournament.slug}),
+        url("league_create", tournament),
         {
             "name": "Soccer Open",
             "abbrev": "NEW",
@@ -115,9 +107,9 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
         "a new league gets no documents or types by itself"
     )
 
-    url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+    page_url = url("documents:tournament_types", tournament)
     for site in (poster, video):
-        response = client.post(url, {"action": "copy", "type": site.pk})
+        response = client.post(page_url, {"action": "copy", "type": site.pk})
         assert response.status_code == 302
     copies = DocumentType.objects.filter(tournament=tournament)
     assert {c.source_id for c in copies} == {poster.pk, video.pk}
@@ -142,9 +134,7 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     ), "a new document and a new template start without blocks"
 
     video_copy = copies.get(source=video)
-    edit = reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": video_copy.pk}
-    )
+    edit = url("documents:tournament_type_edit", video_copy)
     assert client.get(edit + "?tab=rubric").context["tab"] == "rubric"
     response = client.post(
         edit, _edit_data(video_copy, name="Video (ours)", rubric_json=_json(_RUBRIC))
@@ -159,7 +149,7 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     video_copy.refresh_from_db()
     assert video_copy.name == "Renamed" and video_copy.rubric == before, "no rubric json keeps it"
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
-    edit = _edit_url(tournament, mine)
+    edit = url("documents:tournament_type_edit", mine)
     assert client.post(edit, _edit_data(mine, audience="chess")).status_code == 400
     data = _edit_data(mine, unscored="on", counts_toward_ranking="on")
     assert client.post(edit, data).status_code == 302
@@ -169,8 +159,7 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     essay = DocumentType.objects.create(tournament=tournament, name="Essay", max_length=800)
     essay_document = add_document(league, essay)
     assert essay_document.max_length == 800
-    essay.max_length = 100
-    essay.save()
+    change(essay, max_length=100)
     update_from_template(essay_document)
     essay_document.refresh_from_db()
     assert essay_document.max_length == 100
@@ -179,25 +168,22 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
 def test_a_committee_sees_and_files_only_types_of_its_own_sport(client, tournament):
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-    user = UserFactory()
-    give_permission(user, tournament, "rescue.committee")
+    user = make_caller("rescue.committee", tournament)
     client.force_login(user)
     soccer_copy = LIBRARY.copy(_site(POSTER), tournament)
-    url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-    html = client.get(url).content.decode()
+    page_url = url("documents:tournament_types", tournament)
+    html = client.get(page_url).content.decode()
     assert f"<td>{POSTER}</td>" not in html and f"copy of {POSTER}" not in html
-    edit = reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": soccer_copy.pk}
-    )
+    edit = url("documents:tournament_type_edit", soccer_copy)
     assert client.get(edit).status_code == 404
     assert client.post(edit, {"action": "delete"}).status_code == 404
     other = _site("Short-form video")
-    client.post(url, {"action": "copy", "type": other.pk})
+    client.post(page_url, {"action": "copy", "type": other.pk})
     assert not DocumentType.objects.filter(tournament=tournament, source=other).exists()
     assert DocumentType.objects.filter(pk=soccer_copy.pk).exists()
 
     mine = DocumentType.objects.create(tournament=tournament, name="Rescue form", audience="rescue")
-    edit = _edit_url(tournament, mine)
+    edit = url("documents:tournament_type_edit", mine)
     data = _edit_data(mine, audience="soccer")
     response = client.post(edit, data)
     assert response.status_code == 400 and "audience" in response.context["form"].errors

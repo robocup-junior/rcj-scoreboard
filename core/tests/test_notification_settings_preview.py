@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 from django.test import override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
@@ -16,7 +15,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, Tourn
 from core.tests.notification_planner_helpers import raw, set_rule
 from soccer.models import Match
 from soccer.tests.factories import FieldFactory, MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -52,7 +51,7 @@ def world(client):
         field=FieldFactory(tournament=tournament),
     )
     client.force_login(make_caller("host", tournament))
-    client.url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    client.url = url("notification_settings", tournament)
     client.world = SimpleNamespace(now=now, tournament=tournament, conf=conf, match=match)
     return client
 

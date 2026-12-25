@@ -11,7 +11,8 @@ from soccer.models import Match
 from soccer.results.standings import compute, compute_tables
 from soccer.tests.factories import MatchFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, run_facets
+from tests.facets import facet, scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -149,8 +150,8 @@ def _reported_points(status, goals, points, home, away):
     stage, teams = _stage("A", "B")
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, *goals, status=status, home_points=points[0], away_points=points[1])
-    stage.league.points_loss = 1  # stored points must win over the league's scheme
-    stage.league.save()
+    # stored points must win over the league's scheme
+    change(stage.league, points_loss=1)
     rows = _by_name(stage)
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
@@ -186,9 +187,7 @@ def facet_group_filter_isolates_entries_and_matches():
 
 def facet_goals_decide_wdl_when_the_scheme_awards_no_points():
     stage, teams = _stage("A", "B")
-    league = stage.league
-    league.points_win = league.points_draw = league.points_loss = 0
-    league.save()
+    change(stage.league, points_win=0, points_draw=0, points_loss=0)
     _play(stage, teams, ("A", "B", 1, 0))
     rows = _by_name(stage)
     assert _stats(rows["A"]) == (1, 1, 0, 0, 1, 0, 0)
@@ -237,23 +236,11 @@ def facet_reported_points_drive_the_fold():
             _reported_points(*case)
 
 
-def test_the_standings_part_1():
-    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
-    run_facets(
-        locals(),
+test_the_standings_part_1 = scenario(
+    facets=[
         facet_group_filter_isolates_entries_and_matches,
         facet_tiebreak_ladder,
         facet_forfeit_with_null_points_is_skipped_entirely,
-    )
-
-
-def test_the_standings_part_2():
-    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
-    run_facets(
-        locals(),
-        facet_withdrawn_team_stays_in_the_table,
-        facet_goals_decide_wdl_when_the_scheme_awards_no_points,
-        facet_reported_points_drive_the_fold,
-        facet_completed_row_with_null_points_derives_them_from_goals,
-        facet_scored_row_with_a_null_team_is_skipped,
-    )
+    ]
+)
+test_the_standings_part_2 = scenario()

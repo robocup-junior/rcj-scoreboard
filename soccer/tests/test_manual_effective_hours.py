@@ -10,14 +10,18 @@ from soccer.models import FieldHoursDay
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, swap_changes
 from soccer.schedule.warnings import OUTSIDE_WINDOW
-from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
+@pytest.mark.parametrize(
+    "reverse, surface", [(False, "preview"), (False, "service"), (True, "service")]
+)
+def facet_mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
     a_league = LeagueFactory(
         tournament=tournament, abbrev="LA", day_starts_at=dt.time(9), day_ends_at=dt.time(12)
     )
@@ -50,12 +54,11 @@ def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
         assert a.scheduled_start == at(tournament, 14) and b.scheduled_start == at(tournament, 9)
 
 
-def _manual_move_and_detection_distinguish_closed_from_unset(tournament, league, stage, state):
-    tournament.end_date = tournament.start_date
-    tournament.save()
+@pytest.mark.parametrize("state", ["closed", "empty_intersection", "unset"])
+def facet_manual_move_and_detection_distinguish_closed_from_unset(tournament, league, stage, state):
+    change(tournament, end_date=tournament.start_date)
     if state == "empty_intersection":
-        league.day_starts_at, league.day_ends_at = dt.time(9), dt.time(12)
-        league.save()
+        change(league, day_starts_at=dt.time(9), day_ends_at=dt.time(12))
         table = open_field(tournament, start=dt.time(13), end=dt.time(18))
     else:
         table = FieldFactory(tournament=tournament)
@@ -82,27 +85,4 @@ def _manual_move_and_detection_distinguish_closed_from_unset(tournament, league,
         assert match.scheduled_start == at(tournament, 10)
 
 
-def test_manual_effective_hours(tournament, league, stage):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
-    run_variants(
-        [
-            (_manual_move_and_detection_distinguish_closed_from_unset, {"state": "closed"}),
-            (
-                _manual_move_and_detection_distinguish_closed_from_unset,
-                {"state": "empty_intersection"},
-            ),
-            (_manual_move_and_detection_distinguish_closed_from_unset, {"state": "unset"}),
-            *[
-                (_mixed_league_swap_checks_each_leagues_hours, case)
-                for case in (
-                    {"reverse": False, "surface": "preview"},
-                    {"reverse": False, "surface": "service"},
-                    {"reverse": True, "surface": "service"},
-                )
-            ],
-        ],
-        tournament=tournament,
-        league=league,
-        stage=stage,
-    )
+test_manual_effective_hours = scenario("stage")

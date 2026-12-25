@@ -11,7 +11,7 @@ import pytest
 
 from core.affiliation import split_organizations
 from core.tests.factories import TeamFactory
-from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
+from core.tests.referee_import_parser_helpers import HEADER, _day, _parse
 from core.tests.referee_import_parser_helpers import vis as vis
 from soccer.referees.csv_import import (
     LEGACY_POSITION_WARNING,
@@ -23,16 +23,14 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from tests.helpers import file_errors
+from tests.helpers import at, change, file_errors
 
 pytestmark = pytest.mark.django_db
 
 
 def _berlin(tournament, start, end):
     """The demo tournament's zone and dates: no clock change inside them."""
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date, tournament.end_date = start, end
-    tournament.save()
+    change(tournament, timezone="Europe/Berlin", start_date=start, end_date=end)
     return zoneinfo.ZoneInfo("Europe/Berlin")
 
 
@@ -125,12 +123,8 @@ def test_the_diff_of_an_update_says_what_changes(tournament, league):
     for hours in ((9, 13), (12, 16)):
         PersonAvailabilityFactory(
             referee=ref,
-            starts_at=datetime.datetime.combine(
-                tournament.start_date, datetime.time(hours[0]), tzinfo=_tz(tournament)
-            ),
-            ends_at=datetime.datetime.combine(
-                tournament.start_date, datetime.time(hours[1]), tzinfo=_tz(tournament)
-            ),
+            starts_at=at(tournament, hours[0]),
+            ends_at=at(tournament, hours[1]),
         )
     assert _one(tournament, "Eve,Lang,3", "first_name,last_name,experience").warnings == {}
 

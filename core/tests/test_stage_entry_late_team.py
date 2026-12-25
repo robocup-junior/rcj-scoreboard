@@ -3,23 +3,16 @@
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 
 from core.models import StageEntry
 from core.tests.factories import TeamFactory
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-WITHDRAW_LINE = "Withdraw takes a team out of this stage; Re-activate undoes it."
-
-
-def _url(name, stage, **extra):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse(f"tournament:{name}", kwargs={**kwargs, **extra})
 
 
 @pytest.fixture
@@ -36,10 +29,10 @@ def facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_cl
     matches_before = list(Match.objects.filter(stage=locked_swiss).values_list("pk", "status"))
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
 
-    response = host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
+    response = host_client.post(url("entry_create", locked_swiss), {"team": late.pk})
 
     assert response.status_code == 302
-    assert response.url == _url("entry_list", locked_swiss)
+    assert response.url == url("entry_list", locked_swiss)
     entry = StageEntry.objects.get(stage=locked_swiss, team=late)
     assert entry.status == StageEntry.Status.ACTIVE
     ct = ContentType.objects.get_for_model(StageEntry)
@@ -53,7 +46,7 @@ def facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_cl
 def facet_a_late_team_may_get_the_bye(host_client, locked_swiss):
     # Round 1 was all draws: every team has a point but the late one, which ranks last.
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
-    host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
+    host_client.post(url("entry_create", locked_swiss), {"team": late.pk})
 
     round_2 = generate_fixtures(locked_swiss).round
 
@@ -62,10 +55,4 @@ def facet_a_late_team_may_get_the_bye(host_client, locked_swiss):
     assert round_2.matches.filter(is_bye=False).count() == 2
 
 
-def test_a_late_team_joins_a_locked_stage(host_client, locked_swiss, client, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures,
-        facet_a_late_team_may_get_the_bye,
-    )
+test_a_late_team_joins_a_locked_stage = scenario("host_client", "locked_swiss")

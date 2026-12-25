@@ -5,7 +5,6 @@ from collections import Counter
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.urls import reverse
 
 from core.setup import wizard
 from core.setup.apply_template import apply_template
@@ -17,7 +16,8 @@ from soccer.stages import series
 from soccer.stages.summary import fixture_summaries
 from soccer.tests.factories import make_soccer_stage
 from soccer.views.fixtures import build_plan
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import url
 
 RR = STAGE_TYPE_ROUND_ROBIN
 
@@ -94,23 +94,15 @@ def facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, 
     league = LeagueFactory(tournament=tournament, abbrev="SV")
     for seed in range(1, 5):
         TeamFactory(league=league, seed=seed)
-    url = reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
+    address = url("stage_series", tournament)
     data = {"s.SV.0.name": "League", "s.SV.0.kind": series.ROUND_ROBIN, "s.SV.0.legs": "3"}
-    assert host_client.post(url, data).status_code == 302
+    assert host_client.post(address, data).status_code == 302
     stage = league.stages.get()
     assert stage.soccer_config.rr_legs == 3
     assert stage.matches.count() == 18
     assert series.rows_for(league)[0].legs == 3
-    html = host_client.get(url).content.decode()
+    html = host_client.get(address).content.decode()
     assert 'name="s.SV.0.legs" type="number" min="1" max="10" value="3"' in html
 
 
-@pytest.mark.sweep
-def test_the_round_robin_legs(client, host, host_client, tournament):
-    """Round-robin legs: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_a_triple_round_robin_generates_and_summarises_its_matches,
-        facet_the_database_stores_three_legs_and_refuses_zero,
-        facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again,
-    )
+test_the_round_robin_legs = pytest.mark.sweep(scenario("host_client"))

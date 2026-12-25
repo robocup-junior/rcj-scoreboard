@@ -8,13 +8,13 @@ import pytest
 from django.core import mail
 from django.core.management import call_command
 from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core import site_address
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications.render import absolute_url
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -84,5 +84,5 @@ def test_a_sign_in_link_in_test_mode_uses_the_same_address(test_instance):
     user = UserFactory(email="vol@example.test")
     Client(HTTP_HOST=HOST).post("/accounts/login/", {"email": user.email})
     [message] = mail.outbox
-    assert f"{BASE}{reverse('accounts:verify')}" in message.body
+    assert f"{BASE}{url('accounts:verify')}" in message.body
     assert absolute_url("/") == f"{BASE}/"  # what the notifier builds from here on

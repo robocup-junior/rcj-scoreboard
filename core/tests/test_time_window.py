@@ -5,11 +5,10 @@ import datetime
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client
-from django.urls import reverse
 
 from core.models import TimeWindow, Tournament
 from core.tests.factories import LeagueFactory, TournamentFactory
+from tests.helpers import change, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -50,8 +49,7 @@ def test_the_window_rules_hold_in_python_and_in_the_database():
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament)
     assert league.time_window() is None
-    tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
-    tournament.save()
+    change(tournament, day_starts_at=NINE, day_ends_at=FIVE_PM)
     league.refresh_from_db()
     assert league.time_window() == TimeWindow(NINE, FIVE_PM)
     league.day_starts_at, league.day_ends_at = datetime.time(8, 30), datetime.time(12)
@@ -77,9 +75,8 @@ def test_the_tournament_forms_save_validate_and_show_the_window(
 ):
     """Create, edit and dashboard through the real forms: a dozen requests."""
     # Create: with a window, without one, and with half of one (refused).
-    admin = Client()
-    admin.force_login(region_admin)
-    create = reverse("core:tournament_create")
+    admin = signed_in(region_admin)
+    create = url("core:tournament_create")
     payload = _create_payload(tournament.region, day_starts_at="09:00", day_ends_at="17:30")
     assert admin.post(create, payload).status_code == 302
     created = Tournament.objects.get(slug="timed-cup")
@@ -94,7 +91,7 @@ def test_the_tournament_forms_save_validate_and_show_the_window(
     assert not Tournament.objects.filter(slug="timed-cup").exists()
 
     # Edit sets and clears the window; a backwards one is refused.
-    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    page_url = url("edit", tournament)
     payload = {
         "name": tournament.name,
         "slug": tournament.slug,
@@ -106,17 +103,21 @@ def test_the_tournament_forms_save_validate_and_show_the_window(
         "points_loss": 0,
         "description": "",
     }
-    response = host_client.post(url, {**payload, "day_starts_at": "09:00", "day_ends_at": "17:00"})
+    response = host_client.post(
+        page_url, {**payload, "day_starts_at": "09:00", "day_ends_at": "17:00"}
+    )
     assert response.status_code == 302
     tournament.refresh_from_db()
     assert tournament.time_window() == TimeWindow(NINE, FIVE_PM)
-    assert b"09:00" in host_client.get(url).content
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    assert b"09:00" in host_client.get(page_url).content
+    dashboard = url("dashboard", tournament)
     assert "09:00-17:00" in host_client.get(dashboard).content.decode()
 
-    response = host_client.post(url, {**payload, "day_starts_at": "17:00", "day_ends_at": "09:00"})
+    response = host_client.post(
+        page_url, {**payload, "day_starts_at": "17:00", "day_ends_at": "09:00"}
+    )
     assert response.status_code == 400
-    assert host_client.post(url, payload).status_code == 302
+    assert host_client.post(page_url, payload).status_code == 302
     tournament.refresh_from_db()
     assert tournament.time_window() is None
     assert b"not set" in host_client.get(dashboard).content
@@ -125,17 +126,14 @@ def test_the_tournament_forms_save_validate_and_show_the_window(
 @pytest.mark.sweep
 def test_the_league_forms_set_an_override_and_show_the_tournament_s_hours(host_client, league):
     tournament = league.tournament
-    url = reverse(
-        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    page_url = url("league_edit", league)
     # Both forms say both or neither and name the tournament's hours.
-    pages = [reverse("tournament:league_create", kwargs={"slug": tournament.slug}), url]
+    pages = [url("league_create", tournament), page_url]
     for page in pages:
         help_text = host_client.get(page).context["form"]["day_starts_at"].help_text
         assert "Set both times" in help_text
         assert "tournament has no hours" in host_client.get(page).content.decode()
-    tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
-    tournament.save()
+    change(tournament, day_starts_at=NINE, day_ends_at=FIVE_PM)
     # The hours are named under the heading and filled into the inputs.
     for page in pages:
         html = host_client.get(page).content.decode()
@@ -144,10 +142,12 @@ def test_the_league_forms_set_an_override_and_show_the_tournament_s_hours(host_c
 
     # The edit sets an override; half of one is refused.
     data = {"name": league.name, "abbrev": league.abbrev, **SOCCER_SCORING}
-    response = host_client.post(url, {**data, "day_starts_at": "10:00", "day_ends_at": "16:00"})
+    response = host_client.post(
+        page_url, {**data, "day_starts_at": "10:00", "day_ends_at": "16:00"}
+    )
     assert response.status_code == 302
     league.refresh_from_db()
     assert league.time_window() == TimeWindow(datetime.time(10), datetime.time(16))
-    response = host_client.post(url, {**data, "day_ends_at": "16:00"})
+    response = host_client.post(page_url, {**data, "day_ends_at": "16:00"})
     assert response.status_code == 400
     assert "day_starts_at" in response.context["form"].errors

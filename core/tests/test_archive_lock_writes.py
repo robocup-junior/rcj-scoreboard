@@ -8,7 +8,6 @@ from io import BytesIO
 import pytest
 from django.contrib.auth import get_user
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from PIL import Image
 
 from core.ical.models import CalendarExportLink
@@ -22,18 +21,16 @@ from core.tests.access_matrix_helpers import (
     route_kwargs,
     url_for,
 )
-from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits: autouse fixture)
+from core.tests.archive_lock_helpers import (
     Snapshot,
-    _fresh_rate_limits,
     request,
     set_archived,
-    unsafe_methods,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import stage_entry_tokens
+from tests.helpers import stage_entry_tokens, url
 
 pytestmark = pytest.mark.django_db
 
@@ -276,9 +273,9 @@ def test_a_view_with_its_own_post_refuses_an_archive_after_dispatchs_check(
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     set_archived(tournament, True)
     for name, pk, data, rows in writes:
-        kwargs = {"slug": tournament.slug, **({"pk": pk} if pk else {})}
         before = list(rows.order_by("pk").values())
-        response = host_client.post(reverse(f"tournament:{name}", kwargs=kwargs), data)
+        address = url(name, tournament, **({"pk": pk} if pk else {}))
+        response = host_client.post(address, data)
         assert response.status_code == 423, name
         assert list(rows.order_by("pk").values()) == before, name
 
@@ -287,12 +284,12 @@ def test_team_badges_still_print_on_an_archived_tournament(settings, tmp_path):
     """The one POST of a public page that the lock lets through: it changes no data."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
-    url = reverse("tournament:team_badges_pdf", kwargs={"slug": world.tournament.slug})
+    page_url = url("team_badges_pdf", world.tournament)
     writer = new_client("host", world)
     set_archived(world.tournament, True)
     snapshot = Snapshot(tmp_path)
     size = {"badge_width": "90", "badge_height": "55", "one_per_page": "on"}
-    response = request(writer, "post", url, {"picks": f"t{world.team['soccer'].pk}", **size})
+    response = request(writer, "post", page_url, {"picks": f"t{world.team['soccer'].pk}", **size})
     assert response.status_code == 200
     assert response["Content-Type"] == "application/pdf"
     assert snapshot.changes() == []

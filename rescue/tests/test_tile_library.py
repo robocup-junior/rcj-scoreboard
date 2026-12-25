@@ -5,7 +5,6 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 
 from rescue.maps.tile_library import (
     connections,
@@ -18,6 +17,7 @@ from rescue.maps.tile_library import (
 )
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -137,7 +137,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     }.items() <= offered.items()
     assert "in_victims" not in offered and "in_time" not in offered  # lists and the clock
 
-    page = reverse("rescue_tiles:library")  # the admin page lists them and says it is loaded
+    page = url("rescue_tiles:library")  # the admin page lists them and says it is loaded
     body = admin_client.get(page, {"kind": "drawing"}).content.decode()
     assert "<td>tile-11_2" in body and "Gap" in body
     assert said(admin_client.post(page, {"action": "load"}, follow=True)) == [
@@ -177,8 +177,7 @@ def test_a_newer_shipped_version_updates_an_unedited_tile_and_keeps_its_labels(
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]), ("t-2", 1, "Two", [ACROSS]))
     assert library.load_bundled() == library.Loaded(added=2)
     one = RescueTileDesign.objects.get(bundled_id="t-1")
-    one.labels = []
-    one.save()
+    change(one, labels=[])
     ship(monkeypatch, tmp_path, ("t-1", 2, "Uno", [DOWN]), ("t-2", 1, "Two", [ACROSS]))
     result = library.load_bundled()
     assert result == library.Loaded(updated=1, unchanged=1)
@@ -197,11 +196,9 @@ def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, t
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]), ("t-2", 1, "Two", [ACROSS]))
     library.load_bundled()
     renamed = RescueTileDesign.objects.get(bundled_id="t-1")
-    renamed.name = "My name"  # a new name is an edit too
-    renamed.save()
+    change(renamed, name="My name")  # a new name is an edit too
     redrawn = RescueTileDesign.objects.get(bundled_id="t-2")
-    redrawn.shapes = [DOWN]
-    redrawn.save()
+    change(redrawn, shapes=[DOWN])
     # A renamed tile is found by its id, not added again.
     assert library.load_bundled() == library.Loaded(unchanged=2)
     ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]), ("t-2", 2, "Two", [DOWN, ACROSS]))
@@ -219,8 +216,8 @@ def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path)
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
     library.load_bundled()
     row = RescueTileDesign.objects.get()
-    row.shapes = json.loads(json.dumps(row.shapes, sort_keys=True))  # same shapes, other key order
-    row.save()
+    # Same shapes, other key order
+    change(row, shapes=json.loads(json.dumps(row.shapes, sort_keys=True)))
     assert not library.is_edited(row)
     ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]))
     assert library.load_bundled() == library.Loaded(updated=1)
@@ -388,7 +385,7 @@ def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mo
 
 def bulk(client, tiles, action, label="Mine"):
     return client.post(
-        reverse("rescue_tiles:library"),
+        url("rescue_tiles:library"),
         {"action": action, "tiles": [t.pk for t in tiles], "label": label},
         follow=True,
     )
@@ -402,20 +399,20 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     admin_client,
 ):
     library.load_bundled()
-    url = lambda tile: reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})  # noqa: E731
-    page = reverse("rescue_tiles:library")
+    page_url = lambda tile: url("rescue_tiles:library_edit", tile)  # noqa: E731
+    page = url("rescue_tiles:library")
     tile = lambda name: RescueTileDesign.objects.get(name=name)  # noqa: E731
 
     # only the links a tile has show a count box: the rest are rendered hidden for the page script
     plain = tile("tile-0")
     assert plain.links == []
-    body = admin_client.get(url(plain)).content.decode()
+    body = admin_client.get(page_url(plain)).content.decode()
     assert (
         'data-reveal-when="link_inputs" data-reveal-value="in_gap"' in body
         and 'data-reveal-when="link_inputs" data-reveal-value="in_gap" hidden' in body
     )
     assert '<div data-reveal-when="link_inputs" data-reveal-value="in_gap">' not in body
-    body = admin_client.get(url(tile("tile-11"))).content.decode()
+    body = admin_client.get(page_url(tile("tile-11"))).content.decode()
     assert '<div data-reveal-when="link_inputs" data-reveal-value="in_gap">' in body
     assert 'data-reveal-when="link_inputs" data-reveal-value="in_intersection" hidden' in body
 
@@ -431,7 +428,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         "count_in_intersection": "3",
         "count_in_seesaw": "",  # not ticked: left alone
     }
-    assert admin_client.post(url(plain), data).status_code == 302
+    assert admin_client.post(page_url(plain), data).status_code == 302
     plain.refresh_from_db()
     assert plain.name == "renamed"  # a shipped tile's name is the admin's to change
     assert plain.links == [
@@ -439,7 +436,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         {"input": "in_intersection", "count": 3},
     ]
     assert plain.labels == [LINE, "Mine", "Rescue Line 2027"]  # typed ones are cleaned, not doubled
-    assert admin_client.post(url(plain), {**data, "count_in_gap": "1.5"}).status_code == 200
+    assert admin_client.post(page_url(plain), {**data, "count_in_gap": "1.5"}).status_code == 200
     plain.refresh_from_db()
     assert plain.links[0] == {"input": "in_gap", "count": 1}
 
@@ -447,7 +444,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     other = tile("tile-3")
     down = shape(points=((150, 0), (150, 300)))
     changed = {"name": "renamed too", "shapes": json.dumps([down]), "role": "normal"}
-    assert admin_client.post(url(other), changed).status_code == 302
+    assert admin_client.post(page_url(other), changed).status_code == 302
     other.refresh_from_db()
     assert other.name == "renamed too" and other.shapes[0]["points"] == [[150, 0], [150, 300]]
     assert other.edges == [{"side": "north", "at": 150}, {"side": "south", "at": 150}]
@@ -471,8 +468,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
 
     # the bulk action adds or removes a label on the ticked tiles only
     a, b, bystander = (tile(n) for n in ("tile-4", "tile-5", "tile-6"))
-    b.labels = ["Mine"]
-    b.save()
+    change(b, labels=["Mine"])
     response = bulk(admin_client, [a, b], "label_add", "  Mine ")
     assert said(response)[-1:] == ["Added the label Mine to 1 tile."]  # b had it already
     for row in (a, b, bystander):
@@ -509,7 +505,7 @@ BAD_DRAWINGS = [
 
 
 def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_client):
-    new = reverse("rescue_tiles:library_new")
+    new = url("rescue_tiles:library_new")
     for shapes in BAD_DRAWINGS:  # a bad drawing is refused and nothing is saved
         response = post_drawing(admin_client, new, shapes)
         assert response.status_code == 200 and not RescueTileDesign.objects.exists(), shapes
@@ -518,7 +514,7 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
     tile = RescueTileDesign.objects.get(name="my tile")
     assert tile.kind == "drawing" and tile.paths == {}
     assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
-    edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
+    edit = url("rescue_tiles:library_edit", tile)
     down = shape(points=((150, 0), (150, 300)))
     assert post_drawing(admin_client, edit, [down]).status_code == 302
     tile.refresh_from_db()
@@ -527,9 +523,9 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
 
 
 def test_a_tile_saved_over_a_newer_edit_is_refused_and_keeps_what_was_typed(admin_client):
-    post_drawing(admin_client, reverse("rescue_tiles:library_new"), [ACROSS])
+    post_drawing(admin_client, url("rescue_tiles:library_new"), [ACROSS])
     tile = RescueTileDesign.objects.get(name="my tile")
-    edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
+    edit = url("rescue_tiles:library_edit", tile)
     token = admin_client.get(edit).context["form"]["token"].value()
     down = shape(points=((150, 0), (150, 300)))
     assert post_drawing(admin_client, edit, [down], token=token).status_code == 302
@@ -540,7 +536,7 @@ def test_a_tile_saved_over_a_newer_edit_is_refused_and_keeps_what_was_typed(admi
 
 
 def test_a_start_tile_is_saved_with_its_role_when_it_follows_the_rules(admin_client):
-    new = reverse("rescue_tiles:library_new")
+    new = url("rescue_tiles:library_new")
     start = [
         shape(points=((150, 150), (300, 150))),
         {"kind": "area", "colour": "#00a551", "points": [[120, 120], [180, 120], [180, 180]]},
@@ -552,15 +548,15 @@ def test_a_start_tile_is_saved_with_its_role_when_it_follows_the_rules(admin_cli
 
 
 def test_the_preview_draws_the_shapes_and_reads_their_edge_points_joins_and_problems(admin_client):
-    url = reverse("rescue_tiles:library_preview")
+    page_url = url("rescue_tiles:library_preview")
     body = json.dumps({"shapes": [ACROSS], "role": "normal"})
-    got = admin_client.post(url, body, content_type="application/json").json()
+    got = admin_client.post(page_url, body, content_type="application/json").json()
     assert got["joins"] == "Connects left and right" and got["svg"].startswith("<svg")
     assert got["edges"] == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
     assert got["problems"] == []
     loose = json.dumps({"shapes": [shape(points=((0, 150), (130, 150)))]})
-    assert admin_client.post(url, loose, content_type="application/json").json()["problems"]
-    bad = admin_client.post(url, "{}", content_type="application/json")
+    assert admin_client.post(page_url, loose, content_type="application/json").json()["problems"]
+    bad = admin_client.post(page_url, "{}", content_type="application/json")
     assert bad.status_code == 400
 
 
@@ -606,7 +602,7 @@ def test_the_tile_set_pdf_holds_the_tiles_the_filter_shows_twelve_to_a_page(admi
         assert f"({row.name}) Tj" in text
     assert "(Start) Tj" in text
 
-    page = admin_client.get(reverse("rescue_tiles:library"), {"label": LINE})
+    page = admin_client.get(url("rescue_tiles:library"), {"label": LINE})
     link = page.context["pdf_url"]
     assert "label=" in link and "Export tile set (PDF)" in page.content.decode()
     response = admin_client.get(link)

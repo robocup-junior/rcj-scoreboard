@@ -10,7 +10,7 @@ from core.team_events.display import (
     published_view,
 )
 from core.team_events.writes import publish_events
-from core.tests.event_published_readers_helpers import change
+from core.tests.event_published_readers_helpers import replan
 from core.tests.factories import TeamFactory
 from core.tests.team_events_publish_helpers import make
 from soccer.tests.factories import RefereeFactory
@@ -30,11 +30,11 @@ def test_public_choice_changes_only_at_publish(tournament, league):
             event.pk in [row.pk for row in events_for_team(team, public=True)],
         )
 
-    change(event, public=True)
+    replan(event, public=True)
     assert public() == (False, False)
     publish_events(tournament, [event])
     assert public() == (True, True)
-    change(event, public=False)
+    replan(event, public=False)
     assert public() == (True, True)
     publish_events(tournament, [event])
     assert public() == (False, False)
@@ -44,9 +44,9 @@ def test_team_retargeting_keeps_the_published_audience_and_displayed_scope(tourn
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     old, new = TeamFactory(league=league), TeamFactory(league=league)
     event = make(tournament, old, kind="interview")
-    change(event, audience=Audience.from_values([f"t:{old.pk}"], Directory(tournament)))
+    replan(event, audience=Audience.from_values([f"t:{old.pk}"], Directory(tournament)))
     publish_events(tournament, [event])
-    change(event, audience=Audience.from_values([f"t:{new.pk}"], Directory(tournament)))
+    replan(event, audience=Audience.from_values([f"t:{new.pk}"], Directory(tournament)))
 
     assert [row.pk for row in events_for_team(old, public=False)] == [event.pk]
     assert events_for_team(new, public=False) == []
@@ -65,9 +65,9 @@ def test_referee_retargeting_keeps_the_published_personal_feed(tournament, leagu
     team = TeamFactory(league=league)
     old, new = RefereeFactory(tournament=tournament), RefereeFactory(tournament=tournament)
     event = make(tournament, team, kind="briefing")
-    change(event, audience=Audience.from_values([f"r:{old.pk}"], Directory(tournament)))
+    replan(event, audience=Audience.from_values([f"r:{old.pk}"], Directory(tournament)))
     publish_events(tournament, [event])
-    change(event, audience=Audience.from_values([f"r:{new.pk}"], Directory(tournament)))
+    replan(event, audience=Audience.from_values([f"r:{new.pk}"], Directory(tournament)))
 
     def mine(referee, draft=False):
         return events_for_staff(tournament, referee_ids=[referee.pk], include_draft=draft)

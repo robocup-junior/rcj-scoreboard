@@ -4,9 +4,6 @@ editor's URL and POST, the judge screens. Nothing here depends on the bundled ru
 import copy
 import json
 
-from django.urls import reverse
-
-from core.models import TournamentMembership
 from core.rule_graph.model import content_hash
 from rescue.models import RescueRun
 from rescue.rules.models import RescueRuleSet, RescueStageRules
@@ -15,9 +12,9 @@ from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.views_helpers import (
     _map_with_two_checkpoints,
-    _member,
     _run_stage,
 )
+from tests.helpers import change, make_caller, url
 
 PAYLOAD = {"tiles": {"1": ["checkpoint"], "4": ["checkpoint"]}, "LoPs": [0, 0]}
 
@@ -37,8 +34,7 @@ def small_rules() -> dict:
 
 def use_definition(stage, definition):
     rule_set = rule_set_for(stage)
-    rule_set.definition = definition
-    rule_set.save()
+    change(rule_set, definition=definition)
     return rule_set
 
 
@@ -50,7 +46,7 @@ def rules_stage(*args, **kwargs):
 
 
 def host_client(client, tournament):
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
     return client
 
 
@@ -60,14 +56,12 @@ def scored_run(stage, payload=PAYLOAD):
     )
     for name, value in score_run(run, payload).items():
         setattr(run, name, value)
-    run.status = RescueRun.Status.SCORED
-    run.save()
+    change(run, status=RescueRun.Status.SCORED)
     return run
 
 
 def stage_url(name, stage, **extra):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    return reverse(name, kwargs={**kwargs, **extra})
+    return url(name, stage, **extra)
 
 
 def templates_url(stage):
@@ -89,7 +83,7 @@ def post(client, url, graph, action, **extra):
 def build_editor():
     """A stage of small rules and a host on it, for ``module_world(build_editor)``."""
     stage = rules_stage()
-    host = _member(stage.league.tournament, TournamentMembership.Role.HOST)
+    host = make_caller("host", stage.league.tournament)
     return stage, rule_set_for(stage), host
 
 

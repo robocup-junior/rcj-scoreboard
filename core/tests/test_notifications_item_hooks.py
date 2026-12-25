@@ -12,14 +12,11 @@ from core.notifications.audience import Audience, FollowerPrefs
 from core.notifications.items import Item
 from core.notifications.planner import plan_tournament, recipient_items
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.notification_planner_helpers import at
 
 pytestmark = pytest.mark.django_db
 
 UTC = dt.UTC
-
-
-def at(hour, minute=0):
-    return dt.datetime(2030, 3, 14, hour, minute, tzinfo=UTC)
 
 
 @pytest.fixture

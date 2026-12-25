@@ -1,14 +1,12 @@
 """Write-time tags on audit entries (#399 PR 1): ``core.activity.tags`` and its hooks."""
 
 import datetime
-import json
 
 import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.activity import audit
 from core.activity.audit import (
@@ -33,7 +31,7 @@ from core.tests import factories
 from core.tests.activity_tags_helpers import _latest, _scheduled_match
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -155,12 +153,9 @@ def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
     field.leagues.add(stage.league)
     match = _scheduled_match(stage, field=field)
     referee = soccer_factories.MatchRefereeFactory(match=match).referee
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
+    page_url = url("soccer:match_result_json", stage.league.tournament, match)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
-    response = scorer_client.post(url, data=json.dumps(body), content_type="application/json")
+    response = post_json(scorer_client, page_url, body)
     assert response.status_code == 200
 
     data = _latest(match, UPDATE).additional_data
@@ -217,8 +212,7 @@ def test_referee_app_links_are_access_entries():
 
 @pytest.mark.sweep
 def test_archive_hosts_and_roles_are_access_entries(tournament):
-    tournament.is_archived = True
-    tournament.save()
+    change(tournament, is_archived=True)
     archived = _latest(tournament, UPDATE).additional_data
     assert (archived["category"], archived["event"], archived["involves"]) == (
         "access",
@@ -308,10 +302,9 @@ def test_team_csv_import_is_tagged_as_an_import(host_client, league):
 
     from core.tests.team_import_views_helpers import _confirm_preview
 
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
     body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nAlice,SK,,,,,\n"
     upload = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
-    host_client.post(reverse("tournament:team_import", kwargs=kwargs), {"csv_file": upload})
+    host_client.post(url("team_import", league), {"csv_file": upload})
     _confirm_preview(host_client, league)
     data = _latest(Team.objects.get(league=league, name="Alice"), CREATE).additional_data
     assert (data["source"], data["import"]) == ("import", "team_csv")
@@ -340,15 +333,9 @@ def test_entering_a_result_adds_at_most_one_query(scorer_client, stage, tag_quer
     match = _scheduled_match(stage)
     soccer_factories.MatchRefereeFactory(match=match)
     tag_queries.clear()
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
+    page_url = url("soccer:match_result_json", stage.league.tournament, match)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
-    assert (
-        scorer_client.post(url, json.dumps(body), content_type="application/json").status_code
-        == 200
-    )
+    assert post_json(scorer_client, page_url, body).status_code == 200
     assert tag_queries and sum(tag_queries) <= 1
 
 

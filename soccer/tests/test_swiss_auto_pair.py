@@ -1,9 +1,6 @@
 """Optional automatic pairing of the next Swiss round (R47)."""
 
-import json
-
 import pytest
-from django.urls import reverse
 
 from core.models import StageRound
 from core.scopes import StaffSnapshot
@@ -16,7 +13,8 @@ from soccer.publish.matches import publish_quietly
 from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.tests.factories import make_soccer_stage, report_match
 from soccer.tests.swiss_fixtures_helpers import _play
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, post_json, url
 
 pytestmark = pytest.mark.django_db
 
@@ -113,9 +111,7 @@ def facet_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothi
     round_one = generate_fixtures(stage).round
     last = _finish_round(round_one)
     report_match(last, 1, 0)
-    tournament = stage.league.tournament
-    tournament.is_archived = True
-    tournament.save(update_fields=["is_archived"])
+    change(stage.league.tournament, is_archived=True)
     assert auto_pair_next_round(last, actor=host) is None
     assert _paired(stage) == 1
 
@@ -126,25 +122,14 @@ def facet_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
     stage = _stage(auto=True, league=league)
     round_one = generate_fixtures(stage).round
     last = _finish_round(round_one)
-    slug = league.tournament.slug
-    url = reverse("soccer:match_result_json", kwargs={"slug": slug, "number": last.number})
+    address = url("soccer:match_result_json", last)
 
-    response = scorer_client.post(
-        url,
-        data=json.dumps({"home_goals": 1, "away_goals": 0, "version": last.version}),
-        content_type="application/json",
+    response = post_json(
+        scorer_client, address, {"home_goals": 1, "away_goals": 0, "version": last.version}
     )
 
     assert response.status_code == 200, response.content
     assert _paired(stage) == 2
 
 
-def test_the_swiss_auto_pair(host, scorer_client, league, scorer):
-    """Automatic pairing of the next Swiss round: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_setting_is_off_by_default_and_then_nothing_is_paired_when_the_round_completes,
-        facet_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal,
-        facet_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothing,
-        facet_saving_the_last_result_through_the_endpoint_pairs_the_next_round,
-    )
+test_the_swiss_auto_pair = scenario("host", "scorer_client", "league")

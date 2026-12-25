@@ -6,8 +6,6 @@ import threading
 
 import pytest
 from django.db import connection, transaction
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League
@@ -18,6 +16,7 @@ from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from soccer.views import match_edit
 from tests.audit_guard import unlogged_writes
+from tests.helpers import signed_in, url
 
 
 @pytest.fixture
@@ -126,16 +125,12 @@ class TestRevocationLocks:
         league_locked = self._signal(
             monkeypatch, match_edit, "_lock_league_for_tokens", before=True
         )
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app_revoke", match)
         submitted, revoked = [], []
         submit_thread = self._thread(submitted, lambda: submit().status_code)
         assert in_commit.wait(timeout=30)
-        revoke_thread = self._thread(revoked, lambda: host.post(url).status_code)
+        revoke_thread = self._thread(revoked, lambda: host.post(address).status_code)
         assert league_locked.wait(timeout=30)
         revoke_thread.join(timeout=1)
         assert revoke_thread.is_alive()
@@ -174,12 +169,8 @@ class TestRevocationLocks:
 
         monkeypatch.setattr(api_views, "follow_up", gated_follow_up)
         monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app_revoke", match)
         responses, errors = [], []
 
         def recover():
@@ -195,7 +186,7 @@ class TestRevocationLocks:
         try:
             assert at_propagation.wait(timeout=30)
             try:
-                revoke = host.post(url)
+                revoke = host.post(address)
             except Exception as exc:
                 errors.append(exc)
         finally:
@@ -212,17 +203,13 @@ class TestRevocationLocks:
 
     def test_mint_waits_for_the_league_lock(self, match, monkeypatch):
         entered = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens", before=True)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
+        host = signed_in(UserFactory(is_superuser=True))
+        address = url("soccer:match_referee_app", match)
         results = []
         with transaction.atomic():
             # Held by the revoke view for its whole sweep.
             League.objects.select_for_update().get(pk=match.stage.league_id)
-            thread = self._thread(results, lambda: host.post(url).status_code)
+            thread = self._thread(results, lambda: host.post(address).status_code)
             assert entered.wait(timeout=30)
             thread.join(timeout=1)
             assert thread.is_alive()

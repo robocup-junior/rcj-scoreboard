@@ -6,19 +6,20 @@ import pypdfium2 as pdfium
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from reportlab.pdfgen.canvas import Canvas
 
 from core.models import StandingsTemplate
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.standings_views_helpers import completed, entered_teams
+from tests.helpers import url
+
+pytestmark = pytest.mark.usefixtures("media_root")
 
 
 def _url(league, stage=None):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
     if stage:
-        return reverse("tournament:stage_standings_pdf", kwargs={**kwargs, "pk": stage.pk})
-    return reverse("tournament:league_standings_pdf", kwargs=kwargs)
+        return url("stage_standings_pdf", stage)
+    return url("league_standings_pdf", league)
 
 
 def _artwork(title="Winter Cup"):
@@ -32,11 +33,6 @@ def _artwork(title="Winter Cup"):
 def _opened(client, url):
     """The token of the template editor as the page renders it."""
     return client.get(url).context["token"]
-
-
-@pytest.fixture(autouse=True)
-def media(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
 
 
 @pytest.fixture

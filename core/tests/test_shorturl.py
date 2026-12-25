@@ -8,10 +8,10 @@ redirect) + routes/api/shortURL.js (superuser CRUD).
 """
 
 import pytest
-from django.urls import reverse
 
 from core.models import ShortLink
 from core.tests.factories import ShortLinkFactory, UserFactory
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db]
 
@@ -23,18 +23,6 @@ pytestmark = [pytest.mark.django_db]
 
 def _superuser():
     return UserFactory(is_superuser=True, is_staff=True)
-
-
-def _create_url():
-    return reverse("core:shortlink_create")
-
-
-def _delete_url(link):
-    return reverse("core:shortlink_delete", kwargs={"pk": link.pk})
-
-
-def _redirect_url(code):
-    return reverse("core:shortlink_redirect", kwargs={"code": code})
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +54,7 @@ def test_create_superuser_creates_link_with_creator(client):
     admin = _superuser()
     client.force_login(admin)
     resp = client.post(
-        _create_url(),
+        url("core:shortlink_create"),
         {"name": "Rules PDF", "code": "rules", "target_url": "https://example.test/rules.pdf"},
     )
     assert resp.status_code == 302
@@ -80,7 +68,7 @@ def test_create_duplicate_code_rejected_with_form_error_not_500(client):
     ShortLinkFactory(code="dup")
     client.force_login(_superuser())
     resp = client.post(
-        _create_url(),
+        url("core:shortlink_create"),
         {"name": "Second", "code": "dup", "target_url": "https://example.test/second"},
     )
     assert resp.status_code == 400
@@ -96,7 +84,7 @@ def test_create_duplicate_code_rejected_with_form_error_not_500(client):
 def test_delete_superuser_removes_row(client):
     link = ShortLinkFactory()
     client.force_login(_superuser())
-    resp = client.post(_delete_url(link))
+    resp = client.post(url("core:shortlink_delete", link))
     assert resp.status_code == 302
     assert not ShortLink.objects.filter(pk=link.pk).exists()
 
@@ -108,6 +96,6 @@ def test_delete_superuser_removes_row(client):
 
 def test_redirect_no_auth_required(client):
     ShortLinkFactory(code="go", target_url="https://example.test/dest")
-    resp = client.get(_redirect_url("go"))
+    resp = client.get(url("core:shortlink_redirect", code="go"))
     assert resp.status_code == 302
     assert resp["Location"] == "https://example.test/dest"

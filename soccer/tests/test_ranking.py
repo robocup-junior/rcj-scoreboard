@@ -16,7 +16,7 @@ from soccer.tests.factories import (
 )
 from soccer.tests.ranking_helpers import Knockout, S, knockout
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -307,29 +307,14 @@ def facet_a_team_whose_level_neighbour_qualified_has_its_place_alone():
     ]
 
 
-def test_the_final_ranking_part_1():
-    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
-    run_facets(
-        locals(),
-        facet_a_four_team_bracket_ranks_from_still_playing_to_final_and_third_place,
-        facet_forfeit_winners_follow_the_points_and_a_cancelled_final_is_ordered_by_seed,
-        facet_a_team_with_a_bye_ranks_by_the_round_it_lost_in,
-        facet_a_page_playoff_of_three_decides_first_to_third,
-        facet_a_match_whose_code_names_no_round_ranks_its_winner_above_its_loser,
-        facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order,
-        facet_teams_that_the_earlier_stage_could_not_separate_share_a_place,
-        facet_a_team_whose_level_neighbour_qualified_has_its_place_alone,
-    )
-
-
-def test_the_final_ranking_part_2():
-    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
-    run_facets(
-        locals(),
+test_the_final_ranking_part_1 = scenario()
+test_the_final_ranking_part_2 = scenario(
+    facets=[
         facet_eight_teams_rank_quarter_final_losers_fifth_to_eighth_even_while_the_semis_are_open,
         facet_no_matches_gives_an_empty_ranking,
         facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_the_source_ranking,
         facet_a_reopened_semi_final_leaves_the_final_ranking_readable,
         facet_a_page_playoff_of_four_adds_a_third_place_match_and_stays_open_until_played,
         facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_third_place,
-    )
+    ]
+)

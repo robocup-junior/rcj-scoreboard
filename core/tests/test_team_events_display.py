@@ -5,7 +5,6 @@ import re
 import zoneinfo
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.fields.locations import room
@@ -14,7 +13,7 @@ from core.team_events.writes import publish_events
 from core.teams.schedule import team_schedule
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -92,11 +91,8 @@ def test_team_schedules_and_the_referees_and_accounts_who_run_events(client, wor
     presentation = make(tournament, teams=[team], name="Presentation")
     presentation.staff_referees.add(referee_hidden)
     pages = [
-        reverse(
-            "tournament:team_schedule",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
-        ),
-        reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}),
+        url("team_schedule", team),
+        url("public_calendar", tournament),
     ]
     for page in pages:
         html = client.get(page).content.decode()
@@ -123,14 +119,12 @@ def test_team_schedules_and_the_referees_and_accounts_who_run_events(client, wor
     early.ends_at += datetime.timedelta(hours=3)
     early.save(update_fields=["starts_at", "ends_at"])
     client.force_login(user)
-    working = client.get(reverse("tournament:my_matches", kwargs={"slug": tournament.slug}))
+    working = client.get(url("my_matches", tournament))
     html = working.content.decode()
     assert "Jury slot" in html and "Not published" in html and "Award desk" in html
     assert html.index("Closing briefing") < html.index("Opening briefing")
     client.force_login(make_caller("host", tournament))
-    listing = reverse(
-        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
-    )
+    listing = url("referee_matches", referee)
     published = without_publish_bar(client.get(listing).content.decode())
     assert "Jury slot" not in published
     assert published.index("Opening briefing") < published.index("Closing briefing")
@@ -146,7 +140,7 @@ def test_the_public_calendar_lists_only_public_scheduled_events_with_a_flat_quer
     make(tournament, leagues=[league], name="Ceremony", kind="award")
     make(tournament, teams=[team], name="Teams only", public=False)
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
-    page = reverse("tournament:public_calendar", kwargs={"slug": tournament.slug})
+    page = url("public_calendar", tournament)
     client.get(page)
     with django_assert_max_num_queries(25):
         data = client.get(page).json()
@@ -179,15 +173,8 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(client
         ]
         assert [r.title for r in found] == ["Joint recap"], member
         if member is rescue_team:  # the page of another sport's team shows it too
-            page = reverse(
-                "tournament:team_schedule",
-                kwargs={
-                    "slug": tournament.slug,
-                    "abbrev": rescue_league.abbrev,
-                    "team_pk": member.pk,
-                },
-            )
+            page = url("team_schedule", member)
             assert b"Joint recap" in client.get(page).content
     assert "Joint recap" not in titles(team_schedule(bystander))
-    calendar = client.get(reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}))
+    calendar = client.get(url("public_calendar", tournament))
     assert [e["name"] for e in calendar.json()["events"]] == ["Joint recap"]

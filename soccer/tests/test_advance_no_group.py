@@ -7,8 +7,9 @@ from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.services import auto_seed
 from soccer.stages import series
-from soccer.tests.advance_wizard_helpers import _advance, _url
+from soccer.tests.advance_wizard_helpers import _advance
 from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
+from tests.helpers import url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -41,7 +42,7 @@ def test_the_teams_without_a_group_are_named_left_out_of_advancing_and_the_reset
     host_client, phases
 ):
     league, groups_stage, finals = phases
-    preview = _url(finals, "soccer:advance_preview")
+    preview = url("soccer:advance_preview", finals)
     # No warning when every team has a group.
     assert PREFIX not in host_client.get(preview).content.decode()
 
@@ -53,7 +54,7 @@ def test_the_teams_without_a_group_are_named_left_out_of_advancing_and_the_reset
     assert picks.index(">Late</label>") < picks.index(">Zebra</label>")
 
     # Reset to source and the seeding service are unchanged.
-    page = host_client.get(_url(finals, "tournament:entry_populate_from_source"))
+    page = host_client.get(url("tournament:entry_populate_from_source", finals))
     assert page.status_code == 200
     assert PREFIX not in page.content.decode()
     auto_seed.auto_seed_from_source(finals)

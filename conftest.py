@@ -11,6 +11,7 @@ pytest_plugins = [
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
     "tests.world",
+    "tests.facets",  # fails the collection of a module with a facet that nothing runs
 ]
 
 
@@ -65,6 +66,18 @@ def _empty_cache():
     from tests.facets import forget_cached_state
 
     forget_cached_state()
+
+
+@pytest.fixture
+def _freeze_ratelimit_window(monkeypatch):
+    """Keep every request in one rate-limit window: the windows are aligned to the epoch."""
+    import time
+    from types import SimpleNamespace
+
+    import django_ratelimit.core
+
+    frozen = time.time()
+    monkeypatch.setattr(django_ratelimit.core, "time", SimpleNamespace(time=lambda: frozen))
 
 
 @pytest.fixture(autouse=True)
@@ -219,13 +232,6 @@ def host_client(client, host):
 @pytest.fixture
 def scorer_client(client, scorer):
     client.force_login(scorer)
-    return client
-
-
-@pytest.fixture
-def viewer_client(client, user):
-    """Logged in, but no membership anywhere."""
-    client.force_login(user)
     return client
 
 

@@ -15,7 +15,8 @@ from soccer.results.standings import compute
 from soccer.services.auto_seed import _detect_cut_tie
 from soccer.stages.run_state import cut_decider
 from soccer.tests.factories import MatchFactory, report_match
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -23,8 +24,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 def _stage(order=None, names="ABCD"):
     stage = StageFactory()
     if order is not None:
-        stage.league.tiebreak_order = order
-        stage.league.save()
+        change(stage.league, tiebreak_order=order)
     teams = {}
     for i, name in enumerate(names, start=1):
         teams[name] = TeamFactory(league=stage.league, name=name, start_number=i)
@@ -105,8 +105,7 @@ def facet_cut_names_the_criterion_that_decided_it():
 
 def facet_bye_value_is_a_league_setting():
     stage, teams = _stage(names="A")
-    stage.league.bye_home_goals = 0
-    stage.league.save()
+    change(stage.league, bye_home_goals=0)
     Match.objects.create(stage=stage, sequence=1, home_team=teams["A"], is_bye=True)
     (row,) = compute(stage)
     assert (row.goals_for, row.points) == (0, 3)
@@ -210,20 +209,4 @@ def facet_league_form_saves_points_only_and_a_new_order():
     assert league.tiebreak_order == ["goals_scored", "goal_difference"]
 
 
-def test_the_tiebreak_order():
-    """Tiebreak order: one world per facet, each rolled back (run_facets), so the per-test cost is paid once."""
-    run_facets(
-        locals(),
-        facet_default_order_shares_the_place_when_nothing_separates_them,
-        facet_goals_scored_in_the_order_separates_them,
-        facet_goals_scored_before_goal_difference,
-        facet_order_decides_between_goal_difference_and_head_to_head,
-        facet_points_only_leaves_everyone_level_on_points_sharing_a_place,
-        facet_cut_names_the_criterion_that_decided_it,
-        facet_bye_value_is_a_league_setting,
-        facet_validation_and_form_field,
-        facet_widget_reads_the_no_js_fallback_in_numbered_order,
-        facet_widget_js_list_wins_and_may_be_empty,
-        facet_a_post_without_the_field_keeps_the_stored_order,
-        facet_league_form_saves_points_only_and_a_new_order,
-    )
+test_the_tiebreak_order = scenario()

@@ -4,15 +4,13 @@ tab is what the league's public full standings page shows, nothing else."""
 from datetime import UTC, datetime
 
 import pytest
-from django.test import Client
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -31,7 +29,6 @@ def build_world():
         "stage": stage,
         "r1": r1,
         "r2": r2,
-        "slug": tournament.slug,
     }
 
 
@@ -40,9 +37,7 @@ world = module_world(build_world)
 
 def _as(role, world):
     """A client signed in as ``role`` on the world's tournament."""
-    client = Client()
-    client.force_login(make_caller(role, world["tournament"]))
-    return client
+    return signed_in(make_caller(role, world["tournament"]))
 
 
 def _run(world, team, round_, score, **kwargs):
@@ -51,13 +46,13 @@ def _run(world, team, round_, score, **kwargs):
 
 
 def _standings(client, world):
-    url = reverse("soccer:league_standings", kwargs={"slug": world["slug"], "abbrev": "RL"})
-    return client.get(url).content.decode()
+    page_url = url("soccer:league_standings", world["league"])
+    return client.get(page_url).content.decode()
 
 
 def _post(client, world, tab, **data):
-    url = reverse(f"rescue:ranking_{tab}", kwargs={"slug": world["slug"]})
-    return client.post(url, {"league": world["league"].pk, **data})
+    page_url = url(f"rescue:ranking_{tab}", world["league"])
+    return client.post(page_url, {"league": world["league"].pk, **data})
 
 
 def _publish_rounds(client, world, *rounds):

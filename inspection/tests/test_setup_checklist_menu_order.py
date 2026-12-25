@@ -3,7 +3,6 @@ sport, grouped by sport. The league's own sport first, with the league's own kin
 rest of its sport; then the other sports by name. It is the standard pick list, choose one."""
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory
 from inspection.checklists import seed_checklist
@@ -11,6 +10,7 @@ from inspection.tests.factories import (
     InspectionPointFactory,
     LeagueInspectionFactory,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -26,13 +26,13 @@ def test_another_sports_checklist_is_saved_only_after_the_host_confirms(host_cli
     maze = seed_checklist(tournament, "rescue_maze", "Maze rules")
     LeagueInspectionFactory(league=sir, mode=None)
     point = InspectionPointFactory(league=sir, checklist=infrared, name="Check-in")
-    url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    page_url = url("inspection:setup", tournament)
     warning = "Line rules is a Rescue checklist. SIR is a Soccer league."
 
     # An existing point: the red box asks, with the warning and a Change checklist button that
     # posts the pick; confirming changes it.
     data = {"action": "set_checklist", "league": "SIR", "checklist": str(line.pk)}
-    asked = host_client.post(url, {**data, "point": str(point.pk)})
+    asked = host_client.post(page_url, {**data, "point": str(point.pk)})
     assert asked.status_code == 200
     page = asked.content.decode()
     start = '<div class="alert alert-danger" role="alert" data-confirm="change">'
@@ -44,7 +44,7 @@ def test_another_sports_checklist_is_saved_only_after_the_host_confirms(host_cli
     assert "data-confirm-ok>Change checklist</button>" in box
     point.refresh_from_db()
     assert point.checklist == infrared
-    confirmed = host_client.post(url, {**data, "point": str(point.pk), "confirm": "1"})
+    confirmed = host_client.post(page_url, {**data, "point": str(point.pk), "confirm": "1"})
     assert confirmed.status_code == 302
     point.refresh_from_db()
     assert point.checklist == line
@@ -58,18 +58,20 @@ def test_another_sports_checklist_is_saved_only_after_the_host_confirms(host_cli
         "name": "After repairs",
         "moment": "once",
     }
-    warned = host_client.post(url, add)
+    warned = host_client.post(page_url, add)
     assert warned.status_code == 200 and warning in warned.content.decode()
     assert f'name="confirm" value="{line.pk}"' in warned.content.decode()
     assert not sir.inspection_points.filter(name="After repairs").exists()
-    again = host_client.post(url, {**add, "checklist": str(maze.pk), "confirm": str(line.pk)})
+    again = host_client.post(page_url, {**add, "checklist": str(maze.pk), "confirm": str(line.pk)})
     assert again.status_code == 200
     assert "Maze rules is a Rescue checklist." in again.content.decode()
     assert not sir.inspection_points.filter(name="After repairs").exists()
 
     # A name error after the host's yes keeps the yes: it does not ask again.
-    error = host_client.post(url, {**add, "name": "", "confirm": str(line.pk)}).content.decode()
+    error = host_client.post(
+        page_url, {**add, "name": "", "confirm": str(line.pk)}
+    ).content.decode()
     assert "Give the point a name." in error and "Add it anyway?" not in error
     assert f'name="confirm" value="{line.pk}"' in error
-    assert host_client.post(url, {**add, "confirm": str(line.pk)}).status_code == 302
+    assert host_client.post(page_url, {**add, "confirm": str(line.pk)}).status_code == 302
     assert sir.inspection_points.get(name="After repairs").checklist == line

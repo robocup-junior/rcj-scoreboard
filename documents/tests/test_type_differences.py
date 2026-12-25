@@ -3,7 +3,6 @@
 from datetime import timedelta
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.richtext import sanitize_host_html
@@ -23,6 +22,7 @@ from documents.tests.factories import (
     tournament_type,
 )
 from documents.types import _fields_of, type_differences, update_from_template
+from tests.helpers import change, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -65,8 +65,7 @@ def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_d
 
     template_name = config.type.name
     config.refresh_from_db()
-    config.name = "Our poster"
-    config.save()
+    change(config, name="Our poster")
     add_document(league, name=template_name)
     update_from_template(config)
     config.refresh_from_db()
@@ -87,52 +86,41 @@ def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_d
     tdp, _ = seed_item(league, "tdp")
     assert type_differences(tdp) == []
     block = ReviewBlock.objects.filter(document=tdp).first()
-    block.title = "Changed"
-    block.save()
+    change(block, title="Changed")
     assert type_differences(tdp) == ["rubric"]
     update_from_template(tdp)
     assert type_differences(tdp) == []
     question = ReviewQuestion.objects.filter(review_block__document=tdp).first()
-    question.description = "<p>Changed</p>"
-    question.save()
+    change(question, description="<p>Changed</p>")
     assert type_differences(tdp) == ["rubric"]
 
     config.refresh_from_db()
-    config.type.scoring = {**config.type.scoring, "unscored": True}
-    config.type.save()
+    change(config.type, scoring={**config.type.scoring, "unscored": True})
     assert "scoring" in type_differences(config), "a type made unscored differs in scoring"
 
 
 def _edit_general_blocks_and_rubric(config):
-    config.name = "Our paper"
-    config.requirement = "optional"
-    config.late_penalty_percent = 10
-    config.description = "<p>Our own text</p>"
-    config.scoring = {"unscored": True}
-    config.blocks = [{"block_id": "x", "title": "Ours", "questions": []}]
-    config.save()
+    change(
+        config,
+        name="Our paper",
+        requirement="optional",
+        late_penalty_percent=10,
+        description="<p>Our own text</p>",
+        scoring={"unscored": True},
+        blocks=[{"block_id": "x", "title": "Ours", "questions": []}],
+    )
     question = ReviewQuestion.objects.filter(review_block__document=config).first()
     question.description = "<p>Our rubric text</p>"
-    question.required = not question.required
-    question.save()
+    change(question, required=not question.required)
     block = ReviewBlock.objects.filter(document=config).first()
-    block.title = "Our block"
-    block.save()
-
-
-def _settings_url(config):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": config.tournament.slug,
-            "abbrev": config.league.abbrev,
-            "pk": config.pk,
-        },
-    )
+    change(block, title="Our block")
 
 
 def _post_part(client, config, part):
-    return client.post(_settings_url(config), {"action": "update_from_template", "part": part})
+    return client.post(
+        url("documents:settings", config),
+        {"action": "update_from_template", "part": part},
+    )
 
 
 def _state(config):
@@ -148,25 +136,23 @@ def _state(config):
 def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, league, host):
     """The update flows on one league and its TDP: slow because each step is a round trip on the
     same document."""
-    hub = reverse("documents:hub", kwargs={"slug": league.tournament.slug})
+    hub = url("documents:hub", league.tournament)
     config, _ = seed_item(league, "tdp")
     tdp = config
     form = DocumentForm(instance=config, tournament=league.tournament)
     # What the browser posts: every field as the page shows it (an unticked box sends nothing).
     page = {f.name: f.value() for f in form if f.value() is not None and f.value() is not False}
-    assert client.post(_settings_url(config), page).status_code == 302
+    assert client.post(url("documents:settings", config), page).status_code == 302
     config.refresh_from_db()
     assert type_differences(config) == [], "saving without changes keeps it matching"
 
     poster, _ = seed_item(league, "poster")
-    poster.late_penalty_percent = 10
-    poster.save()
+    change(poster, late_penalty_percent=10)
     assert "Custom (from Poster (PDF upload))" in client.get(hub).content.decode()
 
     deadline = timezone.now() + timedelta(days=3)
     config = tdp
-    config.default_deadline, config.deadline_zone = deadline, ""
-    config.save()
+    change(config, default_deadline=deadline, deadline_zone="")
     team = TeamFactory(league=league)
     handed_in = SubmissionFactory(
         team=team, document=config, answers={}, submitted_at=timezone.now()
@@ -174,11 +160,8 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
     template = config.type
     _edit_general_blocks_and_rubric(config)
     assert type_differences(config)
-    url = reverse(
-        "documents:reset",
-        kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": config.pk},
-    )
-    response = client.post(url)
+    page_url = url("documents:reset", config)
+    response = client.post(page_url)
     assert response.status_code == 302
     config.refresh_from_db()
     assert config.name == template.name
@@ -222,7 +205,8 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
             assert after[key] == (pristine[key] if key == part else edited[key]), (part, key)
         update_from_template(config)
     response = client.post(
-        _settings_url(config) + "?tab=blocks", {"action": "update_from_template", "part": "blocks"}
+        url("documents:settings", config, query={"tab": "blocks"}),
+        {"action": "update_from_template", "part": "blocks"},
     )
     assert response["Location"].endswith("?tab=blocks"), "an update returns to its tab"
 
@@ -232,7 +216,9 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
     reviewer = Reviewer.objects.create(user=UserFactory(), league=league)
     ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)
     response = client.post(
-        _settings_url(config), {"action": "update_from_template", "part": "rubric"}, follow=True
+        url("documents:settings", config),
+        {"action": "update_from_template", "part": "rubric"},
+        follow=True,
     )
     text = " ".join(str(m) for m in response.context["messages"])
     assert "1 reviewer assignment(s)" in text
@@ -243,7 +229,6 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
 
     stays = ReviewBlock.objects.filter(document=config).first()
     ReviewAssignment.objects.create(review_block=stays, reviewer=reviewer)
-    stays.title = "Renamed"
-    stays.save()
+    change(stays, title="Renamed")
     update_from_template(config)
     assert ReviewAssignment.objects.filter(review_block__document=config).count() == 1

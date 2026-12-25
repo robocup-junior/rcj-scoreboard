@@ -8,7 +8,8 @@ from core.tests.factories import StageFactory, TeamFactory, make_rescue_league
 from documents.graphs import adopt, bundled, overall, templates
 from documents.graphs.parts import parts_of
 from documents.tests.scoring_helpers import _scored_document
-from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+from interviews.tests.factories import InterviewFactory, score_by_title
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -73,7 +74,7 @@ def test_add_the_missing_parts_adds_each_further_document_and_the_mean_counts_th
         InterviewFactory(league=rescue, name="I1"),
         InterviewFactory(league=rescue, name="I2"),
     )
-    user = interviewer_user(rescue.tournament)
+    user = make_caller("soccer.interviewer", rescue.tournament)
     score_by_title(full, team, user, {"Design": 6, "Code": 6, "Teamwork": 10})
     score_by_title(empty, team, user, {"Design": 0, "Code": 0, "Teamwork": 0})
     graph = bound(rescue)

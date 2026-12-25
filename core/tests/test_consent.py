@@ -20,8 +20,8 @@ from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import NEW_WORDS, TICK, sent, volunteer_url, wishes
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -35,10 +35,6 @@ def runner(public_tournament):
 
 def _send(client, tournament, runner, tick=False, **answers):
     return client.post(volunteer_url(tournament), sent(runner, tick=tick, **answers))
-
-
-def _notice_url(tournament):
-    return reverse("tournament:applications_notice", kwargs={"slug": tournament.slug})
 
 
 def _form(client, tournament):
@@ -153,13 +149,13 @@ class TestLater:
             link = JoinLink.create_for(
                 public_tournament, auto_approve=False, roles=[referee_role(public_tournament)]
             )
-            url, extra = reverse("core:join_code", args=[link.code]), {}
+            page_url, extra = url("core:join_code", code=link.code), {}
         else:
             wanted = wishes(referee_role(public_tournament))
-            url, extra = volunteer_url(public_tournament), wanted
+            page_url, extra = volunteer_url(public_tournament), wanted
         names = {"first_name": "Grace", "last_name": "Hopper", **extra}
 
-        refused = client.post(url, names)
+        refused = client.post(page_url, names)
         assert refused.status_code == 200
         assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
         person.refresh_from_db()
@@ -170,7 +166,7 @@ class TestLater:
         )
         assert not person.offers_to_referee
 
-        client.post(url, {**names, **TICK})
+        client.post(page_url, {**names, **TICK})
         person.refresh_from_db()
         assert person.user_id == volunteer.pk
         assert person.privacy_notice.body == BUILT_IN_NOTICE
@@ -187,14 +183,16 @@ class TestNoticeText:
         self, client, host, volunteer, public_tournament
     ):
         client.force_login(host)
-        client.post(_notice_url(public_tournament), {"body": "Line one\r\n<b>Line two</b>"})
+        client.post(
+            url("applications_notice", public_tournament), {"body": "Line one\r\n<b>Line two</b>"}
+        )
         client.force_login(volunteer)
         html = client.get(volunteer_url(public_tournament)).content.decode()
         assert "Line one<br>&lt;b&gt;Line two&lt;/b&gt;" in html
         assert BUILT_IN_NOTICE[:40] not in html
 
         client.force_login(host)
-        client.post(_notice_url(public_tournament), {"body": "  "})
+        client.post(url("applications_notice", public_tournament), {"body": "  "})
         client.force_login(volunteer)
         assert _form(client, public_tournament).notice.body == BUILT_IN_NOTICE
         # The site's saved text replaces the built-in one.
@@ -216,21 +214,21 @@ class TestNoticeText:
         self, host_client, public_tournament
     ):
         for _ in range(2):
-            host_client.post(_notice_url(public_tournament), {"body": "Our words."})
+            host_client.post(url("applications_notice", public_tournament), {"body": "Our words."})
         assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1  # no version
-        host_client.post(_notice_url(public_tournament), {"body": "x" * 10001})
+        host_client.post(url("applications_notice", public_tournament), {"body": "x" * 10001})
         assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1  # too long
         # 9,999 characters as stored; the browser sends each break as two.
-        host_client.post(_notice_url(public_tournament), {"body": "x\r\n" * 5000})
+        host_client.post(url("applications_notice", public_tournament), {"body": "x\r\n" * 5000})
         notice = PrivacyNotice.objects.filter(tournament=public_tournament).latest("pk")
         assert len(notice.body) == 9999
 
     def test_a_page_somebody_saved_over_since_is_refused(self, host_client, public_tournament):
-        page = reverse("tournament:applications_settings", args=[public_tournament.slug])
+        page = url("applications_settings", public_tournament)
         token = host_client.get(page).context["notice_token"]
         save_notice(public_tournament, "Another host's words.", by=None)
         refused = host_client.post(
-            _notice_url(public_tournament), {"body": "My words.", "token": token}
+            url("applications_notice", public_tournament), {"body": "My words.", "token": token}
         )
         assert refused.status_code == 409 and "My words." in refused.content.decode()
         assert own_text(public_tournament) == "Another host's words."

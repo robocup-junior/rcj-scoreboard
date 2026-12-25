@@ -6,7 +6,6 @@ import uuid
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.library import (
@@ -19,12 +18,12 @@ from documents.library import (
     upgrade_blocks,
 )
 from documents.models import Document, DocumentType
-from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
-from tests.helpers import give_permission
+from documents.tests.factories import add_document, ensure_site_library, tournament_type
+from tests.helpers import change, make_caller, url
 
 pytestmark = pytest.mark.django_db
 
-SITE = reverse("documents:types")
+SITE = url("documents:types")
 
 
 def _bundled():
@@ -49,7 +48,7 @@ def _site_count():
 def test_an_export_imports_back_as_the_same_library(client):
     ensure_site_library()
     _superuser(client)
-    exported = client.get(reverse("documents:types_export"))
+    exported = client.get(url("documents:types_export"))
     assert exported.status_code == 200 and "attachment" in exported["Content-Disposition"]
     before = export_library()
     DocumentType.objects.filter(tournament__isnull=True).delete()
@@ -180,9 +179,9 @@ def test_a_bad_file_is_refused_whole_with_a_reason(client):
     base = _bundled()
     DocumentType.objects.filter(tournament__isnull=True).delete()
     _superuser(client)
-    for change, message in BAD_FILES:
+    for spoil, message in BAD_FILES:
         data = copy.deepcopy(base)
-        change(data)
+        spoil(data)
         response = client.post(SITE, _upload(data), follow=True)
         html = response.content.decode()
         assert "Nothing was imported" in html and message in html, message
@@ -199,10 +198,6 @@ def test_a_file_that_is_not_json_or_missing_is_refused(client):
     assert _site_count() == 0
 
 
-def _types_url(tournament):
-    return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-
-
 @pytest.mark.sweep
 def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
     entry = _bundled()["templates"][0]
@@ -211,8 +206,7 @@ def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_
     import_library(json.dumps({"version": 1, "templates": [entry]}))
     row = DocumentType.objects.get(tournament__isnull=True, name=entry["name"])
     assert row.max_length is None
-    row.max_length = 600
-    row.save()
+    change(row, max_length=600)
     exported = export_library()["templates"]
     assert next(t for t in exported if t["name"] == entry["name"])["max_length"] == 600
     import_library(json.dumps({"version": 1, "templates": [{**entry, "max_length": 250}]}))
@@ -263,7 +257,7 @@ def test_a_copy_in_a_tournament_is_its_own_row_and_no_edit_reaches_a_document_bu
     assert copy.description != "<p>Changed in the file</p>", "an import touches no copy"
 
     _superuser(client)
-    edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
+    edit = url("documents:type_edit", site)
     form = client.get(edit).context["form"]
     post = {name: form[name].value() for name in form.fields}
     post.update(name="Poster v2", late_penalty_percent=2, blocks_json=json.dumps(site.blocks))
@@ -276,31 +270,23 @@ def test_a_copy_in_a_tournament_is_its_own_row_and_no_edit_reaches_a_document_bu
     assert copy.name == "Poster (PDF upload)" and copy.late_penalty_percent == 0
     assert document.late_penalty_percent == 0, "editing the original changes no copy"
 
-    site.late_penalty_percent = 9
-    site.save()
-    copy.name, copy.late_penalty_percent = "Our poster", 3
-    copy.save()
-    login_host(client, tournament)
-    url = reverse(
-        "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
-    assert "your edits to them are lost" in client.get(url).content.decode()
+    change(site, late_penalty_percent=9)
+    change(copy, name="Our poster", late_penalty_percent=3)
+    client.force_login(make_caller("host", tournament))
+    page_url = url("documents:tournament_type_update", copy)
+    assert "your edits to them are lost" in client.get(page_url).content.decode()
     copy.refresh_from_db()
     assert copy.late_penalty_percent == 3  # the confirm page changes nothing
-    assert client.post(url).status_code == 302
+    assert client.post(page_url).status_code == 302
     copy.refresh_from_db()
     document.refresh_from_db()
     assert (copy.name, copy.late_penalty_percent) == ("Poster v2", 9)
     assert document.late_penalty_percent == 0
 
-    copy.late_penalty_percent = 7
-    copy.save()
-    url = reverse(
-        "documents:reset",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
-    )
-    assert "Replaced:" in client.get(url).content.decode()
-    client.post(url)
+    change(copy, late_penalty_percent=7)
+    page_url = url("documents:reset", document)
+    assert "Replaced:" in client.get(page_url).content.decode()
+    client.post(page_url)
     document.refresh_from_db()
     assert document.late_penalty_percent == 7
     assert Document.objects.filter(pk=document.pk, type=copy).exists()
@@ -311,31 +297,30 @@ def test_the_library_table_copies_once_and_a_committee_keeps_its_sport_on_update
 ):
     ensure_site_library()
     poster = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
-    login_host(client, tournament)
-    html = client.get(_types_url(tournament)).content.decode()
+    client.force_login(make_caller("host", tournament))
+    html = client.get(url("documents:tournament_types", tournament)).content.decode()
     assert "Copy to tournament" in html and "Edit original" not in html
-    client.post(_types_url(tournament), {"action": "copy", "type": poster.pk})
+    client.post(
+        url("documents:tournament_types", tournament),
+        {"action": "copy", "type": poster.pk},
+    )
     (copy,) = DocumentType.objects.filter(tournament=tournament)
     assert copy.source_id == poster.pk
-    html = client.get(_types_url(tournament)).content.decode()
+    html = client.get(url("documents:tournament_types", tournament)).content.decode()
     assert "Copied" in html and "Open the copy" in html
 
     own = DocumentType.objects.create(tournament=tournament, name="Mine", blocks=[])
-    url = reverse(
-        "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": own.pk}
+    page_url = url("documents:tournament_type_update", own)
+    assert client.get(page_url).status_code == 404
+    assert client.post(page_url).status_code == 404, (
+        "a template of the tournament's own has no update"
     )
-    assert client.get(url).status_code == 404
-    assert client.post(url).status_code == 404, "a template of the tournament's own has no update"
 
     LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
+    user = make_caller("soccer.committee", tournament)
     client.force_login(user)
-    copy.audience = "soccer"
-    copy.save()
-    listing = (
-        reverse("documents:tournament_types", kwargs={"slug": tournament.slug}) + "?sport=soccer"
-    )
+    change(copy, audience="soccer")
+    listing = url("documents:tournament_types", tournament, query={"sport": "soccer"})
     entry = "editor"
     page = client.get(listing)
     edit = next(r["url"] for r in page.context["types"] if r["type"] == copy)

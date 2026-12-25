@@ -12,6 +12,7 @@ from documents.models import Document, ScoringGraph
 from documents.tests.factories import DocumentTypeFactory, add_document, site_type, tournament_type
 from interviews.templates_lib import LIBRARY as INTERVIEWS
 from interviews.tests.factories import InterviewFactory, InterviewTemplateFactory
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -87,12 +88,10 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_
         if arrangement.startswith("several"):
             made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
         if arrangement == "several_one_counting":
-            made[1].counts_toward_ranking = False
-            made[1].save()
+            change(made[1], counts_toward_ranking=False)
         if arrangement == "not_counting":
             made = [add_document(league, copy)]
-            made[0].counts_toward_ranking = False
-            made[0].save()
+            change(made[0], counts_toward_ranking=False)
         graph = site_graph(role(site_type("poster")), prefix="x")
 
         bound = adopt.bind(graph, league)

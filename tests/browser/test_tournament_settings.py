@@ -5,6 +5,7 @@ from playwright.sync_api import expect
 
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
+from tests.helpers import change, url
 
 
 def _source(page):
@@ -31,7 +32,6 @@ def test_the_slot_manager_season_opens_with_slot_manager_and_keeps_its_value(hos
 
 @pytest.fixture
 def runs_page(host_page, smoke):
-    from django.urls import reverse
 
     from core.tests.factories import LeagueFactory
     from rescue.league_provisioning import provision_rescue_league
@@ -40,7 +40,7 @@ def runs_page(host_page, smoke):
     league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RL")
     provision_rescue_league(league, "line")
     config = RescueRankingConfig.objects.create(stage=league.stages.get(name="Main competition"))
-    host_page.goto(reverse("rescue:ranking_runs", kwargs={"slug": smoke.tournament.slug}))
+    host_page.goto(url("rescue:ranking_runs", smoke.tournament))
     return host_page, config
 
 
@@ -97,8 +97,7 @@ def test_runs_keep_an_edit_typed_while_saving_and_a_late_conflict_keeps_the_draf
         picklist = open_picklist(publishing, 'input[name$="-score_display"]')
         picklist.locator('input[type="radio"]:not(:checked)').first.click()
         page.wait_for_function("typeof window.finishRedraw === 'function'")
-        config.best_n = stale
-        config.save()
+        change(config, best_n=stale)
         best.fill("7")
         best.blur()
         latest = page.get_by_role("link", name="Open latest version in a new tab")

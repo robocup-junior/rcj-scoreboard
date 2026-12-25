@@ -6,8 +6,6 @@ from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
-from django.test import Client
-from django.urls import reverse
 from django.utils.timezone import now
 
 from core.audience import Audience, Directory
@@ -16,7 +14,7 @@ from core.models import ContactKind
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from core.tests.team_contact_messaging_helpers import _contact, _edit_url, _post
-from tests.helpers import get_home
+from tests.helpers import get_home, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -24,10 +22,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def team(league):
     return TeamFactory(league=league, name="Robo Wolves")
-
-
-def _slug(tournament):
-    return {"slug": tournament.slug}
 
 
 def _changed_person_row(contact, **extra):
@@ -46,8 +40,7 @@ def test_the_portal_card_the_red_confirmation_and_the_page_level_new_team(
     # E2: the home card opens the portal of every kind of team.
     onstage = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="onstage"))
     onstage.contacts.create(email=user.email, kind="mentor")
-    contact_client = Client()
-    contact_client.force_login(user)
+    contact_client = signed_in(user)
     assert f"/team/{onstage.pk}/" in get_home(contact_client).content.decode()
 
     # A new person with a phone asks in red, then saves with the consent cleared.
@@ -83,19 +76,17 @@ def test_the_portal_card_the_red_confirmation_and_the_page_level_new_team(
 
     # The page-level New team picker lists every league; an empty league has its own button.
     empty = LeagueFactory(tournament=tournament, abbrev="EMP", league_type="rescue")
-    url = reverse("tournament:team_list_all", kwargs=_slug(tournament))
-    body = host_client.get(url).content.decode()
+    page_url = url("team_list_all", tournament)
+    body = host_client.get(page_url).content.decode()
     assert "data-new-team-picker" in body
     for league in (team.league, empty):
-        create = reverse(
-            "tournament:team_create", kwargs={**_slug(tournament), "abbrev": league.abbrev}
-        )
+        create = url("team_create", league)
         assert body.count(f'href="{create}?next=') >= 1
     assert "No teams in this league yet." in body
-    imp = reverse("tournament:team_import", kwargs={**_slug(tournament), "abbrev": "EMP"})
+    imp = url("team_import", tournament, abbrev="EMP")
     assert f'href="{imp}"' in body
     # A filter on the name hides the empty leagues.
-    filtered = host_client.get(url, {"q": "Wolves"}).content.decode()
+    filtered = host_client.get(page_url, {"q": "Wolves"}).content.decode()
     assert "No teams in this league yet." not in filtered
 
 
@@ -114,13 +105,13 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     assert all(e.additional_data["source"] == "system" for e in entries)
 
     # Only hosts edit the kinds; the page adds a kind and refuses a clash.
-    url = reverse("tournament:contact_kinds", kwargs=_slug(tournament))
-    assert client_for("anon").get(url).status_code in (302, 401, 403, 404)
-    assert "Member" in host_client.get(url).content.decode()
-    assert host_client.post(url, {"new_name": "Coach"}).status_code == 302
+    page_url = url("contact_kinds", tournament)
+    assert client_for("anon").get(page_url).status_code in (302, 401, 403, 404)
+    assert "Member" in host_client.get(page_url).content.decode()
+    assert host_client.post(page_url, {"new_name": "Coach"}).status_code == 302
     coach = tournament.contact_kinds.get(key="coach")
     assert coach.name == "Coach" and not coach.built_in
-    assert host_client.post(url, {"new_name": "coach"}).status_code == 400
+    assert host_client.post(page_url, {"new_name": "coach"}).status_code == 400
 
     # A contact can take the new kind, an unknown one is refused.
     row = {"kind": "coach", "email": "c@example.test"}
@@ -141,16 +132,15 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     widget.tournament = tournament
     ctx = widget.get_context("who", [], {"id": "id_who"})
     assert "Coach" in {c["label"] for c in ctx["widget"]["contacts"]}
-    compose = host_client.get(reverse("tournament:mail_compose", kwargs=_slug(tournament)))
+    compose = host_client.get(url("mail_compose", tournament))
     assert 'data-label="Coach" data-kind="coach"' in compose.content.decode()
 
     # The page offers a new kind, and deletes only an added one.
-    page = host_client.get(url).content.decode()
+    page = host_client.get(page_url).content.decode()
     deletes = {
         kind.key
         for kind in tournament.contact_kinds.all()
-        if reverse("tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": kind.pk})
-        in page
+        if url("contact_kind_delete", kind) in page
     }
     assert 'name="new_name"' in page and deletes == {"coach"}
 
@@ -163,22 +153,22 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     )
 
     # A page somebody saved over since is refused and keeps what was typed.
-    token = host_client.get(url).context["token"]
-    assert host_client.post(url, {"token": token, "new_name": "Parent"}).status_code == 302
+    token = host_client.get(page_url).context["token"]
+    assert host_client.post(page_url, {"token": token, "new_name": "Parent"}).status_code == 302
     draft = {"token": token, f"name_{coach.pk}": "Trainer"}
-    refused = host_client.post(url, draft)
+    refused = host_client.post(page_url, draft)
     assert refused.status_code == 409 and refused.context["token"] == token
     assert "Trainer" in {row["kind"].name for row in refused.context["rows"]}
     coach.refresh_from_db()
     assert coach.name == "Coach"
 
     # Renaming keeps the key; deleting a kind in use asks where its contacts go.
-    assert host_client.post(url, {f"name_{coach.pk}": "Head coach"}).status_code == 302
+    assert host_client.post(page_url, {f"name_{coach.pk}": "Head coach"}).status_code == 302
     coach.refresh_from_db()
     assert (coach.key, coach.name) == ("coach", "Head coach")
     assert LogEntry.objects.get_for_object(coach).count() == 2  # created, renamed
     contact = team.contacts.get()
-    delete = reverse("tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": coach.pk})
+    delete = url("contact_kind_delete", coach)
     page = host_client.get(delete)
     assert page.status_code == 200 and "1 contact" in page.content.decode()
     assert 'name="move_to"' in page.content.decode()
@@ -190,7 +180,5 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     contact.refresh_from_db()
     assert contact.kind == "mentor" and not ContactKind.objects.filter(pk=coach.pk).exists()
     # Member and mentor cannot be deleted.
-    builtin = reverse(
-        "tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": mentor.pk}
-    )
+    builtin = url("contact_kind_delete", mentor)
     assert host_client.get(builtin).status_code == 404

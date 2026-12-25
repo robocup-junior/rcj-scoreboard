@@ -5,20 +5,16 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.calendar.availability import digest
 from core.tests.factories import FieldFactory
 from soccer.models import FieldAvailability
-from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from soccer.tests.scheduling_helpers import open_field, scheduled_match, slot_25
+from tests.helpers import at, change, url
 
 pytestmark = pytest.mark.django_db
 
 T = datetime.time
-
-
-def paint_url(tournament):
-    return reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug})
 
 
 def payload(tournament, field, **extra):
@@ -49,20 +45,22 @@ def test_painting_a_tables_playing_times_from_the_form(host_client, tournament, 
     # Painting available adds or extends windows: 10-12 touches 09-10, so one window.
     t = table(tournament, "Table 1")
     response = host_client.post(
-        paint_url(tournament), payload(tournament, t, start="10:00", end="12:00")
+        url("calendar_paint", tournament), payload(tournament, t, start="10:00", end="12:00")
     )
     assert response.status_code == 302
     assert windows(t) == [(T(9), T(12))]  # one window, one row updated
     # A gap creates a new window, and every changed row is in the activity log.
     before = LogEntry.objects.count()
     t = table(tournament, "Table 2")
-    host_client.post(paint_url(tournament), payload(tournament, t, start="13:00", end="14:00"))
+    host_client.post(
+        url("calendar_paint", tournament), payload(tournament, t, start="13:00", end="14:00")
+    )
     assert windows(t) == [(T(9), T(10)), (T(13), T(14))]
     assert LogEntry.objects.count() > before
     # Painting not available splits a window.
     t = table(tournament, "Table 3")
     host_client.post(
-        paint_url(tournament),
+        url("calendar_paint", tournament),
         payload(tournament, t, start="09:15", end="09:30", mode="unavailable"),
     )
     assert windows(t) == [(T(9), T(9, 15)), (T(9, 30), T(10))]
@@ -70,7 +68,7 @@ def test_painting_a_tables_playing_times_from_the_form(host_client, tournament, 
     t = table(tournament, "Table 4")
     days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
     host_client.post(
-        paint_url(tournament),
+        url("calendar_paint", tournament),
         payload(tournament, t, dates=[d.isoformat() for d in days], start="14:00", end="15:00"),
     )
     for day in days[1:]:
@@ -82,7 +80,7 @@ def test_painting_a_tables_playing_times_from_the_form(host_client, tournament, 
     FieldAvailability.objects.create(
         field=t, date=tournament.start_date, starts_at=T(15), ends_at=T(16)
     )
-    response = host_client.post(paint_url(tournament), stale)
+    response = host_client.post(url("calendar_paint", tournament), stale)
     assert response.status_code == 409
     assert "changed since you loaded the page" in response.content.decode()
     assert windows(t) == [(T(9), T(10)), (T(15), T(16))]
@@ -94,7 +92,9 @@ def test_painting_a_tables_playing_times_from_the_form(host_client, tournament, 
         {"mode": "maybe"},
         {"dates": ["2000-01-01"]},
     ):
-        response = host_client.post(paint_url(tournament), payload(tournament, t, **extra))
+        response = host_client.post(
+            url("calendar_paint", tournament), payload(tournament, t, **extra)
+        )
         assert response.status_code == 400, extra
         assert windows(t) == [(T(9), T(10))], extra
     # Painting away a match slot warns but allows.
@@ -102,20 +102,24 @@ def test_painting_a_tables_playing_times_from_the_form(host_client, tournament, 
     t = table(tournament, "Table 7")
     scheduled_match(stage, start=at(tournament, 9), field=t)
     response = host_client.post(
-        paint_url(tournament),
+        url("calendar_paint", tournament),
         payload(tournament, t, mode="unavailable", start="09:00", end="09:30"),
         follow=True,
     )
     messages = [str(m) for m in response.context["messages"]]
     assert any("sit outside the Hours of their field" in m for m in messages)
     # A table of another tournament is not found.
-    response = host_client.post(paint_url(tournament), payload(tournament, FieldFactory()))
+    response = host_client.post(
+        url("calendar_paint", tournament), payload(tournament, FieldFactory())
+    )
     assert response.status_code == 404
     # Archived tournaments cannot be painted.
     t = table(tournament, "Table 8")
-    tournament.is_archived = True
-    tournament.save()
-    assert host_client.post(paint_url(tournament), payload(tournament, t)).status_code == 423
+    change(tournament, is_archived=True)
+    assert (
+        host_client.post(url("calendar_paint", tournament), payload(tournament, t)).status_code
+        == 423
+    )
     assert windows(t) == [(T(9), T(10))]
 
 
@@ -132,7 +136,7 @@ def ajax(client, tournament, tables, **extra):
         "digests": json.dumps({str(t.pk): digest(t.availability.all()) for t in tables}),
         **extra,
     }
-    return client.post(paint_url(tournament), body, HTTP_ACCEPT="application/json")
+    return client.post(url("calendar_paint", tournament), body, HTTP_ACCEPT="application/json")
 
 
 def test_a_drag_over_several_tables_names_them_and_can_be_undone(
@@ -149,7 +153,7 @@ def test_a_drag_over_several_tables_names_them_and_can_be_undone(
     assert reply["ok"] and windows(b, day) == windows(a, day)
     undo = reply["undo"]
     assert undo["mode"] == "restore"
-    r = host_client.post(paint_url(tournament), undo, HTTP_ACCEPT="application/json")
+    r = host_client.post(url("calendar_paint", tournament), undo, HTTP_ACCEPT="application/json")
     assert r.status_code == 200 and r.json()["undo"] is None
     assert (windows(a, day), windows(b, day)) == before
 
@@ -157,7 +161,7 @@ def test_a_drag_over_several_tables_names_them_and_can_be_undone(
     c = open_field(tournament, name="Table 8", start=T(9), end=T(17))
     undo = ajax(host_client, tournament, [c]).json()["undo"]
     FieldAvailability.objects.create(field=c, date=day, starts_at=T(18), ends_at=T(19))
-    r = host_client.post(paint_url(tournament), undo, HTTP_ACCEPT="application/json")
+    r = host_client.post(url("calendar_paint", tournament), undo, HTTP_ACCEPT="application/json")
     assert r.status_code == 409 and not r.json()["ok"]
     assert (T(12), T(13)) not in windows(c, day)
 
@@ -167,8 +171,7 @@ def test_a_drag_over_several_tables_names_them_and_can_be_undone(
     assert (T(12), T(13)) not in windows(d, day)
 
     # Every day is said so in the message.
-    tournament.end_date = day + datetime.timedelta(days=2)
-    tournament.save()
+    change(tournament, end_date=day + datetime.timedelta(days=2))
     e = open_field(tournament, name="Table 10", start=T(9), end=T(17))
     days = [(day + datetime.timedelta(days=n)).isoformat() for n in range(3)]
     assert ajax(host_client, tournament, [e], dates=days).json()["message"].endswith("every day")

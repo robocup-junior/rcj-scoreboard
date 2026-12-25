@@ -4,7 +4,6 @@ import datetime
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 
 from core.models import OrganizerRequest, PendingToast, Tournament, TournamentMembership
 from core.tests.factories import (
@@ -13,15 +12,16 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
-REQUEST_URL = reverse("core:organizer_request_create")
-LIST_URL = reverse("core:organizer_request_list")
+REQUEST_URL = url("core:organizer_request_create")
+LIST_URL = url("core:organizer_request_list")
 
 
 def _review_url(req):
-    return reverse("core:organizer_request_review", kwargs={"pk": req.pk})
+    return url("core:organizer_request_review", req)
 
 
 def _request_payload(region, **overrides):
@@ -66,7 +66,7 @@ def reviewer(region):
 class TestSubmit:
     def test_region_admin_is_sent_to_the_create_form(self, client, reviewer):
         client.force_login(reviewer)
-        assert client.get(REQUEST_URL)["Location"] == reverse("core:tournament_create")
+        assert client.get(REQUEST_URL)["Location"] == url("core:tournament_create")
 
     @pytest.mark.sweep
     def test_submit_stores_request_notifies_region_admins_and_toasts_them_as_info(
@@ -177,7 +177,7 @@ class TestReview:
         taken.delete()
         response = client.post(_review_url(req), _approve_payload(req, name="Renamed Cup"))
         tournament = Tournament.objects.get(slug=req.slug)
-        assert response["Location"] == reverse("tournament:dashboard", kwargs={"slug": req.slug})
+        assert response["Location"] == url("dashboard", slug=req.slug)
         assert tournament.name == "Renamed Cup"
         assert TournamentMembership.objects.filter(
             user=req.requester, tournament=tournament, role="host"

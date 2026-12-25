@@ -2,9 +2,7 @@
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.models import StageRound
 from soccer.fixtures.common import FixtureGenerationError
@@ -12,6 +10,7 @@ from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeTeamConflictFactory,
@@ -20,7 +19,8 @@ from soccer.tests.factories import (
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, slot_25, with_referees
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -76,8 +76,7 @@ def facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pa
 
     _play(StageRound.objects.get(stage=stage, index=2))
     with unlogged_writes("test data: an organizer lowered swiss_rounds"):
-        stage.soccer_config.swiss_rounds = 2
-        stage.soccer_config.save()
+        change(stage.soccer_config, swiss_rounds=2)
     with pytest.raises(FixtureGenerationError, match="configured maximum"):
         generate_fixtures(stage)
     assert not StageRound.objects.filter(stage=stage, index=3, paired_at__isnull=False).exists()
@@ -95,8 +94,7 @@ def _conflicted_referee_on_round_two(stage):
         RefereeTeamConflictFactory(referee=referee, team=entry.team)
     row = _rows(stage, 2)[0]
     with unlogged_writes("test data: a referee on a planned row"):
-        row.scheduled_start = at(stage.league.tournament, 9)
-        row.save()
+        change(row, scheduled_start=at(stage.league.tournament, 9))
         MatchRefereeFactory(match=row, referee=referee)
     return referee, row
 
@@ -107,20 +105,11 @@ def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
     generate_fixtures(stage)
     round_three = [m.pk for m in _rows(stage, 3)]
-    deletes = lambda: LogEntry.objects.filter(  # noqa: E731
-        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
-    ).count()
-    before = deletes()
+    deletes = log_entries(Match, LogEntry.Action.DELETE)
+    before = deletes.count()
 
     response = host_client.post(
-        reverse(
-            "tournament:stage_edit",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        ),
+        url("stage_edit", stage),
         {"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2},
     )
 
@@ -128,17 +117,14 @@ def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_
     assert not StageRound.objects.filter(stage=stage, index=3).exists()
     assert not Match.objects.filter(pk__in=round_three).exists()
     assert StageRound.objects.filter(stage=stage, index=2).exists()
-    assert deletes() == before + len(round_three)
+    assert deletes.count() == before + len(round_three)
 
     _play(StageRound.objects.get(stage=stage, index=1))
     _, row = _conflicted_referee_on_round_two(stage)
-    url = reverse(
-        "tournament:stage_next_round",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
+    address = url("stage_next_round", stage)
 
     response = host_client.post(
-        url, {"fingerprint": review_fixtures(stage).proposal.fingerprint()}, follow=True
+        address, {"fingerprint": review_fixtures(stage).proposal.fingerprint()}, follow=True
     )
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]
@@ -146,11 +132,4 @@ def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_
     assert not MatchReferee.objects.filter(match=row).exists()
 
 
-def test_the_planned_swiss_rounds(client, host, host_client, league):
-    """Swiss rounds planned ahead: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_top_pairing_takes_the_first_slot_or_the_feature_table,
-        facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pairing_and_unpaired_rounds_are_discarded,
-        facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_flashes_a_removed_referee,
-    )
+test_the_planned_swiss_rounds = scenario("host_client", "league")

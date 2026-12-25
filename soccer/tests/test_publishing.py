@@ -6,10 +6,7 @@ import datetime as dt
 import re
 
 import pytest
-from auditlog.models import LogEntry
-from django.core.cache import cache
 from django.test import Client, override_settings
-from django.urls import reverse
 
 from core.models import (
     NotificationOptIn,
@@ -32,19 +29,16 @@ from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.publish import matches as publishing
 from soccer.publish.notices import team_items
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from soccer.tests.publish_changes_helpers import publish_changes
 from soccer.views.display import upcoming_matches
-from tests.facets import run_facets
+from tests.facets import scenario
+from tests.helpers import change, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
 START = dt.datetime(2030, 3, 14, 10, tzinfo=dt.UTC)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_cache():
-    cache.clear()
 
 
 @pytest.fixture
@@ -79,18 +73,6 @@ def world(public_tournament):
     return w
 
 
-def url(name, w, **kw):
-    kwargs = {"slug": w.t.slug, "abbrev": w.league.abbrev, "pk": w.stage.pk}
-    return reverse(f"soccer:{name}", kwargs={**kwargs, **kw})
-
-
-def schedule_url(w, team):
-    return reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": w.t.slug, "abbrev": w.league.abbrev, "team_pk": team.pk},
-    )
-
-
 # --- the model and the bulk actions -----------------------------------------------------
 
 
@@ -119,7 +101,7 @@ def facet_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_pu
     b.refresh_from_db()
     assert (a.visibility, a.published_at) == ("internal", None) and b.is_published
     # One audit entry per match and action, naming the visibility change.
-    entries = LogEntry.objects.filter(object_pk=str(a.pk), content_type__model="match")
+    entries = log_entries(a)
     assert any("visibility" in (e.changes or {}) for e in entries)
 
     # Byes and cancelled matches are skipped, the rest still publish; a time is not needed.
@@ -157,14 +139,15 @@ def _todo_item(world):
 def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders(
     host_client, world
 ):
-    world.t.timezone = "Europe/Berlin"
-    world.t.save()
+    change(world.t, timezone="Europe/Berlin")
     a, b = world.match(1, label="SF1"), world.match(2)
     todo = _todo_item(world)
     assert todo.title == f"The schedule of 2 matches in {world.stage.name} are not published yet"
-    assert todo.url == url("stage_publish", world) and not todo.done and not todo.required
+    assert (
+        todo.url == url("soccer:stage_publish", world.stage) and not todo.done and not todo.required
+    )
 
-    page = url("stage_publish", world)
+    page = url("soccer:stage_publish", world.stage)
     response = host_client.get(page)
     html = response.content.decode()
     assert response.status_code == 200
@@ -201,9 +184,7 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
     )
     title = lambda: [r.title for r in team_schedule(world.mine, public=True)["upcoming"]]  # noqa: E731
     assert title() == []  # internal: teams see nothing yet
-    edit = reverse(
-        "tournament:team_edit", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.mine.pk}
-    )
+    edit = url("team_edit", world.mine)
     html = host_client.get(edit).content.decode()
     assert "See the team's public page" in html
     assert "Not published yet" in html and "teams can" in html
@@ -221,8 +202,7 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
     assert title() == ["Soccer vs Opponent to be decided"]
     # Once the slot is filled, the team shows whatever the flag says.
     row.refresh_from_db()
-    row.away_team = world.rival
-    row.save()
+    change(row, away_team=world.rival)
     publish_changes(world.t)
     assert title() == ["Soccer vs Rival"]
     host_client.post(
@@ -233,8 +213,8 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
 
     # The stage schedule page is gone (P-C11): it redirects to the fixtures calendar, and the
     # stage's Publish button is on the progress page.
-    assert host_client.get(url("stage_schedule", world)).status_code == 302
-    assert page in host_client.get(url("stage_progress", world)).content.decode()
+    assert host_client.get(url("soccer:stage_schedule", world.stage)).status_code == 302
+    assert page in host_client.get(url("soccer:stage_progress", world.stage)).content.decode()
     publishing.set_visibility(world.t, list(Match.objects.values_list("pk", flat=True)), "publish")
     assert _todo_item(world).done
 
@@ -245,8 +225,7 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
 def _contact_client(team, email="mum@example.org"):
     user = UserFactory(email=email)
     TeamContact.objects.create(team=team, email=email, kind="mentor")
-    client = Client()
-    client.force_login(user)
+    client = signed_in(user)
     return client
 
 
@@ -260,7 +239,7 @@ def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, c
     # The team portal (public=False) and the public page alike.
     assert seen(False) == {f"match-{published.pk}"}
     assert seen(True) == {f"match-{published.pk}"}
-    home = reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
+    home = url("portal:home", world.mine)
     portal = _contact_client(world.mine).get(home).content.decode()
     assert "Soccer vs Rival" in portal and "Hidden Rival" not in portal
     keys = {i.key for i in team_items(world.t)}
@@ -268,7 +247,7 @@ def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, c
         f"soccer.match:{published.pk}:{world.mine.pk}",
         f"soccer.match:{published.pk}:{world.rival.pk}",
     }
-    page = reverse("tournament:league_detail", kwargs={"slug": world.t.slug, "abbrev": "SO"})
+    page = url("league_detail", world.t, abbrev="SO")
     anon = Client().get(page)
     assert [m.pk for m in anon.context["upcoming_matches"]] == [published.pk]
     assert anon.context["upcoming_total"] == 1
@@ -277,7 +256,7 @@ def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, c
 
     # Standings and results are public whatever the visibility.
     report_match(internal, 2, 1)
-    standings = reverse("soccer:league_standings", kwargs={"slug": world.t.slug, "abbrev": "SO"})
+    standings = url("soccer:league_standings", world.t, abbrev="SO")
     assert client.get(standings).status_code == 200  # no visibility gate
     internal.refresh_from_db()
     assert not internal.is_published
@@ -313,8 +292,7 @@ def facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(w
     added.refresh_from_db()
     assert added.publish_prompt_pending and not added.is_published
 
-    kwargs = {"slug": world.t.slug, "abbrev": "SO", "pk": swiss.pk}
-    progress = host_client.get(reverse("soccer:stage_progress", kwargs=kwargs)).content.decode()
+    progress = host_client.get(url("soccer:stage_progress", swiss)).content.decode()
     assert "Everything else in this round is published." in progress
     assert "Publish this one too?" in progress and "prompt_yes" in progress
     assert "publish_prompt.js" in progress  # V8-17: asked in the shared modal dialog
@@ -322,13 +300,13 @@ def facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(w
     assert re.search(r'<section id="publish-prompt"[^>]*>', progress)
     assert 'id="publish-prompt" hidden' not in progress
 
-    page = reverse("soccer:stage_publish", kwargs=kwargs)
+    page = url("soccer:stage_publish", swiss)
     assert host_client.post(page, {"action": "prompt_yes"}).status_code == 302
     added.refresh_from_db()
     assert added.is_published and not added.publish_prompt_pending
     assert (
         "Everything else"
-        not in host_client.get(reverse("soccer:stage_progress", kwargs=kwargs)).content.decode()
+        not in host_client.get(url("soccer:stage_progress", swiss)).content.decode()
     )
 
     # No keeps the match internal; then no further match is asked about while it stays so.
@@ -406,14 +384,12 @@ def test_the_manual_welcome_needs_notifications_on_is_confirmed_in_the_page_and_
     host_client, mailing
 ):
     world = mailing
-    page = reverse("tournament:notification_welcome", kwargs={"slug": world.t.slug})
+    page = url("notification_welcome", world.t)
     conf = NotificationSettings.objects.get(tournament=world.t)
-    conf.enabled = False
-    conf.save()
+    change(conf, enabled=False)
     host_client.post(page, {"confirm": "1"})
     assert welcomes().count() == 0, "notifications off"
-    conf.enabled = True
-    conf.save()
+    change(conf, enabled=True)
 
     assert "Not sent yet" in host_client.get(page).content.decode()
     first = host_client.post(page, {})
@@ -436,10 +412,9 @@ def test_the_manual_welcome_needs_notifications_on_is_confirmed_in_the_page_and_
 
 
 @pytest.mark.sweep
-def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, tournament):
-    client.force_login(region_admin)
-    response = client.post(
-        reverse("core:tournament_create"),
+def test_a_new_tournament_has_notifications_and_follow_on(region_admin_client, tournament):
+    response = region_admin_client.post(
+        url("core:tournament_create"),
         {
             "name": "Fresh",
             "slug": "fresh",
@@ -455,20 +430,12 @@ def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, 
     assert conf.enabled and conf.public_follow_enabled and conf.enabled_at is not None
 
 
-def test_publishing_and_visibility_part_1(public_tournament, world, host, host_client, client):
-    """Publishing and visibility: one world per facet, each rolled back (run_facets). (Part 1 of 2.)"""
-    run_facets(
-        locals(),
+test_publishing_and_visibility_part_1 = scenario(
+    "world",
+    "host_client",
+    facets=[
         facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders,
         facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round,
-    )
-
-
-def test_publishing_and_visibility_part_2(public_tournament, world, host, host_client, client):
-    """Publishing and visibility: one world per facet, each rolled back (run_facets). (Part 2 of 2.)"""
-    run_facets(
-        locals(),
-        facet_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_publish,
-        facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do,
-        facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept,
-    )
+    ],
+)
+test_publishing_and_visibility_part_2 = scenario("world", "host_client")

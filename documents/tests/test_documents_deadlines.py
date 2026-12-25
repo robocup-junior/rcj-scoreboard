@@ -6,12 +6,12 @@ import json
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.models import Document
-from documents.tests.factories import item_kwargs, seed_item, seed_standard
+from documents.tests.factories import seed_item, seed_standard
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
@@ -74,16 +74,16 @@ def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_
 ):
     """The tournament's own zone is stored as blank; the local reading is left to the browser."""
     config, _ = seed_item(league, "tdp")
-    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
+    page_url = url("documents:settings", config)
     for zone, stored, utc in (
         ("aoe", "aoe", (3, 30, 11, 59)),
         ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59)),
     ):
-        assert client.post(url, _deadline_post(config, zone)).status_code == 302, zone
+        assert client.post(page_url, _deadline_post(config, zone)).status_code == 302, zone
         config.refresh_from_db()
         assert config.deadline_zone == stored, zone
         assert config.default_deadline == datetime.datetime(2027, *utc, tzinfo=datetime.UTC)
-    page = client.get(url).content.decode()
+    page = client.get(page_url).content.decode()
     assert 'value="2027-03-29T23:59"' in page
     hub = client.get(hub_url).content.decode()
     assert "Mon 29 Mar 23:59 Asia/Tokyo" in hub and "data-deadline=" in hub
@@ -92,7 +92,7 @@ def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_
         < page.index("Tournament zone")
         < page.index(">Africa/Abidjan<")
     )
-    assert client.post(url, _deadline_post(config, "Not/AZone")).status_code == 400
+    assert client.post(page_url, _deadline_post(config, "Not/AZone")).status_code == 400
 
 
 def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_extensions(tournament):
@@ -138,10 +138,8 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     soon = timezone.now() + datetime.timedelta(days=2)
     later = timezone.now() + datetime.timedelta(days=9)
     for config in configs:
-        config.default_deadline = later
-        config.save()
-    first.default_deadline = soon
-    first.save()
+        change(config, default_deadline=later)
+    change(first, default_deadline=soon)
     alpha, bravo, charlie = (TeamFactory(league=other, name=n) for n in ("A", "B", "C"))
     # Alpha handed the earliest one in: its deadline no longer counts.
     done = Submission.objects.create(team=alpha, document=first, submitted_at=timezone.now())

@@ -2,13 +2,11 @@
 
 import datetime
 import re
-import zoneinfo
 from decimal import Decimal
 
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection
-from django.urls import reverse
 
 from core.archive import TournamentArchived
 from core.models import TeamEvent
@@ -23,6 +21,7 @@ from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import build_snapshot, default_plan_day
 from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
 from soccer.schedule.autoplace import autoplace_stage
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -32,8 +31,8 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
 )
 from soccer.tests.scheduling_helpers import with_referees
-from tests.facets import facet, patched
-from tests.helpers import race
+from tests.facets import scenario
+from tests.helpers import at, change, race, url
 
 pytestmark = pytest.mark.django_db
 
@@ -44,8 +43,7 @@ FILL, REPLAN = RefereePlanDraft.Mode.FILL, RefereePlanDraft.Mode.REPLAN
 def world(tournament, league, stage, monkeypatch):
     monkeypatch.setattr(solve, "WORKERS", 1)  # the same plan whatever the machine
     SoccerStageConfigFactory(stage=stage)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    day = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+    day = at(tournament, 9)
 
     class World:
         pass
@@ -105,9 +103,7 @@ def facet_a_plan_is_a_draft_that_applies_audited_once(world, host):
     assert (outcome.created, outcome.deleted, outcome.applied) == (1, 0, [match.code])
     row = MatchReferee.objects.get(match=match, referee=ref)
     assert row.role == "main" and row.pinned is False
-    entry = LogEntry.objects.get(
-        content_type__model="matchreferee", object_pk=row.pk, action=LogEntry.Action.CREATE
-    )
+    entry = log_entries(row, LogEntry.Action.CREATE).get()
     assert entry.actor == host
     match.refresh_from_db()
     assert match.version == version + 1
@@ -150,9 +146,7 @@ def facet_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
     assert (outcome.created, outcome.deleted) == (1, 1)
     assert set(_rows(unpinned_match)) == {spare.pk}
     assert pinned_gone.pk in _rows(pinned_match)
-    deleted = LogEntry.objects.filter(
-        content_type__model="matchreferee", action=LogEntry.Action.DELETE
-    )
+    deleted = log_entries(MatchReferee, LogEntry.Action.DELETE)
     assert deleted.count() == 1 and deleted.get().actor == host
 
 
@@ -179,6 +173,7 @@ def facet_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host)
     assert not MatchReferee.objects.exists()
 
 
+@pytest.mark.parametrize("reverse_order", [False])
 def facet_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, reverse_order):
     from types import SimpleNamespace
 
@@ -224,8 +219,7 @@ def facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, hos
     match = world.match(0)
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL)
-    world.tournament.is_archived = True
-    world.tournament.save()
+    change(world.tournament, is_archived=True)
     with pytest.raises(TournamentArchived):
         apply_draft(draft, [match.pk], host)
     assert not MatchReferee.objects.exists()
@@ -233,9 +227,7 @@ def facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, hos
 
 def facet_conflicted_referees_are_never_proposed(world):
     match = world.match(0)
-    team = match.home_team
-    team.organizations = ["Ada School"]
-    team.save()
+    change(match.home_team, organizations=["Ada School"])
     conflicted = world.referee(5, organizations=["ada  school"])
     free = world.referee(1)
     draft = run_plan(world.tournament, world.scope, FILL)
@@ -247,21 +239,15 @@ def facet_conflicted_referees_are_never_proposed(world):
 
 def facet_the_conflict_switch_is_respected(world):
     match = world.match(0)
-    team = match.home_team
-    team.organizations = ["Ada School"]
-    team.save()
+    change(match.home_team, organizations=["Ada School"])
     world.referee(5, organizations=["Ada School"])
-    template = world.tournament.schedule_template
-    template.conflict_rule_organization = False
-    template.save()
+    change(world.tournament.schedule_template, conflict_rule_organization=False)
     draft = run_plan(world.tournament, world.scope, FILL)
     assert draft.result["matches"][str(match.pk)]["add"]
 
 
 def facet_an_understaffed_match_is_planned_short_with_a_warning(world):
-    template = world.tournament.schedule_template
-    template.referees_per_match = 2
-    template.save()
+    change(world.tournament.schedule_template, referees_per_match=2)
     match = world.match(0)
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL)
@@ -293,8 +279,8 @@ def facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     assert len(snapshot.input.lunch) == 1
     [m] = snapshot.input.matches
     assert (m.min_refs, m.max_refs) == (1, 2)
-    lunch.scheduling = "info"  # an info-only lunch is not a lunch window for the planner
-    lunch.save(update_fields=["scheduling"])
+    # an info-only lunch is not a lunch window for the planner
+    change(lunch, scheduling="info")
     assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
 
@@ -432,17 +418,13 @@ def test_apply_waits_for_an_archive_and_writes_nothing(world):
 # --- the pages ---------------------------------------------------------------------------
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def facet_a_host_runs_previews_and_applies_a_plan(host_client, world):
     match = world.match(0)
     world.referee(3.5)
-    page = host_client.get(_url("referee_plan", world.tournament))
+    page = host_client.get(url("soccer:referee_plan", world.tournament))
     assert page.status_code == 200
     response = host_client.post(
-        _url("referee_plan", world.tournament),
+        url("soccer:referee_plan", world.tournament),
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     assert response.status_code == 302
@@ -451,7 +433,7 @@ def facet_a_host_runs_previews_and_applies_a_plan(host_client, world):
     assert match.code in preview.content.decode()
     assert not MatchReferee.objects.exists()
     applied = host_client.post(
-        _url("referee_plan_apply", world.tournament, draft_pk=draft.pk), {"match": match.pk}
+        url("soccer:referee_plan_apply", world.tournament, draft_pk=draft.pk), {"match": match.pk}
     )
     assert applied.status_code == 302
     assert MatchReferee.objects.filter(match=match).count() == 1
@@ -460,22 +442,21 @@ def facet_a_host_runs_previews_and_applies_a_plan(host_client, world):
 def facet_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_client, world):
     """U009: a 10:00 Berlin match shows 10:00, not the UTC time from the stored ISO string."""
     tournament = world.tournament
-    tournament.timezone = "Europe/Berlin"
-    tournament.save(update_fields=["timezone"])
-    berlin = zoneinfo.ZoneInfo("Europe/Berlin")
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10, 0), tzinfo=berlin)
+    change(tournament, timezone="Europe/Berlin")
     match = MatchFactory(
-        stage=world.stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+        stage=world.stage,
+        scheduled_start=at(tournament, 10),
+        duration=datetime.timedelta(minutes=25),
     )
     world.referee(3.5)
     response = host_client.post(
-        _url("referee_plan", tournament),
+        url("soccer:referee_plan", tournament),
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     preview = host_client.get(response["Location"]).content.decode()
     assert match.code in preview
     day = tournament.start_date
-    assert f"{day:%a} {day.day} {day:%b} 10:00 {start:%Z}" in preview
+    assert f"{day:%a} {day.day} {day:%b} 10:00 {at(tournament, 10):%Z}" in preview
 
 
 def facet_the_replan_page_asks_before_moving_referees(host_client, world):
@@ -485,24 +466,24 @@ def facet_the_replan_page_asks_before_moving_referees(host_client, world):
     gone.person.availability.all().delete()
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, REPLAN)
-    url = _url("referee_plan_apply", world.tournament, draft_pk=draft.pk)
+    address = url("soccer:referee_plan_apply", world.tournament, draft_pk=draft.pk)
     html = host_client.get(
-        _url("referee_plan_preview", world.tournament, draft_pk=draft.pk)
+        url("soccer:referee_plan_preview", world.tournament, draft_pk=draft.pk)
     ).content.decode()
     assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
     assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html
-    host_client.post(url, {"match": match.pk})
+    host_client.post(address, {"match": match.pk})
     assert gone.pk in _rows(match)
-    host_client.post(url, {"match": match.pk, "confirm_moves": "on"})
+    host_client.post(address, {"match": match.pk, "confirm_moves": "on"})
     assert gone.pk not in _rows(match)
 
 
 def facet_the_page_says_so_when_the_solver_is_switched_off(host_client, world, settings):
     settings.REFEREE_SOLVER_ENABLED = False
-    page = host_client.get(_url("referee_plan", world.tournament))
+    page = host_client.get(url("soccer:referee_plan", world.tournament))
     assert "switched off" in page.content.decode()
     response = host_client.post(
-        _url("referee_plan", world.tournament),
+        url("soccer:referee_plan", world.tournament),
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     assert response.status_code == 503
@@ -526,7 +507,7 @@ def facet_the_plan_preview_shows_each_matchs_importance_and_why(host_client, wor
     set_by_hand = world.match(1, home_team=teams[1], away_team=teams[2], importance_override=0.1)
     world.referee(3.5)
     response = host_client.post(
-        _url("referee_plan", world.tournament),
+        url("soccer:referee_plan", world.tournament),
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     html = host_client.get(response["Location"]).content.decode()
@@ -544,22 +525,20 @@ def facet_the_plan_preview_shows_each_matchs_importance_and_why(host_client, wor
 
 
 def facet_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world):
-    page = host_client.get(_url("referee_plan", world.tournament)).content.decode()
+    page = host_client.get(url("soccer:referee_plan", world.tournament)).content.decode()
     assert "One day" in page and "One stage" in page
     assert "All upcoming" not in page and "background worker" in page
     response = host_client.post(
-        _url("referee_plan", world.tournament), {"scope": "all", "mode": "fill"}
+        url("soccer:referee_plan", world.tournament), {"scope": "all", "mode": "fill"}
     )
     assert response.status_code == 400
     assert not RefereePlanDraft.objects.exists()
     response = host_client.post(
-        _url("referee_plan", world.tournament), {"scope": "day", "mode": "fill"}
+        url("soccer:referee_plan", world.tournament), {"scope": "day", "mode": "fill"}
     )
     assert response.status_code == 400  # a day scope needs the day chosen
     assert not RefereePlanDraft.objects.exists()
-    assert (
-        reverse("tournament:referee_plan_settings", kwargs={"slug": world.tournament.slug}) in page
-    )
+    assert url("referee_plan_settings", world.tournament) in page
 
 
 def facet_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkeypatch):
@@ -611,8 +590,7 @@ def facet_a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then(worl
         item.staff_referees.add(referee)
 
     staffed_by(on_item, "Technical challenge")
-    judge.person.user = UserFactory()
-    judge.person.save()
+    change(judge.person, user=UserFactory())
     run = RescueRunFactory(stage=_run_stage(world.tournament), start_time=world.day)
     RunPerson.objects.create(run=run, user=judge.person.user)
     draft = run_plan(world.tournament, world.scope, FILL)
@@ -631,7 +609,7 @@ def facet_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatc
         run_plan(world.tournament, world.scope, FILL)
     assert not RefereePlanDraft.objects.exists()
     response = host_client.post(
-        _url("referee_plan", world.tournament),
+        url("soccer:referee_plan", world.tournament),
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     assert response.status_code == 400 and not RefereePlanDraft.objects.exists()
@@ -639,8 +617,7 @@ def facet_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatc
 
 def _only_can(referee):
     for row in referee.league_eligibilities.all():
-        row.wants = False
-        row.save()
+        change(row, wants=False)
 
 
 def facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world):
@@ -660,107 +637,24 @@ def facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
 
 
-@pytest.mark.django_db
-def test_scenarios_part_1(request, world):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    with facet(request, world) as get:  # a_plan_is_a_draft_that_applies_audited_once
-        facet_a_plan_is_a_draft_that_applies_audited_once(world=world, host=get("host"))
-    with facet(request, world) as get:  # replan_moves_unpinned_but_keeps_pinned_assignments
-        facet_replan_moves_unpinned_but_keeps_pinned_assignments(world=world, host=get("host"))
-    with facet(request, world) as get:  # a_referee_who_became_unavailable_is_rechecked_and_refused
-        facet_a_referee_who_became_unavailable_is_rechecked_and_refused(
-            world=world, host=get("host")
-        )
-    with facet(
-        request, world
-    ) as get:  # an_archived_tournament_refuses_the_apply_and_writes_nothing
-        facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(
-            world=world, host=get("host")
-        )
-    with facet(request, world) as get:  # the_conflict_switch_is_respected
-        facet_the_conflict_switch_is_respected(world=world)
-    with facet(request, world) as get:  # unrated_referees_are_called_out
-        facet_unrated_referees_are_called_out(world=world)
-    with facet(request, world) as get:  # only_the_last_five_drafts_are_kept
-        facet_only_the_last_five_drafts_are_kept(world=world)
-    with facet(
-        request, world
-    ) as get:  # the_plan_preview_shows_match_times_in_the_tournament_timezone
-        facet_the_plan_preview_shows_match_times_in_the_tournament_timezone(
-            host_client=get("host_client"), world=world
-        )
-    with (
-        facet(request, world) as get,
-        patched() as p,
-    ):  # the_page_says_so_when_the_solver_is_switched_off
-        facet_the_page_says_so_when_the_solver_is_switched_off(
-            host_client=get("host_client"), world=world, settings=p.settings
-        )
-    with facet(request, world) as get:  # the_page_offers_a_day_or_a_stage_not_the_whole_event
-        facet_the_page_offers_a_day_or_a_stage_not_the_whole_event(
-            host_client=get("host_client"), world=world
-        )
-    with facet(request, world) as get:  # matches_outside_the_chosen_scope_keep_their_referees_busy
-        facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world=world)
-    with facet(
-        request, world
-    ) as get:  # a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then
-        facet_a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then(
-            world=world, host=get("host")
-        )
-    with facet(
-        request, world
-    ) as get:  # the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can
-        facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world=world)
-
-
-@pytest.mark.django_db
-def test_scenarios_part_2(request, world):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request, world) as get:  # fill_never_touches_assigned_referees
-        facet_fill_never_touches_assigned_referees(world=world)
-    with facet(
-        request, world
-    ) as get:  # a_match_changed_since_the_plan_is_refused_and_the_rest_applies
-        facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(
-            world=world, host=get("host")
-        )
-    with facet(request, world) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
-        facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
-            world=world, host=get("host"), reverse_order=False
-        )
-    with facet(request, world) as get:  # conflicted_referees_are_never_proposed
-        facet_conflicted_referees_are_never_proposed(world=world)
-    with facet(request, world) as get:  # an_understaffed_match_is_planned_short_with_a_warning
-        facet_an_understaffed_match_is_planned_short_with_a_warning(world=world)
-    with facet(request, world) as get:  # the_snapshot_reads_lunch_windows_and_the_staffing_limits
-        facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world=world)
-    with facet(request, world) as get:  # a_host_runs_previews_and_applies_a_plan
-        facet_a_host_runs_previews_and_applies_a_plan(host_client=get("host_client"), world=world)
-    with facet(request, world) as get:  # the_replan_page_asks_before_moving_referees
-        facet_the_replan_page_asks_before_moving_referees(
-            host_client=get("host_client"), world=world
-        )
-    with facet(request, world) as get:  # the_plan_preview_shows_each_matchs_importance_and_why
-        facet_the_plan_preview_shows_each_matchs_importance_and_why(
-            host_client=get("host_client"), world=world
-        )
-    with (
-        facet(request, world) as get,
-        patched() as p,
-    ):  # the_day_defaults_to_the_first_day_with_matches_from_today
-        facet_the_day_defaults_to_the_first_day_with_matches_from_today(
-            world=world, monkeypatch=p.monkeypatch
-        )
-    with (
-        facet(request, world) as get,
-        patched() as p,
-    ):  # a_scope_with_too_many_matches_is_refused_with_advice
-        facet_a_scope_with_too_many_matches_is_refused_with_advice(
-            world=world, monkeypatch=p.monkeypatch, host_client=get("host_client")
-        )
-    with facet(request, world) as get:  # a_can_only_referee_fills_in_when_nobody_wants_the_league
-        facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world=world)
+test_scenarios_part_1 = scenario("world")
+test_scenarios_part_2 = scenario(
+    "world",
+    facets=[
+        facet_fill_never_touches_assigned_referees,
+        facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies,
+        facet_refused_replacement_keeps_its_referee_busy_for_other_moves,
+        facet_conflicted_referees_are_never_proposed,
+        facet_an_understaffed_match_is_planned_short_with_a_warning,
+        facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits,
+        facet_a_host_runs_previews_and_applies_a_plan,
+        facet_the_replan_page_asks_before_moving_referees,
+        facet_the_plan_preview_shows_each_matchs_importance_and_why,
+        facet_the_day_defaults_to_the_first_day_with_matches_from_today,
+        facet_a_scope_with_too_many_matches_is_refused_with_advice,
+        facet_a_can_only_referee_fills_in_when_nobody_wants_the_league,
+    ],
+)
 
 
 @pytest.mark.sweep

@@ -2,11 +2,10 @@
 
 import pytest
 from django.core import mail
-from django.urls import reverse
 
 from core.mail.models import Mailing, OutboundEmail
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, url
 
 pytestmark = pytest.mark.django_db
 
@@ -28,8 +27,8 @@ def test_reopened_draft_send_preserves_custom_plain_text(client):
         status="draft",
         created_by=host,
     )
-    url = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
-    opened = client.get(url, {"draft": draft.pk})
+    page_url = url("mail_compose", tournament)
+    opened = client.get(page_url, {"draft": draft.pk})
     assert opened.status_code == 200
     form = opened.context["form"]
     assert form["subject"].value() == draft.subject
@@ -38,7 +37,7 @@ def test_reopened_draft_send_preserves_custom_plain_text(client):
     assert f"t:{team.pk}" in audience
     # Submit exactly what the reopened editor displays, without restoring the fixture by hand.
     submitted = client.post(
-        url,
+        page_url,
         {
             "audience": audience,
             "teams": [team.pk],

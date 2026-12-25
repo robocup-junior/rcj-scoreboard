@@ -11,7 +11,7 @@ from core.tests.factories import UserFactory
 from soccer.catigoal import service
 from soccer.catigoal.plan import ImportParams
 from soccer.tests.catigoal_fixtures import feed
-from tests.helpers import race
+from tests.helpers import change, race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -38,8 +38,8 @@ def test_reimport_waits_for_a_hand_edit_then_leaves_the_edited_event_alone():
     tournament = event.tournament
 
     def hand_edit():
-        event.name = "Hand edited"  # the editor's write, inside the lock the main thread holds
-        event.save()
+        # the editor's write, inside the lock the main thread holds
+        change(event, name="Hand edited")
 
     result = race(
         tournament, lambda: _import(edit_matches=_republish), archive=False, while_blocked=hand_edit

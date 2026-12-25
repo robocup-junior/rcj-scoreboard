@@ -2,9 +2,7 @@
 
 import csv
 import datetime as dt
-import zoneinfo
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
@@ -15,12 +13,11 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
 from tests.browser.picklist import pick
+from tests.helpers import at, change, url
 
 
 def _at(tournament):
-    return dt.datetime.combine(
-        tournament.start_date, dt.time(9, 15), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
+    return at(tournament, 9, 15)
 
 
 def _download(page):
@@ -45,8 +42,7 @@ def test_staff_csv_combines_live_calendar_filters_and_export_choices(host_page, 
     # The smoke matches sit on today, outside the tournament dates, so the calendar would show
     # that day too; put them on the second day, which the export leaves out below.
     for i, match in enumerate(smoke.matches):
-        match.scheduled_start = start + dt.timedelta(days=1, minutes=15 * i)
-        match.save()
+        change(match, scheduled_start=start + dt.timedelta(days=1, minutes=15 * i))
     other = LeagueFactory(tournament=t)
     hall = room(t, "Main hall")
     briefing = '=Briefing, "East"'
@@ -78,8 +74,7 @@ def test_staff_csv_combines_live_calendar_filters_and_export_choices(host_page, 
 def test_public_print_splits_shared_event_across_its_published_locations(page, smoke):
     """Print media must hide the application and start a fresh sheet for each room."""
     t = smoke.tournament
-    t.is_public = True
-    t.save()
+    change(t, is_public=True)
     start = _at(t)
     event = TeamEvent.objects.create(
         tournament=t,
@@ -90,10 +85,9 @@ def test_public_print_splits_shared_event_across_its_published_locations(page, s
     )
     event.fields.set([room(t, "East"), room(t, "West")])
     set_published([event], "publish")
-    event.name = "Unpublished edit"
-    event.save()
+    change(event, name="Unpublished edit")
 
-    page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
+    page.goto(url("dashboard", t))
     page.locator("[data-export-open]").click()
     pick(page.locator("[data-export-group]"), value="location")
     page.evaluate("window.print = () => window.printRequested = true")

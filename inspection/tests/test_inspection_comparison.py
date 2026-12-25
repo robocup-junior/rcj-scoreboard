@@ -13,7 +13,7 @@ from inspection.models import (
     InspectionPoint,
 )
 from inspection.tests.factories import FULL_PASS, robot_url
-from tests.helpers import pick_rows, picked
+from tests.helpers import change, pick_rows, picked
 
 pytestmark = pytest.mark.django_db
 
@@ -30,12 +30,9 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile):
     measurements = list(record.results.values())
     snapshot = list(version.items)
     weight = checklist.items.get(key="weight_g")
-    weight.label = "Robot mass"
-    weight.limit = 1400
-    weight.save()
+    change(weight, label="Robot mass", limit=1400)
     removed = checklist.items.get(key="top_marker")
-    removed.active = False
-    removed.save()
+    change(removed, active=False)
     ChecklistItem.objects.create(
         checklist=checklist, key="battery_label", label="Battery label readable", kind="bool"
     )

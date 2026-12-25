@@ -9,6 +9,7 @@ from django.test import override_settings
 
 from core.models import Field, League, Stage, StageEntry, Team, TeamContact, Tournament
 from soccer.models import Match, MatchReferee, Referee
+from tests.helpers import change
 
 # One xdist worker (--dist loadgroup) runs this file, so the demo is seeded once.
 pytestmark = [pytest.mark.django_db, pytest.mark.xdist_group("seed_demo")]
@@ -82,9 +83,7 @@ class TestOnTheSeededDemo:
     @pytest.mark.sweep
     @pytest.mark.parametrize("args", [(), ("--reset", "--yes")])
     def test_refuses_an_archived_demo_tournament(self, demo, settings, args):
-        tournament = Tournament.objects.get(slug=SLUG)
-        tournament.is_archived = True
-        tournament.save()
+        change(Tournament.objects.get(slug=SLUG), is_archived=True)
         before = _counts()
         with pytest.raises(CommandError, match="archived"):
             _run(settings, *args)
@@ -94,9 +93,7 @@ class TestOnTheSeededDemo:
         with pytest.raises(CommandError, match="DEBUG"):
             _run(settings, debug=False)
         # --force passes the DEBUG check (here it stops at the archived demo, before seeding).
-        tournament = Tournament.objects.get(slug=SLUG)
-        tournament.is_archived = True
-        tournament.save()
+        change(Tournament.objects.get(slug=SLUG), is_archived=True)
         with pytest.raises(CommandError, match="archived"):
             _run(settings, "--force", debug=False)
 

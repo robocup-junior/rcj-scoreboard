@@ -8,7 +8,6 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 
 from core.models import League
 from core.tests.factories import TeamFactory
@@ -267,11 +266,6 @@ class TestRecordForm:
 
 @pytest.mark.django_db
 class TestPages:
-    def url(self, name, league, **extra):
-        return reverse(
-            name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **extra}
-        )
-
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
         LeagueInspectionFactory(league=league, category="entry_sk", robots_per_team=1)
         team = TeamFactory(league=league)

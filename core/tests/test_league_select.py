@@ -6,7 +6,6 @@ from collections import defaultdict
 import pytest
 from django.db import IntegrityError
 from django.db.models import Max
-from django.urls import reverse
 
 from core.league_catalog import CATALOG
 from core.models import League, Stage
@@ -22,12 +21,9 @@ from rescue.models import RescueLeagueConfig
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stages import series
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(tournament):
-    return reverse("tournament:league_select", kwargs={"slug": tournament.slug})
 
 
 def _abbrevs(tournament):
@@ -51,12 +47,12 @@ def _save(client, tournament, ticked=(), page=None, confirm=False):
 
     ``page`` defaults to a fresh GET; pass an earlier one to submit a stale form.
     """
-    page = page or client.get(_url(tournament))
+    page = page or client.get(url("league_select", tournament))
     data = defaultdict(list)
     for name, value in _HIDDEN.findall(page.content.decode()):
         data[name].append(value)
     extra = {"confirm_removal": "1"} if confirm else {}
-    return client.post(_url(tournament), {**data, "leagues": list(ticked), **extra})
+    return client.post(url("league_select", tournament), {**data, "leagues": list(ticked), **extra})
 
 
 _BY_ABBREV = {entry.abbrev: entry for entry in CATALOG}
@@ -73,7 +69,7 @@ def _catalog_league(tournament, abbrev, **fields):
 @pytest.mark.sweep
 def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="CUSTOM", order=7)
-    page = host_client.get(_url(tournament))
+    page = host_client.get(url("league_select", tournament))
     rows = _rows(page)
     assert not rows["SV"].disabled and not rows["SV"].checked
     assert not rows["RL"].disabled and not rows["RL"].checked
@@ -81,8 +77,8 @@ def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client,
     assert b"coming soon" in page.content
 
     ticked = ["SIR", "SESK", "RL", "RSIM"]
-    response = host_client.post(_url(tournament), {"leagues": ticked})
-    assert response.url == reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    response = host_client.post(url("league_select", tournament), {"leagues": ticked})
+    assert response.url == url("dashboard", tournament)
     abbrevs = _abbrevs(tournament)
     assert abbrevs[0] == "CUSTOM", "after the existing ones"
     assert sorted(abbrevs[1:]) == sorted(ticked)
@@ -118,11 +114,11 @@ def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client,
 
     # Back on the picker they are real rows, ticked; the provisioned stage is not use, but a
     # designed map is.
-    rows = _rows(host_client.get(_url(tournament)))
+    rows = _rows(host_client.get(url("league_select", tournament)))
     assert all(rows[abbrev].checked for abbrev in ticked)
     assert (rows["RL"].checked, rows["RL"].disabled) == (True, False)
     RescueMapFactory(stage=tournament.leagues.get(abbrev="RL").stages.get())
-    row = _rows(host_client.get(_url(tournament)))["RL"]
+    row = _rows(host_client.get(url("league_select", tournament)))["RL"]
     assert row.disabled and "1 Rescue map" in row.blocked
 
 
@@ -147,7 +143,7 @@ def test_a_league_in_use_is_locked_and_survives_the_save(host_client, tournament
     abbrevs = [entry.abbrev for entry in CATALOG[: len(_USAGES)]]
     for abbrev, (make_usage, _reason) in zip(abbrevs, _USAGES, strict=True):
         make_usage(_catalog_league(tournament, abbrev))
-    rows = _rows(host_client.get(_url(tournament)))
+    rows = _rows(host_client.get(url("league_select", tournament)))
     for abbrev, (_make, reason) in zip(abbrevs, _USAGES, strict=True):
         row = rows[abbrev]
         assert row.checked and row.disabled, abbrev
@@ -160,7 +156,7 @@ def test_a_league_in_use_is_locked_and_survives_the_save(host_client, tournament
 def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     host_client, tournament, monkeypatch
 ):
-    page = host_client.get(_url(tournament))
+    page = host_client.get(url("league_select", tournament))
     assert not _rows(page)["SV"].checked
     # A co-host makes it by hand; it matches the SV row by name.
     league = LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer Vision")
@@ -173,7 +169,7 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
 
     # Locked when the page loaded, free by the save: its box was never posted, so it stays.
     team = TeamFactory(league=league)
-    page = host_client.get(_url(tournament))
+    page = host_client.get(url("league_select", tournament))
     assert _rows(page)["SV"].disabled
     team.delete()  # e.g. in another tab
     _save(host_client, tournament, ["SIR"], page=page)
@@ -181,7 +177,7 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     assert referee.league_eligibilities.count() == 1
 
     # Free when the page loaded, a team by the save: unticking says why it stays.
-    page = host_client.get(_url(tournament))
+    page = host_client.get(url("league_select", tournament))
     assert not _rows(page)["SV"].disabled
     TeamFactory(league=league)
     response = _save(host_client, tournament, ["SIR"], page=page)
@@ -190,7 +186,7 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
 
     # Same when the team arrives after the counts were read.
     other = _catalog_league(tournament, "SEIR")
-    page = host_client.get(_url(tournament))
+    page = host_client.get(url("league_select", tournament))
     real_picker_rows = league_picker.picker_rows
 
     def picker_rows_then_a_team_arrives(*args, **kwargs):
@@ -226,7 +222,7 @@ def test_unticking_removes_an_unused_league_and_asks_before_removing_setup(host_
     MatchFactory(stage=StageFactory(league=seir), home_team=None, away_team=None, code="SOC#2:F")
     sst = _catalog_league(tournament, "SST")
     RefereeLeagueEligibilityFactory(referee=RefereeFactory(tournament=tournament), league=sst)
-    rows = _rows(host_client.get(_url(tournament)))
+    rows = _rows(host_client.get(url("league_select", tournament)))
     for abbrev in ("SESK", "SEIR", "SST"):
         assert rows[abbrev].checked and not rows[abbrev].disabled, abbrev
         assert rows[abbrev].blocked == "", abbrev
@@ -258,7 +254,7 @@ def test_leagues_made_by_hand_are_recognised_and_coming_soon_ones_stay(host_clie
     LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
     LeagueFactory(tournament=tournament, abbrev="ONSTAGE", name="OnStage")
     LeagueFactory(tournament=tournament, name="2vs2 Vision", abbrev="V2")
-    response = host_client.get(_url(tournament))
+    response = host_client.get(url("league_select", tournament))
     rows = _rows(response)
     assert rows["SIR"].checked and rows["SIR"].league.abbrev == "LW", "a retired name"
     assert rows["SV"].checked and rows["SV"].abbrev == "SO", "by name when the abbrev differs"
@@ -270,7 +266,7 @@ def test_leagues_made_by_hand_are_recognised_and_coming_soon_ones_stay(host_clie
     LeagueFactory(
         tournament=tournament, abbrev="X", name="Soccer Infrared", catalog_key="soccer_vision"
     )
-    rows = _rows(host_client.get(_url(tournament)))
+    rows = _rows(host_client.get(url("league_select", tournament)))
     assert rows["SV"].league.abbrev == "X"
     assert rows["SIR"].league.abbrev == "LW"
 
@@ -286,13 +282,13 @@ def test_leagues_made_by_hand_are_recognised_and_coming_soon_ones_stay(host_clie
     before = sorted(_abbrevs(tournament))
     _save(host_client, tournament, ["SIR", "SV"], page=response)
     assert sorted(_abbrevs(tournament)) == before
-    response = host_client.post(_url(tournament), {"leagues": ["SIR", "SV"]})
+    response = host_client.post(url("league_select", tournament), {"leagues": ["SIR", "SV"]})
     assert _messages(response) == ["No changes to the leagues."]
 
 
 def test_ticks_that_cannot_be_applied_create_nothing(host_client, tournament, monkeypatch):
     # Tampered ticks for disabled or unknown entries are ignored.
-    host_client.post(_url(tournament), {"leagues": ["ONSTAGE", "ONSTAGEE", "NOPE"]})
+    host_client.post(url("league_select", tournament), {"leagues": ["ONSTAGE", "ONSTAGEE", "NOPE"]})
     assert _abbrevs(tournament) == []
 
     # A create race re-renders instead of a 500.
@@ -301,7 +297,7 @@ def test_ticks_that_cannot_be_applied_create_nothing(host_client, tournament, mo
 
     with monkeypatch.context() as patch:
         patch.setattr(League, "save", raise_integrity_error)
-        response = host_client.post(_url(tournament), {"leagues": ["SV"]})
+        response = host_client.post(url("league_select", tournament), {"leagues": ["SV"]})
     assert response.status_code == 200
     assert "just happened" in response.context["errors"][0]
     assert _abbrevs(tournament) == []
@@ -310,10 +306,10 @@ def test_ticks_that_cannot_be_applied_create_nothing(host_client, tournament, mo
     LeagueFactory(
         tournament=tournament, abbrev="SV", name="My league", catalog_key="soccer_infrared"
     )
-    row = _rows(host_client.get(_url(tournament)))["SV"]
+    row = _rows(host_client.get(url("league_select", tournament)))["SV"]
     assert row.disabled
     assert "SV (My league) already uses" in row.blocked
-    response = host_client.post(_url(tournament), {"leagues": ["SV", "SESK"]})
+    response = host_client.post(url("league_select", tournament), {"leagues": ["SV", "SESK"]})
     assert response.status_code == 200
     assert "Can't add Soccer Vision" in response.context["errors"][0]
     assert _rows(response)["SESK"].checked  # the host's ticks survive the re-render

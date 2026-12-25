@@ -1,12 +1,12 @@
 """Every supported checklist key must survive recording and measurement validation."""
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from inspection.models import ChecklistTemplate, Inspection, InspectionResult
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory, robot_url
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 LONG_LABEL = "The robot has no sharp or dangerous external edges"
@@ -29,10 +29,7 @@ def test_supported_item_key_records_with_blank_or_answered_value(
     InspectionPointFactory(league=league, checklist=checklist)
     for _ in range(2 if key_kind == "duplicate" else 1):
         response = host_client.post(
-            reverse(
-                "inspection:checklist_edit",
-                kwargs={"slug": tournament.slug, "pk": checklist.pk},
-            ),
+            url("inspection:checklist_edit", checklist),
             editor_data(checklist, add=[{"label": LONG_LABEL, "kind": "bool"}]),
         )
         assert response.status_code == 302

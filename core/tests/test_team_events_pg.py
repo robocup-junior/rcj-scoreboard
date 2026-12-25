@@ -7,11 +7,10 @@ behind it, then refuse an archive that committed meanwhile. Synced on ``pg_locks
 import json
 
 import pytest
-from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory
-from tests.helpers import legacy_audience, race
+from tests.helpers import legacy_audience, race, url
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -22,7 +21,7 @@ pytestmark = [
 def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
     team, other = TeamFactory(league=league), TeamFactory(league=league)
     day = tournament.start_date.isoformat()
-    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
+    page_url = url("team_event_create", tournament)
     payload = {
         "name": "Interview",
         "categories": ["interview"],
@@ -48,6 +47,6 @@ def test_adding_several_events_refuses_a_late_archive(host_client, tournament, l
         ),
     }
     payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
-    response = race(tournament, lambda: host_client.post(url, payload))
+    response = race(tournament, lambda: host_client.post(page_url, payload))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()

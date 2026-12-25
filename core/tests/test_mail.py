@@ -11,7 +11,6 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
-from django.urls import reverse
 
 from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
@@ -23,7 +22,7 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from tests.helpers import give_permission, make_caller
+from tests.helpers import give_permission, make_caller, url
 
 
 def TeamFactory(**kwargs):
@@ -43,7 +42,7 @@ pytestmark = pytest.mark.django_db
 
 
 def _compose_url(tournament):
-    return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+    return url("mail_compose", tournament)
 
 
 def _to(*teams):
@@ -59,40 +58,16 @@ def _post_confirmed(client, url, data, **kwargs):
     return client.post(url, data, **kwargs)
 
 
-def _sent_log_url(tournament):
-    return reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-
-
-def _detail_url(tournament, email):
-    return reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": email.pk})
-
-
-def _template_list_url(tournament):
-    return reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
-
-
-def _template_create_url(tournament):
-    return reverse("tournament:mail_template_create", kwargs={"slug": tournament.slug})
-
-
 def _template_edit_url(tournament, template):
-    return reverse(
-        "tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": template.pk}
-    )
-
-
-def _template_delete_url(tournament, template):
-    return reverse(
-        "tournament:mail_template_delete", kwargs={"slug": tournament.slug, "pk": template.pk}
-    )
+    return url("mail_template_edit", tournament, template)
 
 
 def _click_url(token, link_key):
-    return reverse("core:mail_click", kwargs={"token": token, "link_key": link_key})
+    return url("core:mail_click", token=token, link_key=link_key)
 
 
 def _open_url(token):
-    return reverse("core:mail_open", kwargs={"token": token})
+    return url("core:mail_open", token=token)
 
 
 @pytest.mark.sweep
@@ -352,13 +327,13 @@ def test_the_sent_log_and_templates_stay_inside_the_tournament(
     other = TournamentFactory(is_public=False)
     OutboundEmailFactory(tournament=other, subject="Foreign email")
 
-    resp = host_client.get(_sent_log_url(tournament))
+    resp = host_client.get(url("mail_outgoing", tournament))
     assert resp.status_code == 200
     assert b"Welcome pack" in resp.content and b"Nudge" in resp.content
     assert b"Foreign email" not in resp.content
-    resp = host_client.get(_sent_log_url(tournament), {"team": t1.pk})
+    resp = host_client.get(url("mail_outgoing", tournament), {"team": t1.pk})
     assert b"Welcome pack" in resp.content and b"Nudge" not in resp.content
-    resp = host_client.get(_sent_log_url(tournament), {"q": "nudge"})
+    resp = host_client.get(url("mail_outgoing", tournament), {"q": "nudge"})
     assert b"Nudge" in resp.content and b"Welcome pack" not in resp.content
 
     row = OutboundEmailFactory(
@@ -367,13 +342,13 @@ def test_the_sent_log_and_templates_stay_inside_the_tournament(
         plain_body="Unique plain marker",
     )
     row.record_event("queued")
-    resp = host_client.get(_detail_url(tournament, row))
+    resp = host_client.get(url("mail_detail", tournament, row))
     assert resp.status_code == 200
     assert b"Unique HTML marker" in resp.content
     assert b"Unique plain marker" in resp.content
     assert b"queued" in resp.content
     foreign = OutboundEmailFactory(tournament=other)
-    assert host_client.get(_detail_url(tournament, foreign)).status_code == 404
+    assert host_client.get(url("mail_detail", tournament, foreign)).status_code == 404
 
     # Templates: another tournament's is a 404, and a system template is blocked.
     foreign_template = MailTemplateFactory(tournament=other)
@@ -381,7 +356,7 @@ def test_the_sent_log_and_templates_stay_inside_the_tournament(
     system_template = MailTemplate.objects.filter(is_system=True).first()
     assert system_template is not None
     assert host_client.get(_template_edit_url(tournament, system_template)).status_code == 403
-    resp = host_client.post(_template_delete_url(tournament, system_template))
+    resp = host_client.post(url("mail_template_delete", tournament, system_template))
     assert resp.status_code == 403
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
@@ -501,29 +476,29 @@ def test_a_committee_mails_only_its_own_sports_teams_and_keeps_mail_of_deleted_t
     assert two_sports["soccer_email"].team_name == "Kickers"
 
     # The mail sidebar link shows for a committee, not for a judge.
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
-    assert _sent_log_url(t).encode() in client.get(dashboard).content
+    dashboard = url("dashboard", t)
+    assert url("mail_outgoing", t).encode() in client.get(dashboard).content
     client.force_login(_committee(t, "rescue.judge"))
-    assert _sent_log_url(t).encode() not in client.get(dashboard).content
+    assert url("mail_outgoing", t).encode() not in client.get(dashboard).content
 
     # A deleted team keeps its mail and its name.
     two_sports["rescue_team"].delete()  # stays possible: no PROTECT
     two_sports["rescue_email"].refresh_from_db()
     assert two_sports["rescue_email"].team_id is None
     client.force_login(_committee(t, "rescue.committee"))
-    log = client.get(_sent_log_url(t))
+    log = client.get(url("mail_outgoing", t))
     assert b"To rescue" in log.content and b"Rescuers" in log.content
     assert b"To soccer" not in log.content
-    assert client.get(_detail_url(t, two_sports["rescue_email"])).status_code == 200
-    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 404
+    assert client.get(url("mail_detail", t, two_sports["rescue_email"])).status_code == 200
+    assert client.get(url("mail_detail", t, two_sports["soccer_email"])).status_code == 404
 
     # Another sport's committee never gains it, and manages the templates; hosts see all.
     client.force_login(_committee(t, "soccer.committee"))
-    assert b"To rescue" not in client.get(_sent_log_url(t)).content
+    assert b"To rescue" not in client.get(url("mail_outgoing", t)).content
     template = MailTemplateFactory(tournament=t, name="Old Name")
-    assert client.get(_template_list_url(t)).status_code == 200
+    assert client.get(url("mail_template_list", t)).status_code == 200
     created = client.post(
-        _template_create_url(t), {"name": "New", "subject": "S", "html_body": "<p>x</p>"}
+        url("mail_template_create", t), {"name": "New", "subject": "S", "html_body": "<p>x</p>"}
     )
     assert created.status_code == 302
     assert MailTemplate.objects.filter(tournament=t, name="New").exists()
@@ -532,15 +507,15 @@ def test_a_committee_mails_only_its_own_sports_teams_and_keeps_mail_of_deleted_t
         {"name": "Renamed", "subject": "S", "html_body": "<p>x</p>"},
     )
     assert edited.status_code == 302
-    assert client.post(_template_delete_url(t, template)).status_code == 302
+    assert client.post(url("mail_template_delete", t, template)).status_code == 302
     assert not MailTemplate.objects.filter(pk=template.pk).exists()
     client.force_login(make_caller("host", t))
     compose = client.get(_compose_url(t))
-    log = client.get(_sent_log_url(t))
+    log = client.get(url("mail_outgoing", t))
     assert b"Kickers" in compose.content
     assert b"To rescue" in log.content and b"To soccer" in log.content
     assert b"Rescuers" in log.content
-    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 200
+    assert client.get(url("mail_detail", t, two_sports["soccer_email"])).status_code == 200
 
 
 # ---------------------------------------------------------------------------

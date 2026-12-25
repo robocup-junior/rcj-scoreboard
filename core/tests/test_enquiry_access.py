@@ -2,13 +2,11 @@
 
 import pytest
 from django.core import mail
-from django.test import Client
-from django.urls import reverse
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry
 from core.tests.factories import TournamentFactory, UserFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, signed_in, url
 
 pytestmark = pytest.mark.django_db
 
@@ -27,12 +25,8 @@ def _open(tournament, **fields):
     )
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _listed(client, tournament, **query):
-    response = client.get(_url("mail_enquiries", tournament), query)
+    response = client.get(url("mail_enquiries", tournament), query)
     return {enquiry.subject for enquiry in response.context["enquiries"]}
 
 
@@ -73,13 +67,13 @@ def test_a_league_enquiry_is_for_that_leagues_volunteer_managers_and_the_organiz
         # Detail pages are heavy: the hidden ones and one shown one (a question, which every
         # volunteer manager sees whatever league it was put in).
         for key in [*hidden, "question"]:
-            page = client.get(_url("mail_enquiry_detail", tournament, pk=enquiries[key].pk))
+            page = client.get(url("mail_enquiry_detail", tournament, enquiries[key]))
             assert page.status_code == (200 if key in shown else 404), (role, key)
-        count = client.get(_url("mail_enquiries", tournament)).context["nav_enquiry_count"]
+        count = client.get(url("mail_enquiries", tournament)).context["nav_enquiry_count"]
         assert count == len(shown), role
 
     other = _open(TournamentFactory(), subject="Elsewhere")
-    assert host_client.get(_url("mail_enquiry_detail", tournament, pk=other.pk)).status_code == 404
+    assert host_client.get(url("mail_enquiry_detail", tournament, other)).status_code == 404
     assert "Elsewhere" not in _listed(host_client, tournament)
 
     _open(tournament, from_email="grace@example.org", from_name="Grace", subject="Badge")
@@ -99,9 +93,7 @@ def test_staff_edit_status_assignee_league_and_notes(
 
     def post(client, enquiry, **fields):
         form = {"action": "update", "status": "open", "category": enquiry.category}
-        response = client.post(
-            _url("mail_enquiry_detail", tournament, pk=enquiry.pk), form | fields
-        )
+        response = client.post(url("mail_enquiry_detail", tournament, enquiry), form | fields)
         enquiry.refresh_from_db()
         return response
 
@@ -111,7 +103,7 @@ def test_staff_edit_status_assignee_league_and_notes(
         ("general", set(users)),
     ):
         enquiry = enquiries[key]
-        detail = _url("mail_enquiry_detail", tournament, pk=enquiry.pk)
+        detail = url("mail_enquiry_detail", tournament, enquiry)
         choices = host_client.get(detail).context["update_form"].fields["assignee"].queryset
         assert set(choices) == {users[role] for role in listed}, key
         if key == "general":  # the choices are the rule; posting to each is the soccer case
@@ -136,7 +128,7 @@ def test_staff_edit_status_assignee_league_and_notes(
     assert _listed(host_client, tournament, status="in_progress") == {"Parking"}
     assert _listed(host_client, tournament, status="in_progress", assigned="me") == {"Parking"}
     assert _listed(host_client, tournament, status="in_progress", assigned="nobody") == set()
-    count = lambda: host_client.get(_url("mail_enquiries", tournament)).context["nav_enquiry_count"]  # noqa: E731
+    count = lambda: host_client.get(url("mail_enquiries", tournament)).context["nav_enquiry_count"]  # noqa: E731
     before = count()
     post(host_client, general, status="closed", assignee=host.pk)
     assert (before, count()) == (5, 4)
@@ -144,7 +136,7 @@ def test_staff_edit_status_assignee_league_and_notes(
     # A staff note is kept, never sent, and the enquiry still awaits staff.
     hotel = enquiries["hotel"]
     host_client.post(
-        _url("mail_enquiry_detail", tournament, pk=hotel.pk),
+        url("mail_enquiry_detail", tournament, hotel),
         {"action": "note", "note-body": "Ask the venue first."},
     )
     note = hotel.messages.last()
@@ -160,14 +152,12 @@ def test_staff_edit_status_assignee_league_and_notes(
     for enquiry in (first, second, enquiries["question"]):
         enquiry.last_message_at = enquiries["question"].last_message_at
         enquiry.save(update_fields=["last_message_at"])
-    page = host_client.get(_url("mail_enquiries", tournament))
+    page = host_client.get(url("mail_enquiries", tournament))
     assert page.context["enquiries"] == [enquiries["question"], second]
 
     # Putting a soccer enquiry in rescue needs a rescue assignee; then the leagues swap access.
-    soccer = Client()
-    soccer.force_login(soccer_user)
-    rescue = Client()
-    rescue.force_login(users["rescue.committee"])
+    soccer = signed_in(soccer_user)
+    rescue = signed_in(users["rescue.committee"])
     first.assignee = soccer_user
     first.save(update_fields=["assignee"])
     move = {"category": "league", "sport": "rescue"}
@@ -175,8 +165,8 @@ def test_staff_edit_status_assignee_league_and_notes(
     assert "does not see this enquiry" in page.content.decode()
     assert (first.sport, first.assignee) == ("soccer", soccer_user)
     response = post(soccer, first, **move, assignee=users["rescue.committee"].pk)
-    detail = _url("mail_enquiry_detail", tournament, pk=first.pk)
-    assert response["Location"] == _url("mail_enquiries", tournament)
+    detail = url("mail_enquiry_detail", tournament, first)
+    assert response["Location"] == url("mail_enquiries", tournament)
     assert (first.sport, first.assignee) == ("rescue", users["rescue.committee"])
     assert soccer.get(detail).status_code == 404
     assert rescue.get(detail).status_code == 200

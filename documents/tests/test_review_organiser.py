@@ -1,17 +1,15 @@
 """The organizer side of reviewing: reopen a submitted review, a reviewer's ask to reopen, a
 declared conflict (cleared only by an organizer), and what removing a reviewer does to scores."""
 
-import json
 from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
 from django.core import mail
-from django.urls import reverse
 from django.utils import timezone
 
-from core.models import PendingToast, TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from core.models import PendingToast
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.coverage import RemovalPreview, counting_reviews, sync_coverage
 from documents.graphs.rubric import scores_for_document
 from documents.models import Review, Reviewer
@@ -29,7 +27,7 @@ from documents.tests.factories import (
     post_review_submit,
     unassign_reviewer,
 )
-from tests.helpers import give_permission
+from tests.helpers import change, give_permission, make_caller, post_json, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -47,8 +45,7 @@ def build_world():
     submission = SubmissionFactory(team=team, document=config, submitted_at=now)
     other_submission = SubmissionFactory(team=other_team, document=config, submitted_at=now)
     reviewer = ReviewerFactory(league=league)
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    host = make_caller("host", tournament)
     return {
         "tournament": tournament,
         "league": league,
@@ -81,15 +78,7 @@ def _review(world, submission=None, user=None, **fields):
 
 
 def _url(world, page, team=None):
-    return reverse(
-        f"documents:review_{page}",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": (team or world["team"]).pk,
-        },
-    )
+    return url(f"documents:review_{page}", world["config"], team or world["team"])
 
 
 def _messages(response):
@@ -97,10 +86,10 @@ def _messages(response):
 
 
 def _save(client, world, value, team=None):
-    return client.post(
+    return post_json(
+        client,
         _url(world, "save", team),
-        json.dumps({"kind": "score", "key": str(world["question"].id), "value": value}),
-        content_type="application/json",
+        {"kind": "score", "key": str(world["question"].id), "value": value},
     )
 
 
@@ -154,9 +143,7 @@ def test_host_reopens_a_review_and_the_reviewer_edits_it_again(
     body = {"reviewer": world["user"].pk}
     other = world["other_team"]
     assert client.post(_url(world, "reopen", other), body).status_code == 409, "a draft"
-    draft.submitted_at = timezone.now()
-    draft.conflict_declared_at = timezone.now()
-    draft.save()
+    change(draft, submitted_at=timezone.now(), conflict_declared_at=timezone.now())
     assert client.post(_url(world, "reopen", other), body).status_code == 409, "a conflict"
     draft.refresh_from_db()
     assert draft.submitted_at is not None and len(mail.outbox) == 1
@@ -168,10 +155,8 @@ def test_host_reopens_a_review_and_the_reviewer_edits_it_again(
     review.refresh_from_db()
     assert review.submitted_at is None and len(mail.outbox) == 1, "mail test mode sends nothing"
 
-    world["tournament"].is_archived = True
-    world["tournament"].save()
-    review.submitted_at = timezone.now()
-    review.save()
+    change(world["tournament"], is_archived=True)
+    change(review, submitted_at=timezone.now())
     assert client.post(_url(world, "reopen"), body).status_code == 423
     review.refresh_from_db()
     assert review.submitted_at is not None
@@ -196,7 +181,7 @@ def test_a_reviewer_asks_to_reopen_and_the_hosts_are_told_once(client, world):
     assert mail.outbox == [], "no email"
     assert "Reopen requested" in client.get(_url(world, "team")).content.decode()
     client.force_login(world["host"])
-    page = client.get(reverse("documents:submissions", kwargs={"slug": world["tournament"].slug}))
+    page = client.get(url("documents:submissions", world["tournament"]))
     assert "Reopen requested" in page.content.decode()
     client.force_login(world["user"])
 
@@ -260,16 +245,7 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
     assert review.scores  # kept
     assert client.get(_url(world, "team")).status_code == 403
     assert _save(client, world, 3).status_code == 403
-    file_url = reverse(
-        "documents:review_file",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": team.pk,
-            "question_id": "q1",
-        },
-    )
+    file_url = url("documents:review_file", world["config"], team, question_id="q1")
     assert client.get(file_url).status_code == 403
     assert (
         client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk}).status_code
@@ -283,9 +259,7 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
     assert not progress.expected and not progress.missing
     assert rows[team.pk].reviewers_expected == 0
     client.force_login(world["host"])
-    status = client.get(
-        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
+    status = client.get(url("documents:submissions", world["tournament"])).content.decode()
     assert "Conflict declared" in status and "My cousin is on this team" in status
     assert "Clear conflict" in status
 
@@ -328,8 +302,7 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
         client.force_login(world["host"])
         assert client.get(file_url).status_code == 404
 
-    world["tournament"].is_archived = True
-    world["tournament"].save()
+    change(world["tournament"], is_archived=True)
     client.force_login(world["user"])
     assert client.post(_url(world, "conflict"), {"reason": "x"}).status_code == 423
 
@@ -370,11 +343,11 @@ def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_remo
     review = _review(world)
     _review(world, submission=world["other_submission"])
     client.force_login(world["host"])
-    url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
-    page = client.get(url, {"document": world["config"].pk}).content.decode()
+    page_url = url("documents:reviewers", world["tournament"])
+    page = client.get(page_url, {"document": world["config"].pk}).content.decode()
     assert "2 submitted reviews will no longer count" in page
     unassign_reviewer(assignment)
-    page = client.get(url, {"document": world["config"].pk}).content.decode()
+    page = client.get(page_url, {"document": world["config"].pk}).content.decode()
     assert "will no longer count" not in page
     review.refresh_from_db()
     assert review.unassigned_at is not None
@@ -382,7 +355,7 @@ def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_remo
     _assign(world, team=world["other_team"])  # still assigned elsewhere: coverage is per team
 
     client.post(
-        url,
+        page_url,
         {
             "action": "add",
             "document": world["config"].pk,
@@ -395,7 +368,7 @@ def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_remo
     assert _scores(world)[world["team"].pk]["reviewed"] is True
 
     client.post(
-        url,
+        page_url,
         {
             "action": "remove",
             "document": world["config"].pk,
@@ -447,9 +420,7 @@ def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(c
     assert review.conflict_declared_at is None and review.reopen_requested_at is None
 
     client.force_login(world["host"])
-    status = client.get(
-        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
+    status = client.get(url("documents:submissions", world["tournament"])).content.decode()
     assert "No reviewer assigned" in status and world["user"].email not in status
 
 

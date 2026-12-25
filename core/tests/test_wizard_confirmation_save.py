@@ -1,12 +1,12 @@
 """Reminder edits survive the real settings confirmation returned during wizard navigation."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import NotificationSettings, ReminderRule
 from core.setup import wizard
 from core.tests.notification_settings_helpers import VALID, post_reminders
 from core.tests.wizard_navigation_save_helpers import Forms, run_js
+from tests.helpers import url
 
 pytestmark = pytest.mark.django_db
 
@@ -16,7 +16,7 @@ def confirmation(host_client, tournament):
     NotificationSettings.objects.create(tournament=tournament, enabled=False)
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    page_url = url("notification_settings", tournament)
     saved = post_reminders(
         host_client,
         tournament,
@@ -26,11 +26,13 @@ def confirmation(host_client, tournament):
         rows=[{"before": 23}],
     )
     assert saved.status_code == 200
-    page = host_client.get(url)
+    page = host_client.get(page_url)
     navigation = next(
         f for f in Forms(page.content.decode()).forms if f["inputs"].get("action") == "continue"
     )
-    response = host_client.post(url, {**VALID, "enabled": "on"}, HTTP_X_REQUESTED_WITH="wizard")
+    response = host_client.post(
+        page_url, {**VALID, "enabled": "on"}, HTTP_X_REQUESTED_WITH="wizard"
+    )
     assert response.status_code == 200
     assert "X-Wizard-Saved" not in response
     assert "Switch on notifications?" in response.content.decode()
@@ -42,7 +44,7 @@ def confirmation(host_client, tournament):
         "action": navigation["inputs"]["action"],
         "confirmation": True,
         "confirmationHtml": response.content.decode(),
-        "formAction": url,
+        "formAction": page_url,
         "formValues": VALID,
     }
 

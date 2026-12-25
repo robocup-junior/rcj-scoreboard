@@ -4,13 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    add_member,
     make_rescue_league,
 )
 from documents.deadlines import AOE_VALUE
@@ -20,11 +17,11 @@ from documents.tests.factories import (
     DocumentFactory,
     SubmissionFactory,
     portal_answer,
-    portal_home_url,
     portal_submit,
     team_contact,
     team_document_url,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +30,7 @@ _BANNER = "You are viewing as {team}. Anything you do here is saved for {team} a
 
 
 def _host(tournament):
-    return add_member(tournament, TournamentMembership.Role.HOST)
+    return make_caller("host", tournament)
 
 
 def build():
@@ -59,52 +56,51 @@ def _submit(client, url):
 
 
 def test_a_contact_writes_as_the_team_and_staff_view_and_write_as_it_under_a_banner(client, world):
-    tournament, team, contact, url = world
+    tournament, team, contact, page_url = world
     client.force_login(contact)
-    resp = client.get(url)
+    resp = client.get(page_url)
     assert resp.status_code == 200
     assert "You are viewing as" not in resp.content.decode()
     assert resp.context["view_as_team"] is None
-    assert _save(client, url, "hello").status_code == 200
-    assert _submit(client, url).status_code == 200
+    assert _save(client, page_url, "hello").status_code == 200
+    assert _submit(client, page_url).status_code == 200
     assert Submission.objects.get(team=team).versions.get().saved_by is None
 
     twin = _host(tournament)
     team.contacts.create(email=twin.email, kind="member")
     client.force_login(twin)
-    resp = client.get(url)
+    resp = client.get(page_url)
     assert resp.status_code == 200
     assert "You are viewing as" not in resp.content.decode(), "a host who is a contact is the team"
 
     host = _host(tournament)
     client.force_login(host)
-    resp = client.get(url)
+    resp = client.get(page_url)
     assert resp.status_code == 200
     assert _BANNER.format(team=team.name) in resp.content.decode()
     assert resp.context["view_as_team"]["team"] == team
     assert "Closed for teams" not in resp.content.decode()
-    home = portal_home_url(tournament, team)
+    home = url("portal:home", team)
     assert "You are using your signed-in account." not in client.get(home).content.decode()
 
-    back = reverse("documents:hub", kwargs={"slug": tournament.slug})
-    resp = client.get(url, {"next": back})
+    back = url("documents:hub", tournament)
+    resp = client.get(page_url, {"next": back})
     assert resp.context["view_as_team"]["back_url"] == back
     assert client.get(home).context["view_as_team"]["back_url"] == back
-    resp = client.get(url, {"next": "https://evil.example/x"})
+    resp = client.get(page_url, {"next": "https://evil.example/x"})
     assert resp.context["view_as_team"]["back_url"] != "https://evil.example/x"
-    slug = tournament.slug
     cases = {
-        reverse("tournament:team_list_all", kwargs={"slug": slug}): "Teams",
-        reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk}): "Cabinet",
-        reverse("documents:hub", kwargs={"slug": slug}): "Documents",
+        url("team_list_all", tournament): "Teams",
+        url("cabinet:team", team): "Cabinet",
+        url("documents:hub", tournament): "Documents",
     }
     for back, label in cases.items():
-        client.get(url, {"next": back})
-        html = client.get(url).content.decode()
+        client.get(page_url, {"next": back})
+        html = client.get(page_url).content.decode()
         assert f'<a href="{back}">Back to {label}</a>' in html, back
 
-    assert _save(client, url, "by host").status_code == 200
-    assert _submit(client, url).status_code == 200
+    assert _save(client, page_url, "by host").status_code == 200
+    assert _submit(client, page_url).status_code == 200
     entries = LogEntry.objects.filter(additional_data__as_team=True)
     assert entries.exists()
     for entry in entries:
@@ -117,15 +113,13 @@ def test_a_contact_writes_as_the_team_and_staff_view_and_write_as_it_under_a_ban
     assert submission.versions.order_by("pk").last().saved_by == host
 
     # The banner names the deadline in the zone the host set it in.
-    submission.document.deadline_zone = AOE_VALUE
-    submission.document.save(update_fields=["deadline_zone"])
-    submission.deadline = datetime(2026, 11, 8, 11, 59, tzinfo=UTC)
-    submission.save()
-    html = client.get(url).content.decode()
+    change(submission.document, deadline_zone=AOE_VALUE)
+    change(submission, deadline=datetime(2026, 11, 8, 11, 59, tzinfo=UTC))
+    html = client.get(page_url).content.decode()
     line = html.split("Closed for teams since ")[1].split("</div>")[0]
     assert ">Sat 7 Nov 23:59 AoE</span>." in line
-    assert _save(client, url, "late").status_code == 200
-    assert _submit(client, url).status_code == 200
+    assert _save(client, page_url, "late").status_code == 200
+    assert _submit(client, page_url).status_code == 200
     submission = Submission.objects.get(team=team)
     assert submission.late is True, "a host's late submission is marked late"
     assert submission.answers == {"q_text": "late"}

@@ -1,21 +1,20 @@
 """A run off the league grid (back-to-back runs: 9:12, 9:24) keeps its own minute when dragged."""
 
 import datetime as dt
-import zoneinfo
 
 from playwright.sync_api import expect
 
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
+from tests.helpers import at, change
 
 
 def test_a_dragged_run_moves_in_steps_from_its_own_start(host_page, smoke):
     t = smoke.tournament
-    t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)
-    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    change(t, day_starts_at=dt.time(8), day_ends_at=dt.time(18))
     stage = _run_stage(t)
-    start = dt.datetime.combine(t.start_date, dt.time(9, 12), tzinfo=zoneinfo.ZoneInfo(t.timezone))
+    start = at(t, 9, 12)
     run = RescueRunFactory(
         stage=stage, round=RescueRoundFactory(stage=stage, slot_minutes=12), start_time=start
     )

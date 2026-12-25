@@ -1,7 +1,6 @@
 """Stage edit / delete views."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import Stage
 from core.tests.factories import (
@@ -17,16 +16,9 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import pick_rows
+from tests.helpers import pick_rows, url
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, league, stage=None, abbrev=None):
-    kwargs = {"slug": league.tournament.slug, "abbrev": abbrev or league.abbrev}
-    if stage is not None:
-        kwargs["pk"] = stage.pk
-    return reverse(f"tournament:{name}", kwargs=kwargs)
 
 
 def _other_league(league, abbrev):
@@ -38,18 +30,18 @@ def test_edit_changes_type_swaps_config_and_goes_back_to_a_safe_next(host_client
     # A stage of another league, or a Rescue stage, is not reachable through these views.
     foreign = StageFactory(league=_other_league(league, "VIS"))
     rescue_stage = StageFactory(league=league, league_app="rescue", stage_type="line")
-    assert host_client.get(_url("stage_edit", league, foreign)).status_code == 404
-    assert host_client.get(_url("stage_delete", league, rescue_stage)).status_code == 404
+    assert host_client.get(url("stage_edit", league, foreign)).status_code == 404
+    assert host_client.get(url("stage_delete", rescue_stage)).status_code == 404
 
     SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
-    url = _url("stage_edit", stage.league, stage)
-    response = host_client.post(url, {"name": "Groups", "stage_type": STAGE_TYPE_SWISS})
+    page_url = url("stage_edit", stage)
+    response = host_client.post(page_url, {"name": "Groups", "stage_type": STAGE_TYPE_SWISS})
     assert response.status_code == 400  # a Swiss without its rounds re-renders
     stage.refresh_from_db()
     assert stage.stage_type != STAGE_TYPE_SWISS
     assert SoccerStageConfig.objects.get(stage=stage).swiss_rounds is None
     response = host_client.post(
-        url, {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 6}
+        page_url, {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 6}
     )
     assert response.status_code == 302
     stage.refresh_from_db()
@@ -59,17 +51,17 @@ def test_edit_changes_type_swaps_config_and_goes_back_to_a_safe_next(host_client
 
     # Edit round-trips to a safe next only.
     for next_value, back in ((BACK, True), ("https://evil.com/", False)):
-        page = host_client.get(url, {"next": next_value})
+        page = host_client.get(page_url, {"next": next_value})
         assert (f'name="next" value="{BACK}"' in page.content.decode()) is back
-        assert page.context["cancel_url"] == (BACK if back else _url("league_detail", league))
+        assert page.context["cancel_url"] == (BACK if back else url("league_detail", league))
         data = {"name": "Renamed", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 2}
-        response = host_client.post(url, {**data, "next": next_value})
-        assert response["Location"] == (BACK if back else _url("league_detail", league))
+        response = host_client.post(page_url, {**data, "next": next_value})
+        assert response["Location"] == (BACK if back else url("league_detail", league))
 
     # The form shows the stage's own third-place choice.
     knockout = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=knockout, se_bracket_size=4, third_place_match=False)
-    response = host_client.get(_url("stage_edit", league, knockout))
+    response = host_client.get(url("stage_edit", knockout))
     assert response.context["form"].initial["third_place_match"] is False
 
 
@@ -77,7 +69,7 @@ def _auto_pair_post(client, stage, *, ticked):
     data = {"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3}
     if ticked:
         data["auto_pair_next_round"] = "on"
-    return client.post(_url("stage_edit", stage.league, stage), data)
+    return client.post(url("stage_edit", stage), data)
 
 
 def _swiss_stage(league, *, auto):
@@ -96,7 +88,7 @@ def test_auto_pairing_box_is_saved_and_switched_off_with_the_type(host_client, l
     # Another type switches it off.
     stage = _swiss_stage(league, auto=True)
     response = host_client.post(
-        _url("stage_edit", league, stage),
+        url("stage_edit", stage),
         {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1},
     )
     assert response.status_code == 302
@@ -134,16 +126,16 @@ def test_delete_removes_stage_and_config_and_refuses_a_used_one(host_client, sta
     ):
         used = StageFactory(league=league)
         block(used)
-        response = host_client.post(_url("stage_delete", league, used))
+        response = host_client.post(url("stage_delete", used))
         assert response.status_code == 200
         assert Stage.objects.filter(pk=used.pk).exists()
         assert message in response.content.lower()
-    assert host_client.delete(_url("stage_delete", league, used)).status_code == 405
+    assert host_client.delete(url("stage_delete", used)).status_code == 405
     assert Stage.objects.filter(pk=used.pk).exists()
 
     SoccerStageConfigFactory(stage=stage)
-    response = host_client.post(_url("stage_delete", stage.league, stage))
-    assert response["Location"] == _url("league_detail", stage.league)
+    response = host_client.post(url("stage_delete", stage))
+    assert response["Location"] == url("league_detail", stage)
     assert not Stage.objects.filter(pk=stage.pk).exists()
     assert not SoccerStageConfig.objects.filter(stage=stage).exists()
 
@@ -173,7 +165,7 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     later = StageFactory(league=league, order=2, name="Later", stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfig.objects.create(stage=later, swiss_rounds=2)
     response = host_client.post(
-        _url("stage_edit", league, later),
+        url("stage_edit", later),
         {
             "name": "Later",
             "stage_type": STAGE_TYPE_SWISS,
@@ -186,7 +178,7 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     assert not later.soccer_config.takes_left_out
     first = StageFactory(league=league, order=0, name="First")
     host_client.post(
-        _url("stage_edit", first.league, first),
+        url("stage_edit", first),
         {
             "name": "First",
             "stage_type": STAGE_TYPE_SWISS,
@@ -199,7 +191,7 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     # The receiving stage's form edits the cut; the source's form only shows it.
     league = _other_league(league, "CUT")
     swiss, finals = _feeding_pair(league, cut=4)
-    page = host_client.get(_url("stage_edit", league, finals)).content.decode()
+    page = host_client.get(url("stage_edit", finals)).content.decode()
     rows = pick_rows(page, "seed_source_stage")
     assert rows[0][0] == ""
     assert [(value, "Swiss" in label) for value, label, on in rows if on] == [(str(swiss.pk), True)]
@@ -207,20 +199,20 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     assert "Takes the teams the stage before left out" in page
     assert "Takes up to place" not in page and "Takes from place" not in page
     response = host_client.post(
-        _url("stage_edit", league, finals), _finals_post(finals, seed_source_stage=swiss.pk)
+        url("stage_edit", finals), _finals_post(finals, seed_source_stage=swiss.pk)
     )
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
     # Derived from the knockout size (4), stored on the receiving stage.
     assert (finals.soccer_config.takes_from_place, finals.soccer_config.takes_to_place) == (1, 4)
-    html_text = host_client.get(_url("stage_edit", league, swiss)).content.decode()
+    html_text = host_client.get(url("stage_edit", swiss)).content.decode()
     assert "data-stage-cut-readonly" in html_text
-    assert f'href="{_url("stage_edit", league, finals)}"' in html_text
+    assert f'href="{url("stage_edit", finals)}"' in html_text
     assert "takes places 1-4" in html_text
     assert "takes_left_out" not in html_text and "seed_source_stage" not in html_text
     # Posting a cut to the source stage's form changes nothing.
     response = host_client.post(
-        _url("stage_edit", league, swiss),
+        url("stage_edit", swiss),
         {
             "name": "Swiss",
             "stage_type": STAGE_TYPE_SWISS,
@@ -231,7 +223,7 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.takes_to_place == 4
-    host_client.post(_url("stage_edit", league, finals), _finals_post(finals, seed_source_stage=""))
+    host_client.post(url("stage_edit", finals), _finals_post(finals, seed_source_stage=""))
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage is None
 
@@ -240,11 +232,11 @@ def test_a_page_opened_before_the_source_picker_was_offered_is_refused(host_clie
     """Such a page posts no source: saving it would clear the stored one."""
     swiss, finals = _feeding_pair(league, cut=4)
     Stage.objects.filter(pk=swiss.pk).update(order=3)  # no earlier stage, so no picker
-    page = host_client.get(_url("stage_edit", league, finals))
+    page = host_client.get(url("stage_edit", finals))
     assert "seed_source_stage" not in page.context["form"].fields
     Stage.objects.filter(pk=swiss.pk).update(order=1)
     data = _finals_post(finals, token=page.context["form"]["token"].value())
-    assert host_client.post(_url("stage_edit", league, finals), data).status_code == 409
+    assert host_client.post(url("stage_edit", finals), data).status_code == 409
     assert SoccerStageConfig.objects.get(stage=finals).seed_source_stage == swiss
 
 
@@ -252,10 +244,10 @@ def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_cli
     swiss, finals = _feeding_pair(league, cut=4)
     other = StageFactory(league=league, order=0, name="Group")
     MatchFactory(stage=finals)
-    page = host_client.get(_url("stage_edit", league, finals)).content.decode()
+    page = host_client.get(url("stage_edit", finals)).content.decode()
     assert page.count("disabled") >= 2 and "delete all matches of this stage to change this" in page
     response = host_client.post(
-        _url("stage_edit", league, finals),
+        url("stage_edit", finals),
         _finals_post(finals, seed_source_stage=other.pk, takes_left_out="on"),
     )
     assert response.status_code == 302

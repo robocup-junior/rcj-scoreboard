@@ -15,13 +15,11 @@ from types import SimpleNamespace
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.test import Client
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.activity.filters import tournament_entries
-from core.tests.factories import TeamFactory, UserFactory
+from core.tests.factories import TeamFactory
 from inspection.models import (
     ChecklistVersion,
     Inspection,
@@ -34,9 +32,10 @@ from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, robot_url
 from soccer.inspection_gate import KIND
 from soccer.models import Match
+from soccer.tests.audit_helpers import log_entries
 from soccer.tests.factories import MatchFactory
-from tests.facets import facet
-from tests.helpers import give_permission, make_caller
+from tests.facets import scenario
+from tests.helpers import change, make_caller, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -68,27 +67,11 @@ SECOND = {
 # --- who and what the tests act on --------------------------------------------------------
 
 
-def url(name, tournament, **kw):
-    if name.startswith("inspection_checklist"):
-        name = f"inspection:{name.removeprefix('inspection_')}"
-    else:
-        name = f"soccer:{name}"
-    return reverse(name, kwargs={"slug": tournament.slug, **kw})
-
-
-def staff_client(tournament, role):
-    user = UserFactory()
-    give_permission(user, tournament, role)
-    client = Client()
-    client.force_login(user)
+def client_as(role, tournament):
+    """A client signed in as a new user of ``role``, who is its ``user``."""
+    user = make_caller(role, tournament)
+    client = signed_in(user)
     client.user = user
-    return client
-
-
-def host_client_for(tournament):
-    client = Client()
-    client.user = make_caller("host", tournament)
-    client.force_login(client.user)
     return client
 
 
@@ -103,11 +86,11 @@ def world(tournament, league, stage):
         stage=stage,
         team=team,
         checklist=point.checklist,
-        inspector=staff_client(tournament, "soccer.inspector"),
-        inspector2=staff_client(tournament, "soccer.inspector"),
-        committee=staff_client(tournament, "soccer.committee"),
-        committee2=staff_client(tournament, "soccer.committee"),
-        host=host_client_for(tournament),
+        inspector=client_as("soccer.inspector", tournament),
+        inspector2=client_as("soccer.inspector", tournament),
+        committee=client_as("soccer.committee", tournament),
+        committee2=client_as("soccer.committee", tournament),
+        host=client_as("host", tournament),
     )
 
 
@@ -217,7 +200,7 @@ def _ct(model):
 def _replay(model, pk, upto, *, only_deletes=False):
     """``(state, alive, entries)`` of one row from its log entries up to the mark ``upto``."""
     state, alive, used = {}, False, []
-    entries = LogEntry.objects.filter(content_type=_ct(model), object_pk=str(pk)).order_by("pk")
+    entries = log_entries(model, pk=pk)
     if upto is not None:
         entries = entries.filter(pk__lte=upto)
     for entry in entries:
@@ -241,7 +224,7 @@ def _replay(model, pk, upto, *, only_deletes=False):
 def _children(model, inspection_pk, upto, only_deletes=False):
     """Primary keys of ``model`` rows that the log says belonged to the inspection."""
     action = DELETE if only_deletes else CREATE
-    entries = LogEntry.objects.filter(content_type=_ct(model), action=action).order_by("pk")
+    entries = log_entries(model, action)
     if upto is not None:
         entries = entries.filter(pk__lte=upto)
     out = []
@@ -324,7 +307,7 @@ def assert_same(rebuilt, expected):
 
 def _edit_checklist(host, world):
     """Rename an item, add one: the next save pins a newer checklist version."""
-    edit = url("inspection_checklist_edit", world.tournament, pk=world.checklist.pk)
+    edit = url("inspection:checklist_edit", world.tournament, pk=world.checklist.pk)
     host.post(
         edit,
         editor_data(
@@ -393,7 +376,7 @@ def facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_f
     at = mark()
 
     # Edited again, renamed, an item switched off, an item moved, a new item, another save.
-    edit = url("inspection_checklist_edit", world.tournament, pk=world.checklist.pk)
+    edit = url("inspection:checklist_edit", world.tournament, pk=world.checklist.pk)
     _edit_checklist(world.host, world)
     keys = list(world.checklist.items.values_list("key", flat=True))
     at_index = keys.index("handle")
@@ -412,7 +395,7 @@ def facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_f
 
     # Deleted from the Checklists tab once no point uses it: the Setup tab switched the point off.
     resp = world.host.post(
-        reverse("inspection:setup", kwargs={"slug": world.tournament.slug}),
+        url("inspection:setup", world.tournament),
         {
             "action": "remove_point",
             "league": world.league.abbrev,
@@ -422,7 +405,7 @@ def facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_f
     )
     assert resp.status_code == 302, resp.content[:300]
     resp = world.host.post(
-        url("inspection_checklists", world.tournament),
+        url("inspection:checklists", world.tournament),
         {"action": "delete", "checklist": world.checklist.pk},
     )
     assert resp.status_code == 302, resp.content[:300]
@@ -440,13 +423,11 @@ def facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_f
         r["label"] for r in v1.items if r["kind"] != "notice"
     ]
     # The log never records an update or a delete of a version row (it is written once).
-    changed = LogEntry.objects.filter(content_type=_ct(ChecklistVersion)).exclude(action=CREATE)
+    changed = log_entries(ChecklistVersion).exclude(action=CREATE)
     assert not changed.exists()
     # And the first save still points at it, by the id the log holds.
     assert rebuild(first.pk, at)["checklist_version"] == v1.pk
-    created = LogEntry.objects.get(
-        content_type=_ct(ChecklistVersion), object_pk=str(v1.pk), action=CREATE
-    )
+    created = log_entries(v1, CREATE).get()
     assert json.loads(created.changes_dict["items"][1]) == v1.items  # even the log holds the items
 
 
@@ -460,17 +441,12 @@ def facet_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(w
     assert before["cleared_at"] is None
     at = mark()
     resp = world.committee.post(
-        reverse(
-            "inspection:robot_clear",
-            kwargs={"slug": world.tournament.slug, "team_pk": world.team.pk},
-        ),
+        url("inspection:robot_clear", world.team),
         {"robot": 1, "inspection": first.pk, "clear_note": "Taped and re-weighed"},
     )
     assert resp.status_code == 302
     assert_same(rebuild(first.pk, at), before)  # open, uncleared, both conditions unmet
-    entry = LogEntry.objects.filter(
-        content_type=_ct(Inspection), object_pk=str(first.pk), action=UPDATE, pk__gt=at
-    ).get()
+    entry = log_entries(first, UPDATE, pk__gt=at).get()
     changes = entry.changes_dict
     assert entry.actor_id == world.committee.user.pk  # who
     assert changes["cleared_by"][1] == str(world.committee.user.pk)
@@ -495,10 +471,7 @@ def facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_b
     at = mark()
     condition = first.conditions.get()
     resp = world.host.post(
-        reverse(
-            "soccer:match_inspection_confirm",
-            kwargs={"slug": world.tournament.slug, "number": match.number},
-        ),
+        url("soccer:match_inspection_confirm", match),
         {"condition": [condition.pk]},
     )
     assert resp.status_code == 302
@@ -506,9 +479,7 @@ def facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_b
     assert after["result"] == "conditional"
     assert before["answers"] and after["answers"] == before["answers"]
     assert_same(rebuild(first.pk, at), before)  # the condition still unmet, the record open
-    entry = LogEntry.objects.get(
-        content_type=_ct(InspectionCondition), object_pk=str(condition.pk), action=UPDATE, pk__gt=at
-    )
+    entry = log_entries(condition, UPDATE, pk__gt=at).get()
     changes = entry.changes_dict
     assert entry.actor_id == world.host.user.pk
     assert changes["met_by"][1] == str(world.host.user.pk)
@@ -516,9 +487,7 @@ def facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_b
     assert changes["met_occasion"][1] == KIND.key(match)  # where it was confirmed
     assert changes["met_via"][1] == "web"
     assert _when(changes["met_at"][0]) is None
-    cleared = LogEntry.objects.get(
-        content_type=_ct(Inspection), object_pk=str(first.pk), action=UPDATE, pk__gt=at
-    )
+    cleared = log_entries(first, UPDATE, pk__gt=at).get()
     assert cleared.changes_dict["cleared_how"][1] == "conditions_met"
     assert_same(rebuild(first.pk, mark()), snapshot(first))
 
@@ -559,18 +528,13 @@ def facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, l
         home_team=team,
         scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
     )
-    inspector = staff_client(tournament, "soccer.inspector")
+    inspector = client_as("soccer.inspector", tournament)
     inspection = save(inspector, team, FIRST, match=match.code)
     before = snapshot(inspection)
     assert before["occasion"] == KIND.key(match)
-    host = host_client_for(tournament)
+    host = client_as("host", tournament)
     at = mark()
-    resp = host.post(
-        reverse(
-            "tournament:stage_unfreeze",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-    )
+    resp = host.post(url("stage_unfreeze", stage))
     assert resp.status_code in (200, 302)
     assert not Match.objects.filter(pk=match.pk).exists()
     _removed_with(at, Match, match.pk, inspection, before, tournament, host)
@@ -588,9 +552,9 @@ def _pregame_world(tournament, league, stage, **match_kw):
         scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
         **match_kw,
     )
-    inspector = staff_client(tournament, "soccer.inspector")
+    inspector = client_as("soccer.inspector", tournament)
     inspection = save(inspector, team, FIRST, match=match.code)
-    return match, inspection, snapshot(inspection), host_client_for(tournament)
+    return match, inspection, snapshot(inspection), client_as("host", tournament)
 
 
 # clause: IN-04.audit-5
@@ -621,7 +585,7 @@ def facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(wor
     name = world.team.name
     world.team.delete()
     for model in (InspectionResult, InspectionCondition):
-        entries = LogEntry.objects.filter(content_type=_ct(model))
+        entries = log_entries(model)
         assert entries.filter(action=CREATE).exists()
         assert entries.filter(action=DELETE, pk__gt=at).exists()
         for entry in entries:
@@ -637,17 +601,15 @@ def facet_an_archived_tournament_keeps_the_inspection_entries_readable(world):
     before = snapshot(first)
     at = mark()
     save(world.inspector2, world.team, SECOND)
-    world.tournament.is_archived = True
-    world.tournament.archived_at = timezone.now()
-    world.tournament.save()
+    change(world.tournament, is_archived=True, archived_at=timezone.now())
 
     # The inspector can no longer write...
     assert world.inspector.post(robot_url(world.team), {**FIRST, "robot": 1}).status_code == 423
     # ...the entries are still in the tournament's log, on the Activity page and for a rebuild.
     shown = set(tournament_entries(world.tournament).values_list("pk", flat=True))
-    mine = LogEntry.objects.filter(content_type=_ct(Inspection), object_pk=str(first.pk))
+    mine = log_entries(first)
     assert mine.count() == 2 and {e.pk for e in mine} <= shown
-    page = world.host.get(reverse("tournament:activity", kwargs={"slug": world.tournament.slug}))
+    page = world.host.get(url("activity", world.tournament))
     assert page.status_code == 200
     assert {e.pk for e in mine} & {e.pk for e in page.context["page_obj"]}
     assert_same(rebuild(first.pk, at), before)
@@ -667,63 +629,17 @@ def facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world
     # The record the row belongs to, as Activity names it beside the row (read at view time).
     named = str(Inspection.objects.get(pk=first.pk))
     assert "fail" not in named.lower() and "conditional" not in named.lower()
-    page = world.host.get(
-        reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    ).content.decode()
+    page = world.host.get(url("activity", tournament)).content.decode()
     assert f"on {first.inspection_date}: fail" not in page
 
 
-@pytest.mark.django_db
-def test_scenarios_part_1(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
-    with facet(
-        request
-    ) as get:  # the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow
-        facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow(
-            world=get("world")
-        )
-    with facet(
-        request
-    ) as get:  # clearing_an_open_conditional_shows_who_when_why_and_the_state_before
-        facet_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(
-            world=get("world")
-        )
-    with facet(
-        request
-    ) as get:  # a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before
-        facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before(
-            world=get("world")
-        )
-    with facet(request) as get:  # removing_a_match_keeps_its_pregame_inspection_in_the_log
-        facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(
-            tournament=get("tournament"), league=get("league"), stage=get("stage")
-        )
-    with facet(request) as get:  # an_archived_tournament_keeps_the_inspection_entries_readable
-        facet_an_archived_tournament_keeps_the_inspection_entries_readable(world=get("world"))
-
-
-@pytest.mark.django_db
-def test_scenarios_part_2(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request) as get:  # resaving_the_same_day_leaves_the_first_save_fully_in_the_log
-        facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world=get("world"))
-    with facet(
-        request
-    ) as get:  # the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one
-        facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(
-            world=get("world")
-        )
-    with facet(
-        request
-    ) as get:  # discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log
-        facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
-            tournament=get("tournament"), league=get("league"), stage=get("stage")
-        )
-    with facet(
-        request
-    ) as get:  # answer_and_condition_lines_still_name_the_team_after_it_is_removed
-        facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world=get("world"))
-    with facet(request) as get:  # rows_of_a_replaced_inspection_are_not_titled_with_the_new_result
-        facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(
-            world=get("world"), tournament=get("tournament")
-        )
+test_scenarios_part_1 = scenario()
+test_scenarios_part_2 = scenario(
+    facets=[
+        facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log,
+        facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one,
+        facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log,
+        facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed,
+        facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result,
+    ]
+)

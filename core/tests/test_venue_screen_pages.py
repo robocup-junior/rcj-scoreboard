@@ -13,7 +13,7 @@ from core.calendar.screen_setting import (
     Setting,
     Shape,
 )
-from core.models import Stage, TeamEvent, tournament_tz
+from core.models import Stage, TeamEvent
 from core.publish.state import set_published
 from core.tests.factories import (
     FieldFactory,
@@ -28,14 +28,9 @@ from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, Rescu
 from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.helpers import at, change
 
 pytestmark = pytest.mark.django_db
-
-
-def _at(t, hour, minute=0):
-    return datetime.datetime.combine(
-        t.start_date, datetime.time(hour, minute), tzinfo=tournament_tz(t)
-    )
 
 
 def _lines(found, title):
@@ -65,19 +60,19 @@ def test_interviews_count_in_each_room_and_the_door_follows_published_slots(
     team = TeamFactory(league=league)
     room_a = FieldFactory(tournament=t, group="room", name="Room A")
     room_b = FieldFactory(tournament=t, group="room", name="Room B")
-    first = _event(t, "interview", "First", _at(t, 10), 20, team, room_a)
-    second = _event(t, "interview", "Second", _at(t, 10, 30), 20, team, room_b)
-    both = _event(t, "interview", "Both", _at(t, 11), 20, team, room_a)
+    first = _event(t, "interview", "First", at(t, 10), 20, team, room_a)
+    second = _event(t, "interview", "Second", at(t, 10, 30), 20, team, room_b)
+    both = _event(t, "interview", "Both", at(t, 11), 20, team, room_a)
     both.fields.add(room_b)
     set_published([first, second, both], "publish")
     setting = Setting(leagues=(league,), panels=(INTERVIEWS,), per_location=1)
     # An interview in two rooms counts in each room.
-    (page,) = pages(t, setting, Shape(), now=_at(t, 9))
+    (page,) = pages(t, setting, Shape(), now=at(t, 9))
     assert [row["title"] for row in _lines([page], "Interviews")] == [
         f"First · {team.name}",
         f"Second · {team.name}",
     ]
-    (page,) = pages(t, setting, Shape(), now=_at(t, 10, 55))
+    (page,) = pages(t, setting, Shape(), now=at(t, 10, 55))
     assert [row["title"] for row in _lines([page], "Interviews")] == [f"Both · {team.name}"]
 
     # The door follows the published slots across a gap.
@@ -85,25 +80,24 @@ def test_interviews_count_in_each_room_and_the_door_follows_published_slots(
     other = FieldFactory(tournament=t, group="room")
     door_first = TeamFactory(league=league)
     door_second = TeamFactory(league=LeagueFactory(tournament=t))
-    a = _event(t, "interview", "First", _at(t, 10), 20, door_first, room)
-    b = _event(t, "interview", "Second", _at(t, 10, 30), 20, door_second, room)
-    elsewhere = _event(t, "interview", "Other", _at(t, 10, 21), 5, door_first, other)
+    a = _event(t, "interview", "First", at(t, 10), 20, door_first, room)
+    b = _event(t, "interview", "Second", at(t, 10, 30), 20, door_second, room)
+    elsewhere = _event(t, "interview", "Other", at(t, 10, 21), 5, door_first, other)
     set_published([a, b, elsewhere], "publish")
     # Moving the first interview and swapping its team are still draft edits.
     a.fields.set([other])
     a.teams.set([door_second])
-    a.starts_at, a.ends_at = _at(t, 11), _at(t, 11, 20)
-    a.save()
+    change(a, starts_at=at(t, 11), ends_at=at(t, 11, 20))
 
     def names(clock):
         door = interview_door(t, room, clock)
         return [[item["teams"] for item in door[key]] for key in ("current", "upcoming")]
 
-    assert names(_at(t, 9)) == [[], [door_first.name]]
-    assert names(_at(t, 10)) == [[door_first.name], [door_second.name]]
-    assert names(_at(t, 10, 20)) == [[], [door_second.name]]
-    assert names(_at(t, 10, 30)) == [[door_second.name], []]
-    assert names(_at(t, 10, 50)) == [[], []]
+    assert names(at(t, 9)) == [[], [door_first.name]]
+    assert names(at(t, 10)) == [[door_first.name], [door_second.name]]
+    assert names(at(t, 10, 20)) == [[], [door_second.name]]
+    assert names(at(t, 10, 30)) == [[door_second.name], []]
+    assert names(at(t, 10, 50)) == [[], []]
 
 
 def test_the_results_and_standings_panels_show_only_what_is_published(public_tournament, stage):
@@ -123,13 +117,13 @@ def test_the_results_and_standings_panels_show_only_what_is_published(public_tou
             round=rnd,
             team=TeamFactory(league=league, name=f"Team {rnd.name}"),
             field=RescueFieldFactory(tournament=t, name=field),
-            start_time=_at(t, hour),
+            start_time=at(t, hour),
             status=RescueRun.Status.SCORED,
             score=score,
         )
     RescuePublishedRound.objects.create(stage=rescue_stage, round=shown_round)
     setting = Setting(leagues=(league,), panels=(RESULTS,))
-    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (page,) = pages(t, setting, Shape(), now=at(t, 12))
     (section,) = page.sections
     assert [(row["title"], row["score"], row["where"]) for row in section["rows"]] == [
         ("Team R1 · R1", "120 points", "Arena 1")
@@ -153,7 +147,7 @@ def test_the_results_and_standings_panels_show_only_what_is_published(public_tou
                 reported_at=timezone.now(),
             )
     setting = Setting(leagues=(stage.league, league), panels=(STANDINGS,), standings_top=3)
-    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (page,) = pages(t, setting, Shape(), now=at(t, 12))
     (section,) = page.sections
     assert section["kind"] == "soccer"
     assert [
@@ -177,11 +171,10 @@ def test_the_results_and_standings_panels_show_only_what_is_published(public_tou
     report_match(final, 3, 1)
     setting = Setting(leagues=(knockout.league,), panels=(STANDINGS,))
     # A knockout's places stay internal until the final ranking is published (S08b).
-    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (page,) = pages(t, setting, Shape(), now=at(t, 12))
     assert page.sections == []
-    knockout.league.final_ranking_published_at = timezone.now()
-    knockout.league.save(update_fields=["final_ranking_published_at"])
-    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    change(knockout.league, final_ranking_published_at=timezone.now())
+    (page,) = pages(t, setting, Shape(), now=at(t, 12))
     (section,) = page.sections
     assert (section["kind"], section["detail"]) == ("ranking", "Finals")
     assert [(r["place"], r["team"], r["how"]) for r in section["rows"]] == [

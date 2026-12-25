@@ -14,6 +14,7 @@ from documents.graphs.parts import parts_of
 from documents.models import RankingSettings, ReviewQuestion
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
+from tests.helpers import change, make_caller
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -128,11 +129,9 @@ def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the
 
     submission = Submission.objects.get(team=reviewed, document=document)
     # A late hand-in takes the document's 10 % (documents.submit); the graph reads it, no constant.
-    submission.late, submission.penalty_percent = True, document.late_penalty_percent
-    submission.save()
+    change(submission, late=True, penalty_percent=document.late_penalty_percent)
     assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("7.20")
-    submission.penalty_percent = 25  # the host changes the team's penalty: the score follows
-    submission.save()
+    change(submission, penalty_percent=25)  # the host changes the team's penalty: the score follows
     assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("6.00")
     row = rubric.breakdowns(document)[reviewed.pk]
     # One question: the average 8; 8 * 75 / 100 = 6 after the 25 % late penalty.
@@ -147,8 +146,7 @@ def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the
         "a review-only document is scored by its own bundled chain"
     )
 
-    submission.penalty_percent, submission.late = 0, False
-    submission.save()
+    change(submission, penalty_percent=0, late=False)
     real = overall._evaluate
     monkeypatch.setattr(
         overall, "_evaluate", lambda *args: (real(*args)[0], None, NodeError("n", "is too large."))
@@ -163,7 +161,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     league, monkeypatch
 ):
     from core.rule_graph.check import check, errors
-    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+    from interviews.tests.factories import InterviewFactory, score_by_title
     from soccer.models import AwardScore
 
     typed = TeamFactory(league=league)
@@ -208,7 +206,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     score_by_title(
         interview,
         scored,
-        interviewer_user(league.tournament),
+        make_caller("soccer.interviewer", league.tournament),
         {"Design": 3, "Code": 3, "Teamwork": 5},
     )
     AwardScore.objects.create(team=typed, criterion="interview", points=Decimal(3))
@@ -237,8 +235,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
          "to": {"node": "r", "port": "score"}},
     ]  # fmt: skip
     stored = RankingSettings.objects.get(league=league).scoring_graph  # made with the league
-    stored.definition = old
-    stored.save()
+    change(stored, definition=old)
     plain = TeamFactory(league=league)
     evaluated = overall.evaluate(league)
     assert [n["type"] for n in evaluated.graph["nodes"]] == ["number", "hand", "result", "if"]

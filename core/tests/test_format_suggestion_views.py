@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import League, Stage
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
@@ -14,23 +13,11 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import FieldAvailabilityFactory
+from tests.helpers import change, url
 
 pytestmark = pytest.mark.django_db
 
 PANEL = b"Suggested formats"
-
-
-def _detail_url(league):
-    return reverse(
-        "tournament:league_detail", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-
-
-def _apply_url(league):
-    return reverse(
-        "tournament:stage_apply_suggestion",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
 
 
 def _teams(league, n):
@@ -50,40 +37,40 @@ def test_the_panel_follows_who_looks_how_many_teams_and_what_the_league_is(
     """The panel is for the host, once a Soccer league has two teams and no stages yet; the
     Apply action refuses a league that has stages."""
     _teams(league, 1)
-    assert PANEL not in host_client.get(_detail_url(league)).content, "one team"
+    assert PANEL not in host_client.get(url("league_detail", league)).content, "one team"
     _teams(league, 1)
-    body = host_client.get(_detail_url(league)).content.decode()
+    body = host_client.get(url("league_detail", league)).content.decode()
     assert PANEL.decode() in body, "two teams"
     assert "add field Hours to check the fit" in body and "unknown" in body
-    assert PANEL not in client_for("referee").get(_detail_url(league)).content, "referee"
+    assert PANEL not in client_for("referee").get(url("league_detail", league)).content, "referee"
     _teams(league, 6)
     field = FieldFactory(tournament=league.tournament)
     # 11 h: only groups + knockout fits (16 matches * 40 min).
     FieldAvailabilityFactory(field=field, ends_at=datetime.time(20, 0))
-    response = host_client.get(_detail_url(league))
+    response = host_client.get(url("league_detail", league))
     keys = [s.key for s in response.context["format_suggestions"]]
     assert keys == ["groups2-se4", "rr1", "swiss4-se4"]
     body = response.content.decode()
     assert 'name="key" value="groups2-se4"' in body
-    assert _apply_url(league) in body
+    assert url("stage_apply_suggestion", league) in body
     assert "11 h of field time on 1 field" in body
     assert "fits" in body and "too long" in body
     # Soccer only, for the panel and for Apply.
-    league.league_type = League.Type.ONSTAGE
-    league.save(update_fields=["league_type"])
-    response = host_client.get(_detail_url(league))
+    change(league, league_type=League.Type.ONSTAGE)
+    response = host_client.get(url("league_detail", league))
     assert PANEL not in response.content
     assert "format_suggestions" not in response.context
-    assert host_client.post(_apply_url(league), {"key": "rr1"}).status_code == 404
+    assert (
+        host_client.post(url("stage_apply_suggestion", league), {"key": "rr1"}).status_code == 404
+    )
     assert not league.stages.exists()
-    league.league_type = League.Type.SOCCER
-    league.save(update_fields=["league_type"])
+    change(league, league_type=League.Type.SOCCER)
     # Once the league has stages the panel is gone and Apply refuses.
     stage = StageFactory(league=league)
-    response = host_client.get(_detail_url(league))
+    response = host_client.get(url("league_detail", league))
     assert PANEL not in response.content
     assert "format_suggestions" not in response.context
-    response = host_client.post(_apply_url(league), {"key": "rr1"}, follow=True)
+    response = host_client.post(url("stage_apply_suggestion", league), {"key": "rr1"}, follow=True)
     assert list(league.stages.all()) == [stage]
     assert "already has stages" in _messages(response)[0]
 
@@ -96,18 +83,18 @@ def test_apply_round_robin_and_what_it_refuses(host_client, league):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     StageFactory(league=league)
     mine = LeagueFactory(tournament=league.tournament, abbrev="AAA")
-    assert host_client.get(_apply_url(mine)).status_code == 405
+    assert host_client.get(url("stage_apply_suggestion", mine)).status_code == 405
     _teams(mine, 1)
-    host_client.post(_apply_url(mine), {"key": "rr1"})
+    host_client.post(url("stage_apply_suggestion", mine), {"key": "rr1"})
     assert not mine.stages.exists(), "fewer than two teams"
     _teams(mine, 4)
     for key in ("nope", "groups2-se4"):  # 5 teams: groups are not suggested below 6
-        response = host_client.post(_apply_url(mine), {"key": key}, follow=True)
-        assert response.redirect_chain[-1][0] == _detail_url(mine), key
+        response = host_client.post(url("stage_apply_suggestion", mine), {"key": key}, follow=True)
+        assert response.redirect_chain[-1][0] == url("league_detail", mine), key
         assert not mine.stages.exists(), key
         assert "no longer suggested" in _messages(response)[0], key
-    response = host_client.post(_apply_url(mine), {"key": "rr1"}, follow=True)
-    assert response.redirect_chain[-1][0] == _detail_url(mine)
+    response = host_client.post(url("stage_apply_suggestion", mine), {"key": "rr1"}, follow=True)
+    assert response.redirect_chain[-1][0] == url("league_detail", mine)
     [stage] = mine.stages.all()
     assert (stage.name, stage.order, stage.league_app) == ("Round robin", 1, "soccer")
     assert (stage.stage_type, stage.status) == (STAGE_TYPE_ROUND_ROBIN, Stage.Status.DRAFT)
@@ -142,10 +129,12 @@ def test_apply_groups_is_atomic_and_links_the_seeding_to_the_knockout(
     monkeypatch.setattr(SoccerStageConfig.objects, "create", create_then_fail)
     host_client.raise_request_exception = True
     with pytest.raises(RuntimeError):
-        host_client.post(_apply_url(league), {"key": "groups2-se4"})
+        host_client.post(url("stage_apply_suggestion", league), {"key": "groups2-se4"})
     assert not Stage.objects.filter(league=league).exists()
     monkeypatch.undo()
-    response = host_client.post(_apply_url(league), {"key": "groups2-se4"}, follow=True)
+    response = host_client.post(
+        url("stage_apply_suggestion", league), {"key": "groups2-se4"}, follow=True
+    )
     groups, finals = league.stages.order_by("order")
     assert [(s.name, s.order, s.stage_type) for s in (groups, finals)] == [
         ("Groups", 1, STAGE_TYPE_ROUND_ROBIN),
@@ -163,7 +152,7 @@ def test_apply_groups_is_atomic_and_links_the_seeding_to_the_knockout(
 def test_apply_swiss_and_knockout(host_client, league):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     _teams(league, 8)
-    host_client.post(_apply_url(league), {"key": "swiss4-se4"})
+    host_client.post(url("stage_apply_suggestion", league), {"key": "swiss4-se4"})
     swiss, finals = league.stages.order_by("order")
     assert (swiss.stage_type, swiss.soccer_config.swiss_rounds) == (STAGE_TYPE_SWISS, 4)
     assert swiss.soccer_config.takes_to_place is None

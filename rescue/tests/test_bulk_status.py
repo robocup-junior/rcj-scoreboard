@@ -17,11 +17,9 @@ from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
     _edit_version,
     _run_edit_data,
-    _run_edit_url,
     _run_stage,
-    _runs_url,
-    _staff,
 )
+from tests.helpers import change, make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +31,7 @@ SCORED_RESULT = {"score": 55, "raw_score": 55, "time_seconds": 90, "judge_log": 
 def build_stage():
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    return stage, _runs_url(tournament, stage.league, stage), _staff(tournament, "rescue.committee")
+    return (stage, url("rescue:stage_runs", stage), make_caller("rescue.committee", tournament))
 
 
 world = module_world(build_stage)  # one stage for the module: every test adds its own runs
@@ -55,8 +53,7 @@ def test_the_status_transition_rules(world):
     # wiping a judged result is flagged and clears everything the judge wrote, nothing of staff's
     for source in (S.RUNNING, S.SCORED):
         judged = scored(source)
-        judged.adjustment, judged.comment = -10, "re-run allowed"
-        judged.save()
+        change(judged, adjustment=-10, comment="re-run allowed")
         assert plan_status(judged, S.PENDING) == (None, True), source
         status_change(judged, S.PENDING)
         judged.refresh_from_db()
@@ -228,8 +225,8 @@ def test_the_run_edit_page_follows_the_same_rules(client, world):
     def edit(run, **changes):
         """Post the run's edit form with ``changes`` as staff would; the run is re-read."""
         version = _edit_version(client, tournament, stage, run)
-        url = _run_edit_url(tournament, stage.league, stage, run)
-        response = client.post(url, _run_edit_data(run, version, **changes))
+        page_url = url("rescue:stage_run_edit", run)
+        response = client.post(page_url, _run_edit_data(run, version, **changes))
         run.refresh_from_db()
         return response
 

@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 
 from core.people.service import link_people
@@ -10,8 +9,6 @@ from soccer.referees.forms import RefereeCardForm
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
 
 
 def _data(**overrides):

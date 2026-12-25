@@ -1,21 +1,19 @@
 """The standard hand-in items are rows, seeded by the button only; Add item offers the rest."""
 
 import pytest
-from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
     add_and_save,
     add_document,
     add_url,
     editor_data,
-    login_host,
     seed_item,
     tournament_type,
 )
 from documents.types import blank_type_fields, templates_for_league
-from tests.helpers import give_permission
+from tests.helpers import make_caller, url
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +42,7 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
 ):
     """The add flow on one league: slow because each step is a host request on the same
     league, and they share its templates and documents."""
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
     template = tournament_type(tournament, "tdp")
     award = tournament_type(tournament, "community_award")
     assert [t.name for t in templates_for_league(league)] == [
@@ -106,7 +104,7 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
 def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     client, tournament, league, hub_url
 ):
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
     first, created = seed_item(league, "poster")
     again, created_again = seed_item(league, "poster")
     assert created and not created_again and first.pk == again.pk
@@ -121,10 +119,7 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     rescue_template = DocumentType.objects.get(name="For soccer")
     assert client.get(add_url(rescue, type=rescue_template.pk)).status_code == 404  # not on offer
 
-    settings_url = reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
+    settings_url = url("documents:settings", config)
     page = client.get(settings_url)
     data = {
         f: ("" if v is None else v)
@@ -141,20 +136,15 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     assert config.name == "Poster (PDF upload)", "a document must have a name in the editor"
 
     team = TeamFactory(league=league, name="Alpha")
-    url = reverse(
-        "documents:teams",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
-    response = client.post(url, {"team_pk": team.pk, "public": "on", "penalty_percent": "0"})
+    page_url = url("documents:teams", config)
+    response = client.post(page_url, {"team_pk": team.pk, "public": "on", "penalty_percent": "0"})
     assert response.status_code == 302
     submission = config.submissions.get(team=team)
     assert submission.public and not submission.enabled
 
     copy = tournament_type(tournament, "poster")
     doc = page.context["form"]
-    tmpl = client.get(
-        reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
-    ).context["form"]
+    tmpl = client.get(url("documents:tournament_type_edit", copy)).context["form"]
     shared = [f for f in doc.ORDER if f != "default_deadline"]
     assert [f for f in tmpl.ORDER if f not in ("audience", "year")] == shared
     for name in shared:
@@ -188,28 +178,24 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
 def test_a_league_starts_empty_and_each_committee_adds_only_in_its_own_sport(
     client, tournament, league
 ):
-    login_host(client, tournament)
+    client.force_login(make_caller("host", tournament))
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    files = reverse(
-        "documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    files = url("documents:add_files", league)
     assert [f["key"] for f in client.get(files).json()["folders"]] == [
         "league",
         "sport",
         "everyone",
     ]
     template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
+    user = make_caller("soccer.committee", tournament)
     client.force_login(user)
     assert client.get(files).status_code == 200  # the caller's own sport
-    rescue_files = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": "RL"})
+    rescue_files = url("documents:add_files", tournament, abbrev="RL")
     assert client.get(rescue_files).status_code == 403
     assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
     assert not Document.objects.filter(league=rescue).exists()
 
-    committee = UserFactory()
-    give_permission(committee, tournament, "rescue.committee")
+    committee = make_caller("rescue.committee", tournament)
     client.force_login(committee)
     response = add_and_save(client, rescue, type=template.pk)
     assert response.status_code == 302

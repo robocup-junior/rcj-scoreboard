@@ -4,7 +4,6 @@ import pytest
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.models import OutboundEmail
 from core.people.models import Person, Role, RoleAssignment
@@ -20,27 +19,18 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
     report_match,
 )
-from tests.facets import cases, facet
-from tests.helpers import decide_data, give_permission, make_caller
+from tests.facets import scenario
+from tests.helpers import at, change, decide_data, give_permission, make_caller, signed_in, url
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
 def _match(league):
     import datetime
-    import zoneinfo
 
-    tournament = league.tournament
-    start = datetime.datetime.combine(
-        tournament.start_date, datetime.time(9, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-    )
     return MatchFactory(
         stage=StageFactory(league=league),
-        scheduled_start=start,
+        scheduled_start=at(league.tournament, 9),
         duration=datetime.timedelta(minutes=25),
     )
 
@@ -107,6 +97,7 @@ def facet_removing_the_last_referee_role_deletes_a_referee_without_matches(tourn
     assert Person.objects.filter(pk=referee.person_id).exists()  # the person stays
 
 
+@pytest.mark.parametrize("played", [False, True])
 def facet_the_last_referee_role_stays_while_the_referee_has_any_match(tournament, played):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     referee = RefereeFactory(tournament=tournament)
@@ -136,7 +127,7 @@ def _held_referee_with_a_match(tournament):
 
 def _grid_post(client, tournament, person, roles):
     return client.post(
-        _url("people_inline_assign", tournament),
+        url("people_inline_assign", tournament),
         {
             "row": [person.pk],
             f"row_type_{person.pk}": "soccer",
@@ -163,13 +154,12 @@ def facet_the_peer_panel_never_takes_the_referee_role(client, tournament):
     """The Approved volunteers panel lists permission sets only: a referee who also holds one
     and unticks it keeps the referee role (it has no column there)."""
     person, role, _ = _held_referee_with_a_match(tournament)
-    person.user = UserFactory(email=person.email)
-    person.save()
+    change(person, user=UserFactory(email=person.email))
     give_permission(person.user, tournament, "soccer.inspector")
     client.force_login(person.user)
 
     response = client.post(
-        _url("people_peer_roles", tournament),
+        url("people_peer_roles", tournament),
         {"user": person.user.pk, "roles": [], "roles_shown": ["soccer.inspector"]},
         headers={"X-Requested-With": "fetch"},
     )
@@ -185,7 +175,7 @@ def facet_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
     client = client_for("host")
     data = person_page_data(person, assigned_roles=[])
 
-    response = client.post(_url("person_edit", tournament, pk=person.pk), data)
+    response = client.post(url("person_edit", tournament, pk=person.pk), data)
 
     assert response.status_code == 400
     assert "1 match(es), played or still to play" in " ".join(
@@ -194,7 +184,7 @@ def facet_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
     assert RoleAssignment.objects.filter(person=person, role=role).exists()
 
     assignment.delete()
-    response = client.post(_url("person_edit", tournament, pk=person.pk), data)
+    response = client.post(url("person_edit", tournament, pk=person.pk), data)
     assert response.status_code == 302
     assert not RoleAssignment.objects.filter(person=person, role=role).exists()
     assert not Referee.objects.filter(person=person).exists()
@@ -205,7 +195,7 @@ def facet_adding_a_person_with_the_referee_role_makes_a_referee(client_for, tour
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     LeagueFactory(tournament=tournament, league_type="rescue")
     response = client_for("host").post(
-        _url("person_create", tournament),
+        url("person_create", tournament),
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
@@ -225,15 +215,21 @@ def facet_adding_a_person_with_the_referee_role_makes_a_referee(client_for, tour
     assert RoleAssignment.objects.filter(person=person, role=referee_role(tournament)).exists()
 
 
+def _import(
+    client, tournament, rows=b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
+):
+    """Upload ``rows`` as the referee import and confirm its preview."""
+    client.post(url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", rows)})
+    return client.post(
+        url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+        follow=True,
+    )
+
+
 def facet_referee_import_matches_existing_person_by_email(client_for, tournament):
     existing = PersonFactory(tournament=tournament, email="ada@example.org")
-    client = client_for("host")
-    body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
-    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
-    client.post(
-        _url("referee_import_confirm", tournament),
-        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
-    )
+    _import(client_for("host"), tournament)
     referee = Referee.objects.get(tournament=tournament)
     assert referee.person == existing
     assert RoleAssignment.objects.filter(person=existing, role=referee_role(tournament)).exists()
@@ -241,20 +237,14 @@ def facet_referee_import_matches_existing_person_by_email(client_for, tournament
 
 def facet_referee_import_matches_existing_person_by_name(client_for, tournament):
     existing = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
-    client = client_for("host")
-    body = b"first_name,last_name\nada,lovelace\n"
-    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
-    client.post(
-        _url("referee_import_confirm", tournament),
-        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
-    )
+    _import(client_for("host"), tournament, b"first_name,last_name\nada,lovelace\n")
     assert Referee.objects.get(tournament=tournament).person == existing
     assert Person.objects.filter(tournament=tournament, last_name__iexact="lovelace").count() == 1
 
 
 def facet_deleting_a_person_deletes_their_referee_without_matches(client_for, tournament):
     referee = RefereeFactory(tournament=tournament)
-    response = client_for("host").post(_url("person_delete", tournament, pk=referee.person.pk))
+    response = client_for("host").post(url("person_delete", tournament, pk=referee.person.pk))
     assert response.status_code == 302
     assert not Person.objects.filter(pk=referee.person.pk).exists()
     assert not Referee.objects.filter(pk=referee.pk).exists()
@@ -275,7 +265,7 @@ def facet_importing_the_referee_role_makes_a_referee_without_a_mail(client_for, 
     }
     # The referee role is a staff role: confirming needs the staff tick.
     tournament.default_roles.clear()
-    client.post(_url("people_import", tournament), {"csv_file": volunteer_csv(row)})
+    client.post(url("people_import", tournament), {"csv_file": volunteer_csv(row)})
     post_confirm(client, tournament, {"confirm_staff": "on"})
     person = Person.objects.get(tournament=tournament, last_name="Lovelace")
     assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
@@ -290,7 +280,7 @@ def facet_approving_a_referee_sends_only_the_approval_mail(client_for, tournamen
 
     applicant = make_applicant(tournament=tournament)
     client_for("host").post(
-        _url("application_decide", tournament, pk=applicant.pk),
+        url("application_decide", tournament, pk=applicant.pk),
         decide_data(applicant, "approve", roles_shown="1", roles=[referee_role(tournament).pk]),
     )
     assert Referee.objects.filter(person=applicant).exists()
@@ -308,31 +298,9 @@ def _organizer_by_name(tournament):
     return person
 
 
-def _committee_client(tournament):
-    from django.test import Client
-
-    from tests.helpers import give_permission
-
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
-    client = Client()
-    client.force_login(user)
-    return client
-
-
-def _import(client, tournament):
-    body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
-    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
-    return client.post(
-        _url("referee_import_confirm", tournament),
-        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
-        follow=True,
-    )
-
-
 def facet_a_committee_cannot_give_a_name_matched_organizer_an_email_by_import(tournament):
     person = _organizer_by_name(tournament)
-    response = _import(_committee_client(tournament), tournament)
+    response = _import(signed_in(make_caller("soccer.committee", tournament)), tournament)
     assert b"only an organizer" in response.content
     person.refresh_from_db()
     assert (person.email, person.user_id) == ("", None)
@@ -349,102 +317,11 @@ def facet_an_organizer_gives_a_name_matched_organizer_an_email_by_import(client_
 
 def facet_a_committee_cannot_make_a_name_matched_organizer_a_referee_without_an_email(tournament):
     person = _organizer_by_name(tournament)
-    client = _committee_client(tournament)
-    body = b"first_name,last_name\nAda,Lovelace\n"
-    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
-    response = client.post(
-        _url("referee_import_confirm", tournament),
-        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
-        follow=True,
-    )
+    committee = signed_in(make_caller("soccer.committee", tournament))
+    response = _import(committee, tournament, b"first_name,last_name\nAda,Lovelace\n")
     assert b"only an organizer" in response.content
     assert not Referee.objects.exists()
     assert not person.assignments.filter(role__is_referee=True).exists()
 
 
-@pytest.mark.django_db
-def test_scenarios(request, tournament):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, tournament) as get:  # assigning_referee_role_creates_referee
-        facet_assigning_referee_role_creates_referee(tournament=tournament)
-    with facet(request, tournament) as get:  # a_league_referee_role_makes_a_referee_of_that_league
-        facet_a_league_referee_role_makes_a_referee_of_that_league(tournament=tournament)
-    with facet(
-        request, tournament
-    ) as get:  # assigning_the_role_to_a_person_with_a_record_leaves_it_as_it_is
-        facet_assigning_the_role_to_a_person_with_a_record_leaves_it_as_it_is(tournament=tournament)
-    with facet(
-        request, tournament
-    ) as get:  # removing_the_last_referee_role_deletes_a_referee_without_matches
-        facet_removing_the_last_referee_role_deletes_a_referee_without_matches(
-            tournament=tournament
-        )
-    for p0 in cases("played", [False, True]):
-        with facet(
-            request, tournament
-        ) as get:  # the_last_referee_role_stays_while_the_referee_has_any_match
-            facet_the_last_referee_role_stays_while_the_referee_has_any_match(
-                tournament=tournament, **p0
-            )
-    with facet(
-        request, tournament
-    ) as get:  # the_grid_refuses_to_untick_referee_while_matches_are_assigned
-        facet_the_grid_refuses_to_untick_referee_while_matches_are_assigned(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # the_peer_panel_never_takes_the_referee_role
-        facet_the_peer_panel_never_takes_the_referee_role(
-            client=get("client"), tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # the_person_form_refuses_to_untick_referee_while_matches_are_assigned
-        facet_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # adding_a_person_with_the_referee_role_makes_a_referee
-        facet_adding_a_person_with_the_referee_role_makes_a_referee(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # referee_import_matches_existing_person_by_email
-        facet_referee_import_matches_existing_person_by_email(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # referee_import_matches_existing_person_by_name
-        facet_referee_import_matches_existing_person_by_name(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # deleting_a_person_deletes_their_referee_without_matches
-        facet_deleting_a_person_deletes_their_referee_without_matches(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # importing_the_referee_role_makes_a_referee_without_a_mail
-        facet_importing_the_referee_role_makes_a_referee_without_a_mail(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(request, tournament) as get:  # approving_a_referee_sends_only_the_approval_mail
-        facet_approving_a_referee_sends_only_the_approval_mail(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # a_committee_cannot_give_a_name_matched_organizer_an_email_by_import
-        facet_a_committee_cannot_give_a_name_matched_organizer_an_email_by_import(
-            tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # an_organizer_gives_a_name_matched_organizer_an_email_by_import
-        facet_an_organizer_gives_a_name_matched_organizer_an_email_by_import(
-            client_for=get("client_for"), tournament=tournament
-        )
-    with facet(
-        request, tournament
-    ) as get:  # a_committee_cannot_make_a_name_matched_organizer_a_referee_without_an_email
-        facet_a_committee_cannot_make_a_name_matched_organizer_a_referee_without_an_email(
-            tournament=tournament
-        )
+test_scenarios = scenario("tournament")

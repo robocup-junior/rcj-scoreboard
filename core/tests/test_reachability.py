@@ -54,6 +54,7 @@ from soccer.tests.factories import (
     feed_cut,
     report_match,
 )
+from tests.helpers import change
 
 pytestmark = pytest.mark.django_db
 
@@ -520,15 +521,11 @@ def reach_world(public: bool):
     BadgeKind.objects.create(tournament=world.tournament, key="guest", name="Guest")
     # The Tile set tab starts filtered to the label the stage loaded.
     if label := stage_label(world.stage_tile.stage):
-        world.stage_tile.labels = [label]
-        world.stage_tile.save(update_fields=["labels"])
-    world.tournament.accommodation_enabled = True
-    world.tournament.save(update_fields=["accommodation_enabled"])
+        change(world.stage_tile, labels=[label])
+    change(world.tournament, accommodation_enabled=True)
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
-    changed = world.item[SOCCER]
-    changed.late_penalty_percent = 7
-    changed.save(update_fields=["late_penalty_percent"])
+    change(world.item[SOCCER], late_penalty_percent=7)
     # A rubric on each handed-in document: My reviews lists a team only when it has questions
     # to score ("Start"/"Continue" on that page is the way to ``documents:review_team``).
     from documents.tests.factories import ReviewBlockFactory, ReviewQuestionFactory
@@ -679,8 +676,7 @@ def route_sport(route, sport):
 
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
 @pytest.mark.parametrize("kind", list(CALLERS))
-def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, media_root):
     world = reach_world(public)
     caller = CALLERS[kind]
     sports_by_abbrev = {league.abbrev: sport for sport, league in world.league.items()}
