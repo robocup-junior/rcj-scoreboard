@@ -136,6 +136,17 @@ def test_every_tournament_has_its_card_and_the_old_page_leads_to_it(
     assert f'id="data-{other.slug}"' in page.content.decode()
 
 
+def test_a_declined_applicant_of_a_private_tournament_gets_no_link_to_it(client, volunteer):
+    private = TournamentFactory(name="Private Cup", is_public=False)
+    person = make_applicant(tournament=private, user=volunteer)
+    link = f'href="{volunteer_url(private)}"'
+    assert link in client.get(PAGE).content.decode()
+    Person.objects.filter(pk=person.pk).update(status=Person.Status.DECLINED)
+    page = client.get(PAGE).content.decode()
+    assert "Private Cup" in page and link not in page
+    assert client.get(volunteer_url(private)).status_code == 404
+
+
 def test_the_applications_are_filtered_by_region_and_by_age(admin_client, public_tournament):
     make_applicant(tournament=public_tournament, first_name="Annika", region="austria", age=17)
     make_applicant(tournament=public_tournament, first_name="Gisela", region="germany", age=30)

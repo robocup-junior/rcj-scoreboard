@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.models import JoinLink, UnconfirmedApplication, User
 from core.people.models import Person
+from core.people.profile import VolunteerProfile
 from core.people.unconfirmed import KEPT
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
@@ -156,6 +157,31 @@ def test_an_earlier_application_is_never_overwritten(client, public_tournament, 
     assert "so this application was not sent" in page.content.decode()
     person.refresh_from_db()
     assert person.first_name == "Augusta" and Person.objects.count() == 1
+
+
+@pytest.mark.parametrize("through_link", [False, True])
+@pytest.mark.parametrize("retain", [False, True])
+def test_the_profile_changes_only_when_asked_and_keeps_what_was_left_blank(
+    client, public_tournament, answers, retain, through_link
+):
+    """The signed-out page did not show the profile, so it cannot mean to change it."""
+    user = UserFactory(email=ADA)
+    VolunteerProfile.objects.create(user=user, region="austria", tshirt_size="m", age=30)
+    answers |= {"region": "france"} | ({"retain_data": "on"} if retain else {})
+    url = volunteer_url(public_tournament)
+    if through_link:
+        link = JoinLink.create_for(
+            public_tournament,
+            label="Helpers",
+            auto_approve=True,
+            roles=roles(public_tournament, "soccer.inspector"),
+        )
+        url = reverse("core:join_code", args=[link.code])
+        answers = {k: v for k, v in answers.items() if not k.startswith("wish_")}
+    client.get(_apply(client, url, answers))
+    assert Person.objects.get().region == "france"
+    profile = VolunteerProfile.objects.get(user=user)
+    assert (profile.region, profile.age) == ("france" if retain else "austria", 30)
 
 
 def test_a_join_link_works_the_same_and_still_accepts_at_once(client, public_tournament, answers):
