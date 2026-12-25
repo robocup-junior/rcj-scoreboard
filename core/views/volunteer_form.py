@@ -43,7 +43,7 @@ from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
-from core.people.names import shown_role_name
+from core.people.names import shown_role, shown_role_name
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
@@ -347,8 +347,7 @@ def _wishes(person) -> list[dict]:
 
     def name(wish):
         role = wish_role(wish, roles)
-        translated = content.translated(role, "name") if role else ""
-        return translated or shown_role_name(wish["role_name"])
+        return shown_role(role, tournament) if role else shown_role_name(wish["role_name"])
 
     return [
         {

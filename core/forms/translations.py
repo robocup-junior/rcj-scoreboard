@@ -97,8 +97,6 @@ class TranslationsMixin:
                 field = self.stored_field(text.field)
                 if field is None or self.add_prefix(name) not in self.data:
                     continue
-                if name not in self.cleaned_data:
-                    continue  # refused; only a view that saves the rest anyway gets here
                 stored, new = content.entry(obj, language, field), self.cleaned_data[name]
                 source = content.main_text(obj, field)
                 fits = self.cleaned_data.get(f"fits_{language}_{text.slug}")
@@ -112,9 +110,18 @@ class TranslationsMixin:
         return field
 
     def save(self, *args, **kwargs):
-        if isinstance(self, forms.ModelForm):
-            self.instance.translations = self.merged_translations()
+        self.instance.translations = self.merged_translations()
         return super().save(*args, **kwargs)
+
+    def translation_errors(self) -> list[str]:
+        """What is wrong with the translations, for a view that shows errors as messages."""
+        names = dict(settings.LANGUAGES)
+        return [
+            f"{names[language]}, {text.label}: {error}"
+            for language in self._languages
+            for text in self._texts
+            for error in self.errors.get(f"tr_{language}_{text.slug}", ())
+        ]
 
     @property
     def main_language_name(self) -> str:
