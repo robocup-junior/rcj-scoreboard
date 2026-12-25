@@ -12,6 +12,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, posted_token_matches, token_for
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
@@ -141,8 +142,10 @@ class BedConfirmersGate(RoleRequiredMixin):
 
 class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
     """``people/accommodation/``: the beds per night, the alerts, the requests and the
-    waiting list for a bed (longest wait first); decline, undo, the waiting list and the international side's "Confirm now" of a change post here, a confirmation on
-    the request's own page."""
+    waiting list for a bed (longest wait first); decline, undo, the waiting list and the
+    international side's "Confirm now" of a change post here, a confirmation on the request's
+    own page. A post about a request that changed since the page was loaded does nothing and
+    gets the page as it is now, saying who changed it."""
 
     template_name = "people/accommodation.html"
 
@@ -163,6 +166,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             rows.append(
                 {
                     "request": request,
+                    "token": token_for(request),
                     "roles": roles_label(request.person),
                     "block": ledger.names.get(ledger.block_of[request.pk], ""),
                     "nights": night_words(nights),
@@ -220,6 +224,8 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         if bed is None:
             messages.error(request, "Pick a request.")
             return back
+        if not posted_token_matches(token_for(bed), request.POST):
+            return self.render_to_response(self.get_context_data(stale=Stale(bed)), status=409)
         name, action, side = bed.person.full_name, request.POST.get("action"), self.side
         try:
             if action == "decline":

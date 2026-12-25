@@ -386,7 +386,7 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
 
 
 #: The states of a bed the LOC has yet to confirm or decline: its block can still move.
-LOC_OPEN = (State.ASKED, State.REWORK, State.CONFIRMED_INTERNATIONAL)
+LOC_OPEN = (State.ASKED, State.REWORK, State.WAITLISTED, State.CONFIRMED_INTERNATIONAL)
 #: The states of a bed the LOC confirmed: its block stays where the LOC left it.
 LOC_CONFIRMED = (State.CONFIRMED_LOCAL, State.CONFIRMED)
 
