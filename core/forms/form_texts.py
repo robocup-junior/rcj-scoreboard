@@ -192,8 +192,12 @@ class FormTextForm(TranslationsMixin, ModelForm):
         return merged
 
     def only_built_in(self) -> bool:
-        """Whether no translation differs from the app's own one."""
+        """Whether no translation differs from the app's own one; one the organizer emptied does."""
+        merged = self.merged_translations()
         return all(
-            content.same_text(texts["text"]["text"], self._built_in.get(language, ""))
-            for language, texts in self.merged_translations().items()
+            content.same_text(
+                merged[language]["text"]["text"] if language in merged else "",
+                self._built_in.get(language, ""),
+            )
+            for language in {*merged, *self._built_in}
         )
