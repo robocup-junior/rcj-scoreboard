@@ -137,9 +137,10 @@ def shown_text(notice: PrivacyNotice) -> str:
     """``notice`` in the reader's language: a text the staff wrote with their translation, the
     built-in one translated once a person approved its translation (docs/TRANSLATING.md); what is
     recorded and compared of the built-in one stays its English ``body``."""
-    if notice.body == BUILT_IN_NOTICE:
+    language = read_language(notice)
+    if not language and notice.body == BUILT_IN_NOTICE:
         return pgettext("consent", BUILT_IN_NOTICE)
-    return words(notice, read_language(notice))
+    return words(notice, language)
 
 
 def _latest(tournament) -> PrivacyNotice | None:
@@ -196,15 +197,21 @@ def notice_token(notice, language: str = "") -> str:
     return hashlib.sha256(words(notice, language).encode()).hexdigest()[:16]
 
 
-def confirmed_current(person, notice) -> bool:
-    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: its words are
-    the ones they read, in the language they read them in. Where the tournament no longer writes
-    in that language they get the main text, which they have not read."""
-    if notice is None or person.privacy_notice_id is None:
-        return False
+def language_for(person, notice) -> str:
+    """The language ``person`` gets ``notice`` in: the one they confirmed a notice in, or "" (the
+    main text) where the tournament no longer writes in it."""
     read = person.privacy_notice_language
     offered = read and notice.tournament_id and read in content.other_languages(notice.tournament)
-    return words(person.privacy_notice, read) == words(notice, read if offered else "")
+    return read if offered else ""
+
+
+def confirmed_current(person, notice) -> bool:
+    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: its words are
+    the ones they read, in the language they read them in."""
+    if notice is None or person.privacy_notice_id is None:
+        return False
+    read = words(person.privacy_notice, person.privacy_notice_language)
+    return read == words(notice, language_for(person, notice))
 
 
 def earlier_answers(user, tournament) -> dict:

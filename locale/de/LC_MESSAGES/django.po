@@ -3881,8 +3881,8 @@ msgstr "Liste"
 
 # agent-translated
 #: templates/calendar/_readonly.html
-msgid "Loading the calendar&hellip;"
-msgstr "Der Kalender wird geladen&hellip;"
+msgid "Loading the calendar…"
+msgstr "Der Kalender wird geladen…"
 
 # agent-translated
 #: templates/calendar/_readonly.html
@@ -3920,6 +3920,12 @@ msgstr "Nichts geplant."
 #: templates/changelog/_latest.html
 msgid "What changed"
 msgstr "Was sich geändert hat"
+
+# agent-translated
+#: templates/changelog/_latest.html
+msgctxt "date format"
+msgid "D j M Y"
+msgstr "D, j. M Y"
 
 # agent-translated
 #: templates/changelog/_latest.html
@@ -4737,14 +4743,14 @@ msgid "You get this because %(why)s (%(tournament)s)."
 msgstr "Du bekommst diese E-Mail, weil %(why)s (%(tournament)s)."
 
 # agent-translated
-#: templates/notifications/email/message.html
-msgid "Stop following %(team)s."
-msgstr "%(team)s nicht mehr folgen."
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid "Stop following %(team)s"
+msgstr "%(team)s nicht mehr folgen"
 
 # agent-translated
-#: templates/notifications/email/message.html
-msgid "Change what you get, or stop these emails."
-msgstr "Auswahl ändern oder diese E-Mails abbestellen."
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid "Change what you get, or stop these emails"
+msgstr "Auswahl ändern oder diese E-Mails abbestellen"
 
 # agent-translated
 #: templates/notifications/email/message.html templates/notifications/email/message.txt
@@ -4755,16 +4761,6 @@ msgstr ""
 "Wir speichern, wann diese Nachricht gesendet und ob sie geöffnet wurde, damit das "
 "Organisationsteam sieht, dass Du informiert wurdest. Ob sie geöffnet wurde, lässt sich nicht "
 "sicher feststellen."
-
-# agent-translated
-#: templates/notifications/email/message.txt
-msgid "Stop following %(team)s"
-msgstr "%(team)s nicht mehr folgen"
-
-# agent-translated
-#: templates/notifications/email/message.txt
-msgid "Change what you get, or stop these emails"
-msgstr "Auswahl ändern oder diese E-Mails abbestellen"
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -5658,8 +5654,8 @@ msgstr "Wartezeit bis zum automatischen Speichern"
 
 # agent-translated
 #: templates/portal/document.html
-msgid "Submit&hellip;"
-msgstr "Abgeben&hellip;"
+msgid "Submit…"
+msgstr "Abgeben…"
 
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
@@ -7210,13 +7206,13 @@ msgid "Every message has a stop link."
 msgstr "In jeder Nachricht steht ein Link zum Beenden."
 
 # agent-translated
-#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html
 msgctxt "above the page heading"
 msgid "tournament"
 msgstr "Turnier"
 
 # agent-translated
-#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html
 msgctxt "tournament"
 msgid "public"
 msgstr "öffentlich"
@@ -7389,11 +7385,6 @@ msgstr "Zurück"
 #: templates/tournament/dashboard.html
 msgid "Visible only to the people linked to it"
 msgstr "Nur für Leute sichtbar, die mit dem Turnier verbunden sind"
-
-# agent-translated
-#: templates/tournament/dashboard.html
-msgid "archived"
-msgstr "archiviert"
 
 # agent-translated
 #: templates/widgets/_picklist_node.html

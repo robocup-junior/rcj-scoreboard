@@ -87,9 +87,7 @@ def test_the_other_form_of_the_readers_language_comes_before_the_main_one(
     assert _accepted(written, reader).subject.startswith(subject)
 
 
-def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(
-    written, greta, public_tournament
-):
+def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(written, greta):
     nobody = make_applicant(tournament=written, user=None)
     assert "was approved" in _accepted(written, nobody).html_body
     written.other_languages = []

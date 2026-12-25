@@ -3,7 +3,7 @@
   <div class="panel changelog-card">
     <div class="panel-head">
       <h2 class="panel-title" id="changelog-latest-title">{% translate "What changed" %}</h2>
-      <span class="changelog-date">{{ latest.date|date:"D j M Y" }}</span>
+      <span class="changelog-date">{% translate "D j M Y" context "date format" as day_format %}{{ latest.date|date:day_format }}</span>
     </div>
     <div class="panel-body">
       <div lang="en">{% include "changelog/_release_body.html" with release=latest %}</div>

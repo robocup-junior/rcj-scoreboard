@@ -31,15 +31,15 @@
   </section>
 {% else %}
   {# The workspace is in English until the organizer pages are translated (TournamentDashboardView). #}
-  <div class="main-head">
+  <div class="main-head" translate="no">
     <div>
-      <div class="eyebrow">{% translate "tournament" context "above the page heading" %} · {{ tournament.slug }}</div>
+      <div class="eyebrow">tournament · {{ tournament.slug }}</div>
       <h1>{{ tournament.name }}</h1>
       <div class="sub">
-        {% if tournament.is_public %}<span class="pill ok">{% translate "public" context "tournament" %}</span>{% else %}<span class="pill mute">{% translate "private" context "tournament" %}</span>{% endif %}
-        {% if tournament.is_archived %}<span class="pill mute">{% translate "archived" %}</span>{% endif %}
-        <span class="mono">{% translate "j M Y" context "date format" as day_format %}{{ tournament.start_date|date:day_format }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:day_format }}{% endif %}</span>
-        · {{ tournament.get_region_display }} · {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %} · {% blocktranslate trimmed count count=leagues|length %}{{ count }} league{% plural %}{{ count }} leagues{% endblocktranslate %}
+        {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
+        {% if tournament.is_archived %}<span class="pill mute">archived</span>{% endif %}
+        <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
+        · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ leagues|length }} league{{ leagues|length|pluralize }}
       </div>
     </div>
   </div>

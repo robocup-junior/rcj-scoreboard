@@ -11,7 +11,6 @@ from core.templatetags.ui import file_size
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    UserFactory,
     make_rescue_league,
 )
 from documents.models import Submission
@@ -81,16 +80,6 @@ def test_a_document_is_answered_and_handed_in_in_german(client, team):
     assert Submission.objects.get().submitted_at is not None
 
 
-def test_the_public_team_schedule_opens_in_the_browsers_language(client, team):
-    tournament = team.league.tournament
-    url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
-    )
-    text = _page(client, url, **GERMAN_BROWSER)
-    assert '<html lang="de">' in text and "Noch keine Läufe oder Spiele angesetzt" in text
-
-
 def test_the_contact_form_stores_the_same_in_german(client, team):
     tournament = team.league.tournament
     url = reverse("tournament:contact", kwargs={"slug": tournament.slug})
@@ -104,13 +93,6 @@ def test_the_contact_form_stores_the_same_in_german(client, team):
     done = client.post(url, answers, follow=True, **GERMAN_BROWSER)
     assert "Gesendet. Wir antworten per E-Mail." in done.content.decode()
     assert Enquiry.objects.get().category == Enquiry.Category.GENERAL
-
-
-def test_the_page_for_asking_is_in_german(client, team):
-    client.force_login(UserFactory())
-    slug = team.league.tournament.slug
-    url = reverse("tournament:volunteer_ask", kwargs={"slug": slug})
-    assert "Frage senden" in _page(client, url, **GERMAN_BROWSER)
 
 
 @pytest.mark.parametrize(

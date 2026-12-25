@@ -3845,7 +3845,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/calendar/_readonly.html
-msgid "Loading the calendar&hellip;"
+msgid "Loading the calendar…"
 msgstr ""
 
 # same-as-parent
@@ -3884,6 +3884,12 @@ msgstr ""
 # same-as-parent
 #: templates/changelog/_latest.html
 msgid "What changed"
+msgstr ""
+
+# same-as-parent
+#: templates/changelog/_latest.html
+msgctxt "date format"
+msgid "D j M Y"
 msgstr ""
 
 # same-as-parent
@@ -4700,13 +4706,13 @@ msgid "You get this because %(why)s (%(tournament)s)."
 msgstr "Sie bekommen diese E-Mail, weil %(why)s (%(tournament)s)."
 
 # same-as-parent
-#: templates/notifications/email/message.html
-msgid "Stop following %(team)s."
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid "Stop following %(team)s"
 msgstr ""
 
 # same-as-parent
-#: templates/notifications/email/message.html
-msgid "Change what you get, or stop these emails."
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgid "Change what you get, or stop these emails"
 msgstr ""
 
 # agent-translated
@@ -4718,16 +4724,6 @@ msgstr ""
 "Wir speichern, wann diese Nachricht gesendet und ob sie geöffnet wurde, damit das "
 "Organisationsteam sieht, dass Sie informiert wurden. Ob sie geöffnet wurde, lässt sich nicht "
 "sicher feststellen."
-
-# same-as-parent
-#: templates/notifications/email/message.txt
-msgid "Stop following %(team)s"
-msgstr ""
-
-# same-as-parent
-#: templates/notifications/email/message.txt
-msgid "Change what you get, or stop these emails"
-msgstr ""
 
 # agent-translated
 #: templates/people/_application_cards.html
@@ -5624,7 +5620,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/portal/document.html
-msgid "Submit&hellip;"
+msgid "Submit…"
 msgstr ""
 
 # same-as-parent
@@ -7145,13 +7141,13 @@ msgid "Every message has a stop link."
 msgstr ""
 
 # same-as-parent
-#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html
 msgctxt "above the page heading"
 msgid "tournament"
 msgstr ""
 
 # same-as-parent
-#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html
 msgctxt "tournament"
 msgid "public"
 msgstr ""
@@ -7321,11 +7317,6 @@ msgstr ""
 # same-as-parent
 #: templates/tournament/dashboard.html
 msgid "Visible only to the people linked to it"
-msgstr ""
-
-# same-as-parent
-#: templates/tournament/dashboard.html
-msgid "archived"
 msgstr ""
 
 # same-as-parent

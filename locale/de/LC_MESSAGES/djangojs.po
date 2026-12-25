@@ -160,6 +160,11 @@ msgstr "Kalendereinträge"
 
 # agent-translated
 #: static/js/calendar_grid.js
+msgid "everyone"
+msgstr "alle"
+
+# agent-translated
+#: static/js/calendar_grid.js
 msgid "Location to be confirmed"
 msgstr "Ort noch offen"
 
@@ -768,11 +773,13 @@ msgstr "%(name)s öffnen"
 
 # agent-translated
 #: static/js/portal_upload.js
+msgctxt "button"
 msgid "Replace"
 msgstr "Ersetzen"
 
 # agent-translated
-#: static/js/portal_upload.js static/js/rescue_editor_newtype.js
+#: static/js/portal_upload.js static/js/rich_text_editor.js
+msgctxt "button"
 msgid "Remove"
 msgstr "Entfernen"
 
@@ -1659,6 +1666,11 @@ msgstr "Auf der Karte anzeigen"
 
 # agent-translated
 #: static/js/rescue_editor_newtype.js
+msgid "Remove"
+msgstr "Entfernen"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
 msgid "Give the type a name."
 msgstr "Gib dem Typ einen Namen."
 
@@ -2171,9 +2183,3 @@ msgstr "Link eingeben:"
 msgctxt "button"
 msgid "Edit"
 msgstr "Bearbeiten"
-
-# agent-translated
-#: static/js/rich_text_editor.js
-msgctxt "button"
-msgid "Remove"
-msgstr "Entfernen"

@@ -205,7 +205,7 @@
     for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
       if (!hasBand(e) || e.cancelled || cardsIn(e).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
       const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
-      const words = [e.name, e.scope.kind === 'competition' ? 'everyone' : scopeText(e.scope)];
+      const words = [e.name, e.scope.kind === 'competition' ? gettext('everyone') : scopeText(e.scope)];
       const where = (e.locations || []).map((t) => (C.TBL[t] || {}).name).filter(Boolean);
       if (where.length) words.push(where.join(', '));
       if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid'); // not translated

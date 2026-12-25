@@ -161,6 +161,11 @@ msgstr ""
 
 # same-as-parent
 #: static/js/calendar_grid.js
+msgid "everyone"
+msgstr ""
+
+# same-as-parent
+#: static/js/calendar_grid.js
 msgid "Location to be confirmed"
 msgstr ""
 
@@ -773,11 +778,13 @@ msgstr ""
 
 # same-as-parent
 #: static/js/portal_upload.js
+msgctxt "button"
 msgid "Replace"
 msgstr ""
 
 # same-as-parent
-#: static/js/portal_upload.js static/js/rescue_editor_newtype.js
+#: static/js/portal_upload.js static/js/rich_text_editor.js
+msgctxt "button"
 msgid "Remove"
 msgstr ""
 
@@ -1661,6 +1668,11 @@ msgstr ""
 msgid "Show on the map"
 msgstr ""
 
+# same-as-parent
+#: static/js/rescue_editor_newtype.js
+msgid "Remove"
+msgstr ""
+
 # agent-translated
 #: static/js/rescue_editor_newtype.js
 msgid "Give the type a name."
@@ -2162,10 +2174,4 @@ msgstr ""
 #: static/js/rich_text_editor.js
 msgctxt "button"
 msgid "Edit"
-msgstr ""
-
-# same-as-parent
-#: static/js/rich_text_editor.js
-msgctxt "button"
-msgid "Remove"
 msgstr ""
