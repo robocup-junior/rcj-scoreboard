@@ -30,8 +30,8 @@ from documents.file_serving import serve_file
 
 
 class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    """``people/visa-letters/``: the letters to send. While Cvent sends them, the sidebar does not
-    link here and the page only says so, with the letters uploaded before, to remove."""
+    """``people/visa-letters/``: the letters to send. While Cvent sends them, the page only says
+    so, with the letters uploaded before, to remove; the sidebar links here while there are any."""
 
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
     template_name = "people/visa_letters.html"

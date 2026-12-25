@@ -32,7 +32,7 @@ from core.people.role_edit import opens_roles_page
 from core.people.role_tokens import role_names
 from core.people.seats import JUDGE
 from core.people.visa_letters import to_send_count
-from core.people.visa_models import VisaLettersBy
+from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,
@@ -392,10 +392,12 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     letters_to_send = None
     if (
         approval_mode == ApprovalMode.INTERNATIONAL
-        and letters_by == VisaLettersBy.ORGANIZERS
         and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps()
     ):
-        letters_to_send = to_send_count(slug)
+        if letters_by == VisaLettersBy.ORGANIZERS:
+            letters_to_send = to_send_count(slug)
+        elif VisaLetter.objects.filter(person__tournament=tournament_id).exists():
+            letters_to_send = 0  # letters from before the change to Cvent, to remove
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
