@@ -10,7 +10,7 @@ from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from tests.helpers import make_caller, shown_rules
+from tests.helpers import make_caller, shown_form_settings
 
 pytestmark = pytest.mark.django_db
 
@@ -61,9 +61,9 @@ def test_applications_are_grouped_by_the_league_of_the_first_wish_and_the_sport_
 
 
 def _switch_off(client, tournament):
-    url = reverse("tournament:applications_rules", kwargs={"slug": tournament.slug})
-    settings = reverse("tournament:applications_settings", kwargs={"slug": tournament.slug})
-    data = shown_rules(client.get(settings))
+    url = reverse("tournament:applications_form_settings", kwargs={"slug": tournament.slug})
+    settings = reverse("tournament:applications_form", kwargs={"slug": tournament.slug})
+    data = shown_form_settings(client.get(settings))
     del data["tshirts_enabled"]  # an unticked box is not posted
     return client.post(url, data)
 

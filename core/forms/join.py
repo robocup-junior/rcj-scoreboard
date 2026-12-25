@@ -1,7 +1,7 @@
 """The volunteer form: one form for applying on the tournament page and through a join link."""
 
 from django import forms
-from django.db.models import Case, F, IntegerField, When
+from django.db.models import Case, Exists, F, IntegerField, Q, When
 from django.utils.formats import date_format
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -16,6 +16,7 @@ from core.forms.dietary import (
     dietary_section_present,
     fill_dietary_text,
 )
+from core.forms.form_texts import apply_texts
 from core.forms.profile import AboutYouFields
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
@@ -24,7 +25,7 @@ from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.i18n import content
 from core.models import Tournament
 from core.people.accommodation import nights_with, request_of
-from core.people.applications import DETAILS, applicant_person
+from core.people.applications import DETAILS, applicant_person, wished_roles
 from core.people.models import Person, Role
 from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
@@ -41,13 +42,21 @@ from documents.review_offers import (
 )
 
 
-def wish_choices(tournament):
-    """The roles someone can wish for: the tournament's roles except the committee seats."""
+def wish_choices(tournament, person=None, *, every=False):
+    """The roles someone can wish for: the tournament's roles that the form offers, never a
+    committee seat. ``person`` keeps the wishes they already have; ``every``: also the roles
+    that organizers took off the form. When none is left on it (the last one was deleted), it
+    offers them all: without a role to pick nobody could apply."""
     committees = [key for key, role in ROLES.items() if role.committee]
-    return (
-        # Through the tournament, so each role has it at hand for its translations.
-        tournament.roles.exclude(permission__in=committees).select_related("league")
-    )
+    # Through the tournament, so each role has it at hand for its translations.
+    roles = tournament.roles.exclude(permission__in=committees).select_related("league")
+    if every:
+        return roles
+    ticked = roles.filter(on_volunteer_form=True)
+    offered = Q(on_volunteer_form=True) | ~Exists(ticked)
+    if person is not None and person.preferred_roles:
+        offered |= Q(pk__in=[role.pk for role in wished_roles(person, roles)])
+    return roles.filter(offered)
 
 
 def wish_label(role) -> str:
@@ -297,7 +306,7 @@ class VolunteerForm(
             self.fields["age"].label = gettext(
                 "Age you will be when the tournament starts on %(date)s"
             ) % {"date": date_format(tournament.start_date, "DATE_FORMAT")}
-        roles = wish_choices(tournament)
+        roles = wish_choices(tournament, person)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.
         wishable = roles.order_by(_sport_rank(), F("league__order").asc(nulls_first=True), "name")
@@ -350,6 +359,8 @@ class VolunteerForm(
                 *BOX_FIELDS,
             ]
         )
+        self.takes_longer = self._takes_longer()
+        apply_texts(self, tournament)
 
     def _add_bed_request(self, tournament, person) -> None:
         """The team question and the bed request, where the tournament offers beds. An accepted
@@ -394,8 +405,7 @@ class VolunteerForm(
             return {}
         return {"nights": data["nights"], "note": data["bed_note"]}
 
-    @property
-    def takes_longer(self) -> str:
+    def _takes_longer(self) -> str:
         """The line above the days: what is confirmed later than the application itself."""
         if self.offers_beds and "tshirt_size" in self.fields:
             return gettext(

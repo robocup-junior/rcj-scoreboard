@@ -235,7 +235,7 @@ def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(client, w
 
 
 def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, written):
-    url = _url("applications_settings", written)
+    url = _url("applications_form", written)
     form = host_client.get(url).context["notice_form"]
     data = _posted(form, body="Our words.", tr_de_body="Unsere Worte.")
     host_client.post(_url("applications_notice", written), data)
@@ -298,7 +298,7 @@ def test_a_translation_of_the_built_in_notice_is_shown_as_it_is_recorded(written
 
 
 def test_a_translation_of_the_notice_that_is_too_long_is_named(host_client, written):
-    form = host_client.get(_url("applications_settings", written)).context["notice_form"]
+    form = host_client.get(_url("applications_form", written)).context["notice_form"]
     data = _posted(form, body="Our words.", tr_de_body="x" * 10001)
     response = host_client.post(_url("applications_notice", written), data, follow=True)
     (message,) = response.context["messages"]

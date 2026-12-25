@@ -1,0 +1,111 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# Volunteer applications, Form tab (organizers): the volunteer form as a new volunteer sees it, with its settings and texts next to it (core.views.application_form). #}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% page_tabs tabs label="Volunteer applications" %}
+
+<div class="row g-3 form-preview-columns">
+  <div class="col-lg-6">
+    {% card title="What a new volunteer sees" id="form-preview" %}
+      <p class="card-intro">The form for someone who is not signed in. You can try the fields; nothing is sent or saved. It shows your changes once you save them.</p>
+      {% if languages|length > 1 %}
+        <p class="small mb-2">Language: {% for language in languages %}<a href="?language={{ language.code }}" lang="{{ language.code }}"{% if language.code == shown_language %} aria-current="true" class="fw-bold"{% endif %}>{{ language.name }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+      {% endif %}
+      <iframe class="form-preview-frame" src="{% url 'tournament:applications_form_preview' slug=tournament.slug %}?language={{ shown_language }}" title="Preview of the volunteer form" sandbox="allow-scripts allow-same-origin"></iframe>
+      <p class="small mt-2 mb-0"><a href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">Open the volunteer page</a></p>
+    {% endcard %}
+  </div>
+  <div class="col-lg-6">
+    {% card title="What the form asks and offers" id="form-settings" %}
+      <form method="post" action="{% url 'tournament:applications_form_settings' slug=tournament.slug %}">
+        {% csrf_token %}{{ settings_form.token }}
+        {% for field in settings_form.visible_fields %}
+          {% if field.name == "offered_roles" %}
+            <fieldset class="mb-3" aria-describedby="offered-roles-help">
+              <legend class="form-label fs-6">{{ field.label }}</legend>
+              {% for tick in field %}
+                <div class="form-check">{{ tick.tag }}<label class="form-check-label" for="{{ tick.id_for_label }}">{{ tick.choice_label }}</label></div>
+              {% endfor %}
+              <div class="form-text" id="offered-roles-help">{{ field.help_text }}</div>
+            </fieldset>
+          {% elif field.widget_type == "checkbox" %}
+            <div class="mb-3">
+              <div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+              {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            </div>
+          {% else %}
+            {% include "tournament/_form_field.html" %}
+          {% endif %}
+        {% endfor %}
+        <button class="btn btn-sm btn-primary" type="submit">Save</button>
+      </form>
+    {% endcard %}
+
+    {% card title="Texts" id="form-texts" %}
+      <p class="card-intro">Every text here has a built-in wording. Edit one to use your own, in each language of the tournament. The privacy notice is further down; the consent boxes and the age question cannot be changed.</p>
+      <div class="d-flex justify-content-between gap-2 border-bottom pb-2 mb-2">
+        <div><strong>Introduction above the form</strong><div class="small text-muted">{% if introduction %}{{ introduction|truncatechars:120 }}{% else %}None yet{% endif %}</div></div>
+        <a class="btn btn-sm flex-shrink-0 align-self-start" href="{% url 'tournament:applications_form_text' slug=tournament.slug key='introduction' %}" aria-label="Edit the introduction">Edit</a>
+      </div>
+      {% for card in text_cards %}
+        <details class="border-bottom py-2">
+          <summary>{{ card.title }}</summary>
+          <ul class="list-unstyled mb-0 mt-2">
+            {% for row in card.rows %}
+              <li class="d-flex justify-content-between gap-2 py-1" data-text="{{ row.key }}">
+                <div class="small"><span class="text-muted">{{ row.kind_label }}{% if row.changed %} · your wording{% endif %}</span><br>{{ row.text|truncatechars:160 }}</div>
+                <a class="btn btn-sm flex-shrink-0 align-self-start" href="{% url 'tournament:applications_form_text' slug=tournament.slug key=row.key %}" aria-label="Edit: {{ row.text|truncatechars:60 }}">Edit</a>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endfor %}
+    {% endcard %}
+
+    {% card title="Privacy notice" id="applications-notice" %}
+      <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
+      <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {{ notice_form.token }}
+        {% include "tournament/_form_field.html" with field=notice_form.body %}
+        {% include "_translations.html" with form=notice_form %}
+        <button class="btn btn-sm btn-primary mt-2" type="submit">Save</button>
+      </form>
+      {% if not notice_form.notice.body %}
+        <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
+        {% if notice_shown %}
+          <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>
+        {% else %}
+          <p class="text-muted mb-0" data-site-notice>The site has no notice text, so volunteers are shown none and confirm none.</p>
+        {% endif %}
+      {% endif %}
+      <div class="border-top mt-3 pt-3" data-notice-mail>
+        {% if notice_mail_count %}
+          <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
+          <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
+          </form>
+        {% else %}
+          <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
+        {% endif %}
+      </div>
+    {% endcard %}
+
+    {% card title="Set on other pages" id="form-elsewhere" %}
+      <ul class="mb-0">
+        <li><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a>: whether the form offers a bed, and the nights</li>
+        <li><a href="{% url 'tournament:qualifications' slug=tournament.slug %}">Qualifications</a>: questions of your own under "About you"</li>
+        <li><a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">Settings</a>: who sends visa letters, who decides, and the draft reminder</li>
+        <li><a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>: their names and descriptions</li>
+        <li><a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Message templates</a>: the e-mails volunteers get</li>
+      </ul>
+    {% endcard %}
+  </div>
+</div>
+{% endblock %}

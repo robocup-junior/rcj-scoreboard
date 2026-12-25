@@ -12,6 +12,7 @@ from core.standings_pdf import views as standings_pdf
 from core.views import (
     accommodation,
     activity,
+    application_form,
     application_pages,
     application_retract,
     application_settings,
@@ -327,6 +328,26 @@ people_patterns = [
         "applications/declined/",
         applications.ApplicationListView.as_view(tab="declined"),
         name="applications_declined",
+    ),
+    path(
+        "applications/form/",
+        application_form.ApplicationFormView.as_view(),
+        name="applications_form",
+    ),
+    path(
+        "applications/form/preview/",
+        application_form.ApplicationFormPreviewView.as_view(),
+        name="applications_form_preview",
+    ),
+    path(
+        "applications/form/settings/",
+        application_form.ApplicationFormSettingsView.as_view(),
+        name="applications_form_settings",
+    ),
+    path(
+        "applications/form/texts/<str:key>/",
+        application_form.FormTextView.as_view(),
+        name="applications_form_text",
     ),
     path(
         "applications/settings/",

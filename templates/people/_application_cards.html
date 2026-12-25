@@ -17,13 +17,13 @@
 <script src="{% static 'js/card_notice.js' %}" defer></script>
 
 {% if "email" in form.fields %}
-{% card title=_("Your e-mail address") id="your-email" %}
+{% card title=form.titles.your_email id="your-email" %}
   {% include "tournament/_form_field.html" with field=form.email %}
   <p class="mb-0">{% translate "Already have an account?" %} <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% translate "Sign in" %}</a></p>
 {% endcard %}
 {% endif %}
 
-{% card title=_("When you can help") id="availability" subtitle=said.days collapsible=folds collapsed=open_sections|folded:"availability" %}
+{% card title=form.titles.availability id="availability" subtitle=said.days collapsible=folds collapsed=open_sections|folded:"availability" %}
   {% if form.takes_longer %}<p class="fw-semibold">{{ form.takes_longer }}</p>{% endif %}
   {% include "people/_availability_times.html" %}
   <div class="mt-3">{% include "tournament/_form_field.html" with field=form.availability_note %}</div>
@@ -35,12 +35,12 @@
 {% endcard %}
 
 {% if "tshirt_size" in form.fields %}
-{% card title=_("T-shirt") id="tshirt" subtitle=said.tshirt collapsible=folds collapsed=open_sections|folded:"tshirt" %}
+{% card title=form.titles.tshirt id="tshirt" subtitle=said.tshirt collapsible=folds collapsed=open_sections|folded:"tshirt" %}
   {% include "tournament/_form_field.html" with field=form.tshirt_size %}
 {% endcard %}
 {% endif %}
 
-{% card title=_("About you") id="about-you" subtitle=said.about collapsible=folds collapsed=open_sections|folded:"about-you" %}
+{% card title=form.titles.about_you id="about-you" subtitle=said.about collapsible=folds collapsed=open_sections|folded:"about-you" %}
   {% if from_profile and not form.filled_in_signed_out.value %}<p class="form-text mt-0" data-profile-note>{% translate "Filled in from your profile. Check your age. What you change here also changes your profile." %}</p>{% endif %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
   {% include "tournament/_form_field.html" with field=form.last_name %}
@@ -59,7 +59,7 @@
 {% endcard %}
 
 {% if "wish_roles" in form.fields %}
-{% card title=_("Roles you would like") id="roles" subtitle=said.roles collapsible=folds collapsed=open_sections|folded:"roles" %}
+{% card title=form.titles.roles id="roles" subtitle=said.roles collapsible=folds collapsed=open_sections|folded:"roles" %}
   <p class="form-text mt-0">{{ form.wish_roles.help_text }}</p>
   {% if form.wish_roles.errors %}{{ form.wish_roles|render_with_error_aria }}{% else %}{{ form.wish_roles }}{% endif %}
   {% include "people/_field_errors.html" with field=form.wish_roles %}
@@ -71,25 +71,25 @@
 {% include "people/_review_counts.html" %}
 
 {% if form.asks_bed %}
-{% card title=_("Accommodation") id="accommodation" collapsible=folds collapsed=open_sections|folded:"accommodation" %}
+{% card title=form.titles.accommodation id="accommodation" collapsible=folds collapsed=open_sections|folded:"accommodation" %}
   {% include "people/_bed_request.html" %}
-  <h3 class="h6 mt-3 mb-1">{% translate "Arrival and departure" %}</h3>
+  <h3 class="h6 mt-3 mb-1">{{ form.titles.travel_times }}</h3>
   {% include "people/_travel_times.html" %}
 {% endcard %}
 {% elif form.offers_beds and not folds %}
 {# An accepted volunteer on a join link: their bed is on the volunteer page. #}
-{% card title=_("Accommodation") id="accommodation" %}
+{% card title=form.titles.accommodation id="accommodation" %}
   <a href="{% url 'tournament:volunteer_form' slug=form.volunteer_page_slug %}#accommodation">{% translate "Request or change your bed on your volunteer page" %}</a>
 {% endcard %}
 {% elif form.asks_times %}
-{% card title=_("Arrival and departure") id="travel-times" collapsible=folds collapsed=open_sections|folded:"travel-times" %}
+{% card title=form.titles.travel_times id="travel-times" collapsible=folds collapsed=open_sections|folded:"travel-times" %}
   {% include "people/_travel_times.html" %}
 {% endcard %}
 {% endif %}
 <script src="{% static 'js/travel_times.js' %}" defer></script>
 
 {% if "registration_support" in form.fields %}
-{% card title=_("Registration and visa") id="registration" collapsible=folds collapsed=open_sections|folded:"registration" %}
+{% card title=form.titles.registration id="registration" collapsible=folds collapsed=open_sections|folded:"registration" %}
   {% include "people/_check.html" with field=form.registration_support %}
   <p class="form-text mt-0 mb-2">{{ form.registration_support.help_text }}</p>
   {% include "people/_check.html" with field=form.symposium_attending %}
@@ -97,11 +97,11 @@
 {% endcard %}
 {% endif %}
 
-{% card title=_("Anything else") id="anything-else" collapsible=folds collapsed=open_sections|folded:"anything-else" %}
+{% card title=form.titles.anything_else id="anything-else" collapsible=folds collapsed=open_sections|folded:"anything-else" %}
   {% include "tournament/_form_field.html" with field=form.application_note %}
 {% endcard %}
 
-{% card title=_("Your data") id="your-data" collapsible=folds collapsed=open_sections|folded:"your-data" %}
+{% card title=form.titles.your_data id="your-data" collapsible=folds collapsed=open_sections|folded:"your-data" %}
   {% include "people/_consent_fields.html" %}
   {% if starts_profile %}<p class="form-text" data-starts-profile>{% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>{% endif %}
 {% endcard %}

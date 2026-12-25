@@ -87,6 +87,7 @@ def _tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
         ("Waiting list", _url("applications_waitlist", tournament), False),
         ("Accepted (1)", _url("applications_approved", tournament), False),
         ("Declined (1)", _url("applications_declined", tournament), False),
+        ("Form", _url("applications_form", tournament), False),
         ("Settings", _url("applications_settings", tournament), False),
     ]
     html = waiting.content.decode()

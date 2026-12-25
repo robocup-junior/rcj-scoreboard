@@ -242,6 +242,7 @@ TAGS: dict[str, Tags] = {
     "core.UnconfirmedApplication": _none(SETUP, "an application whose address is not confirmed"),
     "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
+    "core.FormText": _none(SETUP, "a text of the volunteer form is for the whole tournament"),
     "core.PrivacyNotice": _none(SETUP, "a privacy notice text is for the whole tournament"),
     "core.Enquiry": _none(SETUP, "a question to the tournament"),
     "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),

@@ -421,6 +421,14 @@ def shown_rules(page) -> dict:
     return {name: "" if (value := form[name].value()) is None else value for name in form.fields}
 
 
+def shown_form_settings(page) -> dict:
+    """What the settings of the volunteer form on ``page`` (the Form tab's response) post as they
+    were loaded: an unticked box posts nothing."""
+    form = page.context["settings_form"]
+    values = {name: form[name].value() for name in form.fields}
+    return {name: value for name, value in values.items() if value not in (None, False)}
+
+
 def _wait_until_blocked(pid, timeout=10):
     deadline = time.monotonic() + timeout
     with connection.cursor() as cursor:
