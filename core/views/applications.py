@@ -480,9 +480,10 @@ class _ApplicationApproverMixin(_ApplicationDeciderMixin):
         )
 
 
-class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
+class ApplicationDecideView(_ApplicationDeciderMixin, View):
     """POST ``decision=approve|hold|confirm|decline|lift|waitlist|unlist`` and ``seen`` on one
-    application the caller may decide.
+    application the caller may decide. It also works in a tournament whose volunteers now apply
+    in the slot manager: the veto of the last application here can still be lifted.
 
     ``decision`` names the step the button showed (``core.people.approval.step_name``), and
     ``seen`` the application the form showed (``core.people.approval.seen_state``). Under the
