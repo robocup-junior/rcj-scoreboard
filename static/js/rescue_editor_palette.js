@@ -119,7 +119,7 @@
       if (!shown.length) holder.appendChild(el("p", { class: "muted" }, gettext("No group picked.")));
       shown.forEach(([name, list]) => {
         const box = el("div", { class: "med-group", "data-group": name });
-        box.appendChild(el("p", { class: "med-group-name" }, ownGroups[name] || name));
+        box.appendChild(el("p", { class: "med-group-name" }, Object.hasOwn(ownGroups, name) ? ownGroups[name] : name));
         list.forEach((t) => box.appendChild(chip(t, n++)));
         holder.appendChild(box);
       });

@@ -36,7 +36,7 @@
           {% for line in review_todo %}
             <li data-review-todo>
               <span class="home-task-icon" aria-hidden="true">✎</span>
-              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} review to do{% plural %}You have {{ count }} reviews to do{% endblocktranslate %}{% if line.changed %} &middot; {% blocktranslate trimmed with count=line.changed %}{{ count }} changed{% endblocktranslate %}{% endif %}</a>
+              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} review to do{% plural %}You have {{ count }} reviews to do{% endblocktranslate %}{% if line.changed %} &middot; {% blocktranslate trimmed count count=line.changed %}{{ count }} changed{% plural %}{{ count }} changed{% endblocktranslate %}{% endif %}</a>
               <span class="muted">{{ line.tournament.name }}</span>
             </li>
           {% endfor %}
