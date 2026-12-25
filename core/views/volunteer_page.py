@@ -59,6 +59,7 @@ def bed_context(tournament, person, form=None) -> dict | None:
         initial = {
             "need_bed": bed is not None,
             "nights": prefilled_nights(person),
+            "bed_token": VolunteerAccommodationForm.token_of(person, bed),
             **times_initial(person),
         }
         if bed is not None:

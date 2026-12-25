@@ -7,9 +7,9 @@ from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
 
-from core.concurrency import ModelForm
+from core.concurrency import ModelForm, posted_token_matches, snapshot_token
 from core.forms.translations import TranslationsMixin
-from core.forms.travel import TravelTimesMixin
+from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
 from core.people.accommodation import (
     MAX_FILE_BYTES,
@@ -18,7 +18,6 @@ from core.people.accommodation import (
     block_tree,
     night_label,
     nights_with,
-    offered_nights,
 )
 from core.web.widgets import PickList
 
@@ -39,16 +38,17 @@ def _style(form):
 
 class NightBedsMixin:
     """ "Nights differ" and a box for each offered night (``night_<date>``) with the beds of that
-    night. An empty box keeps the usual number; unticked, no night keeps a number of its own."""
+    night, and for each night saved before the days changed. An empty box keeps the usual number;
+    unticked, no night keeps a number of its own."""
 
-    def add_night_beds(self, nights, saved: dict, usual) -> None:
-        self.nights = nights
+    def add_night_beds(self, tournament, saved: dict, usual) -> None:
+        self.nights = nights_with(tournament, saved)
         self.fields["nights_differ"] = forms.BooleanField(
             required=False, label="Nights differ", initial=bool(saved)
         )
         # The renderer sets the class (core.web.forms_rendering); the CSS finds the box by this.
         self.fields["nights_differ"].widget.attrs["data-nights-differ"] = True
-        for night in nights:
+        for night in self.nights:
             field = forms.IntegerField(
                 required=False, min_value=0, label=night.short, initial=saved.get(night.key)
             )
@@ -93,7 +93,7 @@ class AccommodationSettingsForm(NightBedsMixin, ModelForm):
             "form-control form-control-sm"
         )
         self.add_night_beds(
-            offered_nights(self.instance),
+            self.instance,
             self.instance.accommodation_night_beds,
             self.instance.accommodation_total_beds,
         )
@@ -121,7 +121,7 @@ class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
         fields = ("name", "beds", "parent", "is_default")
         widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
 
-    def __init__(self, *args, tournament, roles, blocks, nights, **kwargs):
+    def __init__(self, *args, tournament, roles, blocks, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["roles"].queryset = roles
         if self.instance.pk:
@@ -143,7 +143,7 @@ class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
         self.fields["is_default"].widget.attrs.update(
             {"class": "form-check-input", "aria-label": "Default"}
         )
-        self.add_night_beds(nights, self.instance.night_beds, self.instance.beds)
+        self.add_night_beds(tournament, self.instance.night_beds, self.instance.beds)
         if self.instance.pk:  # a new block is translated once it has its name
             self.add_translations(tournament)
 
@@ -338,7 +338,6 @@ def block_formset(tournament, data=None, *, inside=None):
             "tournament": tournament,
             "roles": Role.objects.filter(tournament=tournament).select_related("league"),
             "blocks": blocks,
-            "nights": offered_nights(tournament),
         },
     )
     rank = {block.pk: index for index, block in enumerate(tree)}
@@ -407,6 +406,8 @@ class VolunteerAccommodationForm(TravelTimesMixin):
     link or both, with a note), and when they arrive and leave, saved with or without a bed. A
     missing proof only warns (the view says so)."""
 
+    #: Not ``token``: the application form on the same page has that one.
+    bed_token = forms.CharField(required=False, widget=forms.HiddenInput)
     need_bed = forms.BooleanField(required=False, label=_("I need a bed"))
     nights = forms.MultipleChoiceField(
         required=False,
@@ -451,6 +452,25 @@ class VolunteerAccommodationForm(TravelTimesMixin):
         ) % {"files": MAX_FILES, "size": MAX_FILE_MB}
         self.localize_times(tournament)
         _style(self)
+
+    @staticmethod
+    def token_of(person, request) -> str:
+        """What this form can change, as stored."""
+        bed = None
+        if request is not None:
+            files = sorted(request.files.values_list("pk", flat=True))
+            bed = [request.nights, request.note, request.proof_link, request.proof_note, files]
+        times = {name: getattr(person, name) for name in TRAVEL_TIMES}
+        return snapshot_token(person, {**times, "bed": bed})
+
+    def check_bed(self, person) -> bool:
+        """Under the tournament lock, before replacing the request and the times."""
+        self.stale = not posted_token_matches(
+            self.token_of(person, self.request), self.data, "bed_token"
+        )
+        if self.stale:
+            self.add_error(None, _("This application changed since you opened it."))
+        return not self.stale
 
     def clean_remove(self):
         # A repeated checkbox value still deletes just one of this request's files.
