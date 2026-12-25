@@ -89,7 +89,7 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
-from core.web.current_things import application_state, current_applications
+from core.web.current_things import application_state, current_applications, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
     landing_url,
@@ -243,12 +243,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["my_application"] = next(
                     (
                         {
-                            "url": thing.url,
-                            "state": application_state(thing.person),
-                            "waiting": thing.person.status != Person.Status.APPROVED,
+                            "url": volunteer_page_url(self.tournament),
+                            "state": application_state(person),
+                            "waiting": person.status != Person.Status.APPROVED,
                         }
-                        for thing in current_applications(user)
-                        if thing.tournament == self.tournament
+                        for person in current_applications(user)
+                        if person.tournament_id == self.tournament.pk
                     ),
                     None,
                 )
