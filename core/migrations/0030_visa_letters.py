@@ -27,6 +27,11 @@ class Migration(migrations.Migration):
             name='visa_letters_by',
             field=models.CharField(choices=[('cvent', 'Cvent'), ('organizers', 'The organizers')], db_default='cvent', default='cvent', help_text='For an international tournament, whose volunteers can ask for a visa invitation letter. Cvent: the request goes to Cvent with the Cvent file. The organizers: the page Visa letters opens under People, where you upload a letter for each volunteer who asked.', max_length=10, verbose_name='Who sends visa letters?'),
         ),
+        migrations.AddField(
+            model_name='registrationcase',
+            name='letter_passed_on',
+            field=models.BooleanField(db_default=False, default=False, help_text='A Cvent file recorded as sent said that they asked for a visa letter.'),
+        ),
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',

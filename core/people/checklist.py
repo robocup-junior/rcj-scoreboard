@@ -26,7 +26,7 @@ from core.people.accommodation_models import AccommodationRequest
 from core.people.consent import confirmed_current, current_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
-from core.people.registration import asked_or_added, offered, state_of
+from core.people.registration import asked_or_added, letter_waits, offered, state_of
 from core.people.registration_models import RegistrationCase
 from core.people.visa_letters import letter_of, organizers_send
 
@@ -161,6 +161,8 @@ def _visa_letter(tournament, user, person) -> State:
     if organizers_send(tournament):
         return State(WAITING, _("The organizers send it. We write to you when it is ready."))
     if state_of(person) == RegistrationCase.State.REGISTERED:
+        if letter_waits(person):
+            return State(WAITING, _("The organizers still pass your request on to Cvent."))
         return State(WAITING, _("Requested. Cvent sends it by e-mail."))
     return State(WAITING, _("You asked for one. Cvent sends it after you have registered there."))
 

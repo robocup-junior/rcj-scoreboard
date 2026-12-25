@@ -18,7 +18,7 @@ from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_file
 from core.people.models import Person
-from core.people.registration import case_rows, mark_registered
+from core.people.registration import case_rows, confirm_sent, mark_registered
 from core.people.retention import blank_unretained_people
 from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.tests.factories import PersonFactory, UserFactory
@@ -105,8 +105,29 @@ def test_cvent_hears_about_everyone_who_asked(cvent):
     assert _step(letter_only)["state"] == "waiting"
     assert "after you have registered there" in str(_step(letter_only)["detail"])
 
+    # Registered by hand: Cvent hears of the letter from the next file, and only once.
     mark_registered(letter_only, None, lambda went: None)
+    assert "still pass your request on" in str(_step(letter_only)["detail"])
+    ids, letters = cvent_file(cvent)[2:]
+    assert (len(ids), letters) == (2, [letter_only.pk])
+    assert confirm_sent(cvent, ids, letters, None) == 2
     assert "Requested" in str(_step(letter_only)["detail"])
+    assert letter_only.pk not in cvent_file(cvent)[2]
+
+
+def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
+    person = _asking(cvent, visa_letter=False, registration_support=True)
+    confirm_sent(cvent, *cvent_file(cvent)[2:], None)
+    mark_registered(person, None, lambda went: None)
+    assert cvent_file(cvent)[2] == []
+
+    Person.objects.filter(pk=person.pk).update(visa_letter=True)
+    content, ids, letters = cvent_file(cvent)[1:]
+    assert ids == letters == [person.pk]
+    assert '"Registered","Yes"' in content.decode()
+    confirm_sent(cvent, ids, letters, None)
+    assert Person.objects.get(pk=person.pk).registration.state == "registered"
+    assert cvent_file(cvent)[2] == []
 
 
 def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
